@@ -16514,6 +16514,8 @@ components:
         - leave_encashment
         - loan_deduction
         - loans_in_payroll
+        - loan_covered
+        - loan_uncovered
         - custody
         - custody_deduction
         - custody_override_reason
@@ -16580,9 +16582,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EosLine"
+        loan_covered:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Information only (spec 13 §7, T-0163): the part of `loan_deduction` the settlement covers
+            (award + leave encashment − custody deduction, at least 0). Changes no amount.
         loan_deduction:
           $ref: "#/components/schemas/Money"
           description: Outstanding loans deducted by this settlement.
+        loan_uncovered:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Information only (spec 13 §7, T-0163): the loan balance the settlement does not cover
+            (`loan_deduction` − `loan_covered`; > 0 exactly when the net is negative because of loans).
+            Recovery is outside the system; confirmation stays manual.
         loans_in_payroll:
           $ref: "#/components/schemas/Money"
           description: Installments a calculated payroll run already holds (deducted by that run, not here).
@@ -16590,7 +16603,7 @@ components:
           $ref: "#/components/schemas/Money"
           description: |-
             award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-            owes the rest).
+            owes the rest; see `loan_uncovered`).
         note:
           type:
             - string

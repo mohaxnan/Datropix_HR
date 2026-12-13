@@ -177,7 +177,8 @@ pub trait PayrollMonths: Send + Sync {
     ) -> MonthsFuture<'a>;
 }
 
-/// No payroll lock is known (unit tests, jobs): every month counts as open.
+/// No payroll lock is known (unit tests): every month counts as open. Production wires
+/// `payroll::time_locks::LockedMonths` in the api and the worker.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoPayrollMonths;
 

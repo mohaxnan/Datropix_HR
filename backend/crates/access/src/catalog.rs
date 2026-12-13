@@ -106,6 +106,8 @@ pub const METADATA: &[PermissionMeta] = &[
         &["loans.loan.read"],
     ),
     m("loans.loan.manage", true, true, &["loans.loan.read"]),
+    // T-0163 (s392-1): checked per employee (`require_on_employee`); never on one's own loan.
+    m("loans.loan.disburse", true, true, &["loans.loan.read"]),
     m("eos.settlement.read", false, true, &[]),
     m(
         "eos.settlement.manage",
@@ -393,6 +395,16 @@ mod tests {
         assert!(!unknown.scoped && unknown.sensitive);
         assert_eq!(group("alerts.hr_alert.receive"), "today");
         assert_eq!(group("payroll.run.read"), "payroll");
+    }
+
+    /// T-0163 (s392-1): the payout right can be held for a team (the module checks it per
+    /// employee); it stays sensitive and needs read on loans.
+    #[test]
+    fn loan_payout_right_takes_a_reach() {
+        assert!(accepts("loans.loan.disburse", GrantReach::Team));
+        let payout = meta("loans.loan.disburse");
+        assert!(payout.sensitive);
+        assert_eq!(payout.requires, &["loans.loan.read"]);
     }
 
     #[test]

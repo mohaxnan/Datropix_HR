@@ -105,9 +105,10 @@ fn registry(database: &db::Database, web_origin: &str) -> Result<Registry, JobsE
         registry.subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
     // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
+    // An approved loan change (T-0154) is applied with payroll's locked months (T-0163).
     registry.register_job(
         loans::decision::DECISION_JOB,
-        loans::decision::DecisionHandler,
+        loans::decision::DecisionHandler::new(Arc::new(payroll::time_locks::LockedMonths)),
         JobOptions::default(),
     )?;
     // End of service (T-0122): the approval is the human confirmation (loans settled with it).

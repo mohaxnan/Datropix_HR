@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-14 IN REVIEW: T-0163 loans follow-up (branch task/T-0163-loans-follow-up, worktree
+  `.claude/worktrees/be-t0163`, PR #394). No migration. `loans::decision::DecisionHandler::new(months)` (worker wires
+  `payroll::time_locks::LockedMonths`); catalog row `loans.loan.disburse`; upgrade test PENDING case; EOS
+  `Settlement.loan_covered/loan_uncovered` derived on read. LESSON: «test first» with DB tests only in CI = push
+  the test-only commit first (2 pushes on the PR); a handler struct WITHOUT a needed port must not have `Default`.
 - 2026-12-13 IN REVIEW: T-0154 part B1 loans lifecycle backend (branch task/T-0154-b1-loans, worktree
   `.claude/worktrees/be-t0154`). Contract pushed first (d98a182d). Migration 0036 (0035 = T-0148, merged). PR #392. loans: `policy` (eligibility, preview), `lifecycle` (disburse / postpone /
   reschedule / settle / cancel, all with loan row + open installments FOR UPDATE and `schedule_version` STALE check),

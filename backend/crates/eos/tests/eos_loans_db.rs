@@ -177,7 +177,7 @@ async fn drain(w: &World) {
     registry
         .register_job(
             loans::decision::DECISION_JOB,
-            loans::decision::DecisionHandler,
+            loans::decision::DecisionHandler::new(Arc::new(payroll::time_locks::LockedMonths)),
             jobs::JobOptions::default(),
         )
         .unwrap();

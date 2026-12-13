@@ -123,8 +123,12 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   const warnings = result.warnings.filter((warning) => warning !== 'NET_NEGATIVE');
   if (net < 0) warnings.push('NET_NEGATIVE');
   if (open) warnings.push(resolution.reason ? 'CUSTODY_WAIVED' : 'CUSTODY_OUTSTANDING');
+  // Information only (T-0163, spec 13 §7): the loan balance the settlement does not cover.
+  const uncovered = Math.min(result.loan_deduction, Math.max(0, -net));
   return {
     ...result,
+    loan_covered: result.loan_deduction - uncovered,
+    loan_uncovered: uncovered,
     net_amount: net,
     warnings,
     custody,

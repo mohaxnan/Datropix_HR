@@ -176,7 +176,7 @@ async fn drain(w: &World) {
     registry
         .register_job(
             loans::decision::DECISION_JOB,
-            loans::decision::DecisionHandler,
+            loans::decision::DecisionHandler::new(Arc::new(payroll::time_locks::LockedMonths)),
             jobs::JobOptions::default(),
         )
         .unwrap();
@@ -986,6 +986,24 @@ async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
         .execute(&mut *tx)
         .await
         .unwrap();
+    // T-0163 (s392-2): an advance still PENDING (in approval) when 0036 runs.
+    let pending: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'ADVANCE', 250050, 1, DATE '2026-12-01') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, 1, DATE '2026-12-01', 250050)",
+    )
+    .bind(t)
+    .bind(pending)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let run: Uuid = sqlx::query_scalar(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
          VALUES ($1, $2, DATE '2026-12-01', DATE '2026-12-31') RETURNING id",
@@ -1051,6 +1069,36 @@ async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
         held[&employee].lines,
         vec![("LOAN_INSTALLMENT".to_owned(), 666_666)]
     );
+    // T-0163 (s392-2, spec 13 §20.1): the advance PENDING at upgrade keeps the pre-T-0154 rule.
+    // It counts as paid out (`payout_required = false`, no payment record can be written for
+    // it), so once approved the next calculation deducts it like before: 2,500.50 to the halala.
+    let (status, required): (String, bool) =
+        sqlx::query_as("SELECT status, payout_required FROM loans WHERE id = $1")
+            .bind(pending)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(status, "PENDING");
+    assert!(!required, "a loan pending at upgrade counts as paid out");
+    // Approved: the same UPDATE the decision job runs.
+    sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+        .bind(pending)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets)
+        .await
+        .unwrap();
+    let mut lines = held[&employee].lines.clone();
+    lines.sort();
+    assert_eq!(
+        lines,
+        vec![
+            ("ADVANCE_RECOVERY".to_owned(), 250_050),
+            ("LOAN_INSTALLMENT".to_owned(), 666_666),
+        ]
+    );
+    assert_eq!(held[&employee].total(), expected + 250_050);
     // A loan written after 0036 waits for its payment record.
     let fresh: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \

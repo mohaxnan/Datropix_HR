@@ -65,6 +65,7 @@
     "loans_loan_request": "Request a salary advance for oneself",
     "loans_loan_request_on_behalf": "Request a salary advance for an employee",
     "loans_loan_manage": "Settle salary advances early",
+    "loans_loan_disburse": "Record the payout of salary advances (never one's own)",
     "eos_settlement_read": "View end-of-service amounts and rules",
     "eos_settlement_manage": "Calculate end-of-service amounts and send them for approval",
     "eos_rule_manage": "Manage end-of-service rules",
