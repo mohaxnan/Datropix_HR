@@ -66,4 +66,7 @@ patterns) and the UX / security findings of PR #379 / #380.
 - Not done: real-browser pass (u380-8 / q377-8 stay open), DB test that a caller without `people.employee.read` gets null names end to end (unit-tested on the fill step only; the gate is one `holds` call).
 
 ## Log
+- 2026-12-13 claude-web: CI run 1 on ea8c8eca: rust PASS (incl. tenancy/settingshub tests), web vitest 956/956 PASS
+  (settings.test.tsx 41/41), contract/e2e/isolation PASS; i18n test failed on one Arabic string without Arabic
+  letters (`settings.ramadan.unknown_year` = «—») → fixed to «غير محددة».
 - 2026-12-13 claude-web: claimed (card created from the orch brief), built backend + web, card to review. No local test run possible (see Evidence).

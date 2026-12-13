@@ -252,7 +252,7 @@
       "to": "إلى",
       "actions": "إجراءات",
       "hijri_year": "{{year}} هـ",
-      "unknown_year": "—",
+      "unknown_year": "غير محددة",
       "add": "إضافة سنة",
       "remove": "حذف",
       "remove_label": "حذف تواريخ رمضان {{year}}",
