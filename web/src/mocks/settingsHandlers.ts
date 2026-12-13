@@ -1,0 +1,176 @@
+import type { Schemas } from '@datropix/api-client';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+
+type SettingView = Schemas['SettingView'];
+
+/** Synthetic company settings (backend tenancy SETTINGS defaults; two keys changed). Mock mode only. */
+function defaults(): SettingView[] {
+  const row = (
+    key: string,
+    group: Schemas['SettingGroup'],
+    value_type: Schemas['ValueType'],
+    value: unknown,
+    default_value: unknown = value,
+  ): SettingView => ({
+    key,
+    group,
+    value_type,
+    value,
+    default_value,
+    is_default: JSON.stringify(value) === JSON.stringify(default_value),
+    can_change: true,
+    changed_at: JSON.stringify(value) === JSON.stringify(default_value) ? null : '2026-12-03T07:00:00Z',
+    changed_by: null,
+  });
+  return [
+    row('general.timezone', 'GENERAL', 'STRING', 'Asia/Riyadh'),
+    row('general.currency', 'GENERAL', 'STRING', 'SAR'),
+    row('general.default_language', 'GENERAL', 'STRING', 'ar'),
+    row('display.calendar', 'DATES', 'STRING', 'BOTH'),
+    row('display.digits', 'DATES', 'STRING', 'WESTERN'),
+    row('work.week_start', 'WORK_DAYS', 'INTEGER', 7),
+    row('work.weekend_days', 'WORK_DAYS', 'INTEGER_LIST', [5, 6]),
+    row('work.weekly_hours', 'WORK_DAYS', 'INTEGER', 40, 48),
+    row('security.session_idle_minutes', 'SECURITY', 'INTEGER', 30),
+    row('security.session_absolute_minutes', 'SECURITY', 'INTEGER', 720),
+    row('security.mfa_policy', 'SECURITY', 'STRING', 'ADMINS'),
+    row('security.password_min_length', 'SECURITY', 'INTEGER', 12),
+    row('leave.annual_carry_over_max_days', 'LEAVE', 'INTEGER', 30),
+    row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
+    row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
+    row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
+    row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
+    row('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
+    row('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
+    row('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    row('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
+  ];
+}
+
+const SECTIONS: Schemas['SettingsSection'][] = [
+  'COMPANY', 'ORG', 'POSITIONS', 'GENERAL', 'CALENDAR', 'PATTERNS', 'ATTENDANCE', 'LEAVE', 'PAYROLL',
+  'PAY_COMPONENTS', 'EOS', 'REQUEST_TYPES', 'DISCIPLINE', 'LETTERS', 'CUSTODY', 'USERS', 'ROLES', 'SECURITY',
+  'ALERTS', 'AUDIT',
+];
+
+const EOS_RULES: Schemas['EosRules'] = {
+  days_per_year: 365,
+  first_years: 5,
+  first_rate_bp: 5000,
+  after_rate_bp: 10000,
+  wage_components: ['BASIC', 'HOUSING', 'OTHER'],
+  leave_wage_components: ['BASIC', 'HOUSING', 'OTHER'],
+  leave_days_per_month: 30,
+  resignation_tiers: [
+    { min_years: 0, numerator: 0, denominator: 1, exceeding: false },
+    { min_years: 2, numerator: 1, denominator: 3, exceeding: false },
+    { min_years: 5, numerator: 2, denominator: 3, exceeding: true },
+    { min_years: 10, numerator: 1, denominator: 1, exceeding: false },
+  ],
+  awards: {
+    CONTRACT_END: 'FULL',
+    EMPLOYER_TERMINATION: 'FULL',
+    ART_80_DISMISSAL: 'NONE',
+    ART_81_EMPLOYEE_EXIT: 'FULL',
+    RESIGNATION: 'RESIGNATION_TIERS',
+    RETIREMENT: 'FULL',
+    DEATH: 'FULL',
+    FORCE_MAJEURE: 'FULL',
+  } as Schemas['EosRules']['awards'],
+};
+
+/** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
+export function createSettingsHandlers(): RequestHandler[] {
+  let settings = defaults();
+  return [
+    http.get('*/v1/tenancy/settings', () => HttpResponse.json({ settings })),
+    http.patch('*/v1/tenancy/settings', async ({ request }) => {
+      const { changes } = (await request.json()) as { changes: Array<{ key: string; value?: unknown }> };
+      settings = settings.map((s) => {
+        const change = changes.find((c) => c.key === s.key);
+        if (!change) return s;
+        const isDefault = change.value === null || change.value === undefined;
+        return {
+          ...s,
+          value: isDefault ? s.default_value : change.value,
+          is_default: isDefault,
+          changed_at: new Date().toISOString(),
+        };
+      });
+      return HttpResponse.json({ settings });
+    }),
+    http.get('*/v1/settings/hub', () => {
+      const changed = (groups: string[]) => settings.filter((s) => groups.includes(s.group) && !s.is_default).length;
+      const keyGroups: Partial<Record<Schemas['SettingsSection'], string[]>> = {
+        GENERAL: ['GENERAL', 'DATES'],
+        CALENDAR: ['WORK_DAYS'],
+        ATTENDANCE: ['ATTENDANCE'],
+        LEAVE: ['LEAVE'],
+        PAYROLL: ['PAYROLL'],
+        DISCIPLINE: ['DISCIPLINE'],
+        SECURITY: ['SECURITY'],
+        ALERTS: ['ALERTS', 'TODAY'],
+      };
+      return HttpResponse.json({
+        sections: SECTIONS.map((section) => ({
+          section,
+          can_change: true,
+          changed_count: keyGroups[section] ? changed(keyGroups[section]) : null,
+          last_changed_at: keyGroups[section] && changed(keyGroups[section]) > 0 ? '2026-12-03T07:00:00Z' : null,
+          last_changed_by: null,
+          list_count: section === 'ORG' ? 6 : section === 'POSITIONS' ? 12 : null,
+        })),
+      });
+    }),
+    http.get('*/v1/settings/setup', () =>
+      HttpResponse.json({
+        hidden: settings.find((s) => s.key === 'setup.checklist_hidden')?.value === true,
+        steps: [
+          { step: 'COMPANY_PROFILE', section: 'COMPANY', done: true },
+          { step: 'WORK_WEEK', section: 'CALENDAR', done: true },
+          { step: 'HOLIDAYS', section: 'CALENDAR', done: false },
+          { step: 'ORG_STRUCTURE', section: 'ORG', done: true },
+          { step: 'DEFAULT_PATTERN', section: 'PATTERNS', done: false },
+          { step: 'LEAVE_TYPES', section: 'LEAVE', done: false },
+          { step: 'PAY_COMPONENTS', section: 'PAY_COMPONENTS', done: true },
+          { step: 'USERS_AND_ROLES', section: 'ROLES', done: true },
+          { step: 'ADMIN_MFA', section: 'SECURITY', done: true },
+        ],
+      }),
+    ),
+    http.get('*/v1/payroll/gosi-rates', () =>
+      HttpResponse.json({
+        items: [
+          { regime: 'SAUDI_LEGACY', employee: 975, employer: 1175 },
+          { regime: 'SAUDI_NEW', employee: 975, employer: 1175 },
+          { regime: 'NON_SAUDI', employee: 0, employer: 200 },
+        ].map(({ regime, employee, employer }, index) => ({
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          regime,
+          effective_from: '2024-07-03',
+          employee_rate_bp: employee,
+          employer_rate_bp: employer,
+          min_wage: 150000,
+          max_wage: 4500000,
+          needs_verification: true,
+          note: null,
+          created_at: '2026-01-01T00:00:00Z',
+        })),
+      }),
+    ),
+    http.get('*/v1/eos/rules', () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: '00000000-0000-4000-8000-0000000000e0',
+            effective_from: '2005-01-01',
+            rules: EOS_RULES,
+            needs_verification: true,
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      }),
+    ),
+  ];
+}

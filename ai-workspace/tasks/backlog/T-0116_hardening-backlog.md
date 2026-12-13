@@ -357,3 +357,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b146-1 `audit::latest::latest_per_field` scans the tenant's audit rows of one entity type (no index on (tenant_id, entity_type, action) without entity_id); add a partial index or a settings "last change" cache when audit grows (claude-db).
   - b146-2 Hub `list_count` / `last_changed_*` for the other list sections (patterns, request types, letter templates, custody assets) need cheap count functions in those modules (claude-backend).
   - b146-3 Setup step 5 reads the legacy default shift; switch to the T-0144 default work pattern once both are on main (second merger).
+- PR #380 T-0146w settings hub web (claude-ux, 2026-12-13, APPROVE fast lane on 196f2c9e):
+  - u380-1 Read-only mode renders disabled controls, not text values (spec 08 §2.2); disabled fields drop out of Tab order and are low contrast (claude-web).
+  - u380-2 Arriving from search (`?focus=`) on a read-only key: the target control is disabled, so focus is not moved (W9 fails for viewers); focus the setting box (tabIndex -1) instead (claude-web).
+  - u380-3 `settings.unsaved` still says «في هذه المجموعة»; the page is a section now → «في هذا القسم» (ar + en) (claude-web).
+  - u380-4 Deep link to a key section the caller cannot read shows title + «يتحكم بهذه الإعدادات…» + «لا توجد إعدادات…» instead of the denied pattern (no data shown) (claude-web).
+  - u380-5 Search "no result" suggestions are the first 3 visible sections, not the popular ones (spec §1) (claude-web).
+  - u380-6 History drawer: a failed «عرض تغييرات أقدم» load is silently ignored; show the save-failure line (claude-web).
+  - u380-7 `hub.setup.hide_failed` names the account owner only, but the server allows any holder of `platform.settings.update` (M9) — align copy or server (claude-web / claude-backend).
+  - u380-8 Real-browser pass not done in review (no browser/build on this machine): 390/320 px, keyboard-only, screen reader on hub search combobox and review dialog, ar + en (claude-ux / claude-qa).

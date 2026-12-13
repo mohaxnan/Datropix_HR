@@ -1,0 +1,282 @@
+import { HistoryIcon } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useLocationSearch } from '@/app/router';
+import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { SettingControl, formatSettingValue } from './SettingControl';
+import { SettingsHistory } from './SettingsHistory';
+import {
+  type Drafts,
+  type SettingChange,
+  type SettingView,
+  changesFor,
+  errorsByKey,
+  i18nKeyOf,
+  shownIsDefault,
+  shownValue,
+} from './settingsModel';
+import { AFFECTS, type SectionDef, rememberRecent } from './settingsSections';
+import { SectionHeader, SectionLinks, useChangerName, usePermissionLabel } from './settingsUi';
+
+/** How long a setting stays highlighted after arriving from search (spec 08 §1). */
+const HIGHLIGHT_MS = 2000;
+
+/**
+ * `/admin/settings/<section>` — the key/value page of one hub section (spec 08 §2.2): the keys of its
+ * groups with default / changed / last change / "affects", a before → after review before saving,
+ * the change history, read-only mode when the caller may only read, and links to the managed lists.
+ */
+export function SettingsSectionPage({ def }: { def: SectionDef }) {
+  const { t } = useAdminTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const changerName = useChangerName();
+  const permissionLabel = usePermissionLabel();
+  const search = useLocationSearch();
+  const focusKey = useMemo(() => new URLSearchParams(search).get('focus'), [search]);
+  const { state, reload, setData } = useApiLoad(() => client.GET('/v1/tenancy/settings'), [client]);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+
+  useEffect(() => rememberRecent(def.section), [def.section]);
+
+  const settings = useMemo(
+    () => (state.status === 'ready' ? state.data.settings.filter((s) => def.groups.includes(s.group)) : []),
+    [state, def.groups],
+  );
+  const keys = useMemo(() => settings.map((s) => s.key), [settings]);
+  const pending = changesFor(settings, drafts);
+  const readOnly = settings.length > 0 && settings.every((s) => !s.can_change);
+
+  // Leaving with unsaved changes: the browser's own "leave site?" prompt.
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [pending.length]);
+
+  // Arriving from search: scroll to the setting, move focus to its control, highlight it briefly.
+  const ready = state.status === 'ready';
+  useEffect(() => {
+    if (!ready || !focusKey) return;
+    const box = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusKey)}"]`);
+    if (!box) return;
+    const control = box.querySelector<HTMLElement>('input, select, textarea, button');
+    box.scrollIntoView({ block: 'center' });
+    control?.focus({ preventScroll: true });
+    setHighlight(focusKey);
+    const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready, focusKey]);
+
+  const historyButton = (
+    <Button type="button" variant="outline" onClick={() => setHistoryOpen(true)} disabled={keys.length === 0}>
+      <HistoryIcon className="size-4" aria-hidden="true" />
+      {t('settings.history')}
+    </Button>
+  );
+
+  if (state.status === 'loading') {
+    return (
+      <>
+        <SectionHeader def={def} />
+        <LoadingState lines={6} />
+      </>
+    );
+  }
+  if (state.status === 'failed') {
+    return (
+      <>
+        <SectionHeader def={def} />
+        <ApiFailureState failure={state.failure} onRetry={reload} />
+      </>
+    );
+  }
+
+  const weekStartSetting = state.data.settings.find((s) => s.key === 'work.week_start');
+  const weekStart = weekStartSetting ? Number(shownValue(weekStartSetting, drafts)) : 7;
+  const groups = def.groups.filter((group) => settings.some((s) => s.group === group));
+
+  function setDraft(key: string, value: unknown) {
+    setSaved(false);
+    setDrafts((prev) => ({ ...prev, [key]: { value } }));
+  }
+
+  function discard() {
+    setDrafts({});
+    setErrors({});
+    setFailure(null);
+  }
+
+  async function save(changes: SettingChange[]) {
+    setReviewing(false);
+    setSaving(true);
+    setFailure(null);
+    setErrors({});
+    const outcome = await callApi(() => client.PATCH('/v1/tenancy/settings', { body: { changes } }));
+    setSaving(false);
+    if (!outcome.ok) {
+      setFailure(outcome.failure);
+      setErrors(errorsByKey(outcome.failure.details, changes));
+      return;
+    }
+    // The PATCH answer lists only the groups the caller may read: keep the others as they were.
+    const fresh = new Map(outcome.data.settings.map((s) => [s.key, s]));
+    setData({ settings: state.status === 'ready' ? state.data.settings.map((s) => fresh.get(s.key) ?? s) : outcome.data.settings });
+    setDrafts({});
+    setSaved(true);
+  }
+
+  function details(setting: SettingView) {
+    const affects = AFFECTS[setting.key];
+    const lines = [];
+    if (affects) lines.push(<p key="affects">{t('settings.used_by', { list: t(`hub.affects.${affects}`) })}</p>);
+    if (setting.changed_at) {
+      lines.push(
+        <p key="last">
+          {t('settings.last_change', { date: dates.instant(setting.changed_at), name: changerName(setting.changed_by) })}
+        </p>,
+      );
+    }
+    return lines.length > 0 ? lines : undefined;
+  }
+
+  const label = (key: string) => t(`settings.key.${i18nKeyOf(key)}.label`, { defaultValue: key });
+  const byKey = new Map(settings.map((s) => [s.key, s]));
+  const reviewValue = (setting: SettingView, value: unknown, isDefault: boolean) => {
+    const text = formatSettingValue(t, setting.key, value);
+    return isDefault ? t('settings.review.default', { value: text }) : text;
+  };
+  const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
+
+  return (
+    <>
+      <SectionHeader def={def} actions={keys.length > 0 ? historyButton : undefined} />
+      {def.changeCode ? (
+        <p className="mb-4 text-xs text-muted-foreground">
+          {t('settings.controlled_by', { permission: permissionLabel(def.changeCode) })}
+        </p>
+      ) : null}
+      {readOnly && def.changeCode ? (
+        <InlineMessage className="mb-6">{t('settings.readonly_by', { permission: permissionLabel(def.changeCode) })}</InlineMessage>
+      ) : null}
+
+      {settings.length === 0 ? (
+        <InlineMessage className="mb-6">{t('settings.no_keys')}</InlineMessage>
+      ) : (
+        <form
+          noValidate
+          aria-labelledby="settings-section-title"
+          aria-busy={saving}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (pending.length > 0) setReviewing(true);
+          }}
+          className="flex flex-col gap-6"
+        >
+          <h2 id="settings-section-title" className="sr-only">
+            {t(`hub.section.${def.section}`)}
+          </h2>
+          <div role="status" aria-live="polite">
+            {saved ? <InlineMessage tone="success">{t('settings.saved')}</InlineMessage> : null}
+          </div>
+          {groups.map((group) => (
+            <Fragment key={group}>
+              {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
+              {settings
+                .filter((s) => s.group === group)
+                .map((setting) => (
+                  <SettingControl
+                    key={setting.key}
+                    setting={setting}
+                    value={shownValue(setting, drafts)}
+                    isDefault={shownIsDefault(setting, drafts)}
+                    weekStart={weekStart}
+                    readOnly={!setting.can_change || saving}
+                    errorCode={errors[setting.key]}
+                    onChange={(value) => setDraft(setting.key, value)}
+                    onRestoreDefault={() => setDraft(setting.key, null)}
+                    details={details(setting)}
+                    highlighted={highlight === setting.key}
+                  />
+                ))}
+            </Fragment>
+          ))}
+          {failure ? <SaveFailureMessage failure={failure} /> : null}
+          {!readOnly && pending.length > 0 ? (
+            <div
+              data-sticky-actions
+              className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4"
+            >
+              <p className="text-sm text-muted-foreground">{t('settings.unsaved')}</p>
+              <div className="ms-auto flex flex-wrap gap-2">
+                <Button type="submit" disabled={saving}>
+                  {saving ? t('common.saving') : t('settings.save')}
+                </Button>
+                <Button type="button" variant="outline" onClick={discard} disabled={saving}>
+                  {t('settings.discard')}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </form>
+      )}
+
+      <SectionLinks def={def} />
+
+      <Dialog open={reviewing} onOpenChange={setReviewing}>
+        <DialogContent closeLabel={t('common.close')}>
+          <DialogTitle>{t('settings.review.title')}</DialogTitle>
+          <DialogDescription>{t('settings.review.intro')}</DialogDescription>
+          <ul className="flex flex-col gap-2 text-sm">
+            {pending.map((change) => {
+              const setting = byKey.get(change.key);
+              if (!setting) return null;
+              const after = change.value === null ? setting.default_value : change.value;
+              const affects = AFFECTS[change.key];
+              return (
+                <li key={change.key} className="flex flex-col gap-0.5">
+                  <span>
+                    {t('settings.review.line', {
+                      label: label(change.key),
+                      before: reviewValue(setting, setting.value, setting.is_default),
+                      after: reviewValue(setting, after, change.value === null),
+                      interpolation: { escapeValue: false },
+                    })}
+                  </span>
+                  {affects ? (
+                    <span className="text-xs text-muted-foreground">
+                      {t('settings.used_by', { list: t(`hub.affects.${affects}`) })}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {touchesSecurity ? <InlineMessage>{t('settings.review.security')}</InlineMessage> : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReviewing(false)} autoFocus>
+              {t('common.cancel')}
+            </Button>
+            <Button onClick={() => void save(pending)}>{t('settings.review.save', { count: pending.length })}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SettingsHistory open={historyOpen} onOpenChange={setHistoryOpen} keys={keys} />
+    </>
+  );
+}

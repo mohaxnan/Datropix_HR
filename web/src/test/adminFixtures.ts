@@ -71,6 +71,17 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('security.session_absolute_minutes', 'SECURITY', 'INTEGER', 720),
     setting('security.mfa_policy', 'SECURITY', 'STRING', 'ADMINS'),
     setting('security.password_min_length', 'SECURITY', 'INTEGER', 12),
+    // The other groups (backend tenancy SETTINGS, T-0146): every key the server can return.
+    setting('leave.annual_carry_over_max_days', 'LEAVE', 'INTEGER', 30),
+    setting('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
+    setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'NONE'),
+    setting('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    setting('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
+    setting('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
+    setting('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
+    setting('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
+    setting('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    setting('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
   ];
 }
 
