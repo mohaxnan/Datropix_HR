@@ -2435,7 +2435,8 @@ export interface paths {
         };
         /**
          * The company setup checklist, computed from data (spec 08 §3).
-         * @description Permission: `platform.settings.update`. Steps whose section the caller may not read are left out.
+         * @description Permission: `platform.company.update` (owner and HR admin by default). Steps whose section the
+         *     caller may not read are left out.
          *     Hide the checklist with `updateCompanySettings` key `setup.checklist_hidden`.
          */
         get: operations["getSettingsSetup"];

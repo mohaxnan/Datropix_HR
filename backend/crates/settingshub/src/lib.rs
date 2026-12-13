@@ -340,9 +340,8 @@ async fn section_access(
         let mut wanted = vec![def.read];
         wanted.extend(def.change);
         for permission in wanted {
-            if !held.contains_key(&permission) {
-                let has = holds(&mut tx, caller, permission).await?;
-                held.insert(permission, has);
+            if let std::collections::hash_map::Entry::Vacant(slot) = held.entry(permission) {
+                slot.insert(holds(&mut tx, caller, permission).await?);
             }
         }
         let read = held.get(&def.read).copied().unwrap_or(false);
