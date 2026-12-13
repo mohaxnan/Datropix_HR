@@ -8,31 +8,15 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
-import { CORRECTION_APPROVAL_TYPE_CODE } from '@/modules/time/timeTypes';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import { type ApprovalRequest, OPEN_STATUSES, type RequestType } from './approvalsTypes';
-import { FilterTabs, LoadMore, Ltr, Notice, StatusBadge, TableRegion, tdClasses, thClasses, usePick } from './approvalsUi';
+import { type ApprovalRequest, OPEN_STATUSES } from './approvalsTypes';
+import { FilterTabs, LoadMore, Ltr, StatusBadge, TableRegion, tdClasses, thClasses, usePick } from './approvalsUi';
 import { APPROVALS_PATHS } from './paths';
-import { SubmitDialog } from './RequestDialogs';
 import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'open' | 'closed';
-
-/**
- * Types this user may submit now: enabled, and by themselves unless they may submit on behalf.
- * Leave requests start from the leave screen (they need dates, a day count and a balance check);
- * attendance corrections from the attendance calendar (they need the day and its times).
- */
-const MODULE_ONLY_TYPES: ReadonlySet<string> = new Set([LEAVE_APPROVAL_TYPE_CODE, CORRECTION_APPROVAL_TYPE_CODE]);
-
-export function submittableTypes(types: readonly RequestType[], onBehalf: boolean): RequestType[] {
-  return types.filter(
-    (type) => type.enabled && !MODULE_ONLY_TYPES.has(type.code) && (type.submit_mode !== 'ON_BEHALF' || onBehalf),
-  );
-}
 
 /** `/requests` — the requests I submitted, open first; "New request" opens the submit dialog. */
 export function MyRequestsPage() {
@@ -42,26 +26,16 @@ export function MyRequestsPage() {
   const dates = useDateFormatters();
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('open');
-  const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const list = usePaged((cursor) => approvalsApi.listMyRequests(client, { cursor }), [client]);
   const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
 
   const typeList = types.state.status === 'ready' ? types.state.data.items : [];
   const canSubmit = permissions.can(PERMISSION.approvalsSubmit) || permissions.can(PERMISSION.approvalsSubmitOnBehalf);
-  const offered = canSubmit ? submittableTypes(typeList, permissions.can(PERMISSION.approvalsSubmitOnBehalf)) : [];
   const typeName = (request: ApprovalRequest) => {
     const type = typeList.find((candidate) => candidate.id === request.request_type_id);
     return type ? pick(type.name_ar, type.name_en) : request.request_type_code;
   };
   const shown = list.items.filter((request) => OPEN_STATUSES.includes(request.status) === (tab === 'open'));
-
-  function submitted(request: ApprovalRequest) {
-    setSubmitting(false);
-    setNotice(t('submit.submitted'));
-    list.update((items) => [request, ...items]);
-    setTab('open');
-  }
 
   return (
     <>
@@ -69,15 +43,14 @@ export function MyRequestsPage() {
         title={t('requests.title')}
         subtitle={t('requests.subtitle')}
         actions={
-          offered.length > 0 ? (
-            <Button type="button" onClick={() => setSubmitting(true)}>
+          canSubmit ? (
+            <Button type="button" onClick={() => navigate(APPROVALS_PATHS.newRequest())}>
               <PlusIcon aria-hidden="true" />
               {t('requests.new')}
             </Button>
           ) : null
         }
       />
-      <Notice text={notice} />
       {list.state.status === 'loading' ? (
         <LoadingState lines={5} />
       ) : list.state.status === 'failed' ? (
@@ -100,7 +73,7 @@ export function MyRequestsPage() {
               description={
                 tab === 'closed'
                   ? t('requests.emptyClosed')
-                  : types.state.status === 'ready' && offered.length === 0
+                  : !canSubmit
                     ? t('requests.noTypes')
                     : t('requests.emptyOpen')
               }
@@ -165,7 +138,6 @@ export function MyRequestsPage() {
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
-      {submitting ? <SubmitDialog types={offered} onClose={() => setSubmitting(false)} onSubmitted={submitted} /> : null}
     </>
   );
 }

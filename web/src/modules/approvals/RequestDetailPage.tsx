@@ -26,6 +26,7 @@ import {
   useStepActorLabel,
 } from './approvalsUi';
 import { APPROVALS_PATHS } from './paths';
+import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -94,12 +95,17 @@ export function RequestDetailPage({ id }: { id: string }) {
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
       {isCorrectionApproval(request) && request.entity_ref ? <CorrectionApprovalDetails correctionId={request.entity_ref} /> : null}
+      <AnswersSection
+        fields={state.data.form_fields}
+        answers={state.data.answers as Record<string, unknown> | null}
+        version={state.data.form_version}
+      />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <DetailsSection request={request} typeName={typeName} />
+        <DetailsSection request={request} typeName={typeName} showFacts={state.data.form_fields.length === 0} />
         <PathSection detail={state.data} />
       </div>
       <HistorySection history={state.data.history} className="mt-6" />
-      <Actions request={request} mine={mine} onDialog={setDialog} />
+      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -113,13 +119,13 @@ export function RequestDetailPage({ id }: { id: string }) {
         <CancelDialog request={request} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
       ) : null}
       {dialog?.kind === 'resubmit' ? (
-        <ResubmitDialog request={request} onClose={() => setDialog(null)} onResubmitted={() => done(t('detail.resubmitted'))} />
+        <ResubmitDialog request={request} withFacts={state.data.form_fields.length === 0} onClose={() => setDialog(null)} onResubmitted={() => done(t('detail.resubmitted'))} />
       ) : null}
     </>
   );
 }
 
-function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeName: string }) {
+function DetailsSection({ request, typeName, showFacts }: { request: ApprovalRequest; typeName: string; showFacts: boolean }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
@@ -144,8 +150,9 @@ function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeN
           </div>
         ))}
       </dl>
-      <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
-      {facts.length === 0 ? (
+      {/* A request with a form shows its answers above; its facts are copies of them. */}
+      {!showFacts ? null : <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>}
+      {!showFacts ? null : facts.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>
       ) : (
         <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
@@ -266,10 +273,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
 function Actions({
   request,
   mine,
+  canCancel,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
+  /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
+  canCancel: boolean;
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -297,7 +307,7 @@ function Actions({
           {t('requests.resubmit')}
         </Button>
       ) : null}
-      {mine ? (
+      {mine && canCancel ? (
         <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'cancel' })}>
           {t('detail.cancel')}
         </Button>

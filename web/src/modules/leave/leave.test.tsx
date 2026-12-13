@@ -9,7 +9,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { InboxPage } from '@/modules/approvals/InboxPage';
-import { MyRequestsPage } from '@/modules/approvals/MyRequestsPage';
+import { NewRequestPage } from '@/modules/approvals/NewRequestPage';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { SessionProvider } from '@/modules/auth/session';
 import { renderScreen } from '@/test/fakeApi';
@@ -272,13 +272,13 @@ describe('Leave in the approvals screens', () => {
     expect(await within(section).findByText(name)).toBeInTheDocument();
   });
 
-  it('does not offer the leave type in the generic "New request" dialog', async () => {
+  it('sends the leave type from the request picker to the leave screen, not a generic form', async () => {
     const { client } = mockApi();
-    const { user } = renderScreen(withSession(<MyRequestsPage />), { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'New request' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New request' });
-    const options = within(within(dialog).getByLabelText(/^Request type/)).getAllByRole('option').map((o) => o.textContent);
-    expect(options).not.toContain('Leave request');
+    renderScreen(withSession(<NewRequestPage />), { client, locale: 'en' });
+    // T-0147: leave needs dates, a day count and a balance check — its own screen.
+    // Listed under its category and, when used before, under «recently used» — both go to the leave screen.
+    const links = await screen.findAllByRole('link', { name: /^Leave request/ });
+    for (const link of links) expect(link).toHaveAttribute('href', '/leave/mine');
   });
 });
 
