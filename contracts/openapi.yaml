@@ -5261,6 +5261,46 @@ paths:
               - COMPLETED
               - REJECTED
               - CANCELLED
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - AWAITING_APPROVAL
+              - AWAITING_PAYOUT
+              - REPAYING
+              - REPAID
+              - REJECTED
+              - CANCELLED
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LOAN
+              - ADVANCE
+        - name: legal_entity_id
+          in: query
+          description: Loans of employees of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Loans of employees of this organisation unit.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: first_month
+          in: query
+          description: "`YYYY-MM`: loans whose first installment falls in this month."
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -5349,13 +5389,379 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleInput"
+        required: false
       responses:
         "200":
-          description: "Early settlement: the installments no payroll run holds are settled; the loan is COMPLETED when nothing is left."
+          description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EarlySettlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/preview:
+    post:
+      tags:
+        - loans
+      operationId: previewLoan
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanInput"
+        required: true
+      responses:
+        "200":
+          description: "Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. Nothing is written. Same permissions as a request."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/summary:
+    get:
+      tags:
+        - loans
+      operationId: getLoanSummary
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's loans (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - AWAITING_APPROVAL
+              - AWAITING_PAYOUT
+              - REPAYING
+              - REPAID
+              - REJECTED
+              - CANCELLED
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LOAN
+              - ADVANCE
+        - name: legal_entity_id
+          in: query
+          description: Loans of employees of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Loans of employees of this organisation unit.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: first_month
+          in: query
+          description: "`YYYY-MM`: loans whose first installment falls in this month."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Totals over EVERY loan matching the filters (not one page), same permission as the list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/disburse:
+    post:
+      tags:
+        - loans
+      operationId: disburseLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisburseInput"
+        required: true
+      responses:
+        "200":
+          description: "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/postpone:
+    post:
+      tags:
+        - loans
+      operationId: postponeLoanInstallments
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostponeInput"
+        required: true
+      responses:
+        "200":
+          description: "Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/reschedule:
+    post:
+      tags:
+        - loans
+      operationId: rescheduleLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RescheduleInput"
+        required: true
+      responses:
+        "200":
+          description: "Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. Needs `loans.loan.manage`; never one's own loan. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/reschedule/preview:
+    post:
+      tags:
+        - loans
+      operationId: previewLoanReschedule
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReschedulePlanInput"
+        required: true
+      responses:
+        "200":
+          description: The free installments before and the new plan after, with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReschedulePreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/cancel:
+    post:
+      tags:
+        - loans
+      operationId: cancelLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelLoanInput"
+        required: true
+      responses:
+        "200":
+          description: "Cancels an approved loan that was NOT paid out yet (stage AWAITING_PAYOUT); its installments become CANCELLED. Needs `loans.loan.manage`; never one's own loan. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-requests:
+    get:
+      tags:
+        - loans
+      operationId: listLoanChangeRequests
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every change request of the loan, newest first. Needs `loans.loan.read` on the employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequestList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - loans
+      operationId: requestLoanChange
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanChangeInput"
+        required: true
+      responses:
+        "201":
+          description: "The employee asks to postpone, reschedule or settle his OWN repaying loan (`loans.loan.request`); approvals type `loan_change`. An approved POSTPONE / RESCHEDULE is applied by the system; an approved SETTLE waits for HR to record the payment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/timeline:
+    get:
+      tags:
+        - loans
+      operationId: getLoanTimeline
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: What happened to the loan, oldest first. Needs `loans.loan.read` on the employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanTimeline"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/statement/pdf:
+    get:
+      tags:
+        - loans
+      operationId: downloadLoanStatementPdf
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a loan statement PDF.
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The loan statement (titled as a repayment certificate once the loan is repaid) as a PDF, rendered on demand, never stored. Needs `loans.loan.read` on the employee; only after approval. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -8126,7 +8532,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE, ATTENDANCE, SETUP]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE, ATTENDANCE, SETUP, LOANS]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -12972,7 +13378,10 @@ components:
         VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window),
         OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee,
         `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the
-        employee, `due_date` = the passed answer deadline).
+        employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM):
+        LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an
+        instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
+        APPROVED / NOT_APPLIED / REJECTED).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -12992,6 +13401,11 @@ components:
         - OBJECTION_DECIDED
         - OBJECTION_UNANSWERED
         - SCHEDULE_PUBLISHED
+        - LOAN_DISBURSED
+        - LOAN_SHIFTED
+        - LOAN_CARRIED
+        - LOAN_COMPLETED
+        - LOAN_CHANGE_DECIDED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -13006,6 +13420,7 @@ components:
         - IDENTITY_DOCUMENT
         - CONTRACT
         - SCHEDULE
+        - LOAN
     NotificationParams:
       type: object
       description: >-
@@ -13928,7 +14343,14 @@ components:
         - settled_amount
         - left_in_payroll
         - loan
+        - payment_id
       properties:
+        payment_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The recorded payment (null without a body).
         left_in_payroll:
           $ref: "#/components/schemas/Money"
           description: "Installments a calculated payroll run already holds: they are deducted by that run."
@@ -14115,7 +14537,40 @@ components:
         - decided_at
         - completed_at
         - created_at
+        - stage
+        - disbursement
+        - schedule_version
+        - in_payroll
+        - next_installment
+        - ends_after_exit
+        - consent_at
       properties:
+        consent_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When the employee consented to an instalment above the policy share of his wage.
+        disbursement:
+          oneOf:
+            - $ref: "#/components/schemas/LoanDisbursement"
+            - type: "null"
+          description: The recorded payment; null while not paid out (and for loans from before T-0154).
+        ends_after_exit:
+          type: boolean
+          description: An open installment falls after the employee's end-of-service month.
+        in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: Open installments a calculated payroll run already holds (part of `outstanding`).
+        next_installment:
+          oneOf:
+            - $ref: "#/components/schemas/LoanNextInstallment"
+            - type: "null"
+        schedule_version:
+          type: integer
+          format: int32
+          description: Revision of the schedule; sent back by postpone / reschedule / settle (409 STALE when it moved).
+        stage:
+          $ref: "#/components/schemas/LoanStage"
         approval_request_id:
           type:
             - string
@@ -14177,6 +14632,11 @@ components:
         - installment_count
         - first_month
       properties:
+        consent:
+          type:
+            - boolean
+            - "null"
+          description: The employee agrees to an instalment above the policy share of his wage (stored with the time).
         employee_id:
           type:
             - string
@@ -14214,7 +14674,21 @@ components:
         - status
         - payroll_run_id
         - closed_at
+        - state
+        - schedule_version
+        - postponed_from_month
       properties:
+        postponed_from_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` it was due in before it was postponed."
+        schedule_version:
+          type: integer
+          format: int32
+          description: The schedule version that created it.
+        state:
+          $ref: "#/components/schemas/InstallmentState"
         amount:
           $ref: "#/components/schemas/Money"
         closed_at:
@@ -14260,6 +14734,629 @@ components:
         - COMPLETED
         - REJECTED
         - CANCELLED
+    CancelLoanInput:
+      type: object
+      description: Cancel an approved loan that was not paid out.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10–300 characters; stays under RLS, never logged.
+      additionalProperties: false
+    CheckOutcome:
+      type: string
+      description: "PASS; FAIL blocks the request; WARN informs only."
+      enum:
+        - PASS
+        - FAIL
+        - WARN
+    DisburseInput:
+      type: object
+      description: The payment made to the employee outside the system.
+      required:
+        - paid_on
+        - method
+      properties:
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Not in the future, not before the approval date.
+        reference:
+          type:
+            - string
+            - "null"
+          description: Up to 60 characters; required for a bank transfer.
+      additionalProperties: false
+    EligibilityCheck:
+      type: object
+      description: One line of the eligibility panel.
+      required:
+        - code
+        - outcome
+        - actual
+        - limit
+      properties:
+        actual:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "The value checked (months, halalas, count or basis points; see `code`)."
+        code:
+          $ref: "#/components/schemas/EligibilityCode"
+        limit:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The policy limit in the same unit.
+        outcome:
+          $ref: "#/components/schemas/CheckOutcome"
+    EligibilityCode:
+      type: string
+      description: >-
+        SERVICE_MONTHS (months, limit = minimum), ONE_ACTIVE (open loans), MIN_AMOUNT / MAX_AMOUNT /
+        MAX_WAGE_MULTIPLE (halalas), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly
+        wage, warn only — Art. 92 «to confirm»), EXIT_DATE (an end-of-service date is set), PROBATION,
+        ADVANCE_DISABLED, WAGE_UNKNOWN (no contract wage: share and multiple cannot be checked).
+      enum:
+        - SERVICE_MONTHS
+        - ONE_ACTIVE
+        - MIN_AMOUNT
+        - MAX_AMOUNT
+        - MAX_WAGE_MULTIPLE
+        - MAX_INSTALLMENTS
+        - INSTALLMENT_SHARE
+        - EXIT_DATE
+        - PROBATION
+        - ADVANCE_DISABLED
+        - WAGE_UNKNOWN
+    InstallmentState:
+      type: string
+      description: >-
+        What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its
+        month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month`
+        set), SETTLED_EARLY, SETTLED_EOS, CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new
+        schedule version).
+      enum:
+        - SCHEDULED
+        - IN_RUN
+        - DEDUCTED
+        - CARRIED
+        - POSTPONED
+        - SETTLED_EARLY
+        - SETTLED_EOS
+        - CANCELLED
+        - RESCHEDULED
+    LoanChangeInput:
+      type: object
+      description: "An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`."
+      required:
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/SettleEffect"
+            - type: "null"
+        from_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM`."
+        installment_count:
+          type:
+            - integer
+            - "null"
+          format: int32
+        installment_seqs:
+          type:
+            - array
+            - "null"
+          items:
+            type: integer
+            format: int32
+        intended_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        kind:
+          $ref: "#/components/schemas/LoanChangeKind"
+        monthly_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+      additionalProperties: false
+    LoanChangeKind:
+      type: string
+      enum:
+        - POSTPONE
+        - RESCHEDULE
+        - SETTLE
+    LoanChangeRequest:
+      type: object
+      description: An employee's request to change his loan, with its approval and outcome.
+      required:
+        - id
+        - loan_id
+        - kind
+        - status
+        - outcome_code
+        - installment_seqs
+        - installment_count
+        - monthly_amount
+        - from_month
+        - amount
+        - effect
+        - intended_on
+        - reason
+        - approval_request_id
+        - created_at
+        - decided_at
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/SettleEffect"
+            - type: "null"
+        from_month:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+          format: uuid
+        installment_count:
+          type:
+            - integer
+            - "null"
+          format: int32
+        installment_seqs:
+          type: array
+          items:
+            type: integer
+            format: int32
+        intended_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        kind:
+          $ref: "#/components/schemas/LoanChangeKind"
+        loan_id:
+          type: string
+          format: uuid
+        monthly_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        outcome_code:
+          type:
+            - string
+            - "null"
+          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …)."
+        reason:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/LoanChangeStatus"
+    LoanChangeRequestList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanChangeRequest"
+    LoanChangeStatus:
+      type: string
+      description: "PENDING approval; APPLIED (postpone / reschedule done); APPROVED (settle: waits for HR to record the payment); NOT_APPLIED (approved but no longer possible, see `outcome_code`); REJECTED; CANCELLED."
+      enum:
+        - PENDING
+        - APPROVED
+        - APPLIED
+        - NOT_APPLIED
+        - REJECTED
+        - CANCELLED
+    LoanDisbursement:
+      type: object
+      description: The recorded payment of the loan to the employee (made outside the system).
+      required:
+        - paid_on
+        - method
+        - reference
+        - note
+        - recorded_at
+      properties:
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        note:
+          type:
+            - string
+            - "null"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        reference:
+          type:
+            - string
+            - "null"
+    LoanEventKind:
+      type: string
+      enum:
+        - REQUESTED
+        - APPROVED
+        - REJECTED
+        - CANCELLED
+        - DISBURSED
+        - SHIFTED
+        - INSTALLMENT_DEDUCTED
+        - POSTPONED
+        - RESCHEDULED
+        - SETTLED_EARLY
+        - SETTLED_EOS
+        - COMPLETED
+        - CHANGE_REQUESTED
+        - CHANGE_DECIDED
+    LoanNextInstallment:
+      type: object
+      required:
+        - due_month
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        due_month:
+          type: string
+          description: "`YYYY-MM`."
+    LoanPreview:
+      type: object
+      description: What a loan request would be, without writing anything.
+      required:
+        - eligible
+        - checks
+        - schedule
+        - installment_share_bp
+        - consent_required
+        - other_active
+      properties:
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/EligibilityCheck"
+        consent_required:
+          type: boolean
+          description: The instalment is above the policy share of the wage, so the employee's written consent is asked for.
+        eligible:
+          type: boolean
+          description: No FAIL line.
+        installment_share_bp:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The largest instalment as basis points of the monthly contract wage; null without a wage.
+        other_active:
+          type: array
+          items:
+            $ref: "#/components/schemas/OtherActiveLoan"
+        schedule:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlannedInstallment"
+    LoanStage:
+      type: string
+      description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED."
+      enum:
+        - AWAITING_APPROVAL
+        - AWAITING_PAYOUT
+        - REPAYING
+        - REPAID
+        - REJECTED
+        - CANCELLED
+    LoanSummary:
+      type: object
+      description: Totals over every loan matching the filters.
+      required:
+        - count
+        - principal_total
+        - repaid_total
+        - outstanding_total
+        - this_month_total
+        - awaiting_payout
+        - carried
+        - ends_after_exit
+      properties:
+        awaiting_payout:
+          type: integer
+          format: int64
+          description: Approved loans whose payment is not recorded.
+        carried:
+          type: integer
+          format: int64
+          description: Repaying loans with an installment whose month passed undeducted.
+        count:
+          type: integer
+          format: int64
+        ends_after_exit:
+          type: integer
+          format: int64
+          description: Repaying loans with an installment after the employee's end-of-service month.
+        outstanding_total:
+          $ref: "#/components/schemas/Money"
+        principal_total:
+          $ref: "#/components/schemas/Money"
+        repaid_total:
+          $ref: "#/components/schemas/Money"
+        this_month_total:
+          $ref: "#/components/schemas/Money"
+          description: Open installments due in the current month.
+    LoanTimeline:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanTimelineEntry"
+    LoanTimelineEntry:
+      type: object
+      description: One thing that happened to a loan.
+      required:
+        - at
+        - kind
+        - month
+        - to_month
+        - amount
+        - count
+        - reason
+        - change_request_id
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        change_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        count:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "SHIFTED: months; POSTPONED: installments; RESCHEDULED: new installment count."
+        kind:
+          $ref: "#/components/schemas/LoanEventKind"
+        month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` the event is about (the installment month, the old first month)."
+        reason:
+          type:
+            - string
+            - "null"
+        to_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED)."
+    OtherActiveLoan:
+      type: object
+      required:
+        - id
+        - kind
+        - stage
+        - outstanding
+        - monthly_amount
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        monthly_amount:
+          $ref: "#/components/schemas/Money"
+          description: The next open installment.
+        outstanding:
+          $ref: "#/components/schemas/Money"
+        stage:
+          $ref: "#/components/schemas/LoanStage"
+    PayoutMethod:
+      type: string
+      enum:
+        - BANK_TRANSFER
+        - CASH
+        - CHEQUE
+    PlannedInstallment:
+      type: object
+      required:
+        - seq
+        - due_month
+        - amount
+        - balance_after
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        balance_after:
+          $ref: "#/components/schemas/Money"
+        due_month:
+          type: string
+          description: "`YYYY-MM`."
+        seq:
+          type: integer
+          format: int32
+    PostponeInput:
+      type: object
+      required:
+        - installment_seqs
+        - reason
+        - schedule_version
+      properties:
+        installment_seqs:
+          type: array
+          items:
+            type: integer
+            format: int32
+          description: 1–12 free SCHEDULED installments.
+        reason:
+          type: string
+          description: 10–300 characters; stays under RLS, never logged.
+        schedule_version:
+          type: integer
+          format: int32
+          description: The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+      additionalProperties: false
+    RescheduleInput:
+      type: object
+      description: "A new plan for the free balance: `installment_count` OR `monthly_amount`, from `from_month`."
+      required:
+        - from_month
+        - reason
+        - schedule_version
+      properties:
+        from_month:
+          type: string
+          description: "`YYYY-MM`, not before the current month or a locked payroll month."
+        installment_count:
+          type:
+            - integer
+            - "null"
+          format: int32
+        monthly_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        reason:
+          type: string
+          description: 10–300 characters; stays under RLS, never logged.
+        schedule_version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    ReschedulePlanInput:
+      type: object
+      required:
+        - from_month
+      properties:
+        from_month:
+          type: string
+        installment_count:
+          type:
+            - integer
+            - "null"
+          format: int32
+        monthly_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+      additionalProperties: false
+    ReschedulePreview:
+      type: object
+      required:
+        - free_balance
+        - before
+        - after
+        - checks
+        - ok
+      properties:
+        after:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlannedInstallment"
+        before:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanInstallment"
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/EligibilityCheck"
+        free_balance:
+          $ref: "#/components/schemas/Money"
+        ok:
+          type: boolean
+    SettleEffect:
+      type: string
+      description: "A partial payment settles the LAST installments first (FEWER_INSTALLMENTS) or lowers every remaining one (SMALLER_INSTALLMENTS)."
+      enum:
+        - FEWER_INSTALLMENTS
+        - SMALLER_INSTALLMENTS
+    SettleInput:
+      type: object
+      description: "An early payment made outside the system. Omit the whole body for today's behaviour (the whole free balance, no payment record)."
+      required:
+        - paid_on
+        - method
+        - schedule_version
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: Omit for the whole free balance; at least one installment.
+        change_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The approved SETTLE request this payment answers.
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/SettleEffect"
+            - type: "null"
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        note:
+          type:
+            - string
+            - "null"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reference:
+          type:
+            - string
+            - "null"
+        schedule_version:
+          type: integer
+          format: int32
+      additionalProperties: false
     QuantityUnit:
       type: string
       description: The unit of a line's quantity.

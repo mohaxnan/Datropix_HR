@@ -1538,6 +1538,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoanChangeRequests"];
+        put?: never;
+        post: operations["requestLoanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/disburse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disburseLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/postpone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["postponeLoanInstallments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["rescheduleLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/reschedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLoanReschedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/settle": {
         parameters: {
             query?: never;
@@ -1548,6 +1644,70 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["settleLoanEarly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/statement/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadLoanStatementPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoanTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoanSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3884,6 +4044,11 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
         };
+        /** @description Cancel an approved loan that was not paid out. */
+        CancelLoanInput: {
+            /** @description 10–300 characters; stays under RLS, never logged. */
+            reason: string;
+        };
         /** @description An amount due this month that a legal cap moved to a later month (T-0125). */
         CarriedLine: {
             /**
@@ -3949,6 +4114,11 @@ export interface components {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
         };
+        /**
+         * @description PASS; FAIL blocks the request; WARN informs only.
+         * @enum {string}
+         */
+        CheckOutcome: "PASS" | "FAIL" | "WARN";
         /** @enum {string} */
         ChoiceDisplay: "LIST" | "RADIO";
         /**
@@ -4243,6 +4413,16 @@ export interface components {
             items: components["schemas"]["Delegation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description The payment made to the employee outside the system. */
+        DisburseInput: {
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Up to 300 characters. */
+            note?: string | null;
+            /** @description Not in the future, not before the approval date. */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description Up to 60 characters; required for a bank transfer. */
+            reference?: string | null;
+        };
         DisciplineReport: {
             approved_deductions: components["schemas"]["Money"];
             /** @description Key = the penalty kind. */
@@ -4354,6 +4534,11 @@ export interface components {
             /** @description Installments a calculated payroll run already holds: they are deducted by that run. */
             left_in_payroll: components["schemas"]["Money"];
             loan: components["schemas"]["Loan"];
+            /**
+             * Format: uuid
+             * @description The recorded payment (null without a body).
+             */
+            payment_id: string | null;
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
@@ -4384,6 +4569,26 @@ export interface components {
          * @enum {string}
          */
         EffectiveScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF" | "TEAM_IN_LEGAL_ENTITY" | "TEAM_IN_ORG_UNIT" | "SELF_IN_LEGAL_ENTITY" | "SELF_IN_ORG_UNIT";
+        /** @description One line of the eligibility panel. */
+        EligibilityCheck: {
+            /**
+             * Format: int64
+             * @description The value checked (months, halalas, count or basis points; see `code`).
+             */
+            actual: number | null;
+            code: components["schemas"]["EligibilityCode"];
+            /**
+             * Format: int64
+             * @description The policy limit in the same unit.
+             */
+            limit: number | null;
+            outcome: components["schemas"]["CheckOutcome"];
+        };
+        /**
+         * @description SERVICE_MONTHS (months, limit = minimum), ONE_ACTIVE (open loans), MIN_AMOUNT / MAX_AMOUNT / MAX_WAGE_MULTIPLE (halalas), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly wage, warn only — Art. 92 «to confirm»), EXIT_DATE (an end-of-service date is set), PROBATION, ADVANCE_DISABLED, WAGE_UNKNOWN (no contract wage: share and multiple cannot be checked).
+         * @enum {string}
+         */
+        EligibilityCode: "SERVICE_MONTHS" | "ONE_ACTIVE" | "MIN_AMOUNT" | "MAX_AMOUNT" | "MAX_WAGE_MULTIPLE" | "MAX_INSTALLMENTS" | "INSTALLMENT_SHARE" | "EXIT_DATE" | "PROBATION" | "ADVANCE_DISABLED" | "WAGE_UNKNOWN";
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
@@ -5133,6 +5338,11 @@ export interface components {
          * @enum {string}
          */
         IfNoActor: "ESCALATE" | "SKIP";
+        /**
+         * @description What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month` set), SETTLED_EARLY, SETTLED_EOS, CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new schedule version).
+         * @enum {string}
+         */
+        InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
         /**
@@ -5568,28 +5778,104 @@ export interface components {
             approval_request_id: string | null;
             completed_at: components["schemas"]["Timestamp"] | null;
             completed_via: components["schemas"]["CompletedVia"] | null;
+            /** @description When the employee consented to an instalment above the policy share of his wage. */
+            consent_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description The recorded payment; null while not paid out (and for loans from before T-0154). */
+            disbursement: components["schemas"]["LoanDisbursement"] | null;
             /** Format: uuid */
             employee_id: string;
+            /** @description An open installment falls after the employee's end-of-service month. */
+            ends_after_exit: boolean;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
             /** Format: uuid */
             id: string;
+            /** @description Open installments a calculated payroll run already holds (part of `outstanding`). */
+            in_payroll: components["schemas"]["Money"];
             /** Format: int32 */
             installment_count: number;
             installments: components["schemas"]["LoanInstallment"][];
             kind: components["schemas"]["LoanKind"];
+            next_installment: components["schemas"]["LoanNextInstallment"] | null;
             note: string | null;
             /** @description Still to be repaid (ACTIVE loans only; 0 otherwise). */
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description Revision of the schedule; sent back by postpone / reschedule / settle (409 STALE when it moved).
+             */
+            schedule_version: number;
+            stage: components["schemas"]["LoanStage"];
             status: components["schemas"]["LoanStatus"];
         };
+        /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
+        LoanChangeInput: {
+            amount?: components["schemas"]["Money"] | null;
+            effect?: components["schemas"]["SettleEffect"] | null;
+            /** @description `YYYY-MM`. */
+            from_month?: string | null;
+            /** Format: int32 */
+            installment_count?: number | null;
+            installment_seqs?: number[] | null;
+            intended_on?: components["schemas"]["CivilDate"] | null;
+            kind: components["schemas"]["LoanChangeKind"];
+            monthly_amount?: components["schemas"]["Money"] | null;
+            /** @description Up to 300 characters. */
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        LoanChangeKind: "POSTPONE" | "RESCHEDULE" | "SETTLE";
+        /** @description An employee's request to change his loan, with its approval and outcome. */
+        LoanChangeRequest: {
+            amount: components["schemas"]["Money"] | null;
+            /** Format: uuid */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            effect: components["schemas"]["SettleEffect"] | null;
+            from_month: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            installment_count: number | null;
+            installment_seqs: number[];
+            intended_on: components["schemas"]["CivilDate"] | null;
+            kind: components["schemas"]["LoanChangeKind"];
+            /** Format: uuid */
+            loan_id: string;
+            monthly_amount: components["schemas"]["Money"] | null;
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …). */
+            outcome_code: string | null;
+            reason: string | null;
+            status: components["schemas"]["LoanChangeStatus"];
+        };
+        LoanChangeRequestList: {
+            items: components["schemas"]["LoanChangeRequest"][];
+        };
+        /**
+         * @description PENDING approval; APPLIED (postpone / reschedule done); APPROVED (settle: waits for HR to record the payment); NOT_APPLIED (approved but no longer possible, see `outcome_code`); REJECTED; CANCELLED.
+         * @enum {string}
+         */
+        LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
+        /** @description The recorded payment of the loan to the employee (made outside the system). */
+        LoanDisbursement: {
+            method: components["schemas"]["PayoutMethod"];
+            note: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            recorded_at: components["schemas"]["Timestamp"];
+            reference: string | null;
+        };
+        /** @enum {string} */
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED";
         /** @description A new loan or advance request. */
         LoanInput: {
+            /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
+            consent?: boolean | null;
             /**
              * Format: uuid
              * @description The employee; omit for yourself.
@@ -5619,8 +5905,16 @@ export interface components {
              * @description The payroll run that holds (calculated) or deducted it.
              */
             payroll_run_id: string | null;
+            /** @description `YYYY-MM` it was due in before it was postponed. */
+            postponed_from_month: string | null;
+            /**
+             * Format: int32
+             * @description The schedule version that created it.
+             */
+            schedule_version: number;
             /** Format: int32 */
             seq: number;
+            state: components["schemas"]["InstallmentState"];
             status: components["schemas"]["InstallmentStatus"];
         };
         /** @enum {string} */
@@ -5632,9 +5926,29 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
         };
+        LoanNextInstallment: {
+            amount: components["schemas"]["Money"];
+            /** @description `YYYY-MM`. */
+            due_month: string;
+        };
         LoanPage: {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description What a loan request would be, without writing anything. */
+        LoanPreview: {
+            checks: components["schemas"]["EligibilityCheck"][];
+            /** @description The instalment is above the policy share of the wage, so the employee's written consent is asked for. */
+            consent_required: boolean;
+            /** @description No FAIL line. */
+            eligible: boolean;
+            /**
+             * Format: int64
+             * @description The largest instalment as basis points of the monthly contract wage; null without a wage.
+             */
+            installment_share_bp: number | null;
+            other_active: components["schemas"]["OtherActiveLoan"][];
+            schedule: components["schemas"]["PlannedInstallment"][];
         };
         LoanRow: {
             employee: components["schemas"]["ReportEmployee"];
@@ -5667,8 +5981,59 @@ export interface components {
             loan_count: number;
             outstanding_total: components["schemas"]["Money"];
         };
+        /**
+         * @description The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED.
+         * @enum {string}
+         */
+        LoanStage: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
         /** @enum {string} */
         LoanStatus: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
+        /** @description Totals over every loan matching the filters. */
+        LoanSummary: {
+            /**
+             * Format: int64
+             * @description Approved loans whose payment is not recorded.
+             */
+            awaiting_payout: number;
+            /**
+             * Format: int64
+             * @description Repaying loans with an installment whose month passed undeducted.
+             */
+            carried: number;
+            /** Format: int64 */
+            count: number;
+            /**
+             * Format: int64
+             * @description Repaying loans with an installment after the employee's end-of-service month.
+             */
+            ends_after_exit: number;
+            outstanding_total: components["schemas"]["Money"];
+            principal_total: components["schemas"]["Money"];
+            repaid_total: components["schemas"]["Money"];
+            /** @description Open installments due in the current month. */
+            this_month_total: components["schemas"]["Money"];
+        };
+        LoanTimeline: {
+            items: components["schemas"]["LoanTimelineEntry"][];
+        };
+        /** @description One thing that happened to a loan. */
+        LoanTimelineEntry: {
+            amount: components["schemas"]["Money"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            change_request_id: string | null;
+            /**
+             * Format: int32
+             * @description SHIFTED: months; POSTPONED: installments; RESCHEDULED: new installment count.
+             */
+            count: number | null;
+            kind: components["schemas"]["LoanEventKind"];
+            /** @description `YYYY-MM` the event is about (the installment month, the old first month). */
+            month: string | null;
+            reason: string | null;
+            /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED). */
+            to_month: string | null;
+        };
         /**
          * @description Why the browser starts a round trip to Keycloak.
          * @enum {string}
@@ -5906,12 +6271,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "LOAN";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED";
         NotificationPage: {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
@@ -6075,6 +6440,15 @@ export interface components {
         OrgUnitList: {
             items: components["schemas"]["OrgUnit"][];
         };
+        OtherActiveLoan: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LoanKind"];
+            /** @description The next open installment. */
+            monthly_amount: components["schemas"]["Money"];
+            outstanding: components["schemas"]["Money"];
+            stage: components["schemas"]["LoanStage"];
+        };
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
         /** @description The `page` object of every list response. */
@@ -6194,6 +6568,8 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /** @enum {string} */
+        PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
         PayrollAmounts: {
             deductions: components["schemas"]["Money"];
             /** Format: int64 */
@@ -6477,6 +6853,14 @@ export interface components {
             /** @description Written as `{{key}}` in a template. */
             key: string;
         };
+        PlannedInstallment: {
+            amount: components["schemas"]["Money"];
+            balance_after: components["schemas"]["Money"];
+            /** @description `YYYY-MM`. */
+            due_month: string;
+            /** Format: int32 */
+            seq: number;
+        };
         /** @description A position. */
         Position: {
             /**
@@ -6504,6 +6888,17 @@ export interface components {
         /** @description Every position of the company, by English title. */
         PositionList: {
             items: components["schemas"]["Position"][];
+        };
+        PostponeInput: {
+            /** @description 1–12 free SCHEDULED installments. */
+            installment_seqs: number[];
+            /** @description 10–300 characters; stays under RLS, never logged. */
+            reason: string;
+            /**
+             * Format: int32
+             * @description The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+             */
+            schedule_version: number;
         };
         PreviewCount: {
             code: string;
@@ -6775,6 +7170,31 @@ export interface components {
             /** @description Omit to keep. */
             submit_limit?: null | components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
+        };
+        /** @description A new plan for the free balance: `installment_count` OR `monthly_amount`, from `from_month`. */
+        RescheduleInput: {
+            /** @description `YYYY-MM`, not before the current month or a locked payroll month. */
+            from_month: string;
+            /** Format: int32 */
+            installment_count?: number | null;
+            monthly_amount?: components["schemas"]["Money"] | null;
+            /** @description 10–300 characters; stays under RLS, never logged. */
+            reason: string;
+            /** Format: int32 */
+            schedule_version: number;
+        };
+        ReschedulePlanInput: {
+            from_month: string;
+            /** Format: int32 */
+            installment_count?: number | null;
+            monthly_amount?: components["schemas"]["Money"] | null;
+        };
+        ReschedulePreview: {
+            after: components["schemas"]["PlannedInstallment"][];
+            before: components["schemas"]["LoanInstallment"][];
+            checks: components["schemas"]["EligibilityCheck"][];
+            free_balance: components["schemas"]["Money"];
+            ok: boolean;
         };
         /**
          * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
@@ -7256,7 +7676,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE" | "ATTENDANCE" | "SETUP";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE" | "ATTENDANCE" | "SETUP" | "LOANS";
         SettingsHub: {
             /** @description Only the sections the caller may read, in display order. */
             sections: components["schemas"]["HubSection"][];
@@ -7289,6 +7709,28 @@ export interface components {
             /** @description The effective value (the stored one, or the default). */
             value: unknown;
             value_type: components["schemas"]["ValueType"];
+        };
+        /**
+         * @description A partial payment settles the LAST installments first (FEWER_INSTALLMENTS) or lowers every remaining one (SMALLER_INSTALLMENTS).
+         * @enum {string}
+         */
+        SettleEffect: "FEWER_INSTALLMENTS" | "SMALLER_INSTALLMENTS";
+        /** @description An early payment made outside the system. Omit the whole body for today's behaviour (the whole free balance, no payment record). */
+        SettleInput: {
+            /** @description Omit for the whole free balance; at least one installment. */
+            amount?: components["schemas"]["Money"] | null;
+            /**
+             * Format: uuid
+             * @description The approved SETTLE request this payment answers.
+             */
+            change_request_id?: string | null;
+            effect?: components["schemas"]["SettleEffect"] | null;
+            method: components["schemas"]["PayoutMethod"];
+            note?: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            reference?: string | null;
+            /** Format: int32 */
+            schedule_version: number;
         };
         /** @description A settlement. */
         Settlement: {
@@ -11584,8 +12026,16 @@ export interface operations {
                 cursor?: string;
                 /** @description One employee's loans (needs read on him); omit for the whole company (scope ALL). */
                 employee_id?: string;
+                /** @description `YYYY-MM`: loans whose first installment falls in this month. */
+                first_month?: string;
+                kind?: "LOAN" | "ADVANCE";
+                /** @description Loans of employees of this legal entity. */
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Loans of employees of this organisation unit. */
+                org_unit_id?: string;
+                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
                 status?: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
             };
             header?: never;
@@ -11678,7 +12128,42 @@ export interface operations {
             };
         };
     };
-    settleLoanEarly: {
+    cancelLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelLoanInput"];
+            };
+        };
+        responses: {
+            /** @description Cancels an approved loan that was NOT paid out yet (stage AWAITING_PAYOUT); its installments become CANCELLED. Needs `loans.loan.manage`; never one's own loan. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanChangeRequests: {
         parameters: {
             query?: never;
             header?: never;
@@ -11689,13 +12174,361 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Early settlement: the installments no payroll run holds are settled; the loan is COMPLETED when nothing is left. */
+            /** @description Every change request of the loan, newest first. Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequestList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestLoanChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee asks to postpone, reschedule or settle his OWN repaying loan (`loans.loan.request`); approvals type `loan_change`. An approved POSTPONE / RESCHEDULE is applied by the system; an approved SETTLE waits for HR to record the payment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disburseLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisburseInput"];
+            };
+        };
+        responses: {
+            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postponeLoanInstallments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostponeInput"];
+            };
+        };
+        responses: {
+            /** @description Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rescheduleLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleInput"];
+            };
+        };
+        responses: {
+            /** @description Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. Needs `loans.loan.manage`; never one's own loan. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLoanReschedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReschedulePlanInput"];
+            };
+        };
+        responses: {
+            /** @description The free installments before and the new plan after, with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReschedulePreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    settleLoanEarly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SettleInput"];
+            };
+        };
+        responses: {
+            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EarlySettlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadLoanStatementPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The loan statement (titled as a repayment certificate once the loan is repaid) as a PDF, rendered on demand, never stored. Needs `loans.loan.read` on the employee; only after approval. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLoanTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What happened to the loan, oldest first. Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanInput"];
+            };
+        };
+        responses: {
+            /** @description Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. Nothing is written. Same permissions as a request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLoanSummary: {
+        parameters: {
+            query?: {
+                /** @description One employee's loans (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description `YYYY-MM`: loans whose first installment falls in this month. */
+                first_month?: string;
+                kind?: "LOAN" | "ADVANCE";
+                /** @description Loans of employees of this legal entity. */
+                legal_entity_id?: string;
+                /** @description Loans of employees of this organisation unit. */
+                org_unit_id?: string;
+                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Totals over EVERY loan matching the filters (not one page), same permission as the list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSummary"];
                 };
             };
             /** @description Any error, in the standard error format. */

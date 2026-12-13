@@ -40,8 +40,10 @@ pub const LOAN_READ: Permission = Permission::new("loans.loan.read");
 pub const LOAN_REQUEST: Permission = Permission::new("loans.loan.request");
 /// Request a loan or advance for another employee in scope.
 pub const LOAN_REQUEST_ON_BEHALF: Permission = Permission::new("loans.loan.request_on_behalf");
-/// Settle a loan early.
+/// Change loans (postpone, reschedule, cancel) and record early settlements.
 pub const LOAN_MANAGE: Permission = Permission::new("loans.loan.manage");
+/// Record the payment of an approved loan to the employee (card T-0154).
+pub const LOAN_DISBURSE: Permission = Permission::new("loans.loan.disburse");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -70,7 +72,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: LOAN_MANAGE,
-        description: "Settle loans early",
+        description: "Change loans (postpone, reschedule, cancel) and record early settlements",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: LOAN_DISBURSE,
+        description: "Record the payment of approved loans to employees in scope (never one's own)",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
