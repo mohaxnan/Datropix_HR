@@ -77,6 +77,9 @@ pub struct PermissionHolder {
     pub user_id: Uuid,
     pub scopes: Vec<EffectiveScope>,
     pub via: Vec<GrantSource>,
+    /// The holder's employee record (T-0140; filled by the api from the people module).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee: Option<kernel::EmployeeRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,6 +212,7 @@ pub async fn holders(
                     user_id: first.user_id,
                     scopes: scopes.iter().copied().map(EffectiveScope::from).collect(),
                     via: rows.iter().map(|row| GrantSource::from(*row)).collect(),
+                    employee: None,
                 },
                 principal: Principal {
                     tenant,

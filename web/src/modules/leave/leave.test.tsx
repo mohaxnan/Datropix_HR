@@ -18,6 +18,7 @@ import { LeaveBalancesPage } from './LeaveBalancesPage';
 import { MyLeavePage } from './MyLeavePage';
 import { DAY_COUNT_DELAY_MS } from './RequestLeaveDialog';
 import { TeamCalendarPage } from './TeamCalendarPage';
+import { BalanceCards } from './leaveUi';
 
 const SESSION = http.get('*/v1/auth/session', () =>
   HttpResponse.json({
@@ -134,12 +135,22 @@ describe('My leave', () => {
 });
 
 describe('HR leave balances', () => {
+  it('a manager without the people list sees his own team (T-0141, UAT L7)', async () => {
+    const { client, db } = mockApi();
+    renderScreen(<LeaveBalancesPage />, { client, locale: 'en', permissions: grantedPermissions([PERMISSION.leaveRead]) });
+    expect(await screen.findByText('Your team only: the employees who report to you.')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Employee balances' });
+    const member = db.employees.find((employee) => employee.manager_id === db.employees[0]!.id && employee.status === 'ACTIVE')!;
+    expect(within(table).getByRole('row', { name: new RegExp(member.full_name_en) })).toBeInTheDocument();
+    expect(within(table).queryByRole('row', { name: new RegExp(db.employees[0]!.full_name_en) })).not.toBeInTheDocument();
+  });
+
   it('lists balances, adjusts one and requests on behalf', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<LeaveBalancesPage />, {
       client,
       locale: 'en',
-      permissions: grantedPermissions([PERMISSION.leaveManage, PERMISSION.leaveSubmitOnBehalf, PERMISSION.leaveRead]),
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.leaveManage, PERMISSION.leaveSubmitOnBehalf, PERMISSION.leaveRead]),
     });
     const table = await screen.findByRole('table', { name: 'Employee balances' });
     const first = db.employees[0]!;
@@ -268,5 +279,33 @@ describe('Leave in the approvals screens', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New request' });
     const options = within(within(dialog).getByLabelText(/^Request type/)).getAllByRole('option').map((o) => o.textContent);
     expect(options).not.toContain('Leave request');
+  });
+});
+
+describe('a balance with days not counted (T-0141, UAT L12)', () => {
+  it('shows the lost days as a line and why, so the card adds up', async () => {
+    const { client } = mockApi();
+    renderScreen(
+      <BalanceCards
+        typeName={() => 'Annual leave'}
+        items={[
+          {
+            leave_type_code: 'ANNUAL',
+            balance_rule: 'ACCRUAL',
+            entitled_x100: 19_513,
+            adjustment_x100: 1_000,
+            used_x100: 200,
+            pending_x100: 0,
+            forfeited_x100: 17_513,
+            available_x100: 2_800,
+            not_counted: { days_x100: 17_513, reason: 'CARRY_OVER_CAP', carry_over_max_days: 30 },
+          },
+        ]}
+      />,
+      { client, locale: 'en' },
+    );
+    expect(await screen.findByText('Not counted')).toBeInTheDocument();
+    expect(screen.getByText('-175.13')).toBeInTheDocument();
+    expect(screen.getByText(/above the carry-over limit \(30 days\)/)).toBeInTheDocument();
   });
 });

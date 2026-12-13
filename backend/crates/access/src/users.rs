@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use db::Database;
-use kernel::{AppError, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, EmployeeRef, PageInfo, PageRequest, Timestamp};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -34,6 +34,9 @@ pub struct Member {
     pub created_at: Timestamp,
     /// Roles held, sorted by role code.
     pub roles: Vec<RoleAssignment>,
+    /// The employee record linked to this user (T-0140; filled by the api from the people module).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee: Option<EmployeeRef>,
 }
 
 /// A page of users (oldest membership first).
@@ -84,6 +87,7 @@ pub async fn list_members(
                 },
                 created_at: Timestamp::from(created_at),
                 roles: Vec::new(),
+                employee: None,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()

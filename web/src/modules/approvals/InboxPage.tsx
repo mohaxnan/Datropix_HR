@@ -150,7 +150,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
                         {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}
                       </span>
                     </th>
-                    <td className={tdClasses}>{member(request.requester_membership_id)}</td>
+                    <td className={tdClasses}>{member(request.requester_membership_id, request.requester)}</td>
                     <td className={tdClasses}>{dates.instant(request.submitted_at)}</td>
                     <td className={tdClasses}>
                       <div className="flex flex-col items-start gap-1">

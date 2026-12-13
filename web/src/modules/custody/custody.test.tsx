@@ -12,13 +12,13 @@ import { CustodyClearanceNotice, EmployeeCustodyTab, MyCustodyPage } from './Emp
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const HR = grantedPermissions([
+const HR = grantedPermissions([PERMISSION.employeeRead, 
   PERMISSION.custodyAssetRead,
   PERMISSION.custodyAssetManage,
   PERMISSION.custodyAssignmentRead,
   PERMISSION.custodyAssignmentManage,
 ]);
-const EMPLOYEE = grantedPermissions([PERMISSION.custodyAssignmentRead]);
+const EMPLOYEE = grantedPermissions([PERMISSION.employeeRead, PERMISSION.custodyAssignmentRead]);
 
 function mockApi(extra: RequestHandler[] = [], { linked = true }: { linked?: boolean } = {}) {
   const people = createPeopleDb({ count: 8 });
@@ -125,7 +125,7 @@ describe('Custody catalog', () => {
 
   it('offers no write actions without the permissions', async () => {
     const { client } = mockApi();
-    renderScreen(<AssetsPage />, { client, permissions: grantedPermissions([PERMISSION.custodyAssetRead]) });
+    renderScreen(<AssetsPage />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.custodyAssetRead]) });
     await screen.findByRole('table', { name: 'أصول العهد' });
     expect(screen.queryByRole('button', { name: 'إضافة أصل' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'تسليم' })).toBeNull();

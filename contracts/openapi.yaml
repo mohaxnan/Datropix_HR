@@ -2048,6 +2048,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/team:
+    get:
+      tags:
+        - people
+      operationId: listMyTeam
+      description: |-
+        The caller's own reporting line (T-0140): the ACTIVE employees under his employee record in the
+        manager chain (direct reports and theirs, 10 levels), by employee code — display names and employee
+        code only. Nobody outside the line is ever returned (empty for a user without an employee record or
+        without reports); the only check is `selfservice.summary.read` (every default role). For the
+        manager's team views (calendar, balances, daily board, monthly summary, punches) without
+        `people.employee.read`.
+      responses:
+        "200":
+          description: The caller's team.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/org-units:
     get:
       tags:
@@ -6470,19 +6495,23 @@ components:
           type: string
           description: |-
             The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-            DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+            DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, or DISCIPLINARY_REFUND (an addition owed to the
+            employee, carried when he has no contract in the run).
         reason:
           $ref: "#/components/schemas/CarryReason"
           description: |-
             Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-            ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+            ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
+            OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+            this run stays owed and is paid by the next run that covers him).
     CarryReason:
       type: string
-      description: The legal cap that carried an amount forward.
+      description: Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
       enum:
         - ART_70_MONTHLY_PENALTY_CAP
         - ART_93_HALF_WAGE_CAP
         - OBJECTION_PENDING
+        - NO_CONTRACT
     CustodyCharge:
       type: object
       description: One custody item charged to the employee.
@@ -6669,8 +6698,15 @@ components:
             $ref: "#/components/schemas/Holiday"
     LeaveBalance:
       type: object
-      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100 ]
+      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100, not_counted ]
       properties:
+        not_counted:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveNotCounted"
+          description: |-
+            Why `available` is lower than entitled + adjustment − used − pending: the days not counted and
+            the reason (T-0140). Null when every day counts.
         adjustment_x100:
           type: integer
           format: int64
@@ -6699,6 +6735,28 @@ components:
           type: integer
           format: int64
           description: APPROVED days.
+    LeaveNotCounted:
+      type: object
+      description: Days of a balance that are not counted, and why.
+      required: [ days_x100, reason, carry_over_max_days ]
+      properties:
+        days_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day (= `forfeited_x100`), > 0.
+        reason:
+          $ref: "#/components/schemas/LeaveNotCountedReason"
+        carry_over_max_days:
+          type: integer
+          format: int32
+          description: |-
+            The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
+            service year whatever is held above it is lost.
+    LeaveNotCountedReason:
+      type: string
+      description: CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.
+      enum:
+        - CARRY_OVER_CAP
     LeaveRequest:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
@@ -7368,7 +7426,23 @@ components:
         - has_encrypted_values
         - request_id
         - ip
+        - actor_employee
+        - subject_employee
       properties:
+        actor_employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: |-
+            The employee record of the acting user in this company (T-0140). Filled only for callers who
+            also hold `platform.role.read`; null otherwise, for non-user actors and users without one.
+        subject_employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: |-
+            For a role assignment change (`entity_type` = `membership_role`): the employee record of the
+            user whose roles changed. Same visibility rule as `actor_employee`; null otherwise.
         id:
           type: string
           format: uuid
@@ -7473,7 +7547,21 @@ components:
         - permissions
         - grants
         - new_codes
+        - created_at
+        - created_by_membership_id
+        - created_by
       properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+          description: Who created the role; null for the default roles and roles made before T-0145.
+        created_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The creator's employee record (T-0140); null when unknown or not an employee.
         description_ar:
           type: [string, "null"]
         description_en:
@@ -7584,8 +7672,13 @@ components:
     Member:
       type: object
       description: One user of the company.
-      required: [membership_id, user_id, status, created_at, roles]
+      required: [membership_id, user_id, status, created_at, roles, employee]
       properties:
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The employee record linked to this user in the company (T-0140); null when none.
         membership_id:
           type: string
           format: uuid
@@ -7842,8 +7935,13 @@ components:
             $ref: "#/components/schemas/EffectivePermission"
     PermissionHolder:
       type: object
-      required: [membership_id, user_id, scopes, via]
+      required: [membership_id, user_id, scopes, via, employee]
       properties:
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The holder's employee record in the company (T-0140); null when none.
         membership_id:
           type: string
           format: uuid
@@ -7973,8 +8071,16 @@ components:
     SessionView:
       type: object
       description: The signed-in session as the SPA sees it.
-      required: [user_id, tenant_id, membership_id, expires_at, idle_expires_at, csrf_token, memberships]
+      required: [user_id, tenant_id, membership_id, expires_at, idle_expires_at, csrf_token, memberships, permissions]
       properties:
+        permissions:
+          type: array
+          description: |-
+            The caller's effective permission codes in the current company, sorted (T-0140; the same source
+            as `getEffectivePermissions` for the own membership). A convenience for the menu only: the
+            server still checks every call.
+          items:
+            type: string
         user_id:
           type: string
           format: uuid
@@ -8814,7 +8920,27 @@ components:
         - "step_due_at"
         - "submitted_at"
         - "decided_at"
+        - "requester"
+        - "subject"
+        - "assignee"
       properties:
+        requester:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: |-
+            The requester's employee record (T-0140): display names and employee code only, returned to
+            whoever may see the request. Null when the user has no employee record.
+        subject:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The employee the request is about; null when the subject is not an employee.
+        assignee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The assigned person's employee record; null when a role is assigned or he has none.
         activation:
           type: "integer"
           format: "int32"
@@ -9007,7 +9133,19 @@ components:
         - "revoked_at"
         - "created_by_membership_id"
         - "created_at"
+        - "from_employee"
+        - "to_employee"
       properties:
+        from_employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The delegating person's employee record (T-0140); null when none.
+        to_employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The delegate's employee record (T-0140); null when none.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         created_by_membership_id:
@@ -9093,7 +9231,25 @@ components:
         - "reason"
         - "comment"
         - "occurred_at"
+        - "actor"
+        - "on_behalf_of"
+        - "to"
       properties:
+        actor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The acting person's employee record (T-0140); null for the system or a user without one.
+        on_behalf_of:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Whose delegate acted (T-0140); null when nobody.
+        to:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The person the step moved to (T-0140); null when none or a role.
         actor_membership_id:
           type:
             - "string"
@@ -10012,6 +10168,16 @@ components:
           items:
             $ref: "#/components/schemas/Shift"
     # --- T-0119 Today board ---------------------------------------------------------------------
+    TeamList:
+      type: object
+      description: The caller's reporting line.
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          description: By employee code.
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
     EmployeeRef:
       type: object
       description: An employee as a board row shows him (no identity numbers).
@@ -10108,7 +10274,9 @@ components:
         unread_alerts:
           type: integer
           format: int64
-          description: Alerts in scope you have neither read nor dismissed.
+          description: |-
+            Your unread notifications — the same number as the bell (`GET /v1/me/notifications/unread-count`).
+            T-0140: the bell is the one source of alerts; the board no longer counts its own alert rows.
         headcount:
           type: integer
           format: int64
@@ -10399,7 +10567,9 @@ components:
         pending_days:
           type: [ integer, "null" ]
           format: int32
-          description: "APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached."
+          description: |-
+            APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
+            since the handover when the notification was written (T-0140), 0–36600.
     NotificationEmployee:
       type: object
       description: The employee a notification is about, read live (no identity numbers).
@@ -13598,7 +13768,12 @@ components:
         - leave_encashment_total
         - total
         - items
+        - missing_wage_count
       properties:
+        missing_wage_count:
+          type: integer
+          format: int64
+          description: Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
         as_of:
           $ref: "#/components/schemas/CivilDate"
         award_total:
@@ -13633,8 +13808,10 @@ components:
         - warnings
       properties:
         award:
-          $ref: "#/components/schemas/Money"
-          description: The Art. 84 award.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: The Art. 84 award; null when the wage is missing (NO_CONTRACT).
+            - type: "null"
         employee:
           $ref: "#/components/schemas/ReportEmployee"
         hire_date:
@@ -13642,25 +13819,32 @@ components:
         leave_days_x100:
           type: integer
           format: int64
-          description: Unused annual leave, hundredths of a day.
+          description: Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
         leave_encashment:
-          $ref: "#/components/schemas/Money"
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: Null when the wage is missing (NO_CONTRACT).
+            - type: "null"
         service:
           $ref: "#/components/schemas/ServicePeriod"
         service_days:
           type: integer
           format: int64
         total:
-          $ref: "#/components/schemas/Money"
-          description: award + leave encashment.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: award + leave encashment; null when the wage is missing (NO_CONTRACT).
+            - type: "null"
         wage_base:
-          $ref: "#/components/schemas/Money"
-          description: The monthly wage the award is based on.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: The monthly wage the award is based on; null = missing (no contract covers the date).
+            - type: "null"
         warnings:
           type: array
           items:
             type: string
-          description: NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE.
+          description: NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE.
     ExpiringDocumentsReport:
       type: object
       required:

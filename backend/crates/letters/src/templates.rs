@@ -72,7 +72,22 @@ pub const PLACEHOLDERS: &[(&str, &str)] = &[
     ),
     ("letter.purpose", "The purpose given in the request"),
     ("letter.date", "Issue date (DD/MM/YYYY)"),
+    (
+        "gender:…|…",
+        "Masculine|feminine wording chosen by the employee's gender, e.g. {{gender:يعمل|تعمل}}",
+    ),
 ];
+
+/// Prefix of a gender switch token: `{{gender:masculine|feminine}}` (card T-0140, UAT L11).
+pub const GENDER_PREFIX: &str = "gender:";
+
+/// The (masculine, feminine) forms of a gender switch token, `None` for any other key. Exactly one
+/// `|`; one side may be empty (a suffix such as `{{gender:|ة}}`), not both.
+pub fn gender_forms(key: &str) -> Option<(&str, &str)> {
+    let (masculine, feminine) = key.strip_prefix(GENDER_PREFIX)?.split_once('|')?;
+    (!feminine.contains('|') && !(masculine.is_empty() && feminine.is_empty()))
+        .then_some((masculine, feminine))
+}
 
 /// A letter template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -144,7 +159,9 @@ pub fn tokens(text: &str) -> Vec<String> {
 pub fn unknown_placeholders(text: &str) -> Vec<String> {
     tokens(text)
         .into_iter()
-        .filter(|key| !PLACEHOLDERS.iter().any(|(known, _)| known == key))
+        .filter(|key| {
+            gender_forms(key).is_none() && !PLACEHOLDERS.iter().any(|(known, _)| known == key)
+        })
         .collect()
 }
 
@@ -182,12 +199,12 @@ pub fn default_template(
             "شهادة تعريف بالراتب",
             "إلى: {{letter.addressee}}\n\n\
              تشهد {{company.name}} بأن {{employee.honorific}} {{employee.name}}، {{employee.nationality}} الجنسية، \
-             يعمل لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}}، ولا يزال على رأس العمل حتى تاريخه، \
-             ويتقاضى راتباً شهرياً إجمالياً قدره {{salary.total}} ريال سعودي، تفاصيله كالتالي:\n\n\
+             {{gender:يعمل|تعمل}} لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}}، ولا {{gender:يزال|تزال}} على رأس العمل حتى تاريخه، \
+             {{gender:ويتقاضى|وتتقاضى}} راتباً شهرياً إجمالياً قدره {{salary.total}} ريال سعودي، تفاصيله كالتالي:\n\n\
              الراتب الأساسي: {{salary.basic}} ريال\n\
              بدل السكن: {{salary.housing}} ريال\n\
              بدلات أخرى: {{salary.other}} ريال\n\n\
-             وقد أُعطيت هذه الشهادة بناءً على طلبه دون أدنى مسؤولية على الشركة.",
+             وقد أُعطيت هذه الشهادة بناءً على {{gender:طلبه|طلبها}} دون أدنى مسؤولية على الشركة.",
         ),
         (LetterType::SalaryCertificate, Language::En) => (
             "Salary Certificate",
@@ -204,9 +221,9 @@ pub fn default_template(
             "شهادة خبرة",
             "إلى: {{letter.addressee}}\n\n\
              تشهد {{company.name}} بأن {{employee.honorific}} {{employee.name}}، {{employee.nationality}} الجنسية، \
-             قد عمل لديها بوظيفة {{employee.job_title}} خلال الفترة من {{employee.hire_date}} إلى {{employee.service_end}}، \
-             وقد كان طوال فترة عمله مثالاً للجد والاجتهاد وحسن السيرة والسلوك.\n\n\
-             وقد أُعطيت هذه الشهادة بناءً على طلبه دون أدنى مسؤولية على الشركة.",
+             قد {{gender:عمل|عملت}} لديها بوظيفة {{employee.job_title}} خلال الفترة من {{employee.hire_date}} إلى {{employee.service_end}}، \
+             وقد {{gender:كان|كانت}} طوال فترة {{gender:عمله|عملها}} مثالاً للجد والاجتهاد وحسن السيرة والسلوك.\n\n\
+             وقد أُعطيت هذه الشهادة بناءً على {{gender:طلبه|طلبها}} دون أدنى مسؤولية على الشركة.",
         ),
         (LetterType::Experience, Language::En) => (
             "Experience Certificate",
@@ -220,8 +237,8 @@ pub fn default_template(
             "خطاب عدم ممانعة",
             "إلى: {{letter.addressee}}\n\n\
              تفيد {{company.name}} بأن {{employee.honorific}} {{employee.name}}، {{employee.nationality}} الجنسية، \
-             يعمل لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}}، ولا تمانع الشركة من: {{letter.purpose}}.\n\n\
-             وقد أُعطي هذا الخطاب بناءً على طلبه دون أدنى مسؤولية على الشركة.",
+             {{gender:يعمل|تعمل}} لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}}، ولا تمانع الشركة من: {{letter.purpose}}.\n\n\
+             وقد أُعطي هذا الخطاب بناءً على {{gender:طلبه|طلبها}} دون أدنى مسؤولية على الشركة.",
         ),
         (LetterType::Noc, Language::En) => (
             "No Objection Letter",
@@ -236,9 +253,9 @@ pub fn default_template(
             "إلى: سفارة {{letter.addressee}}\n\n\
              تحية طيبة وبعد،\n\n\
              تفيد {{company.name}} بأن {{employee.honorific}} {{employee.name}}، {{employee.nationality}} الجنسية، \
-             يعمل لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}} براتب شهري إجمالي قدره \
-             {{salary.total}} ريال سعودي، ولا تمانع الشركة من منحه التأشيرة لغرض: {{letter.purpose}}، \
-             على أن يعود لمباشرة عمله بعد انتهاء إجازته.\n\n\
+             {{gender:يعمل|تعمل}} لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}} براتب شهري إجمالي قدره \
+             {{salary.total}} ريال سعودي، ولا تمانع الشركة من {{gender:منحه|منحها}} التأشيرة لغرض: {{letter.purpose}}، \
+             على أن {{gender:يعود لمباشرة عمله بعد انتهاء إجازته|تعود لمباشرة عملها بعد انتهاء إجازتها}}.\n\n\
              وتفضلوا بقبول فائق الاحترام.",
         ),
         (LetterType::Embassy, Language::En) => (
@@ -256,8 +273,8 @@ pub fn default_template(
             "إلى: {{letter.addressee}}\n\n\
              تحية طيبة وبعد،\n\n\
              تفيد {{company.name}} بأن {{employee.honorific}} {{employee.name}}، {{employee.nationality}} الجنسية، \
-             رقم الموظف {{employee.code}}، يعمل لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}} \
-             براتب شهري إجمالي قدره {{salary.total}} ريال سعودي، وتلتزم الشركة بتحويل راتبه الشهري إلى حسابه لديكم، \
+             رقم الموظف {{employee.code}}، {{gender:يعمل|تعمل}} لديها بوظيفة {{employee.job_title}} منذ تاريخ {{employee.hire_date}} \
+             براتب شهري إجمالي قدره {{salary.total}} ريال سعودي، وتلتزم الشركة بتحويل {{gender:راتبه الشهري إلى حسابه|راتبها الشهري إلى حسابها}} لديكم، \
              وعدم تحويله إلى جهة أخرى إلا بعد الحصول على خطاب إخلاء طرف منكم.\n\n\
              وتفضلوا بقبول فائق الاحترام.",
         ),

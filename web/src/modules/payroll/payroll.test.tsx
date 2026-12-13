@@ -19,7 +19,7 @@ import { PayTab } from './PayTab';
 vi.setConfig({ testTimeout: 20_000 });
 
 const THIS_MONTH = monthOf(todayCivilDate());
-const ALL = grantedPermissions([
+const ALL = grantedPermissions([PERMISSION.employeeRead, 
   PERMISSION.payrollRunRead,
   PERMISSION.payrollRunManage,
   PERMISSION.payrollRunLock,
@@ -123,6 +123,37 @@ describe('Payroll run', () => {
     expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
   });
 
+  it('a lock refused because an objection changed says who and offers the recalculation (T-0140)', async () => {
+    const refusal = http.post('*/v1/payroll/runs/:runId/lock', () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'changed',
+            request_id: 'req-1',
+            details: [
+              { field: 'run', code: 'PENALTIES_CHANGED' },
+              { field: 'employee:EMP-0004', code: 'OBJECTION_CHANGED' },
+              { field: 'employee:EMP-0007', code: 'OBJECTION_CHANGED' },
+            ],
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const { client, db } = mockApi([refusal]);
+    const run = currentRun(db);
+    approveRun(db, run.id);
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Lock run' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Lock this run?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Yes, lock the run' }));
+    const message = await screen.findByText(/^Not locked: an objection to a penalty changed/);
+    expect(message).toHaveTextContent('Employees affected: EMP-0004، EMP-0007.');
+    expect(screen.queryByRole('dialog', { name: 'Lock this run?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Recalculate now' })).toBeInTheDocument();
+  });
+
   it('sends for approval, locks after a confirm, and downloads the WPS file', async () => {
     const { client, db } = mockApi();
     const run = currentRun(db);
@@ -179,7 +210,7 @@ describe('Payroll run', () => {
     const { client, db } = mockApi();
     renderScreen(<PayrollRunPage runId={currentRun(db).id} />, {
       client,
-      permissions: grantedPermissions([PERMISSION.payrollRunRead]),
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]),
     });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'احسب المسير' })).toBeNull();

@@ -51,6 +51,7 @@ function member(id: string, roles: Array<Partial<Schemas['RoleAssignment']>>): S
     user_id: '0193a000-0000-7000-8000-0000000000f1',
     status: 'ACTIVE',
     created_at: '2026-11-01T08:00:00Z',
+    employee: null,
     roles: roles.map((role) => ({
       id: '0193a000-0000-7000-8000-0000000000c1',
       membership_id: id,

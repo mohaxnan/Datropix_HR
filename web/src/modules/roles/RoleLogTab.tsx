@@ -12,7 +12,7 @@ import { addDays, startOfDayInstant } from '@/modules/audit/auditModel';
 import { ChangeList } from './RoleDialogs';
 import { rolesApi } from './rolesApi';
 import { type PermissionView, ROLE_LOG_ACTIONS, type RoleView, eventChanges, eventReason, keyOf, shortRef } from './rolesModel';
-import { TableRegion, tdClasses, thClasses } from './rolesUi';
+import { TableRegion, tdClasses, thClasses, usePersonLabel } from './rolesUi';
 import { useRolesTranslation } from './useRolesTranslation';
 
 type AuditEvent = Schemas['AuditEventView'];
@@ -172,6 +172,7 @@ export function EventTable({
   const { t } = useRolesTranslation();
   const formatters = useDateFormatters();
   const actionLabel = useActionLabel();
+  const person = usePersonLabel();
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -210,10 +211,15 @@ export function EventTable({
                     <time dateTime={event.occurred_at}>{formatters.instant(event.occurred_at)}</time>
                   </td>
                   <td className={tdClasses}>
-                    {/* The actor is a user id (not a membership): a short reference until names come (T-0096). */}
-                    {event.actor_kind === 'USER' && event.actor_user_id
-                      ? t('common.member', { ref: shortRef(event.actor_user_id) })
-                      : t('log.system')}
+                    {/* T-0140: the actor's employee record (name + number); a short reference only without one. */}
+                    {event.actor_kind !== 'USER' || !event.actor_user_id
+                      ? t('log.system')
+                      : event.actor_employee
+                        ? person(event.actor_employee)
+                        : t('common.member', { ref: shortRef(event.actor_user_id) })}
+                    {event.subject_employee ? (
+                      <span className="block text-xs text-muted-foreground">{t('log.subject', { user: person(event.subject_employee) })}</span>
+                    ) : null}
                   </td>
                   <td className={tdClasses}>{action}</td>
                   <td className={tdClasses}>{reason ?? <span className="text-muted-foreground">—</span>}</td>

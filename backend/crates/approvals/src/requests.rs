@@ -6,7 +6,7 @@ use access::{Caller, Principal, Subject, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::TenantTx;
-use kernel::{AppError, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, EmployeeRef, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -217,6 +217,15 @@ pub struct ApprovalRequest {
     pub submitted_at: Timestamp,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
+    /// The requester's employee record (T-0140); null when he has none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub requester: Option<EmployeeRef>,
+    /// The employee the request is about; null when the subject is not an employee.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub subject: Option<EmployeeRef>,
+    /// The assigned person's employee record; null when a role is assigned or he has none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub assignee: Option<EmployeeRef>,
 }
 
 /// One history row.
@@ -243,6 +252,15 @@ pub struct HistoryEntry {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub comment: Option<String>,
     pub occurred_at: Timestamp,
+    /// The acting person's employee record (T-0140); null for the system or a user without one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub actor: Option<EmployeeRef>,
+    /// Whose delegate acted (T-0140).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub on_behalf_of: Option<EmployeeRef>,
+    /// The person the step moved to (T-0140).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to: Option<EmployeeRef>,
 }
 
 /// A request with its steps snapshot and full history (oldest first).
@@ -282,7 +300,8 @@ pub async fn submit(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let created = submit_in(engine, &mut tx, caller, meta, input).await?;
+    let mut created = submit_in(engine, &mut tx, caller, meta, input).await?;
+    crate::names::fill(engine, &mut tx, std::slice::from_mut(&mut created), &mut []).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -511,8 +530,9 @@ pub async fn decide(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
+    let view = named(engine, &mut tx, &after).await?;
     tx.commit().await?;
-    Ok(to_api(&after))
+    Ok(view)
 }
 
 /// The requester cancels an IN_APPROVAL or RETURNED request; HR with
@@ -585,8 +605,9 @@ pub async fn cancel(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
+    let view = named(engine, &mut tx, &after).await?;
     tx.commit().await?;
-    Ok(to_api(&after))
+    Ok(view)
 }
 
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
@@ -686,8 +707,9 @@ pub async fn resubmit(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
+    let view = named(engine, &mut tx, &after).await?;
     tx.commit().await?;
-    Ok(to_api(&after))
+    Ok(view)
 }
 
 // --- reads ----------------------------------------------------------------------------------------
@@ -728,11 +750,19 @@ pub async fn get(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read history"))?;
+    let mut history = rows.iter().map(to_entry).collect::<Result<Vec<_>, _>>()?;
+    let mut view = to_api(&request);
+    crate::names::fill(
+        engine,
+        &mut tx,
+        std::slice::from_mut(&mut view),
+        &mut history,
+    )
+    .await?;
     tx.commit().await?;
-    let history = rows.iter().map(to_entry).collect::<Result<Vec<_>, _>>()?;
     Ok(RequestDetail {
         steps: request.steps.clone(),
-        request: to_api(&request),
+        request: view,
         history,
     })
 }
@@ -766,8 +796,10 @@ pub async fn list_mine(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list my requests"))?;
+    let mut requests = request_page(&rows, page.limit)?;
+    crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
     tx.commit().await?;
-    request_page(&rows, page.limit)
+    Ok(requests)
 }
 
 /// Requests waiting for the caller: assigned to him, to someone who delegated to him today, or to a
@@ -803,8 +835,10 @@ pub async fn inbox(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list inbox"))?;
+    let mut requests = request_page(&rows, page.limit)?;
+    crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
     tx.commit().await?;
-    request_page(&rows, page.limit)
+    Ok(requests)
 }
 
 /// How many requests wait for one user (the [`inbox`] rule) and how many of them are past the
@@ -959,14 +993,15 @@ pub async fn history_by_actor(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list history by actor"))?;
-    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let has_more = rows.len() > limit;
-    let items = rows
+    let mut items = rows
         .iter()
         .take(limit)
         .map(to_entry)
         .collect::<Result<Vec<_>, _>>()?;
+    crate::names::fill(engine, &mut tx, &mut [], &mut items).await?;
+    tx.commit().await?;
     let last = items
         .last()
         .map(|entry| (entry.occurred_at.as_datetime(), entry.id));
@@ -1193,7 +1228,21 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         step_due_at: request.step_due_at.map(Timestamp::from),
         submitted_at: Timestamp::from(request.submitted_at),
         decided_at: request.decided_at.map(Timestamp::from),
+        requester: None,
+        subject: None,
+        assignee: None,
     }
+}
+
+/// [`to_api`] with the names filled (the caller may see the request).
+async fn named(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+) -> Result<ApprovalRequest, AppError> {
+    let mut view = to_api(request);
+    crate::names::fill(engine, tx, std::slice::from_mut(&mut view), &mut []).await?;
+    Ok(view)
 }
 
 fn to_entry(row: &sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
@@ -1213,6 +1262,9 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
             reason: row.try_get("reason")?,
             comment: row.try_get("comment")?,
             occurred_at: Timestamp::from(occurred_at),
+            actor: None,
+            on_behalf_of: None,
+            to: None,
         })
     };
     read().map_err(query_failed("read history row"))

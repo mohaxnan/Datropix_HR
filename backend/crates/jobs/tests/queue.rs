@@ -303,6 +303,52 @@ async fn recovery_and_claim_doors_refuse_bad_arguments() {
     db.drop_database().await;
 }
 
+/// T-0140 (UAT L9): two first reads registering the same schedule at the same time both succeed
+/// (the second waits for the first, then updates instead of inserting), so no read answers 409;
+/// one schedule and one queued occurrence result.
+#[tokio::test]
+async fn two_first_upserts_at_the_same_time_both_succeed() {
+    let db = TestDb::create().await;
+    let tenant = insert_tenant(&db, "A").await;
+    let admin = db.admin_pool().await;
+    let spec = ScheduleSpec {
+        name: ScheduleName::from_static("demo.race"),
+        kind: ECHO,
+        payload: json!({}),
+        cron: CronSchedule::saudi("0 5 * * *").unwrap(),
+        retry: Retry::Never,
+    };
+    let now = Utc::now();
+    let mut first = db.app_user().begin_tenant(&tenant).await.unwrap();
+    jobs::upsert_schedule(&mut first, &spec, now).await.unwrap();
+    // The second transaction starts before the first commits and blocks on the lock.
+    let second = {
+        let pool = db.app_user().clone();
+        let spec = spec.clone();
+        tokio::spawn(async move {
+            let mut tx = pool.begin_tenant(&tenant).await.unwrap();
+            let saved = jobs::upsert_schedule(&mut tx, &spec, now).await;
+            tx.commit().await.unwrap();
+            saved
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    first.commit().await.unwrap();
+    let second = second.await.unwrap();
+    assert!(
+        second.is_ok(),
+        "the second upsert must not conflict: {second:?}"
+    );
+    let schedules: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM job_schedules WHERE name = 'demo.race'")
+            .fetch_one(&admin)
+            .await
+            .unwrap();
+    assert_eq!(schedules, 1);
+    assert_eq!(jobs_of_kind(&admin, ECHO.as_str()).await.len(), 1);
+    db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_schedule_runs_on_its_cron_time_and_queues_exactly_one_next_occurrence() {
     let db = TestDb::create().await;
