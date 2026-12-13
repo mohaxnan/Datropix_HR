@@ -19,6 +19,7 @@ import {
   type HubSection,
   type SectionDef,
   isKeySection,
+  popularSections,
   readRecent,
   rememberRecent,
   sectionDef,
@@ -331,7 +332,7 @@ function SettingsSearch({
     }
   }
 
-  const suggestions = visible.slice(0, 3);
+  const suggestions = popularSections(visible.map(({ def }) => def), 3);
 
   function renderGroup(kind: 'sections' | 'settings', items: SearchEntry[], offset: number) {
     if (items.length === 0) return null;
@@ -417,7 +418,7 @@ function SettingsSearch({
               {suggestions.length > 0 ? (
                 <p className="flex flex-wrap gap-x-3 gap-y-1">
                   <span className="text-muted-foreground">{t('hub.search.suggest')}</span>
-                  {suggestions.map(({ def }) => (
+                  {suggestions.map((def) => (
                     <Link key={def.section} href={def.href} className="text-primary underline-offset-4 hover:underline">
                       {t(`hub.section.${def.section}`)}
                     </Link>

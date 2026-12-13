@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { TIME_PATHS } from '@/modules/time/paths';
 import type { SettingGroup } from './settingsModel';
 
 /** A hub card (contract `SettingsSection`, spec 08 §2.1). */
@@ -108,7 +109,11 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: ['ATTENDANCE'],
     changeCode: 'time.shift.manage',
     readCodes: ['platform.settings.read', 'time.shift.manage'],
-    links: [{ id: 'shifts', href: '/admin/time' }],
+    // Special cases (punch exempt, Ramadan reduced hours) live with the attendance rules (spec 08 §2.3).
+    links: [
+      { id: 'special_cases', href: TIME_PATHS.specialCases },
+      { id: 'shifts', href: '/admin/time' },
+    ],
   },
   {
     section: 'LEAVE',
@@ -241,6 +246,29 @@ export const SECTIONS: readonly SectionDef[] = [
   },
 ];
 
+/**
+ * The sections people open most (spec 08 §1 "3 popular sections" for a search without result), most
+ * popular first. A fixed product choice — there is no usage tracking.
+ */
+export const POPULAR_SECTIONS: readonly SettingsSection[] = [
+  'CALENDAR',
+  'ATTENDANCE',
+  'LEAVE',
+  'PAYROLL',
+  'ROLES',
+  'SECURITY',
+  'GENERAL',
+];
+
+/** Up to `count` of the caller's visible sections, popular ones first, then the rest in display order. */
+export function popularSections(visible: readonly SectionDef[], count: number): SectionDef[] {
+  const rank = (def: SectionDef) => {
+    const index = POPULAR_SECTIONS.indexOf(def.section);
+    return index === -1 ? POPULAR_SECTIONS.length : index;
+  };
+  return [...visible].sort((a, b) => rank(a) - rank(b)).slice(0, count);
+}
+
 const BY_SECTION = new Map(SECTIONS.map((def) => [def.section, def]));
 const BY_SLUG = new Map(SECTIONS.map((def) => [def.slug, def]));
 
@@ -290,6 +318,8 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'work.weekly_hours': 'weekly_hours',
   'payroll.late_deduction': 'late',
   'payroll.late_allowance_minutes': 'late',
+  'time.notify_on_publish': 'roster_notify',
+  'work.ramadan_ranges': 'ramadan',
   'leave.annual_carry_over_max_days': 'carry_over',
   'security.session_idle_minutes': 'session',
   'security.session_absolute_minutes': 'session',

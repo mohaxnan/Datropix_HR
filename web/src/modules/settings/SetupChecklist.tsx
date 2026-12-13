@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
+import { SaveFailureMessage } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { type SetupStepStatus, sectionDef } from './settingsSections';
 import { ForwardChevron } from './settingsUi';
@@ -29,17 +30,17 @@ export function SetupChecklist({
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const [hiding, setHiding] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
 
   async function hide() {
     setHiding(true);
-    setFailed(false);
+    setFailure(null);
     const outcome = await callApi(() =>
       client.PATCH('/v1/tenancy/settings', { body: { changes: [{ key: 'setup.checklist_hidden', value: true }] } }),
     );
     setHiding(false);
     if (!outcome.ok) {
-      setFailed(true);
+      setFailure(outcome.failure);
       return;
     }
     onHidden();
@@ -84,7 +85,14 @@ export function SetupChecklist({
             );
           })}
         </ol>
-        {failed ? <InlineMessage tone="danger" role="alert">{t('hub.setup.hide_failed')}</InlineMessage> : null}
+        {/* The server lets any holder of `platform.settings.update` hide it (M9): the refusal names that right. */}
+        {failure?.kind === 'denied' ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('hub.setup.hide_failed')}
+          </InlineMessage>
+        ) : failure ? (
+          <SaveFailureMessage failure={failure} />
+        ) : null}
         <Button type="button" variant="outline" className="self-start" disabled={hiding} onClick={() => void hide()}>
           {t('hub.setup.hide')}
         </Button>

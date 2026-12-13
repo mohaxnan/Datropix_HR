@@ -916,13 +916,51 @@ async fn feature_flags_are_read_with_their_source() {
 async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
     let db = TestDb::create().await;
     let owner = tenant(&db, "Synthetic A").await;
-    // An attendance officer: only `time.shift.manage`.
+    // A shift manager alone: reads the attendance rules, changes the roster notice, but not the keys
+    // that change pay (T-0158, s379-1) — refused per key, nothing written.
     let shift_only = Only(&[settings::ATTENDANCE_SETTINGS_CHANGE]);
+    let shift_manager = Principal {
+        membership_id: Uuid::now_v7(),
+        ..owner
+    };
+    let shift_caller = caller(shift_manager, &shift_only);
+    let visible = settings::list_visible_settings(db.app_user(), &shift_caller)
+        .await
+        .unwrap();
+    let rights: Vec<(&str, bool)> = visible
+        .iter()
+        .map(|v| (v.key.as_str(), v.can_change))
+        .collect();
+    assert_eq!(
+        rights,
+        [
+            (settings::LATE_DEDUCTION, false),
+            (settings::LATE_ALLOWANCE_MINUTES, false),
+            (settings::NOTIFY_ON_PUBLISH, true),
+        ]
+    );
+    let error = settings::update_settings(
+        db.app_user(),
+        &shift_caller,
+        &meta(),
+        &[change(settings::LATE_ALLOWANCE_MINUTES, Some(json!(15)))],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(error.details[0].field, "changes[0].key");
+    assert_eq!(stored_setting_count(&db, &owner).await, 0);
+
+    // An attendance officer with the payroll-component right as well changes every attendance key.
+    let shift_and_pay = Only(&[
+        settings::ATTENDANCE_SETTINGS_CHANGE,
+        settings::PAYROLL_SETTINGS_CHANGE,
+    ]);
     let officer = Principal {
         membership_id: Uuid::now_v7(),
         ..owner
     };
-    let officer_caller = caller(officer, &shift_only);
+    let officer_caller = caller(officer, &shift_and_pay);
 
     let visible = settings::list_visible_settings(db.app_user(), &officer_caller)
         .await
@@ -930,7 +968,11 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
     let keys: Vec<&str> = visible.iter().map(|v| v.key.as_str()).collect();
     assert_eq!(
         keys,
-        [settings::LATE_DEDUCTION, settings::LATE_ALLOWANCE_MINUTES]
+        [
+            settings::LATE_DEDUCTION,
+            settings::LATE_ALLOWANCE_MINUTES,
+            settings::NOTIFY_ON_PUBLISH,
+        ]
     );
     assert!(
         visible
