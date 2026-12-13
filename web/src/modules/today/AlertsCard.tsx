@@ -12,11 +12,9 @@ import { notificationHref } from '@/modules/notifications/notificationsModel';
 import { KindIcon, useCreatedAt, useNotificationText } from '@/modules/notifications/notificationsUi';
 import { NOTIFICATIONS_PATHS } from '@/modules/notifications/paths';
 import { useUnreadCount } from '@/modules/notifications/useUnreadCount';
+import { todayApi } from './todayApi';
 import { CardRow, CountChip, TodayCard, linkClasses } from './todayUi';
 import { useTodayTranslation } from './useTodayTranslation';
-
-/** How many of the latest notifications the card lists (the rest: "All notifications"). */
-export const TODAY_ALERTS_LIMIT = 6;
 
 /**
  * The bell's notifications on the board (T-0140 D4 / T-0141, UAT L8): ONE source of alerts, so the card
@@ -30,10 +28,7 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
   const text = useNotificationText();
   const createdAt = useCreatedAt();
   const bellCount = useUnreadCount();
-  const { state, reload, setData } = useApiLoad(
-    () => notificationsApi.list(client, { limit: TODAY_ALERTS_LIMIT }),
-    [client, refreshKey],
-  );
+  const { state, reload, setData } = useApiLoad(() => todayApi.notifications(client), [client, refreshKey]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
