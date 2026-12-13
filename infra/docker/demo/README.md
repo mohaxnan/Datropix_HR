@@ -14,6 +14,20 @@ bash scripts/demo-down.sh        # stop + remove volumes;  --purge also deletes 
 ```
 Then open the printed web address (default <http://localhost:5180>).
 
+### Fast start on Windows — no compiling (prebuilt bundle, T-0155)
+Every push to `main` (and a manual run) of the workflow **release build + perf** (`.github/workflows/perf.yml`) builds
+optimised Windows binaries + the built web app into the artifact `demo-bundle-windows-x64` (kept 7 days). The same
+run seeds a fresh database with them and starts the api, so a bundle is tested before anyone uses it.
+```sh
+git checkout main && git pull
+bash scripts/demo-up.sh --fetch      # downloads the bundle of THIS commit (GitHub CLI `gh`, signed in), then starts
+```
+Without `gh`: download the artifact from the run page (Actions → release build + perf → the run of your commit),
+unzip it, then `bash scripts/demo-up.sh --prebuilt <folder>`. A bundle of another commit is used only when the
+backend/web code is the same; otherwise demo-up stops and prints the three ways out (`--fetch`, `git checkout
+<bundle commit>`, or `DEMO_ALLOW_STALE_BUNDLE=1`). A database set up by a newer build than the binaries fails at the
+migrations with a hint (use the newer bundle, or `demo-down` for clean data).
+
 Six synthetic people, so nobody approves his own request (T-0132). Passwords are generated once into
 `infra/docker/demo/.env` (gitignored, never printed, never committed).
 
@@ -36,7 +50,13 @@ Seeded company: «شركة داتروبكس التجريبية» with two legal 
 company display names, 40 synthetic employees, leave balances + requests, a month of attendance, payroll
 (**last month LOCKED** with payslips — approved by the owner through the real approvals engine and the worker, locked
 by the payroll officer; **this month one open DRAFT**), loans + an EOS draft, custody + violations, daily alerts.
-Re-running `demo-up` changes nothing; `demo-down` + `demo-up` = clean data again.
+Newer screens (`seed-modules.mjs`, through the running api as `tenant.admin`): 4 work patterns (evening, split, night
+over midnight, flexible hours), a roster published from tomorrow (standing, two-week temporary incl. `employee.demo`,
+one rest day) plus one standing change left as a **draft**; 7 tasks (open, in progress, waiting, done, cancelled, one
+with a checklist for `hr.demo`, one urgent for `manager.demo`); the company-defined request type «طلب رحلة عمل /
+Business trip request» with a 5-field form, published (fallback chain: HR admin).
+Re-running `demo-up` changes nothing (also on a database seeded by an older demo: the newer screens are added);
+`demo-down` + `demo-up` = clean data again.
 
 ## What runs
 | Piece | Where | Port (knob) |
@@ -75,6 +95,7 @@ Docker Desktop needs at least 3 GB for its VM (Settings → Resources) when noth
 | `keycloak-setup.mjs` | creates the six Keycloak users, writes the `datropix-api` / `datropix-provisioning` client secrets into `.env` (Node built-in fetch, never prints secrets) |
 | `seed.sql` | the synthetic company, its six users + memberships (psql inside the `db` container; same role pattern as the restore-drill seed) |
 | `backend/bins/api/src/bin/demo-seed-*.rs` | the rest of the data through the real service code; each refuses unless `APP_ENV=local` |
+| `seed-modules.mjs` | shifts + roster, tasks, one custom request type through the api (a 15-minute admin session row written and deleted by `demo-up.sh`; token only in the environment; prints counts) |
 | `smoke-login.mjs` | browser check of the whole chain (below) |
 | `.env` | generated passwords + client secrets (gitignored by the root `.env` rule; `demo-up` refuses if it is not ignored) |
 | `.state/` | logs (`api.log`, `web.log`, `migrate.log`), pids, smoke screenshots (gitignored) |

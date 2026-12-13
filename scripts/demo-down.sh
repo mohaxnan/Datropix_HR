@@ -12,20 +12,11 @@ demo="$root/infra/docker/demo"
 env_file="$demo/.env"
 state="$demo/.state"
 
-stop_pid() {
-  local file="$1" pid winpid
-  [ -f "$file" ] || return 0
-  read -r pid winpid <"$file" || true
-  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
-    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
-  elif [ -n "${pid:-}" ]; then
-    kill "$pid" 2>/dev/null || true
-  fi
-  rm -f "$file"
-}
-stop_pid "$state/web.pid"
-stop_pid "$state/api.pid"
-stop_pid "$state/worker.pid"
+# shellcheck source=scripts/demo-proc.sh
+. "$root/scripts/demo-proc.sh"
+stop_proc "$state/web.pid"
+stop_proc "$state/api.pid"
+stop_proc "$state/worker.pid"
 echo "stopped api + worker + web"
 
 # `down` needs the variables the file references; without a .env (never started) use throwaway placeholders.

@@ -102,8 +102,9 @@ test('six distinct users, same usernames + ids in Keycloak set-up, seed.sql and 
 test('the worker runs with the demo (app_worker, WEB_ORIGIN) and demo-down stops it', () => {
   assert.match(up, /-p worker --bin worker/);
   assert.match(up, /WEB_ORIGIN="\$web_origin" \\\n\s+DATABASE_URL="postgres:\/\/app_worker:/);
-  assert.match(up, /remember_pid "\$state\/worker\.pid"/);
-  assert.match(down, /stop_pid "\$state\/worker\.pid"/);
+  // T-0138 renamed the helpers (scripts/demo-proc.sh): a process is stopped only after its identity is checked.
+  assert.match(up, /remember_proc "\$state\/worker\.pid"/);
+  assert.match(down, /stop_proc "\$state\/worker\.pid"/);
   // Started before the seeds: the payroll seed waits for it to apply the owner's approval.
   assert.ok(up.indexOf('nohup "$(bin worker)"') < up.indexOf('seed "roles'));
 });
@@ -122,4 +123,107 @@ test('every seed binary is built and refuses unless APP_ENV=local', () => {
 test('demo-down removes the volumes of its own project only', () => {
   assert.match(down, /down -v --remove-orphans/);
   assert.doesNotMatch(down, /docker (rm|volume rm|system prune)/);
+});
+
+// T-0155 -------------------------------------------------------------------------------------------------------------
+const perf = read('.github/workflows/perf.yml');
+const perfCode = code(perf);
+
+test('demo-up --release / --prebuilt: optimised binaries, no cargo with a bundle, commit mismatch is reported', () => {
+  assert.match(up, /--release\) mode=release ;;/);
+  assert.match(up, /--prebuilt\)/);
+  assert.match(up, /\[ "\$mode" = prebuilt \] \|\| tools\+=\(cargo\)/);
+  assert.match(up, /BUILD-INFO\.txt missing/);
+  // A bundle from another commit: fine when only docs differ, otherwise a stop with the three ways out.
+  assert.match(up, /git -C "\$root" diff --quiet "\$built_from" HEAD -- "\$\{code_paths\[@\]\}"/);
+  assert.match(up, /DEMO_ALLOW_STALE_BUNDLE:-0\}" = 1/);
+  assert.match(up, /bash scripts\/demo-up\.sh --fetch\n\s+2\. go back to the bundle's code:\s+git checkout \$built_from/);
+  assert.match(up, /if \[ "\$mode" = release \]; then profile_args=\(--release\); profile_dir=release; fi/);
+  // The debug default is unchanged (dev server), the fast modes serve the built app through vite preview.
+  assert.match(up, /run dev -- --host localhost --port "\$DEMO_WEB_PORT" --strictPort/);
+  assert.match(up, /run preview -- --config "\$\(native "\$demo\/vite-preview\.config\.mjs"\)" \\\n\s+--host localhost --port "\$DEMO_WEB_PORT" --strictPort/);
+  // Both web servers keep the marker demo-proc.sh identifies them by (… --port N --strictPort at the end).
+  assert.equal([...up.matchAll(/remember_proc "\$state\/web\.pid" \$! "web:\$DEMO_WEB_PORT:\$root"/g)].length, 1);
+});
+
+test('vite preview config: hashed assets cached for a year, html revalidated, api untouched, api proxied', async () => {
+  const config = await import('../vite-preview.config.mjs');
+  assert.equal(config.cacheControlFor('/assets/index-AbC123.js'), 'public, max-age=31536000, immutable');
+  assert.equal(config.cacheControlFor('/'), 'no-cache');
+  assert.equal(config.cacheControlFor('/employees/42?tab=pay'), 'no-cache');
+  assert.equal(config.cacheControlFor('/v1/people/employees'), null);
+  assert.equal(config.cacheControlFor('/health'), null);
+  assert.deepEqual(Object.keys(config.default.preview.proxy).sort(), ['/health', '/v1']);
+  assert.equal(config.default.plugins.length, 1);
+});
+
+test('release profile keeps unwind (catch-panic) and overflow checks (money) on', () => {
+  const cargo = read('backend/Cargo.toml');
+  const profile = cargo.slice(cargo.indexOf('[profile.release]'), cargo.indexOf('[workspace.lints.rust]'));
+  assert.match(profile, /^panic = "unwind"$/m);
+  assert.match(profile, /^overflow-checks = true$/m);
+  assert.match(profile, /^lto = "thin"$/m);
+  assert.match(profile, /^codegen-units = 1$/m);
+  assert.match(profile, /^strip = "symbols"$/m);
+  assert.doesNotMatch(profile, /debug-assertions/);
+});
+
+test('perf workflow: pinned actions, read-only token, no secrets, short-lived artifacts, seeds from demo-up', () => {
+  for (const [, ref] of perfCode.matchAll(/uses:\s*(\S+)/g)) assert.match(ref, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, ref);
+  assert.match(perfCode, /^permissions:\n  contents: read$/m);
+  assert.doesNotMatch(perfCode, /secrets\./);
+  assert.doesNotMatch(perfCode, /pull_request_target/);
+  const retention = [...perfCode.matchAll(/retention-days: (\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(retention.length >= 2);
+  for (const days of retention) assert.ok(days <= 7, `retention ${days}`);
+  assert.match(perfCode, /persist-credentials: false/);
+  // One seed list: the perf job runs exactly demo-up.sh's `seed "…" <binary> [args]` lines.
+  assert.match(perfCode, /grep -E '\^seed "' scripts\/demo-up\.sh/);
+  // Bundle contents the --prebuilt mode reads.
+  assert.match(perfCode, /BUILD-INFO\.txt/);
+  assert.match(perfCode, /-p api --bin api "\$\{args\[@\]\}" -p worker --bin worker -p db --bin migrate/);
+  assert.match(perfCode, /for name in api worker migrate \$seeds; do cp/);
+  // The bundle is checked (every file demo-up needs, every seed exe starts) before it is uploaded.
+  assert.ok(perfCode.indexOf('Bundle check') < perfCode.indexOf('name: demo-bundle-windows-x64'));
+  for (const file of ['web/index.html', 'bin/api.exe', 'bin/worker.exe', 'bin/migrate.exe']) assert.ok(perfCode.includes(file), file);
+});
+
+// Fast demo on main: newer screens seeded through the api ------------------------------------------------------------
+const modules = read('infra/docker/demo/seed-modules.mjs');
+
+test('demo-up --fetch downloads the bundle of THIS commit with gh, Windows only, into the gitignored state folder', () => {
+  assert.match(up, /--fetch\) mode=prebuilt; prebuilt="" ; fetch=1 ;;/);
+  assert.match(up, /gh run list --workflow perf\.yml --commit "\$head_sha" --status success --limit 1/);
+  assert.match(up, /gh run download "\$run_id" --name demo-bundle-windows-x64 --dir "\$prebuilt"/);
+  assert.match(up, /prebuilt="\$state\/bundle-\$\{head_sha:0:12\}"/);
+});
+
+test('modules seed: throwaway admin session from the environment, deleted afterwards, after the api is up', () => {
+  assert.match(modules, /const token = process\.env\.DEMO_SEED_TOKEN;/);
+  assert.doesNotMatch(modules, /token: \{ type: 'string' \}/); // never on the command line
+  assert.match(up, /DEMO_SEED_TOKEN="\$seed_token" node "\$demo\/seed-modules\.mjs"/);
+  assert.match(up, /now\(\) \+ interval '15 minutes', now\(\), true, 900/);
+  const insert = up.indexOf('INSERT INTO sessions');
+  const run = up.indexOf('node "$demo/seed-modules.mjs"');
+  const remove = up.indexOf('DELETE FROM sessions WHERE token_hash');
+  assert.ok(up.indexOf('wait_http "http://127.0.0.1:$DEMO_API_PORT/health"') < insert && insert < run && run < remove);
+  // The seed's failure is reported only after the session row is gone.
+  assert.ok(remove < up.indexOf('[ "$seed_status" = 0 ] || die'));
+  // Output: counts and error codes only (never a body, never the token).
+  for (const line of modules.split('\n').filter((l) => /console\.(log|error)/.test(l))) {
+    for (const [, expr] of line.matchAll(/\$\{([^}]*)\}/g)) assert.doesNotMatch(expr, /token|body|csrf|json/i, line.trim());
+  }
+  assert.doesNotMatch(modules, /console\.(log|error)\(\s*[^'`\s]/); // only literal / template text is printed
+});
+
+test('modules seed: idempotent (looked up by name before create) and synthetic (no personal data)', () => {
+  assert.match(modules, /existing\.has\(pattern\.name_en\)/);
+  assert.match(modules, /if \(published\.length > 0\) return;/);
+  assert.match(modules, /if \(seen\.has\(spec\.title\)\) continue;/);
+  assert.match(modules, /if \(type\?\.lifecycle === 'PUBLISHED'\) return;/);
+  assert.doesNotMatch(modules, /@(?!demo\.example\.test)[a-z0-9-]+\.[a-z]/i); // no e-mail address
+  assert.doesNotMatch(modules, /\b(05|9665)\d{8}\b/); // no phone number
+  assert.doesNotMatch(modules, /\b[12]\d{9}\b/); // no national / iqama number
+  // perf.yml runs it twice on a fresh database and requires the second run to create nothing.
+  assert.match(perfCode, /second seed run is not idempotent/);
 });

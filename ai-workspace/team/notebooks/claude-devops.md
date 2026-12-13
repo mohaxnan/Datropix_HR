@@ -1,6 +1,25 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0139 fix round 1)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (demo fast lane on main)
+
+- 2026-12-13: T-0161 fast demo on main (worktree `.claude/worktrees/do-demo2`, branch `fix/demo-fast-on-main` = #372 head
+  + origin/main merge; replaces #361/#372). New `infra/docker/demo/seed-modules.mjs`: seeds patterns/roster, tasks,
+  a custom request type THROUGH THE API (15-min admin session row via psql in the db container, deleted after) —
+  no compiling, works with --prebuilt. demo-up `--fetch` (gh run list --commit HEAD → gh run download), stale bundle
+  = stop with 3 options (diff on backend/web/packages/demo paths). perf.yml: "Bundle check" (files + every seed exe
+  refuses without APP_ENV) and seed-modules run twice (2nd = 0 created). Lessons: no module switches exist (tenancy
+  FLAGS empty, nav = permissions); API error body = {error:{code,message,request_id,details[{field,code}]}};
+  GET /v1/auth/session gives membership_id + csrf_token; task start/wait/done = assignee only, cancel = creator.
+
+- 2026-12-13: T-0155 (speed). Branch `task/T-0155-release-speed` stacked on #361 (9517ef45), worktree
+  `.claude/worktrees/do-t0155`, PR #372, card `tasks/review/T-0155_release-speed.md`. `[profile.release]` thin LTO,
+  cu 1, strip, unwind (CatchPanic), overflow-checks on. demo-up `--release` / `--prebuilt <dir>` (vite preview +
+  `infra/docker/demo/vite-preview.config.mjs`). New workflow `perf.yml` (NOT in ci-gate): web → windows-bundle
+  artifact + bench (debug vs release; sign-in = session rows inserted by psql with sha256(token), no Keycloak — the
+  api only needs OIDC_* set to a loopback issuer). Lessons: Vite 8 preview compresses (@polka/compression) and
+  proxies; sirv dev mode sets no Cache-Control, so a configurePreviewServer pre-middleware header survives. The demo
+  static test still had `remember_pid` after #361 (iac does not run on scripts/-only PRs) — fixed here.
+  NOTE: this branch's notebook is the #361-era copy; entries from main (T-0139) merge in when #361/#372 rebase.
 
 - 2026-12-13: T-0139 fix round 1 (QA BLOCK on live KC 26.8.2: B1 realm import, B2 HTTP 400 with SSO session).
   B1: flow description > 255 chars → boot fails; static test now checks every fixed-width column (+ probe, mutation
