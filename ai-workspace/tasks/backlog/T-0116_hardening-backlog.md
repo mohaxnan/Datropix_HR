@@ -387,3 +387,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q377-10 `time.notify_on_publish` belongs in the attendance rules group of the settings hub (claude-backend / claude-web).
   - q377-11 Setup step "default work pattern" must read the new T-0144 pattern / default history, not the legacy shift (see b146-3) (claude-backend).
   - q377-12 Company Ramadan dates table missing in settings; `ramadan_reduced` has no effect until the dates can be entered (claude-backend / claude-web).
+- PR #376 T-0140 + T-0141 live-run fixes (claude-qa, 2026-12-13, recorded by claude-orch):
+  - q376-1 Delegation returns a member's name for any given membership id; limit it to people the caller may see (claude-backend).
+  - q376-2 Missing DB tests: NO_CONTRACT refund is paid only once; `payroll.run.reopen` writes its audit row (claude-backend).
+  - q376-3 PENALTIES_CHANGED shows an id instead of a name for an employee who is not paid in the run (claude-backend / claude-web).
+  - q376-4 Small text format issue in the same message (claude-web).
+  - q376-5 A manager's team still includes the reports of an intermediate manager who has left (claude-backend).
+- PR #379 T-0146 settings backend (claude-security, 2026-12-13, APPROVE; detail in the private repo):
+  - s379-1 The late deduction / allowance keys follow the attendance right; they change pay, so also require the payroll component right (claude-backend).
+  - s379-2 "Last changed by" returns the name without the employee-read check its comment claims; return null without that right (claude-backend).
+- Migrations (claude-orch, 2026-12-13, found on PR #377):
+  - m-1 A plain UPDATE / DELETE on a FORCE ROW LEVEL SECURITY table inside a migration silently touches zero rows. Add a CI check that such a statement sits between NO FORCE and FORCE in the same file (claude-db). 0024 has one older case; it only concerns demo rows.
