@@ -31,6 +31,55 @@ macro_rules! employee_cte {
     };
 }
 
+/// T-0148: a random task number `TSK-2026-NNNNNN` (an SQL expression).
+macro_rules! task_number {
+    () => {
+        "'TSK-2026-' || lpad((100000 + floor(random() * 899999))::int::text, 6, '0')"
+    };
+}
+
+/// T-0148: a top-level CTE (after `p`) `t` = a new SELF manual task of `p.tenant_id` (`tenant_id, id`).
+macro_rules! task_cte {
+    () => {
+        concat!(
+            ", t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                     assignee_membership_id, proof_mode) \
+                     SELECT tenant_id, ",
+            task_number!(),
+            ", marker, 'MANUAL', membership_id, membership_id, 'SELF' FROM p RETURNING tenant_id, id)"
+        )
+    };
+}
+
+/// T-0148: the start of a probe INSERT of a SELF manual task of tenant `$2` by membership `$3`; the
+/// probe appends `, <probed column>) VALUES (…, $2, <number>, 'probe', 'MANUAL', $3, $3, 'SELF', <value>)`.
+macro_rules! task_probe {
+    ($column:literal, $value:literal) => {
+        concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode, ",
+            $column,
+            ") VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $3, 'SELF', ",
+            $value,
+            ")"
+        )
+    };
+}
+
+/// T-0148: a probe CTE `t` = a new task of tenant `$2` (the parent next to the attacked FK).
+macro_rules! task_probe_cte {
+    () => {
+        concat!(
+            "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+             assignee_membership_id, proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $3, 'SELF') RETURNING id) "
+        )
+    };
+}
+
 /// A tenant-owned table (RLS on `tenant_id`) and one valid INSERT of a new row as a runtime role
 /// writes it (only granted columns, never `id`). The suite runs it:
 /// - as the owner, to seed tenants A and B (so every registered table has rows in both);
@@ -541,6 +590,70 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT v.tenant_id, v.id, v.employee_id, p.membership_id, p.marker, DATE '2026-12-31', DATE '2027-01-15' FROM v, p"
         ),
     },
+    // T-0148 tasks tables. Task numbers / counter years are random so repeated inserts never clash.
+    TenantTable {
+        name: "public.task_templates",
+        insert: with_params!(
+            " INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, details) \
+             SELECT tenant_id, 'قالب', marker, marker, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_rules",
+        insert: with_params!(
+            " INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+             SELECT tenant_id, 'REQUEST_APPROVED', 'قاعدة', marker, \
+             jsonb_build_array(jsonb_build_object('title', marker)), false FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_series",
+        insert: with_params!(
+            " INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+             SELECT tenant_id, membership_id, 'DAILY', DATE '2026-12-31', 3 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_counters",
+        insert: with_params!(
+            " INSERT INTO task_counters (tenant_id, year, last_value) \
+             SELECT tenant_id, 2000 + floor(random() * 7999)::int, 1 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.tasks",
+        insert: with_params!(
+            " INSERT INTO tasks (tenant_id, number, title, details, source, creator_membership_id, \
+             assignee_membership_id, proof_mode) \
+             SELECT tenant_id, ",
+            task_number!(),
+            ", marker, marker, 'MANUAL', membership_id, membership_id, 'SELF' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_checklist_items",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+             SELECT t.tenant_id, t.id, 0, p.marker FROM t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_comments",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+             SELECT t.tenant_id, t.id, p.membership_id, p.marker FROM t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_events",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id, reason) \
+             SELECT t.tenant_id, t.id, 'CREATED', p.membership_id, p.marker FROM t, p"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -708,6 +821,11 @@ pub enum FkTarget {
     CustodyAsset,
     /// A violation of B (T-0142).
     Violation,
+    /// T-0148 tasks targets: a template, a rule, a series and a task of B.
+    TaskTemplate,
+    TaskRule,
+    TaskSeries,
+    Task,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1335,6 +1453,161 @@ pub const FK_PROBES: &[FkProbe] = &[
                     VALUES ($2, 'APPROVAL_OVERDUE', 0, gen_random_uuid(), DATE '2026-12-01') RETURNING id) \
                     INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
                     SELECT $2, a.id, $1::uuid, now() FROM a",
+    },
+    // T-0148 tasks.
+    FkProbe {
+        constraint: "public.task_templates.task_templates_assignee_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'x', 'x', 'probe', 'PERSON', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_templates.task_templates_assignee_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, assignee_kind, \
+                    assignee_role_id) VALUES ($2, 'x', 'x', 'probe', 'ROLE', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_templates.task_templates_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, created_by_membership_id) \
+                    VALUES ($2, 'x', 'x', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_escalation_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, escalation_role_id, \
+                    escalation_days) VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid, 3)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, created_by_membership_id) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_series.task_series_creator_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+                    VALUES ($2, $1::uuid, 'DAILY', DATE '2026-12-31', 3)",
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_subject_fk",
+        target: FkTarget::Employee,
+        statement: task_probe!("subject_employee_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_requester_fk",
+        target: FkTarget::Membership,
+        statement: task_probe!("requester_membership_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_creator_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $1::uuid, $3, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_assignee_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $1::uuid, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, rule_id, rule_line, source_ref, \
+             assignee_membership_id, proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'REQUEST', $1::uuid, 0, gen_random_uuid(), $3, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_template_fk",
+        target: FkTarget::TaskTemplate,
+        statement: task_probe!("template_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_series_fk",
+        target: FkTarget::TaskSeries,
+        statement: task_probe!("series_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_pool_role_fk",
+        target: FkTarget::RoleId,
+        statement: task_probe!("pool_role_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_escalation_role_fk",
+        target: FkTarget::RoleId,
+        statement: task_probe!("escalation_role_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE tasks SET closed_by_membership_id = $1::uuid, version = version + 1 \
+                    WHERE tenant_id = $2 AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.task_checklist_items.task_checklist_items_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+                    VALUES ($2, $1::uuid, 0, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.task_checklist_items.task_checklist_items_done_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_checklist_items (tenant_id, task_id, position, text, done_at, done_by_membership_id) \
+             SELECT $2, t.id, 0, 'probe', now(), $1::uuid FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_comments.task_comments_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+                    VALUES ($2, $1::uuid, $3, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.task_comments.task_comments_author_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+             SELECT $2, t.id, $1::uuid, 'probe' FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_events (tenant_id, task_id, kind) VALUES ($2, $1::uuid, 'CREATED')",
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
+             SELECT $2, t.id, 'CREATED', $1::uuid FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_events (tenant_id, task_id, kind, rule_id) SELECT $2, t.id, 'CREATED', $1::uuid FROM t"
+        ),
     },
 ];
 

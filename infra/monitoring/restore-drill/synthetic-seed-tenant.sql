@@ -329,4 +329,25 @@ SELECT d.tenant_id, m.id, 'DOCUMENT_EXPIRING', 'IDENTITY_DOCUMENT', d.id, d.empl
        'DOCUMENT_EXPIRING:' || replace(d.id::text, '-', '') || ':drill'
 FROM identity_documents AS d JOIN user_memberships AS m ON m.tenant_id = d.tenant_id
 WHERE d.tenant_id = :'tenant'::uuid;
+-- T-0148 tasks (migration 0035): a template, a rule, a series with its first task, the counter, and the task's
+-- checklist item, comment and timeline event.
+INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern)
+VALUES (:'tenant'::uuid, 'قالب تجريبي', 'Synthetic template', 'Synthetic task');
+INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled)
+VALUES (:'tenant'::uuid, 'REQUEST_APPROVED', 'قاعدة تجريبية', 'Synthetic rule', '[{"title": "Synthetic task"}]', false);
+INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days)
+SELECT tenant_id, id, 'DAILY', DATE '2026-12-31', 3
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO task_counters (tenant_id, year, last_value) VALUES (:'tenant'::uuid, 2026, 1);
+INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode,
+                   series_id, due_on)
+SELECT s.tenant_id, 'TSK-2026-000001', 'Synthetic task', 'MANUAL', s.creator_membership_id, s.creator_membership_id,
+       'SELF', s.id, DATE '2026-12-30'
+FROM task_series AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO task_checklist_items (tenant_id, task_id, position, text)
+SELECT tenant_id, id, 0, 'Synthetic item' FROM tasks WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body)
+SELECT tenant_id, id, creator_membership_id, 'Synthetic comment' FROM tasks WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id)
+SELECT tenant_id, id, 'CREATED', creator_membership_id FROM tasks WHERE tenant_id = :'tenant'::uuid;
 COMMIT;

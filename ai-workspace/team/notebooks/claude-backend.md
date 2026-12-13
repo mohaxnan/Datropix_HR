@@ -12,6 +12,22 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0148 A1 + A2 tasks backend (branch task/T-0148-tasks-backend, worktree
+  `.claude/worktrees/be-t0148`). Contract first pushed (efd8b2a6). Migration 0035 (8 tenant tables). New layer-4 crate
+  `tasks` (no dependency on payroll/loans/eos → no task action can touch them); record facts via port
+  `records::RecordReader` implemented in the api (`routes/tasks.rs::ApiRecords`, module `get` with the caller's rights).
+  Engine job `tasks.rule.apply` on `request.*` + new generic `record.state_changed` (A3 publishes); hourly job
+  `tasks.daily.run`. `jiff 0.2` + bundled tzdb (company timezone; `chrono-tz` is cargo-deny "unmaintained").
+  A row trigger that demands `version = old + 1` breaks the isolation suite's generic UPDATE control — don't.
+  utoipa does NOT see `#[serde(rename = $code)]` injected by a macro_rules (contract drift showed Rust variant
+  names): declare enums literally with `rename_all`, keep macros for impls only, and unit-test wire == DB code.
+  New permission codes need roles-screen labels in `packages/i18n/locales/{ar,en}/roles.json` (web test reads
+  `access/src/catalog.rs`). #389 also carries W1 (screens) + gap endpoint `GET /v1/tasks/assignees`. `access::pools` (role pool members), `approvals::requests::
+  follow_up_facts`, 4 `tasks.*` settings (group ALERTS), alerts TASK_* kinds + `task_number` param. Decisions B1–B14 in
+  the card. LESSONS: machine has ~1 GB free → only `cargo check -p tasks` locally (≈ 1 h with -j 1); the api build and
+  every DB test run only in CI. `close()` must take the module clock (not SQL now()) or fixed-clock tests of the report /
+  reopen window break. Don't wrap `#[utoipa::path]` in a macro_rules (literal fragments in proc-macro attrs) — generate
+  explicit handlers instead.
 - 2026-12-13 IN REVIEW: T-0147 part A request designer (branch task/T-0147-request-designer, worktree
   `.claude/worktrees/be-t0147`). Contract + migration 0034 pushed first (99b6f229). New approvals modules `form`
   (field defs, answer validation, facts), `audience` (+ port `OrgDirectory::audience_candidates`, people impl),

@@ -65,6 +65,104 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
 ];
 
+/// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
+/// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
+/// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
+/// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
+const TASK_OWNED: [(&str, &str); 23] = [
+    ("POST", "/v1/tasks"),
+    ("GET", "/v1/tasks/{task_id}"),
+    ("PATCH", "/v1/tasks/{task_id}"),
+    ("POST", "/v1/tasks/{task_id}/take"),
+    ("POST", "/v1/tasks/{task_id}/start"),
+    ("POST", "/v1/tasks/{task_id}/wait"),
+    ("POST", "/v1/tasks/{task_id}/done"),
+    ("POST", "/v1/tasks/{task_id}/reopen"),
+    ("POST", "/v1/tasks/{task_id}/cancel"),
+    ("POST", "/v1/tasks/{task_id}/close-unproven"),
+    ("POST", "/v1/tasks/{task_id}/remind"),
+    ("POST", "/v1/tasks/{task_id}/reassign"),
+    ("PUT", "/v1/tasks/{task_id}/checklist"),
+    ("PATCH", "/v1/tasks/{task_id}/checklist/{item_id}"),
+    ("GET", "/v1/tasks/{task_id}/comments"),
+    ("POST", "/v1/tasks/{task_id}/comments"),
+    ("PATCH", "/v1/tasks/{task_id}/comments/{comment_id}"),
+    ("DELETE", "/v1/tasks/{task_id}/comments/{comment_id}"),
+    ("GET", "/v1/tasks/{task_id}/events"),
+    ("POST", "/v1/task-series/{series_id}/stop"),
+    ("PUT", "/v1/task-templates/{template_id}"),
+    ("POST", "/v1/task-templates/{template_id}/archive"),
+    ("PUT", "/v1/task-rules/{rule_id}"),
+];
+
+/// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
+/// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
+/// (every default role), so a member without a role is refused everywhere.
+fn tasks_cases() -> Vec<Case> {
+    let case = |method, template, uri: &str, body, allowed| Case {
+        method,
+        template,
+        uri: uri.to_owned(),
+        body,
+        allowed,
+    };
+    vec![
+        case("GET", "/v1/tasks", "/v1/tasks?view=MINE", None, EVERYONE),
+        case(
+            "GET",
+            "/v1/tasks/assignees",
+            "/v1/tasks/assignees",
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/tasks/summary",
+            "/v1/tasks/summary",
+            None,
+            EVERYONE,
+        ),
+        case("GET", "/v1/tasks/report", "/v1/tasks/report", None, HR),
+        case(
+            "POST",
+            "/v1/tasks/bulk",
+            "/v1/tasks/bulk",
+            Some(
+                json!({"ids": [Uuid::now_v7()], "action": "CANCEL", "reason": "Synthetic matrix cancel"}),
+            ),
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/task-templates",
+            "/v1/task-templates",
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/task-templates",
+            "/v1/task-templates",
+            Some(
+                json!({"name_ar": "قالب تجريبي", "name_en": "Synthetic template", "title_pattern": "Synthetic {employee}"}),
+            ),
+            ADMINS,
+        ),
+        case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
+        case(
+            "POST",
+            "/v1/task-rules",
+            "/v1/task-rules",
+            Some(json!({
+                "event_code": "REQUEST_APPROVED", "name_ar": "قاعدة تجريبية", "name_en": "Synthetic rule",
+                "lines": [{"title": "Synthetic follow-up", "assignee": {"kind": "SUBJECT"},
+                           "due": {"kind": "AFTER_EVENT", "days": 3}}]
+            })),
+            ADMINS,
+        ),
+    ]
+}
+
 /// T-0126: `/v1/me/*` that answer for any member holding the self-service permissions, linked or
 /// not (an unlinked member gets empty answers): every default role (`selfservice.summary.read`,
 /// `payroll.payslip.read_own`, `discipline.violation.read`); the callers without a usable
@@ -466,6 +564,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(reports_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
+    cases.extend(tasks_cases());
     cases
 }
 
@@ -2756,6 +2855,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
+        .chain(TASK_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

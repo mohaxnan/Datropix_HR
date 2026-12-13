@@ -25,6 +25,7 @@ pub mod people;
 pub mod reports;
 pub mod roles;
 pub mod settings;
+pub mod tasks;
 pub mod tenancy;
 pub mod time;
 pub mod today;
@@ -90,6 +91,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::alerts::PERMISSIONS,
     ::selfservice::PERMISSIONS,
     ::reports::PERMISSIONS,
+    ::tasks::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -368,6 +370,38 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::export_loans_report))
         .routes(routes!(reports::get_discipline_report))
         .routes(routes!(reports::export_discipline_report))
+        .routes(routes!(tasks::list_tasks, tasks::create_task))
+        .routes(routes!(tasks::get_task_summary))
+        .routes(routes!(tasks::list_task_assignees))
+        .routes(routes!(tasks::get_task_report))
+        .routes(routes!(tasks::bulk_update_tasks))
+        .routes(routes!(tasks::get_task, tasks::update_task))
+        .routes(routes!(tasks::take_task))
+        .routes(routes!(tasks::start_task))
+        .routes(routes!(tasks::wait_task))
+        .routes(routes!(tasks::complete_task))
+        .routes(routes!(tasks::reopen_task))
+        .routes(routes!(tasks::cancel_task))
+        .routes(routes!(tasks::close_task_unproven))
+        .routes(routes!(tasks::remind_task))
+        .routes(routes!(tasks::reassign_task))
+        .routes(routes!(tasks::replace_task_checklist))
+        .routes(routes!(tasks::tick_task_checklist_item))
+        .routes(routes!(tasks::list_task_comments, tasks::add_task_comment))
+        .routes(routes!(
+            tasks::edit_task_comment,
+            tasks::delete_task_comment
+        ))
+        .routes(routes!(tasks::list_task_events))
+        .routes(routes!(tasks::stop_task_series))
+        .routes(routes!(
+            tasks::list_task_templates,
+            tasks::create_task_template
+        ))
+        .routes(routes!(tasks::update_task_template))
+        .routes(routes!(tasks::archive_task_template))
+        .routes(routes!(tasks::list_task_rules, tasks::create_task_rule))
+        .routes(routes!(tasks::update_task_rule))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

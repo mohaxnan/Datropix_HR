@@ -26,6 +26,17 @@ export const KNOWN_KINDS = [
   'OBJECTION_SUBMITTED',
   'OBJECTION_DECIDED',
   'OBJECTION_UNANSWERED',
+  // T-0148 tasks: fixed sentences with the task number only.
+  'TASK_ASSIGNED',
+  'TASK_DUE_SOON',
+  'TASK_DUE_TODAY',
+  'TASK_OVERDUE',
+  'TASK_ESCALATED',
+  'TASK_REMINDER',
+  'TASK_MENTION',
+  'TASK_DONE',
+  'TASK_REASSIGNED',
+  'TASK_CANCELLED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -71,6 +82,9 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
       return employeeId ? profile(employeeId, 'documents') : null;
     case 'CONTRACT':
       return employeeId ? profile(employeeId, 'contract') : null;
+    case 'TASK':
+      // T-0148: the task page; it answers 404 to anyone who may not read the task.
+      return `/tasks/${n.entity_id}`;
     default:
       return null;
   }
@@ -84,6 +98,8 @@ export interface SentenceParts {
   letter: string;
   period: string;
   date: string;
+  /** T-0148: the task number `TSK-…`. */
+  task: string;
 }
 
 /**
@@ -104,6 +120,16 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'OBJECTION_SUBMITTED':
     case 'OBJECTION_DECIDED':
     case 'OBJECTION_UNANSWERED':
+    case 'TASK_ASSIGNED':
+    case 'TASK_DUE_SOON':
+    case 'TASK_DUE_TODAY':
+    case 'TASK_OVERDUE':
+    case 'TASK_ESCALATED':
+    case 'TASK_REMINDER':
+    case 'TASK_MENTION':
+    case 'TASK_DONE':
+    case 'TASK_REASSIGNED':
+    case 'TASK_CANCELLED':
       return { key: `kind.${n.kind}` };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'

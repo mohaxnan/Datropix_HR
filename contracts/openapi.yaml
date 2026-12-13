@@ -140,6 +140,14 @@ tags:
       its own permission `reports.<report>.read`; payroll, EOS, loans and discipline also need the module's read
       permission and show only employees covered by both. Never identity numbers, IBAN, birth date or mobile. Money in
       integer halalas.
+  - name: tasks
+    description: >-
+      Tasks (T-0148, UX spec 11): manual tasks, automatic follow-up tasks opened by rules on domain events, record-proven
+      close (Rule P: a task linked to a record with a target state closes only when the record reaches it; override
+      `tasks.task.close_unproven` with a reason), role pools, checklists, comments, timeline, repeating tasks,
+      templates, rules and the tasks report. Four people are kept apart: subject, requester, creator, assignee.
+      Comments and details never enter logs, audit values, notifications or exports. No task action ever changes
+      payroll, loans or end of service.
 paths:
   /health:
     get:
@@ -7336,6 +7344,1059 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks:
+    get:
+      tags: [tasks]
+      operationId: listTasks
+      description: >-
+        MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created;
+        ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or
+        `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S).
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MINE, GIVEN, ALL]
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, IN_PROGRESS, WAITING, DONE, CANCELLED]
+        - name: include_closed
+          in: query
+          description: Also DONE and CANCELLED tasks (ignored when `state` is given).
+          required: false
+          schema:
+            type: boolean
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MANUAL, REQUEST, LEAVE, LOAN, CUSTODY, LETTER, VIOLATION, PAYROLL, ONBOARDING, OFFBOARDING, DOCUMENT]
+        - name: priority
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LOW, NORMAL, HIGH, URGENT]
+        - name: due
+          in: query
+          description: OVERDUE, TODAY, THIS_WEEK (today + 6 days) or NONE (no due date), in the company's timezone.
+          required: false
+          schema:
+            type: string
+            enum: [OVERDUE, TODAY, THIS_WEEK, NONE]
+        - name: due_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: due_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: assignee_membership_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: pool_only
+          in: query
+          description: Only tasks waiting in a role pool (nobody took them).
+          required: false
+          schema:
+            type: boolean
+        - name: subject_employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          description: Tasks whose subject employee works in this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: proof_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [RECORD, CHECKLIST, SELF]
+        - name: record_type
+          in: query
+          description: With `record_id`, the tasks linked to one record (the «المهام المرتبطة» panel).
+          required: false
+          schema:
+            type: string
+            enum: [REQUEST, LEAVE_REQUEST, LOAN, CUSTODY_ASSIGNMENT, LETTER, VIOLATION, PAYROLL_RUN, EOS_SETTLEMENT, IDENTITY_DOCUMENT, EMPLOYEE]
+        - name: record_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Title, task number (`TSK-…`) or subject name; 1–100 characters.
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of tasks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: createTask
+      description: >-
+        A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign
+        to himself; without `tasks.task.create_any` only to his own team and his direct manager (422
+        `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it
+        record-proven (Rule P). With `repeat` the task is the first occurrence of a series.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewTaskInput"
+        required: true
+      responses:
+        "201":
+          description: The new task; the assignee (or every pool member) is notified (TASK_ASSIGNED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/summary:
+    get:
+      tags: [tasks]
+      operationId: getTaskSummary
+      responses:
+        "200":
+          description: Counts for the attention chips, the nav badge and the Today tiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/assignees:
+    get:
+      tags: [tasks]
+      operationId: listTaskAssignees
+      description: >-
+        Whom the caller may give a task to (D6), by name: himself, his direct manager, his own team and — with
+        `tasks.task.create_any` — every active employee with a user that grant covers (at most 50, himself first);
+        `roles` only when he may use role pools (`tasks.task.create_any` or `tasks.task.manage`). For the new-task and
+        reassign pickers and the @mention candidates.
+      parameters:
+        - name: q
+          in: query
+          description: Name or employee code, 1–100 characters.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The people (and role pools) the caller may give a task to.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAssigneeOptions"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/report:
+    get:
+      tags: [tasks]
+      operationId: getTaskReport
+      description: Needs `tasks.task.read` with scope ALL. Default period = this month; at most 366 days.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Figures of the period and the tasks closed without proof.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/bulk:
+    post:
+      tags: [tasks]
+      operationId: bulkUpdateTasks
+      description: One action on up to 100 tasks; each task is checked on its own (the same rules as the single action).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskBulkInput"
+        required: true
+      responses:
+        "200":
+          description: One result per id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskBulkResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}:
+    get:
+      tags: [tasks]
+      operationId: getTask
+      description: >-
+        Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject;
+        404 otherwise. The linked record's facts only when the caller may read that record (D3).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The task with its checklist, linked record summary and the actions the caller may take.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: [tasks]
+      operationId: updateTask
+      description: The creator edits an open manual task (all fields replaced). 409 STATE_CHANGED when `version` is stale.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdateInput"
+        required: true
+      responses:
+        "200":
+          description: The edited task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/take:
+    post:
+      tags: [tasks]
+      operationId: takeTask
+      description: A member of the pool role takes the task; 409 STATE_CHANGED when someone took it first.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, now assigned to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/start:
+    post:
+      tags: [tasks]
+      operationId: startTask
+      description: The assignee starts (or resumes from WAITING) the task.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, IN_PROGRESS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/wait:
+    post:
+      tags: [tasks]
+      operationId: waitTask
+      description: The assignee waits for someone else; `reason` 1–300 characters required.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, WAITING.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/done:
+    post:
+      tags: [tasks]
+      operationId: completeTask
+      description: >-
+        The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record),
+        409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, DONE (closed_as SELF); the creator is notified (TASK_DONE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/reopen:
+    post:
+      tags: [tasks]
+      operationId: reopenTask
+      description: >-
+        The creator or `tasks.task.manage` reopens a task closed by hand (SELF, CHECKLIST, UNPROVEN, MANUAL cancel)
+        within 30 days; `reason` required. A task proven by its record never reopens (409 NOT_REOPENABLE).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, OPEN again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/cancel:
+    post:
+      tags: [tasks]
+      operationId: cancelTask
+      description: The creator cancels his manual task, `tasks.task.manage` any task in reach; `reason` required.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, CANCELLED; the assignee is notified (TASK_CANCELLED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/close-unproven:
+    post:
+      tags: [tasks]
+      operationId: closeTaskUnproven
+      description: >-
+        Needs `tasks.task.close_unproven` covering the subject. Closes a record-proven task without its proof; `reason`
+        10–500 characters required. The task keeps the UNPROVEN mark forever; the act is audited.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task, DONE (closed_as UNPROVEN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/remind:
+    post:
+      tags: [tasks]
+      operationId: remindTask
+      description: The creator or `tasks.task.manage` reminds the assignee; once per 24 hours (409 REMINDED_RECENTLY).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskActionInput"
+        required: true
+      responses:
+        "200":
+          description: The task (`last_reminded_at` set).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/reassign:
+    post:
+      tags: [tasks]
+      operationId: reassignTask
+      description: >-
+        To a person (`assignee_membership_id`) or back to / into a role pool (`pool_role_id`), exactly one. The creator
+        and `tasks.task.manage` may; the assignee may hand it back to its pool or pass it on when the task allows it (D5).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskReassignInput"
+        required: true
+      responses:
+        "200":
+          description: The reassigned task; the new and the old assignee are notified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/checklist:
+    put:
+      tags: [tasks]
+      operationId: replaceTaskChecklist
+      description: >-
+        The creator or the assignee replaces the checklist of an open task (add, edit, reorder, remove); items keep
+        their tick when their `id` is sent.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskChecklistInput"
+        required: true
+      responses:
+        "200":
+          description: The task with the new checklist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/checklist/{item_id}:
+    patch:
+      tags: [tasks]
+      operationId: tickTaskChecklistItem
+      description: >-
+        The assignee or the creator ticks / unticks one item. In CHECKLIST proof mode the last tick closes the task
+        (closed_as CHECKLIST).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: item_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskChecklistTickInput"
+        required: true
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/comments:
+    get:
+      tags: [tasks]
+      operationId: listTaskComments
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Comments, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCommentPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: addTaskComment
+      description: Any reader of the task. Mentioned people who can read the task get TASK_MENTION (never the text).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCommentInput"
+        required: true
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskComment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/comments/{comment_id}:
+    patch:
+      tags: [tasks]
+      operationId: editTaskComment
+      description: The author edits his own comment within 15 minutes (409 EDIT_WINDOW_PASSED).
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: comment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCommentUpdateInput"
+        required: true
+      responses:
+        "200":
+          description: The edited comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskComment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [tasks]
+      operationId: deleteTaskComment
+      description: The author deletes his own comment; its text is erased and a placeholder stays.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: comment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/{task_id}/events:
+    get:
+      tags: [tasks]
+      operationId: listTaskEvents
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The timeline, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskEventPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-series/{series_id}/stop:
+    post:
+      tags: [tasks]
+      operationId: stopTaskSeries
+      description: The creator stops future occurrences; existing ones stay.
+      parameters:
+        - name: series_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The stopped series.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskSeries"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-templates:
+    get:
+      tags: [tasks]
+      operationId: listTaskTemplates
+      description: Needs `tasks.task.create` (read) or `tasks.template.manage`. The seeded templates are created on first use.
+      parameters:
+        - name: include_archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Templates by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskTemplateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: createTaskTemplate
+      description: Needs `tasks.template.manage`. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskTemplateInput"
+        required: true
+      responses:
+        "201":
+          description: The new template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskTemplate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-templates/{template_id}:
+    put:
+      tags: [tasks]
+      operationId: updateTaskTemplate
+      description: Needs `tasks.template.manage`; 409 STATE_CHANGED when `version` is stale. Audited.
+      parameters:
+        - name: template_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskTemplateInput"
+        required: true
+      responses:
+        "200":
+          description: The edited template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskTemplate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-templates/{template_id}/archive:
+    post:
+      tags: [tasks]
+      operationId: archiveTaskTemplate
+      description: Needs `tasks.template.manage`. Existing tasks keep it. Audited.
+      parameters:
+        - name: template_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The archived template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskTemplate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-rules:
+    get:
+      tags: [tasks]
+      operationId: listTaskRules
+      description: Needs `tasks.rule.manage`. The seeded rules are created on first use; `events` is the event catalog.
+      responses:
+        "200":
+          description: The rules and the event catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRuleList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: createTaskRule
+      description: Needs `tasks.rule.manage`. Applies to new events only. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskRuleInput"
+        required: true
+      responses:
+        "201":
+          description: The new rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRule"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-rules/{rule_id}:
+    put:
+      tags: [tasks]
+      operationId: updateTaskRule
+      description: >-
+        Needs `tasks.rule.manage`; the event code of a rule never changes and the proof of an event with a record
+        state cannot be turned off (D1). 409 STATE_CHANGED when `version` is stale. Applies to new events only. Audited.
+      parameters:
+        - name: rule_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskRuleInput"
+        required: true
+      responses:
+        "200":
+          description: The edited rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRule"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -12992,6 +14053,16 @@ components:
         - OBJECTION_DECIDED
         - OBJECTION_UNANSWERED
         - SCHEDULE_PUBLISHED
+        - TASK_ASSIGNED
+        - TASK_DUE_SOON
+        - TASK_DUE_TODAY
+        - TASK_OVERDUE
+        - TASK_ESCALATED
+        - TASK_REMINDER
+        - TASK_MENTION
+        - TASK_DONE
+        - TASK_REASSIGNED
+        - TASK_CANCELLED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -13006,6 +14077,7 @@ components:
         - IDENTITY_DOCUMENT
         - CONTRACT
         - SCHEDULE
+        - TASK
     NotificationParams:
       type: object
       description: >-
@@ -13056,6 +14128,9 @@ components:
           description: |-
             APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
             since the handover when the notification was written (T-0140), 0–36600.
+        task_number:
+          type: [ string, "null" ]
+          description: "TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here)."
     NotificationEmployee:
       type: object
       description: The employee a notification is about, read live (no identity numbers).
@@ -16867,3 +17942,1178 @@ components:
       type: string
       format: binary
       description: "An Excel workbook (.xlsx): Arabic headers, right-to-left sheets, number and date cells."
+    TaskState:
+      type: string
+      description: OPEN (new), IN_PROGRESS, WAITING (reason shown), DONE, CANCELLED.
+      enum: [OPEN, IN_PROGRESS, WAITING, DONE, CANCELLED]
+    TaskPriority:
+      type: string
+      enum: [LOW, NORMAL, HIGH, URGENT]
+    TaskSource:
+      type: string
+      description: What opened the task (MANUAL = a person; the others = an automatic rule).
+      enum: [MANUAL, REQUEST, LEAVE, LOAN, CUSTODY, LETTER, VIOLATION, PAYROLL, ONBOARDING, OFFBOARDING, DOCUMENT]
+    TaskRecordType:
+      type: string
+      description: The kind of record a task is linked to.
+      enum: [REQUEST, LEAVE_REQUEST, LOAN, CUSTODY_ASSIGNMENT, LETTER, VIOLATION, PAYROLL_RUN, EOS_SETTLEMENT, IDENTITY_DOCUMENT, EMPLOYEE]
+    TaskProofMode:
+      type: string
+      description: >-
+        RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on
+        the last checklist tick; SELF = the assignee marks it done.
+      enum: [RECORD, CHECKLIST, SELF]
+    TaskClosure:
+      type: string
+      description: >-
+        How a closed task closed. DONE: PROVEN (its record reached the target state), CHECKLIST, SELF (the assignee's
+        word), UNPROVEN (override with a reason). CANCELLED: MANUAL, SOURCE_CANCELLED, WINDOW_ENDED.
+      enum: [PROVEN, CHECKLIST, SELF, UNPROVEN, MANUAL, SOURCE_CANCELLED, WINDOW_ENDED]
+    TaskEventKind:
+      type: string
+      enum: [CREATED, ASSIGNED, TAKEN, REASSIGNED, RETURNED_TO_POOL, STARTED, WAITING, DONE, REOPENED, CANCELLED,
+             CLOSED_UNPROVEN, PROOF_RECEIVED, DUE_CHANGED, EDITED, CHECKLIST_TICKED, CHECKLIST_UNTICKED, CHECKLIST_CHANGED,
+             REMINDER_SENT, ESCALATED, SERIES_STOPPED]
+    TaskRepeatFrequency:
+      type: string
+      enum: [DAILY, WEEKLY, MONTHLY, YEARLY, EVERY_N_DAYS]
+    TaskRepeatEnd:
+      type: string
+      enum: [NEVER, AFTER_COUNT, ON_DATE]
+    TaskBulkAction:
+      type: string
+      enum: [REASSIGN, CHANGE_DUE, CANCEL]
+    TaskAssigneeKind:
+      type: string
+      description: >-
+        PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) /
+        LAST_APPROVER (who approved the request last; rules only).
+      enum: [PERSON, ROLE, SUBJECT_MANAGER, SUBJECT, LAST_APPROVER]
+    TaskDueKind:
+      type: string
+      description: AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
+      enum: [AFTER_EVENT, EVENT_DATE]
+    TaskMember:
+      type: object
+      description: A person of this company (a membership) and, when linked, his employee record.
+      required: [membership_id, employee]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        employee:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+    TaskAssigneeOptions:
+      type: object
+      description: Whom the caller may give a task to (D6).
+      required: [people, roles]
+      properties:
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskMember"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRoleRef"
+    TaskRoleRef:
+      type: object
+      required: [id, code, name_ar, name_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    TaskRuleRef:
+      type: object
+      required: [id, name_ar, name_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    TaskRecordLink:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          $ref: "#/components/schemas/TaskRecordType"
+        id:
+          type: string
+          format: uuid
+      additionalProperties: false
+    TaskRecordFact:
+      type: object
+      description: One key fact of the linked record (`code` names it for the UI); exactly one value is set.
+      required: [code, text, money, date]
+      properties:
+        code:
+          type: string
+        text:
+          type: [string, "null"]
+        money:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+    TaskRecordSummary:
+      type: object
+      description: >-
+        The linked record as the caller may see it. `access` false = outside the caller's permissions: state, number
+        and facts are null / empty (D3).
+      required: [type, id, access, state, number, facts]
+      properties:
+        type:
+          $ref: "#/components/schemas/TaskRecordType"
+        id:
+          type: string
+          format: uuid
+        access:
+          type: boolean
+        state:
+          type: [string, "null"]
+        number:
+          type: [string, "null"]
+        facts:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRecordFact"
+    TaskChecklistItem:
+      type: object
+      required: [id, position, text, done, done_at, done_by]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+        text:
+          type: string
+        done:
+          type: boolean
+        done_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        done_by:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+    TaskActions:
+      type: object
+      description: What the caller may do with the task now (the server checks again on every action).
+      required: [take, start, done, wait, reopen, reassign, remind, edit, close_unproven, cancel, stop_repeat, comment]
+      properties:
+        take:
+          type: boolean
+        start:
+          type: boolean
+        done:
+          type: boolean
+        wait:
+          type: boolean
+        reopen:
+          type: boolean
+        reassign:
+          type: boolean
+        remind:
+          type: boolean
+        edit:
+          type: boolean
+        close_unproven:
+          type: boolean
+        cancel:
+          type: boolean
+        stop_repeat:
+          type: boolean
+        comment:
+          type: boolean
+    TaskListItem:
+      type: object
+      description: A task row. `in_pool` = waiting in the role pool `pool_role` (nobody took it).
+      required: [id, number, title, title_key, state, priority, source, record, subject, assignee, pool_role, in_pool,
+                 due_on, due_at, overdue_days, due_soon, proof_mode, proof_state, closed_as, waiting_reason,
+                 checklist_total, checklist_done, series_id, created_at, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          description: "`TSK-YYYY-NNNNNN` (shown left-to-right)."
+        title:
+          type: string
+        title_key:
+          type: [string, "null"]
+          description: Copy key of a seeded automatic title (`tasks.auto.loan_disburse`); the UI renders it when set.
+        state:
+          $ref: "#/components/schemas/TaskState"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        source:
+          $ref: "#/components/schemas/TaskSource"
+        record:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRecordLink"
+            - type: "null"
+        subject:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        pool_role:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+        in_pool:
+          type: boolean
+        due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        due_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        overdue_days:
+          type: [integer, "null"]
+          format: int32
+          description: Calendar days past the due date in the company's timezone (0 = due today); null when not due or closed.
+        due_soon:
+          type: boolean
+        proof_mode:
+          $ref: "#/components/schemas/TaskProofMode"
+        proof_state:
+          type: [string, "null"]
+        closed_as:
+          oneOf:
+            - $ref: "#/components/schemas/TaskClosure"
+            - type: "null"
+        waiting_reason:
+          type: [string, "null"]
+        checklist_total:
+          type: integer
+          format: int32
+        checklist_done:
+          type: integer
+          format: int32
+        series_id:
+          type: [string, "null"]
+          format: uuid
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+    TaskPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskListItem"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    Task:
+      type: object
+      description: >-
+        One task. Four people are kept apart (Rule S): `subject` (the employee it is about), `requester`, `creator`
+        (null = the system, then `rule` names the rule) and `assignee` (null while in the pool `pool_role`).
+      required: [id, number, title, title_key, details, state, priority, source, record, record_summary, subject,
+                 requester, creator, rule, template_id, series_id, assignee, pool_role, in_pool, due_on, due_at,
+                 overdue_days, due_soon, proof_mode, proof_state, closed_as, closed_at, closed_by, close_reason,
+                 waiting_reason, reassign_allowed, last_reminded_at, checklist, checklist_total, checklist_done,
+                 actions, created_at, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        title_key:
+          type: [string, "null"]
+        details:
+          type: [string, "null"]
+        state:
+          $ref: "#/components/schemas/TaskState"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        source:
+          $ref: "#/components/schemas/TaskSource"
+        record:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRecordLink"
+            - type: "null"
+        record_summary:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRecordSummary"
+            - type: "null"
+        subject:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        requester:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        creator:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        rule:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleRef"
+            - type: "null"
+        template_id:
+          type: [string, "null"]
+          format: uuid
+        series_id:
+          type: [string, "null"]
+          format: uuid
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        pool_role:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+        in_pool:
+          type: boolean
+        due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        due_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        overdue_days:
+          type: [integer, "null"]
+          format: int32
+        due_soon:
+          type: boolean
+        proof_mode:
+          $ref: "#/components/schemas/TaskProofMode"
+        proof_state:
+          type: [string, "null"]
+        closed_as:
+          oneOf:
+            - $ref: "#/components/schemas/TaskClosure"
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        closed_by:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        close_reason:
+          type: [string, "null"]
+          description: The reason of a cancel / a close without proof.
+        waiting_reason:
+          type: [string, "null"]
+        reassign_allowed:
+          type: boolean
+        last_reminded_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        checklist:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskChecklistItem"
+        checklist_total:
+          type: integer
+          format: int32
+        checklist_done:
+          type: integer
+          format: int32
+        actions:
+          $ref: "#/components/schemas/TaskActions"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+        series:
+          description: The repeat rule of the task's series; absent for a single task.
+          oneOf:
+            - $ref: "#/components/schemas/TaskSeries"
+            - type: "null"
+    TaskSummary:
+      type: object
+      description: Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today.
+      required: [mine_open, mine_overdue, mine_due_today, mine_pool, given_open, nav_badge, all_open, all_overdue, all_pool]
+      properties:
+        mine_open:
+          type: integer
+          format: int64
+        mine_overdue:
+          type: integer
+          format: int64
+        mine_due_today:
+          type: integer
+          format: int64
+        mine_pool:
+          type: integer
+          format: int64
+        given_open:
+          type: integer
+          format: int64
+        nav_badge:
+          type: integer
+          format: int64
+        all_open:
+          type: [integer, "null"]
+          format: int64
+        all_overdue:
+          type: [integer, "null"]
+          format: int64
+        all_pool:
+          type: [integer, "null"]
+          format: int64
+    TaskRepeatInput:
+      type: object
+      description: >-
+        WEEKLY needs `weekdays` (1 = Monday … 7 = Sunday), MONTHLY `month_day` (1–31; short months use their last day),
+        EVERY_N_DAYS `interval_days` (1–365). Ends NEVER (default), AFTER_COUNT (`ends_after` 1–500) or ON_DATE.
+      required: [frequency]
+      properties:
+        frequency:
+          $ref: "#/components/schemas/TaskRepeatFrequency"
+        interval_days:
+          type: [integer, "null"]
+          format: int32
+        weekdays:
+          type: array
+          items:
+            type: integer
+            format: int32
+        month_day:
+          type: [integer, "null"]
+          format: int32
+        ends:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRepeatEnd"
+            - type: "null"
+        ends_after:
+          type: [integer, "null"]
+          format: int32
+        ends_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+      additionalProperties: false
+    NewTaskInput:
+      type: object
+      description: >-
+        Exactly one of `assignee_membership_id` / `pool_role_id`. `close_on_record` (needs `record` of a type with a
+        target state) = RECORD proof; else `checklist_closes` (needs at least one item) = CHECKLIST; else SELF.
+        `repeat` needs `due_on`.
+      required: [title]
+      properties:
+        title:
+          type: string
+          description: 3–200 characters.
+        details:
+          type: [string, "null"]
+          description: Up to 4000 characters.
+        assignee_membership_id:
+          type: [string, "null"]
+          format: uuid
+        pool_role_id:
+          type: [string, "null"]
+          format: uuid
+        subject_employee_id:
+          type: [string, "null"]
+          format: uuid
+        record:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRecordLink"
+            - type: "null"
+        close_on_record:
+          type: boolean
+        due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: Not in the past (company timezone).
+        due_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        priority:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPriority"
+            - type: "null"
+        checklist:
+          type: array
+          description: 0–50 items, each 1–200 characters.
+          items:
+            type: string
+        checklist_closes:
+          type: boolean
+        template_id:
+          type: [string, "null"]
+          format: uuid
+        repeat:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRepeatInput"
+            - type: "null"
+      additionalProperties: false
+    TaskUpdateInput:
+      type: object
+      description: The whole editable part of a manual task (absent = null); `version` of the task read.
+      required: [version, title, priority]
+      properties:
+        version:
+          type: integer
+          format: int32
+        title:
+          type: string
+        details:
+          type: [string, "null"]
+        due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        due_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+      additionalProperties: false
+    TaskActionInput:
+      type: object
+      description: "`reason` where the action needs one; `version` (optional) refuses with 409 STATE_CHANGED when stale."
+      properties:
+        reason:
+          type: [string, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    TaskReassignInput:
+      type: object
+      description: Exactly one of `assignee_membership_id` / `pool_role_id`; `reason` 0–300 characters.
+      properties:
+        assignee_membership_id:
+          type: [string, "null"]
+          format: uuid
+        pool_role_id:
+          type: [string, "null"]
+          format: uuid
+        reason:
+          type: [string, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    TaskChecklistItemInput:
+      type: object
+      required: [text]
+      properties:
+        id:
+          type: [string, "null"]
+          format: uuid
+          description: An existing item (keeps its tick); omit for a new one.
+        text:
+          type: string
+      additionalProperties: false
+    TaskChecklistInput:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The whole list in order, 0–50 items.
+          items:
+            $ref: "#/components/schemas/TaskChecklistItemInput"
+      additionalProperties: false
+    TaskChecklistTickInput:
+      type: object
+      required: [done]
+      properties:
+        done:
+          type: boolean
+      additionalProperties: false
+    TaskComment:
+      type: object
+      description: A comment; `body` is null once deleted (`deleted`).
+      required: [id, author, body, mentions, created_at, edited_at, deleted, own]
+      properties:
+        id:
+          type: string
+          format: uuid
+        author:
+          $ref: "#/components/schemas/TaskMember"
+        body:
+          type: [string, "null"]
+        mentions:
+          type: array
+          items:
+            type: string
+            format: uuid
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        edited_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        deleted:
+          type: boolean
+        own:
+          type: boolean
+    TaskCommentPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskComment"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    TaskCommentInput:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: 1–2000 characters.
+        mentions:
+          type: array
+          description: Up to 20 memberships of this company.
+          items:
+            type: string
+            format: uuid
+      additionalProperties: false
+    TaskCommentUpdateInput:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+      additionalProperties: false
+    TaskEvent:
+      type: object
+      description: One timeline entry. `from_value` / `to_value` hold codes, dates or ids only.
+      required: [id, kind, actor, rule, from_value, to_value, reason, at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/TaskEventKind"
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        rule:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleRef"
+            - type: "null"
+        from_value:
+          type: [string, "null"]
+        to_value:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        from_person:
+          description: The person behind `from_value` (taken, reassigned, returned to the pool); absent otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        to_person:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        from_role:
+          description: The role pool behind `from_value`; absent otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+        to_role:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+    TaskEventPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskEvent"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    TaskBulkInput:
+      type: object
+      description: REASSIGN needs exactly one of `assignee_membership_id` / `pool_role_id`; CHANGE_DUE `due_on`; CANCEL `reason`.
+      required: [ids, action]
+      properties:
+        ids:
+          type: array
+          description: 1–100 task ids.
+          items:
+            type: string
+            format: uuid
+        action:
+          $ref: "#/components/schemas/TaskBulkAction"
+        assignee_membership_id:
+          type: [string, "null"]
+          format: uuid
+        pool_role_id:
+          type: [string, "null"]
+          format: uuid
+        due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        reason:
+          type: [string, "null"]
+      additionalProperties: false
+    TaskBulkItem:
+      type: object
+      required: [id, ok, code]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ok:
+          type: boolean
+        code:
+          type: [string, "null"]
+          description: Why it failed (NOT_FOUND, FORBIDDEN, STATE_CHANGED, NOT_ALLOWED, VALIDATION).
+    TaskBulkResult:
+      type: object
+      required: [items, ok_count, failed_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskBulkItem"
+        ok_count:
+          type: integer
+          format: int32
+        failed_count:
+          type: integer
+          format: int32
+    TaskSeries:
+      type: object
+      required: [id, frequency, interval_days, weekdays, month_day, ends, ends_after, ends_on, occurrences, next_due_on, stopped_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        frequency:
+          $ref: "#/components/schemas/TaskRepeatFrequency"
+        interval_days:
+          type: [integer, "null"]
+          format: int32
+        weekdays:
+          type: array
+          items:
+            type: integer
+            format: int32
+        month_day:
+          type: [integer, "null"]
+          format: int32
+        ends:
+          $ref: "#/components/schemas/TaskRepeatEnd"
+        ends_after:
+          type: [integer, "null"]
+          format: int32
+        ends_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        occurrences:
+          type: integer
+          format: int32
+        next_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        stopped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    TaskAssigneeSpec:
+      type: object
+      description: PERSON needs `membership_id`, ROLE needs `role_id`; the other kinds need neither.
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/TaskAssigneeKind"
+        membership_id:
+          type: [string, "null"]
+          format: uuid
+        role_id:
+          type: [string, "null"]
+          format: uuid
+      additionalProperties: false
+    TaskTemplate:
+      type: object
+      required: [id, name_ar, name_en, title_pattern, details, priority, due_offset_days, assignee, checklist, seeded,
+                 archived_at, used_by_rules, used_by_tasks, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        title_pattern:
+          type: string
+          description: "Placeholders: {employee}, {record_number}, {date}."
+        details:
+          type: [string, "null"]
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        due_offset_days:
+          type: [integer, "null"]
+          format: int32
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/TaskAssigneeSpec"
+            - type: "null"
+        checklist:
+          type: array
+          items:
+            type: string
+        seeded:
+          type: boolean
+        archived_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        used_by_rules:
+          type: integer
+          format: int64
+        used_by_tasks:
+          type: integer
+          format: int64
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+    TaskTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskTemplate"
+    TaskTemplateInput:
+      type: object
+      description: Names 1–200, title pattern 3–200, details up to 4000, due offset 0–365, checklist 0–50 items. `version` on update.
+      required: [name_ar, name_en, title_pattern]
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        title_pattern:
+          type: string
+        details:
+          type: [string, "null"]
+        priority:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPriority"
+            - type: "null"
+        due_offset_days:
+          type: [integer, "null"]
+          format: int32
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/TaskAssigneeSpec"
+            - type: "null"
+        checklist:
+          type: array
+          items:
+            type: string
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    TaskDueSpec:
+      type: object
+      description: AFTER_EVENT days 0–365; EVENT_DATE days -365..365 (negative = before the record's date).
+      required: [kind, days]
+      properties:
+        kind:
+          $ref: "#/components/schemas/TaskDueKind"
+        days:
+          type: integer
+          format: int32
+      additionalProperties: false
+    TaskRuleLine:
+      type: object
+      description: One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200).
+      required: [assignee, due]
+      properties:
+        template_id:
+          type: [string, "null"]
+          format: uuid
+        title:
+          type: [string, "null"]
+        details:
+          type: [string, "null"]
+        checklist:
+          type: array
+          items:
+            type: string
+        priority:
+          oneOf:
+            - $ref: "#/components/schemas/TaskPriority"
+            - type: "null"
+        assignee:
+          $ref: "#/components/schemas/TaskAssigneeSpec"
+        due:
+          $ref: "#/components/schemas/TaskDueSpec"
+        blocks_settlement:
+          type: boolean
+          description: Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3).
+        termination_reasons:
+          type: array
+          description: Plans — create this line only for these termination reason codes (empty = any).
+          items:
+            type: string
+        contract_types:
+          type: array
+          description: Plans — create this line only for these contract type codes (empty = any).
+          items:
+            type: string
+      additionalProperties: false
+    TaskRuleCondition:
+      type: object
+      description: Every non-empty part must match (empty = any). `min_amount` applies to events with an amount.
+      properties:
+        legal_entity_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        org_unit_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        request_type_codes:
+          type: array
+          items:
+            type: string
+        min_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+      additionalProperties: false
+    TaskRule:
+      type: object
+      description: An automatic task rule. `proof_mode` / `proof_state` are fixed by the event (read-only).
+      required: [id, event_code, name_ar, name_en, condition, lines, proof_mode, proof_state, escalation_role_id,
+                 escalation_days, reassign_allowed, enabled, seeded, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        condition:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleCondition"
+            - type: "null"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleLine"
+        proof_mode:
+          $ref: "#/components/schemas/TaskProofMode"
+        proof_state:
+          type: [string, "null"]
+        escalation_role_id:
+          type: [string, "null"]
+          format: uuid
+        escalation_days:
+          type: [integer, "null"]
+          format: int32
+        reassign_allowed:
+          type: boolean
+        enabled:
+          type: boolean
+        seeded:
+          type: boolean
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+    TaskRuleInput:
+      type: object
+      description: "`event_code` from the catalog (fixed on update); 1–20 lines; escalation days 1–60; `version` on update."
+      required: [event_code, name_ar, name_en, lines]
+      properties:
+        event_code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        condition:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleCondition"
+            - type: "null"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleLine"
+        escalation_role_id:
+          type: [string, "null"]
+          format: uuid
+        escalation_days:
+          type: [integer, "null"]
+          format: int32
+        reassign_allowed:
+          type: [boolean, "null"]
+        enabled:
+          type: [boolean, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    TaskEventDef:
+      type: object
+      description: >-
+        A catalog event. `available` false = no module publishes it yet (a later card); its seeded rule stays off.
+      required: [code, source, record_type, proof_mode, proof_state, default_due_days, available, title_key]
+      properties:
+        code:
+          type: string
+        source:
+          $ref: "#/components/schemas/TaskSource"
+        record_type:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRecordType"
+            - type: "null"
+        proof_mode:
+          $ref: "#/components/schemas/TaskProofMode"
+        proof_state:
+          type: [string, "null"]
+        default_due_days:
+          type: integer
+          format: int32
+        available:
+          type: boolean
+        title_key:
+          type: string
+    TaskRuleList:
+      type: object
+      required: [items, events]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRule"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskEventDef"
+    TaskSourceAverage:
+      type: object
+      required: [source, closed, average_hours]
+      properties:
+        source:
+          $ref: "#/components/schemas/TaskSource"
+        closed:
+          type: integer
+          format: int64
+        average_hours:
+          type: integer
+          format: int64
+    TaskUnprovenRow:
+      type: object
+      required: [task_id, number, title, reason, closed_by, closed_at]
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        reason:
+          type: [string, "null"]
+        closed_by:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        closed_at:
+          $ref: "#/components/schemas/Timestamp"
+    TaskReport:
+      type: object
+      required: [from, to, created, done_on_time, done_late, open_overdue, closed_unproven, by_source, unproven]
+      properties:
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        created:
+          type: integer
+          format: int64
+        done_on_time:
+          type: integer
+          format: int64
+        done_late:
+          type: integer
+          format: int64
+        open_overdue:
+          type: integer
+          format: int64
+        closed_unproven:
+          type: integer
+          format: int64
+        by_source:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskSourceAverage"
+        unproven:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskUnprovenRow"

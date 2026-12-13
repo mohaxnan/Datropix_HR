@@ -34,6 +34,7 @@
     "reports": "Reports",
     "today": "Today board and alerts",
     "selfservice": "Self-service",
+    "tasks": "Tasks",
     "platform": "Company settings and security",
     "other": "Other permissions"
   },
@@ -108,7 +109,14 @@
     "platform_role_assign": "Assign roles to users",
     "platform_role_manage": "Create roles, edit their permissions and delete them",
     "platform_user_read": "View users and their roles",
-    "platform_audit_read": "View the audit log"
+    "platform_audit_read": "View the audit log",
+    "tasks_task_read": "View tasks",
+    "tasks_task_create": "Create tasks",
+    "tasks_task_create_any": "Assign tasks to anyone in scope",
+    "tasks_task_manage": "Manage tasks (reassign, cancel)",
+    "tasks_task_close_unproven": "Close tasks without proof",
+    "tasks_template_manage": "Manage task templates",
+    "tasks_rule_manage": "Manage automatic tasks"
   },
   "type": {
     "label": "Type",

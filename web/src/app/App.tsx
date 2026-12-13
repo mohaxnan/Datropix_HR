@@ -153,6 +153,10 @@ const UserAccessRoutePage = lazy(() =>
   import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
 );
 const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
+const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
+const TaskRoutePage = lazy(() =>
+  import('@/modules/tasks/TaskRoutePage').then((module) => ({ default: module.TaskRoutePage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -235,6 +239,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/alerts': AlertSettingsPage,
   '/admin/roles': RolesPage,
   '/me/access': MyAccessPage,
+  '/tasks': TasksPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -252,6 +257,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/admin/users/', page: UserAccessRoutePage },
   { prefix: '/me/violations/', page: MyViolationRoutePage },
   { prefix: '/admin/time/patterns/', page: PatternEditorRoutePage },
+  { prefix: '/tasks/', page: TaskRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

@@ -24,6 +24,7 @@ import { peopleResources } from '../src/people.ts';
 import { reportsResources } from '../src/reports.ts';
 import { rolesResources } from '../src/roles.ts';
 import { scheduleResources } from '../src/schedule.ts';
+import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -90,6 +91,7 @@ describe('resources', () => {
     reports: reportsResources,
     roles: rolesResources,
     schedule: scheduleResources,
+    tasks: tasksResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.
@@ -103,6 +105,10 @@ describe('resources', () => {
     'admin:settings.review.line',
     'admin:settings.history_line',
     'reports:chart.row',
+    // Tasks (T-0148 W1): a count after a label, and "task: reason" — the words come from other strings.
+    'tasks:tab.count',
+    'tasks:board.column_count',
+    'tasks:bulk.failed_line',
   ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(

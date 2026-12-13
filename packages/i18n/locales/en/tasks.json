@@ -1,0 +1,556 @@
+{
+  "page": {
+    "title": "Tasks",
+    "subtitle": "What must be done, by whom, by when, and about which employee.",
+    "loading": "Loading tasks",
+    "loading_task": "Loading the task",
+    "back": "Back to tasks",
+    "breadcrumb": "Breadcrumb"
+  },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "saving": "Saving…",
+    "working": "Working…"
+  },
+  "tab": {
+    "label": "Task view",
+    "MINE": "My tasks",
+    "GIVEN": "Assigned by me",
+    "ALL": "All",
+    "count": "({{n}})"
+  },
+  "layout": {
+    "label": "Layout",
+    "list": "List",
+    "board": "Board"
+  },
+  "attention": {
+    "label": "Needs attention:",
+    "overdue": "Overdue {{n}}",
+    "today": "Today {{n}}",
+    "pool": "Not assigned to a person {{n}}"
+  },
+  "search": {
+    "label": "Search",
+    "placeholder": "Title, number or employee name",
+    "submit": "Search"
+  },
+  "filter": {
+    "button": "Filters",
+    "button_count": "Filters ({{n}})",
+    "state": "Status",
+    "open_states": "Open",
+    "source": "Source",
+    "priority": "Priority",
+    "due": "Due",
+    "subject": "Employee concerned",
+    "assignee": "Assignee",
+    "proof": "Proof",
+    "any": "All",
+    "more": "More filters",
+    "fewer": "Hide more filters",
+    "clear": "Clear filters"
+  },
+  "due": {
+    "OVERDUE": "Overdue",
+    "TODAY": "Today",
+    "THIS_WEEK": "This week",
+    "NONE": "No due date"
+  },
+  "state": {
+    "OPEN": "New",
+    "IN_PROGRESS": "In progress",
+    "WAITING": "Waiting",
+    "DONE": "Done",
+    "CANCELLED": "Cancelled"
+  },
+  "priority": {
+    "LOW": "Low",
+    "NORMAL": "Normal",
+    "HIGH": "High",
+    "URGENT": "Urgent",
+    "line": "{{priority}} priority"
+  },
+  "source": {
+    "MANUAL": "Manual",
+    "REQUEST": "Request",
+    "LEAVE": "Leave",
+    "LOAN": "Loan",
+    "CUSTODY": "Custody",
+    "LETTER": "Letter",
+    "VIOLATION": "Violation",
+    "PAYROLL": "Payroll",
+    "ONBOARDING": "Onboarding",
+    "OFFBOARDING": "Clearance",
+    "DOCUMENT": "Document"
+  },
+  "proof_mode": {
+    "RECORD": "Closes from the linked record",
+    "CHECKLIST": "Closes when the checklist is complete",
+    "SELF": "The assignee marks it done"
+  },
+  "closure": {
+    "PROVEN": "Proven by record",
+    "CHECKLIST": "Checklist complete",
+    "SELF": "Marked by assignee",
+    "UNPROVEN": "Closed without proof",
+    "MANUAL": "Cancelled",
+    "SOURCE_CANCELLED": "Source cancelled",
+    "WINDOW_ENDED": "Window ended"
+  },
+  "flag": {
+    "overdue_one": "1 day overdue",
+    "overdue_other": "{{count}} days overdue",
+    "due_today": "Due today",
+    "due_soon": "Due soon",
+    "pool": "Not assigned to a person"
+  },
+  "record": {
+    "title": "Linked record",
+    "generic": "the linked record",
+    "named": "{{type}} {{number}}",
+    "no_access": "The linked record is outside your access, so its details are hidden. The task itself is open to you.",
+    "REQUEST": "Request",
+    "LEAVE_REQUEST": "Leave request",
+    "LOAN": "Loan",
+    "CUSTODY_ASSIGNMENT": "Custody hand-over",
+    "LETTER": "Letter",
+    "VIOLATION": "Violation",
+    "PAYROLL_RUN": "Payroll run",
+    "EOS_SETTLEMENT": "End-of-service settlement",
+    "IDENTITY_DOCUMENT": "Document",
+    "EMPLOYEE": "Employee profile"
+  },
+  "proof_state": {
+    "DISBURSED": "Disbursed",
+    "ISSUED": "Issued",
+    "ACKNOWLEDGED": "Acknowledged",
+    "RETURNED": "Returned",
+    "REVIEWED": "Sent for approval",
+    "LOCKED": "Locked",
+    "APPROVED": "Approved",
+    "DECIDED": "Decided",
+    "STATEMENT_SUBMITTED": "Statement submitted",
+    "CLEARED": "Cleared",
+    "CONFIRMED": "Confirmed",
+    "OBJECTION_DECIDED": "Objection decided",
+    "RENEWED": "Renewed"
+  },
+  "fact": {
+    "other": "Detail",
+    "money": "SAR {{amount}}",
+    "principal": "Loan amount",
+    "first_month": "First deduction month",
+    "leave_type": "Leave type",
+    "start_date": "From",
+    "end_date": "To",
+    "asset": "Item",
+    "assigned_on": "Handed over on",
+    "violation_code": "Violation",
+    "occurred_on": "Occurred on",
+    "month": "Month",
+    "net_total": "Net pay total"
+  },
+  "proof": {
+    "title": "How this task gets done",
+    "record": "Closes by itself when {{record}} becomes \"{{state}}\".",
+    "record_why": "It can't be marked done by hand: open the linked record and complete the action there, and the task closes by itself.",
+    "target_unknown": "its target state",
+    "checklist": "Done when the checklist is complete.",
+    "manual": "The assignee marks it done when finished.",
+    "hint_record": "Closes by itself when the action is completed on the linked record"
+  },
+  "people": {
+    "title": "People",
+    "subject": "Employee concerned",
+    "requester": "Requested by",
+    "creator": "Created by",
+    "assignee": "Assignee",
+    "pool": "Role \"{{role}}\"",
+    "none": "No one",
+    "you": "You",
+    "member": "User {{ref}}"
+  },
+  "creator": {
+    "system": "System",
+    "system_rule": "System · rule \"{{rule}}\""
+  },
+  "detail": {
+    "details": "Details",
+    "source": "Source",
+    "due": "Due",
+    "no_due": "No due date",
+    "priority": "Priority",
+    "repeat": "Repeat",
+    "repeats": "Repeats",
+    "description": "Description",
+    "waiting_for": "Waiting for: {{reason}}",
+    "close_reason": "Reason: {{reason}}"
+  },
+  "col": {
+    "title": "Title",
+    "subject": "Employee concerned",
+    "assignee": "Assignee",
+    "source": "Source",
+    "due": "Due",
+    "state": "Status"
+  },
+  "table": {
+    "label": "Task list",
+    "select": "Select task: {{title}}",
+    "select_all": "Select all shown tasks"
+  },
+  "card": {
+    "due": "Due {{date}}"
+  },
+  "checklist": {
+    "title": "Checklist ({{done}} of {{total}})",
+    "progress": "☑ {{done}} of {{total}}",
+    "edit": "Edit checklist",
+    "save": "Save checklist",
+    "empty": "The checklist is empty.",
+    "ticked_by": "Ticked by {{who}} on {{at}}",
+    "last_title": "Tick the last item",
+    "last": "This is the last item; ticking it completes the task.",
+    "last_confirm": "Tick it and complete the task"
+  },
+  "action": {
+    "menu": "Actions",
+    "more": "More",
+    "take": "Take task",
+    "start": "Start",
+    "done": "Mark done",
+    "open_record": "Open {{record}}",
+    "wait": "Waiting…",
+    "reopen": "Reopen",
+    "reassign": "Reassign",
+    "remind": "Remind",
+    "remind_blocked": "Remind (sent in the last 24 hours)",
+    "edit": "Edit",
+    "close_unproven": "Close without proof",
+    "cancel": "Cancel task",
+    "stop_repeat": "Stop repeating",
+    "copy_link": "Copy link"
+  },
+  "remind": {
+    "sent": "Reminder sent.",
+    "blocked": "A reminder was sent in the last 24 hours; one every 24 hours."
+  },
+  "done": {
+    "unticked": "Some checklist items are not ticked. Mark the task done anyway?"
+  },
+  "err": {
+    "NEEDS_PROOF": "This task can't be closed by hand; it closes when the action is completed on the linked record.",
+    "NEEDS_CHECKLIST": "This task is done when its checklist is complete, so tick its items.",
+    "STATE_CHANGED": "The task just changed, so it was reloaded. Check it and try again.",
+    "REMINDED_RECENTLY": "A reminder was sent in the last 24 hours; one every 24 hours.",
+    "NOT_REOPENABLE": "A task proven by its record can't be reopened; the record decides its state.",
+    "EDIT_WINDOW_PASSED": "The comment is older than 15 minutes and can no longer be edited.",
+    "OUT_OF_REACH": "You can't assign the task to this person or role. Pick someone in your team, or yourself.",
+    "generic": "The action could not be completed. Try again."
+  },
+  "dlg": {
+    "wait": {
+      "title": "Waiting for something",
+      "text": "Write what you are waiting for; the reason shows in the task list.",
+      "reason": "What are you waiting for?",
+      "submit": "Save"
+    },
+    "cancel": {
+      "title": "Cancel the task",
+      "text": "The assignee is told the task was cancelled.",
+      "reason": "Reason for cancelling",
+      "submit": "Cancel task"
+    },
+    "reopen": {
+      "title": "Reopen the task",
+      "text": "The task goes back to \"New\" with the same assignee.",
+      "reason": "Reason for reopening",
+      "submit": "Reopen"
+    },
+    "close_unproven": {
+      "title": "Close without proof",
+      "text": "The task will close without proof from the record; this stays visible on it and in the tasks report. Write the reason.",
+      "reason": "Reason for closing without proof",
+      "submit": "Close without proof"
+    },
+    "reassign": {
+      "title": "Reassign the task",
+      "text": "The previous and the new assignee are told.",
+      "reason": "Reason (optional)",
+      "submit": "Reassign"
+    },
+    "edit": {
+      "title": "Edit the task"
+    },
+    "done": {
+      "title": "Complete the task"
+    },
+    "stop_repeat": {
+      "title": "Stop repeating",
+      "text": "No new tasks will be created from this repeat; this task stays as it is."
+    }
+  },
+  "form": {
+    "summary": "Check the highlighted fields and try again.",
+    "reason_hint": "{{min}} to {{max}} characters.",
+    "reason_optional_hint": "Up to {{max}} characters.",
+    "err": {
+      "required": "This field is required.",
+      "title_short": "The title is too short; write at least {{min}} characters.",
+      "title_long": "The title is too long; the limit is {{max}} characters.",
+      "details_long": "The details are too long; the limit is {{max}} characters.",
+      "item_long": "The item is too long; the limit is {{max}} characters.",
+      "checklist_limit": "A checklist has at most {{max}} items.",
+      "checklist_needed": "Add at least one item so the task can close when the checklist is complete.",
+      "past": "The due date can't be in the past.",
+      "time": "Write the time as hours:minutes.",
+      "required_for_time": "Pick the date before the time.",
+      "required_for_repeat": "A repeating task needs a first due date.",
+      "interval": "Write a number of days from 1 to 365.",
+      "weekdays": "Pick at least one day.",
+      "month_day": "Write a day from 1 to 31.",
+      "ends_after": "Write a number from 1 to 500.",
+      "ends_before_due": "The end date is before the first due date.",
+      "reason_short": "The reason is too short; write at least {{min}} characters.",
+      "reason_long": "The reason is too long; the limit is {{max}} characters.",
+      "comment_long": "The comment is too long; the limit is {{max}} characters."
+    }
+  },
+  "new": {
+    "button": "New task",
+    "dialog_title": "New task",
+    "dialog_text": "Fields marked with a star are required.",
+    "template": "From a template",
+    "template_hint": "Fills the fields below; you can change them.",
+    "no_template": "No template",
+    "title": "Title",
+    "details": "Details",
+    "details_hint": "Up to {{max}} characters.",
+    "assignee": "Assignee",
+    "assignee_person": "Person",
+    "assignee_role": "Role",
+    "assignee_hint": "You can assign to yourself and to people in your reach.",
+    "role_hint": "Everyone holding the role sees the task until one of them takes it.",
+    "pick_role": "Pick a role",
+    "subject": "Employee concerned",
+    "subject_hint": "The employee the task is about, if any.",
+    "no_subject": "None",
+    "record": "Linked record",
+    "close_on_record": "Close it by itself when the action is completed on this record",
+    "close_on_record_hint": "It then can't be marked done by hand.",
+    "unlink_record": "Unlink the record",
+    "due": "Due date",
+    "due_hint": "Optional.",
+    "due_time": "Time",
+    "due_time_hint": "Optional, Saudi time.",
+    "priority": "Priority",
+    "checklist": "Checklist",
+    "checklist_hint": "Optional, up to {{max}} items.",
+    "checklist_item": "Item {{n}}",
+    "add_item": "Add item",
+    "item_up": "Move item {{n}} up",
+    "item_down": "Move item {{n}} down",
+    "item_remove": "Remove item {{n}}",
+    "checklist_closes": "Done when the checklist is complete",
+    "create": "Create task",
+    "create_more": "Create and add another"
+  },
+  "repeat": {
+    "title": "Repeat",
+    "frequency": "Repeats",
+    "NONE": "Doesn't repeat",
+    "DAILY": "Daily",
+    "WEEKLY": "Weekly",
+    "MONTHLY": "Monthly",
+    "YEARLY": "Yearly",
+    "EVERY_N_DAYS": "Every few days",
+    "interval": "Every how many days",
+    "weekdays": "On days",
+    "month_day": "On day",
+    "month_day_hint": "In shorter months, the last day.",
+    "ends": "Ends",
+    "end_NEVER": "Never",
+    "end_AFTER_COUNT": "After a number of times",
+    "end_ON_DATE": "On a date",
+    "count": "Number of times",
+    "ends_on": "End date",
+    "lead_hint": "Each occurrence is created a few days before it is due; earlier open ones stay open.",
+    "every_n": "Every {{n}} days",
+    "on_days": "On {{days}}",
+    "on_day": "On day {{day}} of the month",
+    "ends_after": "Ends after {{n}} times",
+    "ends_on_date": "Ends on {{date}}",
+    "stopped": "Repeating stopped",
+    "next": "Next on {{date}}"
+  },
+  "weekday": {
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday",
+    "7": "Sunday"
+  },
+  "comments": {
+    "title": "Comments",
+    "title_count": "Comments ({{n}})",
+    "empty": "No comments yet.",
+    "new": "New comment",
+    "placeholder": "Write a comment…",
+    "hint": "Type @ and a name to mention someone. Up to {{max}} characters.",
+    "hint_plain": "Up to {{max}} characters.",
+    "send": "Send",
+    "sent": "Comment sent.",
+    "edited": "(edited)",
+    "deleted": "Comment deleted",
+    "edit": "Edit",
+    "edit_label": "Comment text",
+    "save": "Save edit",
+    "delete": "Delete comment",
+    "delete_title": "Delete the comment",
+    "delete_text": "The comment text is deleted and \"Comment deleted\" stays in its place.",
+    "mention_list": "People to mention",
+    "mention": "Mention {{name}}"
+  },
+  "timeline": {
+    "title": "Timeline",
+    "empty": "No events yet.",
+    "nothing": "none",
+    "reason": "Reason: {{reason}}",
+    "kind": {
+      "CREATED": "Task created",
+      "ASSIGNED": "Assigned to {{to}}",
+      "TAKEN": "Task taken",
+      "REASSIGNED": "Reassigned from {{from}} to {{to}}",
+      "RETURNED_TO_POOL": "Returned to the role",
+      "STARTED": "Started",
+      "WAITING": "Set to waiting",
+      "DONE": "Done",
+      "REOPENED": "Reopened",
+      "CANCELLED": "Cancelled",
+      "CLOSED_UNPROVEN": "Closed without proof",
+      "PROOF_RECEIVED": "Proof received: {{to}}",
+      "DUE_CHANGED": "Due date changed from {{from}} to {{to}}",
+      "EDITED": "Task edited",
+      "CHECKLIST_TICKED": "A checklist item was ticked",
+      "CHECKLIST_UNTICKED": "A checklist item was unticked",
+      "CHECKLIST_CHANGED": "The checklist changed",
+      "REMINDER_SENT": "Reminder sent",
+      "ESCALATED": "Escalated for being late",
+      "SERIES_STOPPED": "Repeating stopped"
+    }
+  },
+  "empty": {
+    "MINE": "Nothing on your list right now.",
+    "GIVEN": "You haven't assigned any tasks yet.",
+    "ALL": "No tasks in your reach.",
+    "filtered": "No tasks match the filters."
+  },
+  "denied": {
+    "all": "You don't have access to all tasks in your reach.",
+    "task": "You don't have access to this task."
+  },
+  "notfound": {
+    "title": "We couldn't find this task",
+    "text": "The link may be wrong, or the task is not one you can view."
+  },
+  "drawer": {
+    "title": "Task details"
+  },
+  "notice": {
+    "created": "Task {{number}} created.",
+    "created_more": "Task {{number}} created. You can add another.",
+    "saved": "Changes saved.",
+    "taken": "You took the task; it is now yours.",
+    "started": "The task is started.",
+    "wait": "The task is now waiting.",
+    "done": "The task is done.",
+    "reopen": "The task is reopened.",
+    "cancel": "The task is cancelled.",
+    "closed_unproven": "The task is closed without proof.",
+    "reassigned": "The task is reassigned.",
+    "series_stopped": "Repeating stopped.",
+    "link_copied": "Task link copied.",
+    "link_failed": "Couldn't copy. Copy the link from the address bar.",
+    "moved_progress": "The task is now in progress."
+  },
+  "board": {
+    "grouping": "Group by",
+    "group": {
+      "state": "Status",
+      "priority": "Priority",
+      "assignee": "Assignee"
+    },
+    "column_picker": "Column shown",
+    "column_count": "{{label}} ({{n}})",
+    "drag_hint": "Drag a card to another column, or use \"Move to\" on the card.",
+    "empty_column": "No tasks here.",
+    "move": "Move to",
+    "move_label": "Move \"{{title}}\" to",
+    "older": "Show older done tasks",
+    "open_record": "Open the record",
+    "refused": {
+      "needs_proof": "This task can't be closed by hand; it closes when the action is completed on the linked record.",
+      "needs_checklist": "This task is done when its checklist is complete; open it and tick the items.",
+      "not_allowed": "The task can't be moved to this column."
+    }
+  },
+  "bulk": {
+    "region": "Actions on the selected tasks",
+    "selected": "Selected: {{n}}",
+    "REASSIGN": "Reassign",
+    "CHANGE_DUE": "Change due date",
+    "CANCEL": "Cancel tasks",
+    "clear": "Clear selection",
+    "dlg": {
+      "REASSIGN": "Reassign the selected tasks ({{n}})",
+      "CHANGE_DUE": "Change the due date of the selected tasks ({{n}})",
+      "CANCEL": "Cancel the selected tasks ({{n}})"
+    },
+    "dlg_text": "Each task is checked on its own; some may fail.",
+    "limit": "At most {{max}} tasks per action; it will run on the first {{max}}.",
+    "result_one": "1 task updated, {{failed}} failed.",
+    "result_other": "{{count}} tasks updated, {{failed}} failed.",
+    "failed_line": "{{task}}: {{reason}}",
+    "unknown_task": "A task not shown",
+    "dismiss": "Dismiss",
+    "code": {
+      "NOT_FOUND": "no longer in your reach",
+      "FORBIDDEN": "you may not do this to it",
+      "STATE_CHANGED": "it just changed",
+      "NOT_ALLOWED": "its status doesn't allow this",
+      "VALIDATION": "the value isn't accepted for it",
+      "OTHER": "the action failed"
+    },
+    "submit": {
+      "REASSIGN": "Reassign",
+      "CHANGE_DUE": "Save due date",
+      "CANCEL": "Cancel the selected tasks"
+    }
+  },
+  "today": {
+    "title": "Tasks",
+    "overdue": "Overdue tasks",
+    "pool": "Not assigned to a person",
+    "empty": "No overdue tasks and none waiting to be taken.",
+    "open_all": "View all tasks"
+  },
+  "auto": {
+    "request_follow_up": "Follow up {{employee}}'s request",
+    "leave_follow_up": "Follow up {{employee}}'s leave",
+    "loan_disburse": "Disburse {{employee}}'s loan",
+    "letter_issue": "Issue a letter for {{employee}}",
+    "custody_handover": "Hand over custody to {{employee}}",
+    "custody_return": "Take back custody from {{employee}}",
+    "violation_statement": "Give your statement on a recorded violation",
+    "objection_answer": "Answer {{employee}}'s objection",
+    "payroll_review": "Review the payroll run",
+    "payroll_pay": "Transfer salaries and lock the run",
+    "document_renew": "Renew {{employee}}'s document",
+    "onboarding": "Prepare the hiring of {{employee}}",
+    "offboarding": "Clearance of {{employee}}"
+  }
+}

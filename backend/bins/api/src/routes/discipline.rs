@@ -38,7 +38,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Discipline {
+pub(crate) fn module(state: &AppState) -> Discipline {
     Discipline::new(state.database.clone(), Arc::new(SystemClock))
 }
 

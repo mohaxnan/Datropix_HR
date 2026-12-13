@@ -266,6 +266,19 @@ pub const METADATA: &[PermissionMeta] = &[
     m("platform.role.manage", false, true, &["platform.role.read"]),
     m("platform.user.read", false, false, &[]),
     m("platform.audit.read", false, true, &[]),
+    // T-0148 tasks: read / create_any / manage / close_unproven are checked per subject employee.
+    m("tasks.task.read", true, false, &[]),
+    m("tasks.task.create", false, false, &[]),
+    m("tasks.task.create_any", true, false, &["tasks.task.create"]),
+    m("tasks.task.manage", true, false, &["tasks.task.read"]),
+    m(
+        "tasks.task.close_unproven",
+        true,
+        true,
+        &["tasks.task.read"],
+    ),
+    m("tasks.template.manage", false, false, &[]),
+    m("tasks.rule.manage", false, false, &[]),
 ];
 
 /// The metadata of `code`; unknown codes get the safe default (not scoped, sensitive).

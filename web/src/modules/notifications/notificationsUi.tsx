@@ -90,6 +90,8 @@ export function useNotificationText() {
       letter,
       date,
       period: formatPeriod(p.period, locale),
+      // T-0148: tasks carry their number only (the title is read on the task page).
+      task: p.task_number ?? '',
       within: phrase,
       since: phrase,
       defaultValue: t('kind.UNKNOWN'),
