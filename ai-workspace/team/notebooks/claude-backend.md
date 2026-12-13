@@ -21,7 +21,10 @@
   B1-1…B1-21 in the card. LESSONS: «existing rows keep old behaviour» on FORCE RLS tables = `ADD COLUMN … DEFAULT old`
   then `SET DEFAULT new` (no UPDATE); test clocks vs DB `now()` differ → clamp DB-derived dates with the module clock;
   Bash refuses heredocs with `{"…` and backticks inside `node -e "…"` → write pairs files with Write + a node
-  replace script; python is blocked here; contract lint refuses `.pdf` in a path segment.
+  replace script; python is blocked here; contract lint refuses `.pdf` in a path segment; a new tenant table
+  also needs rows + FK probes in the SEPARATE suite `tests/isolation`; every built-in approval type must be listed
+  in `approvals::money` AND wired in `bins/api/tests/money_types.rs`; approval facts are scalars only (no null,
+  no arrays); utoipa `request_body = Option<T>` emits oneOf [T, null] without `required`. ci-gate PASS 78c0b2da.
 - 2026-12-13 IN REVIEW: T-0148 A1 + A2 tasks backend (branch task/T-0148-tasks-backend, worktree
   `.claude/worktrees/be-t0148`). Contract first pushed (efd8b2a6). Migration 0035 (8 tenant tables). New layer-4 crate
   `tasks` (no dependency on payroll/loans/eos → no task action can touch them); record facts via port

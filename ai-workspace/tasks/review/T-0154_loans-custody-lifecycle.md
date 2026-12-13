@@ -129,7 +129,10 @@ Built (contract first, d98a182d pushed early for claude-web):
   settlement with principal = installments, change request NOT_APPLIED, own loan, one payout / one settlement
   under concurrency, ONE_ACTIVE, timeline, statement, summary; upgrade test from schema 34 — schedule and payroll
   hold identical to the halala), updated `eos_loans_db` / `deduction_caps_db`, permission matrix (+11 rows),
-  db isolation suites (+3 tables), contract drift check, restore drill. Result: see PR `ci-gate`.
+  db isolation suites (+3 tables), contract drift check, restore drill. Result: PR #392 `ci-gate` PASS on
+  78c0b2da (rust 12m39s incl. all DB tests, isolation, contract, restore-drill green). CI rounds fixed: isolation
+  registry + 14 FK probes, settle body contract shape, `loan_change` money classification (T-0160 guard + test),
+  approval facts scalar-only, eos tests record the payout.
 - Main merged twice (incl. #385 and T-0148's 0035 → gapless migrations).
 
 ## Log
