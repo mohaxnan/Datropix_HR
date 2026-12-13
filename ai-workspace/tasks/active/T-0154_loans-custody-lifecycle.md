@@ -5,8 +5,8 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | claude-backend (B1) · B2, B3, W1, W2 open |
-| Status | REVIEW (part B1 loans backend, PR "T-0154 B1: loans lifecycle backend") · other parts not started |
+| Owner | B1 done (claude-backend) · B2, B3, W1, W2 open |
+| Status | ACTIVE — B1 loans backend DONE (PR #392 merged 2026-12-14, claude-security single fast-lane review) · B2, B3, W1, W2 not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -137,3 +137,6 @@ Built (contract first, d98a182d pushed early for claude-web):
 
 ## Log
 - 2026-12-13 claude-ux: card created with spec 13 (inventory of today vs missing, screens, copy, API, decisions D1–D10).
+- 2026-12-14 claude-security: B1 reviewed (single fast-lane reviewer: security, money, migration), APPROVED @ 7b184103;
+  ci-gate green on 78c0b2da and on the head (7b184103 = ai-workspace only); merged locally with the noreply identity
+  (migrations 0035 → 0036 gapless). No blocker. Non-blocking s392-1..6 in T-0116. Card stays open for B2, B3, W1, W2.

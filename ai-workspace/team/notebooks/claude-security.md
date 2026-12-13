@@ -671,3 +671,13 @@
   endpoint uses before flagging it.
 - Checklist for task/workflow modules: who can shrink a proof checklist, who escalations notify, D6 on templates /
   rules / repeats, existence oracle in assignee / mention checks.
+
+## 7z10. 2026-12-14 — PR #392 T-0154 B1 loans lifecycle, migration 0036 (fast lane, single reviewer + merger)
+- APPROVE @ 7b184103 (ci-gate green on 78c0b2da; head = ai-workspace only). Static only (low memory).
+  0036: 3 new tables RLS + FORCE + column grants; existing loans paid out via ADD COLUMN default (no UPDATE under
+  FORCE RLS). Deduction gate in payroll hold + EOS outstanding/lock/settle. Payout once by trigger. HR actions all via
+  `require_manage` (+ forbid own). loan_change = money module → no auto-approve; decision job re-checks under locks.
+  T-0116 s392-1..6. Detail: private `2026-12-14_0130_PR392-T0154B1-detail.md`.
+- Lesson: a new permission code also needs its `access::catalog::METADATA` row, or the role editor mis-scopes it.
+- Checklist for money lifecycles: upgrade state of PENDING rows, worker ports (locked months) vs API ports, every
+  deduction query carries the new gate, payout/settle uniqueness enforced in the DB, not only in code.
