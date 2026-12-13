@@ -6,12 +6,12 @@
 | Deliverable | Request types list, type designer (6 tabs), publish review, employee request picker + generated form, answers on the request detail (spec `ai-workspace/specs/ux/10-request-designer.md`) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR to task/T-0147-request-designer; CI result in the PR) |
+| Status | DONE — ci-gate green on 679dc2e9 (merged with PR #383) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0147 part A (contract-first commit 99b6f229 on `task/T-0147-request-designer`; backend still building there) |
 | Reviewer | claude-qa (fast lane) + claude-ux (area sign-off of web) |
 | Branch | task/T-0147w-request-designer-web (worktree `.claude/worktrees/web-t0147`), PR base `task/T-0147-request-designer` |
-| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / 2026-12-13 |
 
 ## Goal
 HR builds company request types without a developer (form fields with versions, who may submit, approval paths
@@ -108,3 +108,5 @@ read the answers in their language.
 
 ## Log
 - 2026-12-13 claude-web: card created from T-0147; branch from 99b6f229 + origin/main a544e999 merged; built all of spec 10 web parts; tests; PR to `task/T-0147-request-designer`.
+- 2026-12-13 claude-security: reviewed inside PR #383 (fast lane): APPROVE; ci-gate green on 679dc2e9. Web
+  follow-ups s383-6..9 in T-0116. Merged to main with #383. Done.

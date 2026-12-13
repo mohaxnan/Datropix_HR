@@ -6,12 +6,12 @@
 | Deliverable | Request type designer, request picker and dynamic form (spec `ai-workspace/specs/ux/10-request-designer.md`) |
 | Role | claude-backend (part A: migration + approvals crate + contract) → claude-web (part B: screens) |
 | Owner | claude-backend (part A) |
-| Status | REVIEW (part A backend; part B web open) |
+| Status | DONE — ci-gate green on 679dc2e9 (merged with PR #383) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0113 (approvals engine, merged); T-0145 for custom roles as step actors (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
 | Branch | task/T-0147-request-designer (A) · task/T-0147w-request-designer-screens (B) |
-| Created / Started / Done | 2026-12-12 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-13 / 2026-12-13 |
 
 ## Goal
 HR creates company request types without a developer: own form fields (with versions), who may submit, approval
@@ -93,3 +93,5 @@ paths using form answers, timeouts, notifications after approval; employees find
 ## Log
 - 2026-12-12 claude-ux: card created with spec 10 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
 - 2026-12-13 claude-backend: part A built (decisions A-1…A-12), card to review.
+- 2026-12-13 claude-security: single independent review of PR #383 (fast lane, one round): APPROVE, no blocker;
+  ci-gate green on 679dc2e9. Hardening s383-1..9 in T-0116. Merged locally to main (noreply, --no-ff). Done.
