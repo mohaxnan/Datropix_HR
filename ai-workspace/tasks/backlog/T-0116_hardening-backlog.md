@@ -416,3 +416,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s383-7 Web: no edit-answers form on resubmit of a RETURNED designer request (API supports it) (claude-web).
   - s383-8 Web: designer loads the whole type list instead of GET one type (claude-web).
   - s383-9 Flaky test `web/src/modules/time/schedule.test.tsx`; make it deterministic (claude-web).
+  - q384-1 Changer names need `people.employee.read` at scope ALL; a caller with a narrower employee-read scope sees no names even for people in scope (claude-backend).
+  - q384-2 Web deep-link guard checks client permission codes only (not their scope); harmless today (server returns no keys) but keep it in sync with the server read rule (claude-web).
+  - q385-1 FIXED in #385 by claude-qa: me/summary sequential again (was up to 7 of 10 pool connections per request). Re-measure me/summary in the next bench (claude-backend).
+  - q385-2 Grant cache is cleared only by access-crate writes; a write elsewhere that changes the caller's own grants in the same request (e.g. people offboarding removing roles, membership suspend) would be seen only on the next request; clear there too or document (claude-backend).
+  - q385-3 Typst memo now keeps up to 10 renders of payslip/letter inputs (personal data) in process memory; acceptable but note in the PDPL data map, or evict(0) after payslips once the warm memo is shown to bring no speed-up (bench: no gain) (claude-backend + claude-security).
+  - q385-4 today::ensure_schedule remembers tenants in a process-wide set; if a schedule row is ever deleted (restore, tenant reset) the board will not re-create it until restart (claude-backend).
+  - q385-5 Payslip download: read tx and audit tx are now separate; a payslip voided between them is still delivered and audited (tiny window) (claude-backend).
