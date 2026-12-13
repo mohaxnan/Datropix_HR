@@ -272,6 +272,19 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(loans::list_loans, loans::request_loan))
         .routes(routes!(loans::get_loan))
         .routes(routes!(loans::settle_loan_early))
+        .routes(routes!(loans::preview_loan))
+        .routes(routes!(loans::get_loan_summary))
+        .routes(routes!(loans::disburse_loan))
+        .routes(routes!(loans::postpone_loan_installments))
+        .routes(routes!(loans::reschedule_loan))
+        .routes(routes!(loans::preview_loan_reschedule))
+        .routes(routes!(loans::cancel_loan))
+        .routes(routes!(
+            loans::list_loan_change_requests,
+            loans::request_loan_change
+        ))
+        .routes(routes!(loans::get_loan_timeline))
+        .routes(routes!(loans::download_loan_statement_pdf))
         .routes(routes!(eos::list_eos_rules, eos::create_eos_rules_version))
         .routes(routes!(
             eos::list_eos_settlements,

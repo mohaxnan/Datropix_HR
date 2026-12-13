@@ -8630,7 +8630,7 @@ components:
     SettingsSection:
       type: string
       description: A card of the settings hub (spec 08 §2.1).
-      enum: [COMPANY, ORG, POSITIONS, GENERAL, CALENDAR, PATTERNS, ATTENDANCE, LEAVE, PAYROLL, PAY_COMPONENTS, EOS, REQUEST_TYPES, DISCIPLINE, LETTERS, CUSTODY, USERS, ROLES, SECURITY, ALERTS, AUDIT]
+      enum: [COMPANY, ORG, POSITIONS, GENERAL, CALENDAR, PATTERNS, ATTENDANCE, LEAVE, PAYROLL, PAY_COMPONENTS, EOS, LOANS, REQUEST_TYPES, DISCIPLINE, LETTERS, CUSTODY, USERS, ROLES, SECURITY, ALERTS, AUDIT]
     HubSection:
       type: object
       description: One section card the caller may open.

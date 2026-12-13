@@ -1,0 +1,633 @@
+//! The employee's requests to change his repaying loan (card T-0154, spec 13 §6): POSTPONE,
+//! RESCHEDULE or SETTLE, through the approvals type `loan_change` (default: HR administrator; the
+//! engine never lets the requester or the employee decide). One open request per loan.
+//!
+//! On approval (the decision job, [`apply_decision`]): a POSTPONE / RESCHEDULE is applied by the
+//! system with the same rules as the HR action (APPLIED), or recorded NOT_APPLIED with the reason
+//! code when it is no longer possible (held by payroll meanwhile, limit reached, …); a SETTLE waits
+//! for HR to record the payment (APPROVED → APPLIED by `settle` with `change_request_id`).
+//! The employee is told (LOAN_CHANGE_DECIDED) and `loan.change.decided` is published.
+
+use access::Caller;
+use alerts::{NotificationKind, NotificationParams};
+use approvals::requests::SubmitInput;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, Money, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::lifecycle::{
+    ChangeBy, Event, ReschedulePlanInput, SettleEffect, apply_postpone, apply_reschedule,
+    lock_with_schedule, plan_reschedule, record_event,
+};
+use crate::loans::{InstallmentStatus, Loan, load, parse_month, require_repaying};
+use crate::{
+    CHANGE_APPROVAL_TYPE_CODE, LOAN_CHANGE_DECIDED_EVENT, LOAN_READ, LOAN_REQUEST, Loans,
+    PayrollMonths, conflict, ensure_setup, invalid, notices, query_failed, require_on_employee,
+};
+
+pub const LOAN_CHANGE_REQUESTED: Action = Action::new("loans.loan.change_request");
+const MAX_REASON: usize = 300;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LoanChangeKind {
+    Postpone,
+    Reschedule,
+    Settle,
+}
+
+impl LoanChangeKind {
+    const fn db_value(self) -> &'static str {
+        match self {
+            LoanChangeKind::Postpone => "POSTPONE",
+            LoanChangeKind::Reschedule => "RESCHEDULE",
+            LoanChangeKind::Settle => "SETTLE",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "POSTPONE" => Some(LoanChangeKind::Postpone),
+            "RESCHEDULE" => Some(LoanChangeKind::Reschedule),
+            "SETTLE" => Some(LoanChangeKind::Settle),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LoanChangeStatus {
+    Pending,
+    /// SETTLE approved: waits for HR to record the payment.
+    Approved,
+    Applied,
+    /// Approved but no longer possible (`outcome_code`).
+    NotApplied,
+    Rejected,
+    Cancelled,
+}
+
+impl LoanChangeStatus {
+    const fn db_value(self) -> &'static str {
+        match self {
+            LoanChangeStatus::Pending => "PENDING",
+            LoanChangeStatus::Approved => "APPROVED",
+            LoanChangeStatus::Applied => "APPLIED",
+            LoanChangeStatus::NotApplied => "NOT_APPLIED",
+            LoanChangeStatus::Rejected => "REJECTED",
+            LoanChangeStatus::Cancelled => "CANCELLED",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Self> {
+        [
+            LoanChangeStatus::Pending,
+            LoanChangeStatus::Approved,
+            LoanChangeStatus::Applied,
+            LoanChangeStatus::NotApplied,
+            LoanChangeStatus::Rejected,
+            LoanChangeStatus::Cancelled,
+        ]
+        .into_iter()
+        .find(|s| s.db_value() == value)
+    }
+}
+
+/// An employee's request to change his repaying loan.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LoanChangeInput {
+    pub kind: LoanChangeKind,
+    pub installment_seqs: Option<Vec<i32>>,
+    pub installment_count: Option<i32>,
+    pub monthly_amount: Option<Money>,
+    /// `YYYY-MM`.
+    pub from_month: Option<String>,
+    pub amount: Option<Money>,
+    pub effect: Option<SettleEffect>,
+    pub intended_on: Option<CivilDate>,
+    /// Up to 300 characters.
+    pub reason: Option<String>,
+}
+
+/// An employee's request to change his loan, with its approval and outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanChangeRequest {
+    pub id: Uuid,
+    pub loan_id: Uuid,
+    pub kind: LoanChangeKind,
+    pub status: LoanChangeStatus,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub outcome_code: Option<String>,
+    pub installment_seqs: Vec<i32>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub installment_count: Option<i32>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub monthly_amount: Option<Money>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub from_month: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub effect: Option<SettleEffect>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub intended_on: Option<CivilDate>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanChangeRequestList {
+    pub items: Vec<LoanChangeRequest>,
+}
+
+/// The stored payload (what was asked), the same keys as the input.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+struct Payload {
+    #[serde(default)]
+    installment_seqs: Vec<i32>,
+    installment_count: Option<i32>,
+    monthly_amount: Option<i64>,
+    from_month: Option<String>,
+    amount: Option<i64>,
+    effect: Option<SettleEffect>,
+    intended_on: Option<NaiveDate>,
+}
+
+/// The employee asks to change his OWN repaying loan (`loans.loan.request`). 404 unknown / out of
+/// read scope; 403 someone else's loan; 409 NOT_REPAYING / PENDING_REQUEST; field errors as for
+/// the HR actions. Audited (no reason text).
+pub async fn create(
+    module: &Loans,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    input: &LoanChangeInput,
+) -> Result<LoanChangeRequest, AppError> {
+    let kind = input.kind;
+    let reason = input
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    if reason.is_some_and(|r| r.chars().count() > MAX_REASON) {
+        return Err(invalid("reason", "TOO_LONG"));
+    }
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LOAN_REQUEST).await?;
+    let loan = lock_with_schedule(&mut tx, loan_id).await?;
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    if own != Some(loan.employee_id) {
+        // Readers learn it exists (403), others get the read check's answer.
+        require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
+        return Err(access::AccessDenied.into());
+    }
+    if require_repaying(&loan).is_err() {
+        return Err(conflict(
+            "Only a loan being repaid can be changed.",
+            "status",
+            "NOT_REPAYING",
+        ));
+    }
+    let employee = people::directory::employee_facts(&mut tx, loan.employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let payload = check_request(&mut tx, module, &loan, &employee, kind, input).await?;
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM loan_change_requests WHERE tenant_id = $1 AND loan_id = $2 AND status = 'PENDING')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("check pending change"))?;
+    if pending {
+        return Err(conflict(
+            "This loan already has an open change request.",
+            "loan_id",
+            "PENDING_REQUEST",
+        ));
+    }
+    ensure_setup(&mut tx).await?;
+    let payload_json = serde_json::to_value(&payload).map_err(|_| AppError::internal())?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, payload, reason, \
+         requested_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_id)
+    .bind(loan.employee_id)
+    .bind(kind.db_value())
+    .bind(&payload_json)
+    .bind(reason)
+    .bind(caller.principal.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert change request"))?;
+    let approval = approvals::requests::submit_in(
+        &module.approvals,
+        &mut tx,
+        caller,
+        meta,
+        &SubmitInput {
+            request_type_code: CHANGE_APPROVAL_TYPE_CODE.to_owned(),
+            subject_ref: Some(loan.employee_id),
+            entity_ref: Some(id),
+            facts: Some(json!({ "kind": kind.db_value(), "loan_id": loan_id })),
+        },
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE loan_change_requests SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(approval.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("link change approval"))?;
+    record_event(
+        &mut tx,
+        loan_id,
+        Event {
+            kind: "CHANGE_REQUESTED",
+            change_request_id: Some(id),
+            actor: Some(caller.principal.membership_id),
+            ..Event::default()
+        },
+    )
+    .await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: LOAN_CHANGE_REQUESTED,
+            entity_type: "loan_change_request",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "loan_id": loan_id, "kind": kind, "payload": payload_json,
+                "approval_request_id": approval.id,
+            })),
+        },
+    )
+    .await?;
+    let created = get_one(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// The request's own checks (the same rules the HR action applies when it is approved).
+async fn check_request(
+    tx: &mut TenantTx,
+    module: &Loans,
+    loan: &Loan,
+    employee: &people::directory::EmployeeFacts,
+    kind: LoanChangeKind,
+    input: &LoanChangeInput,
+) -> Result<Payload, AppError> {
+    let mut payload = Payload::default();
+    match kind {
+        LoanChangeKind::Postpone => {
+            let seqs = input
+                .installment_seqs
+                .clone()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| invalid("installment_seqs", "REQUIRED"))?;
+            for seq in &seqs {
+                let row = loan
+                    .installments
+                    .iter()
+                    .find(|i| i.seq == *seq)
+                    .ok_or_else(|| invalid("installment_seqs", "UNKNOWN"))?;
+                if row.status != InstallmentStatus::Scheduled {
+                    return Err(invalid("installment_seqs", "NOT_OPEN"));
+                }
+                if row.payroll_run_id.is_some() {
+                    return Err(conflict(
+                        "This installment is in a payroll being calculated.",
+                        "installment_seqs",
+                        "IN_PAYROLL",
+                    ));
+                }
+            }
+            payload.installment_seqs = seqs;
+        }
+        LoanChangeKind::Reschedule => {
+            let plan = ReschedulePlanInput {
+                from_month: input
+                    .from_month
+                    .clone()
+                    .ok_or_else(|| invalid("from_month", "REQUIRED"))?,
+                installment_count: input.installment_count,
+                monthly_amount: input.monthly_amount,
+            };
+            plan_reschedule(
+                tx,
+                module.payroll_months.as_ref(),
+                loan,
+                employee,
+                &plan,
+                module.today(),
+            )
+            .await?;
+            payload.from_month = Some(plan.from_month);
+            payload.installment_count = plan.installment_count;
+            payload.monthly_amount = plan.monthly_amount.map(Money::halalas);
+        }
+        LoanChangeKind::Settle => {
+            let free: i64 = loan.free().iter().map(|i| i.amount.halalas()).sum();
+            if let Some(amount) = input.amount {
+                if amount.halalas() < 1 || amount.halalas() > free {
+                    return Err(invalid("amount", "ABOVE_FREE_BALANCE"));
+                }
+            }
+            if input
+                .intended_on
+                .is_some_and(|d| d.as_naive() < module.today())
+            {
+                return Err(invalid("intended_on", "IN_THE_PAST"));
+            }
+            payload.amount = input.amount.map(Money::halalas);
+            payload.effect = input.effect;
+            payload.intended_on = input.intended_on.map(|d| d.as_naive());
+        }
+    }
+    Ok(payload)
+}
+
+macro_rules! change_columns {
+    () => {
+        "id, loan_id, kind, status, outcome_code, payload, reason, approval_request_id, created_at, decided_at"
+    };
+}
+
+/// Every change request of the loan, newest first. Needs `loans.loan.read` on the employee.
+pub async fn list(
+    module: &Loans,
+    caller: &Caller<'_>,
+    loan_id: Uuid,
+) -> Result<LoanChangeRequestList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LOAN_READ).await?;
+    let loan = load(&mut tx, loan_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        change_columns!(),
+        " FROM loan_change_requests WHERE tenant_id = $1 AND loan_id = $2 ORDER BY created_at DESC, id DESC"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list change requests"))?;
+    let items = rows
+        .iter()
+        .map(to_request)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode change request"))?;
+    tx.commit().await?;
+    Ok(LoanChangeRequestList { items })
+}
+
+async fn get_one(tx: &mut TenantTx, id: Uuid) -> Result<Option<LoanChangeRequest>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        change_columns!(),
+        " FROM loan_change_requests WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find change request"))?;
+    row.as_ref()
+        .map(to_request)
+        .transpose()
+        .map_err(query_failed("decode change request"))
+}
+
+fn to_request(row: &sqlx::postgres::PgRow) -> Result<LoanChangeRequest, sqlx::Error> {
+    let kind: String = row.try_get("kind")?;
+    let status: String = row.try_get("status")?;
+    let payload: Value = row.try_get("payload")?;
+    let payload: Payload =
+        serde_json::from_value(payload).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+    let created: DateTime<Utc> = row.try_get("created_at")?;
+    let decided: Option<DateTime<Utc>> = row.try_get("decided_at")?;
+    Ok(LoanChangeRequest {
+        id: row.try_get("id")?,
+        loan_id: row.try_get("loan_id")?,
+        kind: LoanChangeKind::from_db(&kind)
+            .ok_or_else(|| sqlx::Error::Decode("unknown kind".into()))?,
+        status: LoanChangeStatus::from_db(&status)
+            .ok_or_else(|| sqlx::Error::Decode("unknown status".into()))?,
+        outcome_code: row.try_get("outcome_code")?,
+        installment_seqs: payload.installment_seqs,
+        installment_count: payload.installment_count,
+        monthly_amount: payload.monthly_amount.map(Money::from_halalas),
+        from_month: payload.from_month,
+        amount: payload.amount.map(Money::from_halalas),
+        effect: payload.effect,
+        intended_on: payload.intended_on.map(CivilDate::from_naive),
+        reason: row.try_get("reason")?,
+        approval_request_id: row.try_get("approval_request_id")?,
+        created_at: Timestamp::from_datetime(created),
+        decided_at: decided.map(Timestamp::from_datetime),
+    })
+}
+
+/// `settle` with `change_request_id`: the request must be this loan's APPROVED SETTLE request
+/// (409 `change_request_id` NOT_APPROVED); it becomes APPLIED.
+pub(crate) async fn mark_settle_applied(
+    tx: &mut TenantTx,
+    loan_id: Uuid,
+    request_id: Uuid,
+) -> Result<(), AppError> {
+    let updated = sqlx::query(
+        "UPDATE loan_change_requests SET status = 'APPLIED' WHERE tenant_id = $1 AND id = $2 AND loan_id = $3 \
+         AND kind = 'SETTLE' AND status = 'APPROVED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .bind(loan_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("apply settle request"))?;
+    if updated.rows_affected() != 1 {
+        return Err(conflict(
+            "The change request is not an approved settlement of this loan.",
+            "change_request_id",
+            "NOT_APPROVED",
+        ));
+    }
+    Ok(())
+}
+
+/// The decision of one change request (worker job, in its transaction). Idempotent: a request
+/// that is no longer PENDING with that approval is left alone. Returns the new status, or `None`.
+pub(crate) async fn apply_decision(
+    tx: &mut TenantTx,
+    months: &dyn PayrollMonths,
+    request_id: Uuid,
+    approval_request_id: Uuid,
+    approved: Option<bool>,
+    today: NaiveDate,
+) -> Result<Option<LoanChangeStatus>, AppError> {
+    let row: Option<(Uuid, Uuid, String, String, Value, Option<String>)> = sqlx::query_as(
+        "SELECT loan_id, employee_id, kind, status, payload, reason FROM loan_change_requests \
+         WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .bind(approval_request_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("lock change request"))?;
+    let Some((loan_id, employee_id, kind, status, payload, reason)) = row else {
+        return Ok(None);
+    };
+    if status != LoanChangeStatus::Pending.db_value() {
+        return Ok(None);
+    }
+    let kind = LoanChangeKind::from_db(&kind).ok_or_else(AppError::internal)?;
+    let payload: Payload = serde_json::from_value(payload).map_err(|_| AppError::internal())?;
+    let (next, outcome) = match approved {
+        None => (LoanChangeStatus::Cancelled, None),
+        Some(false) => (LoanChangeStatus::Rejected, None),
+        Some(true) if kind == LoanChangeKind::Settle => (LoanChangeStatus::Approved, None),
+        Some(true) => {
+            // Applied inside a savepoint: a refusal leaves no partial change behind.
+            sqlx::query("SAVEPOINT loan_change")
+                .execute(&mut **tx)
+                .await
+                .map_err(query_failed("savepoint"))?;
+            let by = ChangeBy {
+                actor: None,
+                reason: reason.as_deref(),
+                change_request_id: Some(request_id),
+                today,
+            };
+            match apply_approved(tx, months, loan_id, kind, &payload, by).await {
+                Ok(()) => (LoanChangeStatus::Applied, None),
+                Err(error) if !error.is_server_error() => {
+                    sqlx::query("ROLLBACK TO SAVEPOINT loan_change")
+                        .execute(&mut **tx)
+                        .await
+                        .map_err(query_failed("rollback savepoint"))?;
+                    let code = error
+                        .details
+                        .first()
+                        .map_or_else(|| "NOT_POSSIBLE".to_owned(), |d| d.code.clone());
+                    (LoanChangeStatus::NotApplied, Some(code))
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    };
+    sqlx::query(
+        "UPDATE loan_change_requests SET status = $3, outcome_code = $4, decided_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .bind(next.db_value())
+    .bind(outcome.as_deref())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("decide change request"))?;
+    record_event(
+        tx,
+        loan_id,
+        Event {
+            kind: "CHANGE_DECIDED",
+            change_request_id: Some(request_id),
+            ..Event::default()
+        },
+    )
+    .await?;
+    notices::to_employee(
+        tx,
+        NotificationKind::LoanChangeDecided,
+        loan_id,
+        employee_id,
+        NotificationParams {
+            decision: Some(next.db_value().to_owned()),
+            ..NotificationParams::default()
+        },
+        Some(request_id.simple().to_string()),
+    )
+    .await?;
+    notices::publish(
+        tx,
+        LOAN_CHANGE_DECIDED_EVENT,
+        loan_id,
+        employee_id,
+        Some(request_id),
+    )
+    .await?;
+    Ok(Some(next))
+}
+
+async fn apply_approved(
+    tx: &mut TenantTx,
+    months: &dyn PayrollMonths,
+    loan_id: Uuid,
+    kind: LoanChangeKind,
+    payload: &Payload,
+    by: ChangeBy<'_>,
+) -> Result<(), AppError> {
+    let loan = lock_with_schedule(tx, loan_id).await?;
+    if require_repaying(&loan).is_err() {
+        return Err(conflict("Not repaying.", "status", "NOT_REPAYING"));
+    }
+    let employee = people::directory::employee_facts(tx, loan.employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    match kind {
+        LoanChangeKind::Postpone => {
+            apply_postpone(tx, months, &loan, &employee, &payload.installment_seqs, by).await?;
+        }
+        LoanChangeKind::Reschedule => {
+            let from_month = payload.from_month.clone().unwrap_or_default();
+            if parse_month(&from_month).is_none() {
+                return Err(invalid("from_month", "INVALID_FORMAT"));
+            }
+            let plan = ReschedulePlanInput {
+                from_month,
+                installment_count: payload.installment_count,
+                monthly_amount: payload.monthly_amount.map(Money::from_halalas),
+            };
+            apply_reschedule(tx, months, &loan, &employee, &plan, by).await?;
+        }
+        LoanChangeKind::Settle => {}
+    }
+    Ok(())
+}

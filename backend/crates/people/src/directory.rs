@@ -64,6 +64,54 @@ pub async fn employee_facts(
         .map_err(query_failed("decode employee facts"))
 }
 
+/// The facts of several employees (loans list / summary, T-0154); unknown ids are missing. When
+/// `legal_entity_id` / `org_unit_id` are given, only employees of that entity / unit are returned
+/// and `ids` may be empty (= every employee of the tenant).
+pub async fn facts_of(
+    tx: &mut TenantTx,
+    ids: Option<&[Uuid]>,
+    legal_entity_id: Option<Uuid>,
+    org_unit_id: Option<Uuid>,
+) -> Result<std::collections::HashMap<Uuid, EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR id = ANY($2)) \
+           AND ($3::uuid IS NULL OR legal_entity_id = $3) AND ($4::uuid IS NULL OR org_unit_id = $4)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .bind(legal_entity_id)
+    .bind(org_unit_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee facts"))?;
+    rows.iter()
+        .map(|row| to_facts(row).map(|facts| (facts.id, facts)))
+        .collect::<Result<_, _>>()
+        .map_err(query_failed("decode employee facts"))
+}
+
+/// The contract covering `on` (latest start first): its monthly wage (basic + housing + other,
+/// halalas) and probation end. `None` without a contract (loan policy, T-0154).
+pub async fn contract_terms_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    on: NaiveDate,
+) -> Result<Option<(i64, Option<NaiveDate>)>, AppError> {
+    let row: Option<(i64, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT basic_salary + housing_allowance + other_allowances, probation_end_date FROM contracts \
+         WHERE tenant_id = $1 AND employee_id = $2 AND start_date <= $3 AND (end_date IS NULL OR end_date >= $3) \
+         ORDER BY start_date DESC, created_at DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(on)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read contract terms"))?;
+    Ok(row)
+}
+
 /// Every ACTIVE employee of the tenant, oldest hire first (demo seed, batch jobs).
 pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, AppError> {
     let rows = sqlx::query(

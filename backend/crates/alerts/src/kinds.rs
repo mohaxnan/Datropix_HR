@@ -49,10 +49,22 @@ pub enum NotificationKind {
     ObjectionUnanswered,
     /// Your schedule changed: a roster was published (T-0144; `due_date` = the first changed date).
     SchedulePublished,
+    /// The payment of your loan was recorded (T-0154).
+    LoanDisbursed,
+    /// Your loan was paid out after its first month, so the schedule moved (`period` = new first
+    /// month, T-0154).
+    LoanShifted,
+    /// A loan instalment due this month waits for a later month (Art. 93 cap; `period`, T-0154).
+    LoanCarried,
+    /// Your loan is fully repaid (T-0154).
+    LoanCompleted,
+    /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
+    /// REJECTED, T-0154).
+    LoanChangeDecided,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 18] = [
+    pub const ALL: [NotificationKind; 23] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -71,6 +83,11 @@ impl NotificationKind {
         NotificationKind::ObjectionDecided,
         NotificationKind::ObjectionUnanswered,
         NotificationKind::SchedulePublished,
+        NotificationKind::LoanDisbursed,
+        NotificationKind::LoanShifted,
+        NotificationKind::LoanCarried,
+        NotificationKind::LoanCompleted,
+        NotificationKind::LoanChangeDecided,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -93,6 +110,11 @@ impl NotificationKind {
             NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
             NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
             NotificationKind::SchedulePublished => "SCHEDULE_PUBLISHED",
+            NotificationKind::LoanDisbursed => "LOAN_DISBURSED",
+            NotificationKind::LoanShifted => "LOAN_SHIFTED",
+            NotificationKind::LoanCarried => "LOAN_CARRIED",
+            NotificationKind::LoanCompleted => "LOAN_COMPLETED",
+            NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
         }
     }
 
@@ -117,10 +139,12 @@ pub enum EntityType {
     Contract,
     /// A roster publish batch (T-0144).
     Schedule,
+    /// A loan or salary advance (T-0154).
+    Loan,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 9] = [
+    pub const ALL: [EntityType; 10] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -130,6 +154,7 @@ impl EntityType {
         EntityType::IdentityDocument,
         EntityType::Contract,
         EntityType::Schedule,
+        EntityType::Loan,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -143,6 +168,7 @@ impl EntityType {
             EntityType::IdentityDocument => "IDENTITY_DOCUMENT",
             EntityType::Contract => "CONTRACT",
             EntityType::Schedule => "SCHEDULE",
+            EntityType::Loan => "LOAN",
         }
     }
 

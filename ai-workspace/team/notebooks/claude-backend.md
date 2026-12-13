@@ -12,6 +12,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0154 part B1 loans lifecycle backend (branch task/T-0154-b1-loans, worktree
+  `.claude/worktrees/be-t0154`). Contract pushed first (d98a182d). Migration 0036 (0035 = T-0148, not on main →
+  gapless test red until it lands). loans: `policy` (eligibility, preview), `lifecycle` (disburse / postpone /
+  reschedule / settle / cancel, all with loan row + open installments FOR UPDATE and `schedule_version` STALE check),
+  `changes` (type `loan_change`, job applies in a savepoint), `timeline` (+ table `loan_events`), `statement`
+  (Typst), `notices`. Port `loans::PayrollMonths` (impl `payroll::time_locks::LockedMonths`). Policy keys group
+  LOANS in tenancy + settings-hub section LOANS. DB tests in `crates/eos/tests/loans_lifecycle_db.rs`. Decisions
+  B1-1…B1-21 in the card. LESSONS: «existing rows keep old behaviour» on FORCE RLS tables = `ADD COLUMN … DEFAULT old`
+  then `SET DEFAULT new` (no UPDATE); test clocks vs DB `now()` differ → clamp DB-derived dates with the module clock;
+  Bash refuses heredocs with `{"…` and backticks inside `node -e "…"` → write pairs files with Write + a node
+  replace script; python is blocked here; contract lint refuses `.pdf` in a path segment.
 - 2026-12-13 IN REVIEW: T-0147 part A request designer (branch task/T-0147-request-designer, worktree
   `.claude/worktrees/be-t0147`). Contract + migration 0034 pushed first (99b6f229). New approvals modules `form`
   (field defs, answer validation, facts), `audience` (+ port `OrgDirectory::audience_candidates`, people impl),

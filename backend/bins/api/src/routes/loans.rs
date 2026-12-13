@@ -1,25 +1,39 @@
-//! `/v1/loans/*`: loans and salary advances (T-0122). Thin HTTP layer: every rule (permission
-//! first, scope on the employee, the approvals request in the same transaction, audit) lives in the
-//! `loans` crate. The approval decision itself goes through
-//! `/v1/approvals/requests/{approval_request_id}`; installments are deducted by payroll runs.
-//! Every endpoint needs an authenticated caller.
+//! `/v1/loans/*`: loans and salary advances (T-0122) and their whole life after approval (T-0154:
+//! preview, summary, payment record, postpone, reschedule, early payment, cancel, change requests,
+//! timeline, statement PDF). Thin HTTP layer: every rule (permission first, scope on the employee,
+//! never one's own loan, the approvals request in the same transaction, audit) lives in the
+//! `loans` crate. The approval decision itself goes through `/v1/approvals/requests/{id}`;
+//! installments are deducted by payroll runs. Every endpoint needs an authenticated caller.
 
 use std::sync::Arc;
 
 use access::Caller;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use loans::Loans;
-use loans::loans::{EarlySettlement, Loan, LoanFilter, LoanInput, LoanPage, LoanStatus};
+use loans::changes::{LoanChangeInput, LoanChangeRequest, LoanChangeRequestList};
+use loans::lifecycle::{
+    CancelLoanInput, DisburseInput, PostponeInput, ReschedulePlanInput, ReschedulePreview,
+    RescheduleInput, SettleInput,
+};
+use loans::loans::{
+    EarlySettlement, Loan, LoanFilter, LoanInput, LoanKind, LoanPage, LoanStage, LoanStatus,
+    LoanSummary, parse_month,
+};
+use loans::policy::LoanPreview;
+use loans::statement::StatementLanguage;
+use loans::timeline::LoanTimeline;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, OptionalApiJson};
 use crate::routes::AppState;
+use crate::routes::letters::PdfDocument;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -28,8 +42,10 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
+/// The module with payroll's locked months (T-0154: a schedule change never lands in one).
 fn module(state: &AppState) -> Loans {
     Loans::new(state.database.clone(), Arc::new(SystemClock))
+        .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -46,11 +62,61 @@ pub struct LoanQuery {
     pub employee_id: Option<Uuid>,
     #[param(inline)]
     pub status: Option<LoanStatus>,
+    #[param(inline)]
+    pub stage: Option<LoanStage>,
+    #[param(inline)]
+    pub kind: Option<LoanKind>,
+    /// Loans of employees of this legal entity.
+    pub legal_entity_id: Option<Uuid>,
+    /// Loans of employees of this organisation unit.
+    pub org_unit_id: Option<Uuid>,
+    /// `YYYY-MM`: loans whose first installment falls in this month.
+    pub first_month: Option<String>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct LoanSummaryQuery {
+    /// One employee's loans (needs read on him); omit for the whole company (scope ALL).
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub stage: Option<LoanStage>,
+    #[param(inline)]
+    pub kind: Option<LoanKind>,
+    /// Loans of employees of this legal entity.
+    pub legal_entity_id: Option<Uuid>,
+    /// Loans of employees of this organisation unit.
+    pub org_unit_id: Option<Uuid>,
+    /// `YYYY-MM`: loans whose first installment falls in this month.
+    pub first_month: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct StatementQuery {
+    /// The PDF language (default `AR`).
+    #[param(inline)]
+    pub language: Option<StatementLanguage>,
+}
+
+fn first_month(value: Option<&str>) -> Result<Option<chrono::NaiveDate>, ApiError> {
+    value
+        .map(|m| {
+            parse_month(m).ok_or_else(|| {
+                ApiError(kernel::AppError::validation(vec![kernel::FieldError {
+                    field: "first_month".to_owned(),
+                    code: "INVALID_FORMAT".to_owned(),
+                }]))
+            })
+        })
+        .transpose()
 }
 
 #[utoipa::path(
@@ -73,10 +139,46 @@ pub async fn list_loans(
     let filter = LoanFilter {
         employee_id: query.employee_id,
         status: query.status,
+        stage: query.stage,
+        kind: query.kind,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        first_month: first_month(query.first_month.as_deref())?,
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(
         loans::loans::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/summary",
+    tag = "loans",
+    operation_id = "getLoanSummary",
+    params(LoanSummaryQuery),
+    responses(
+        (status = 200, description = "Totals over EVERY loan matching the filters (not one page), same permission as the list.", body = LoanSummary),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_loan_summary(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<LoanSummaryQuery>,
+) -> Result<ApiJson<LoanSummary>, ApiError> {
+    let filter = LoanFilter {
+        employee_id: query.employee_id,
+        status: None,
+        stage: query.stage,
+        kind: query.kind,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        first_month: first_month(query.first_month.as_deref())?,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::loans::summary(&module(&state), &caller, filter).await?,
     ))
 }
 
@@ -100,6 +202,28 @@ pub async fn request_loan(
     let caller = caller(&state, principal);
     let created = loans::loans::request(&module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/preview",
+    tag = "loans",
+    operation_id = "previewLoan",
+    request_body = LoanInput,
+    responses(
+        (status = 200, description = "Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. Nothing is written. Same permissions as a request.", body = LoanPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<LoanInput>,
+) -> Result<ApiJson<LoanPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::loans::preview(&module(&state), &caller, &input).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -130,8 +254,9 @@ pub async fn get_loan(
     tag = "loans",
     operation_id = "settleLoanEarly",
     params(LoanPath),
+    request_body = Option<SettleInput>,
     responses(
-        (status = 200, description = "Early settlement: the installments no payroll run holds are settled; the loan is COMPLETED when nothing is left.", body = EarlySettlement),
+        (status = 200, description = "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited.", body = EarlySettlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -140,9 +265,255 @@ pub async fn settle_loan_early(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<LoanPath>,
+    OptionalApiJson(input): OptionalApiJson<SettleInput>,
 ) -> Result<ApiJson<EarlySettlement>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        loans::loans::settle_early(&module(&state), &caller, &meta, path.loan_id).await?,
+        loans::lifecycle::settle(
+            &module(&state),
+            &caller,
+            &meta,
+            path.loan_id,
+            input.as_ref(),
+        )
+        .await?,
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/disburse",
+    tag = "loans",
+    operation_id = "disburseLoan",
+    params(LoanPath),
+    request_body = DisburseInput,
+    responses(
+        (status = 200, description = "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn disburse_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<DisburseInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::lifecycle::disburse(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/postpone",
+    tag = "loans",
+    operation_id = "postponeLoanInstallments",
+    params(LoanPath),
+    request_body = PostponeInput,
+    responses(
+        (status = 200, description = "Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn postpone_loan_installments(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<PostponeInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::lifecycle::postpone(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/reschedule",
+    tag = "loans",
+    operation_id = "rescheduleLoan",
+    params(LoanPath),
+    request_body = RescheduleInput,
+    responses(
+        (status = 200, description = "Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. Needs `loans.loan.manage`; never one's own loan. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reschedule_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<RescheduleInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::lifecycle::reschedule(&module(&state), &caller, &meta, path.loan_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/reschedule/preview",
+    tag = "loans",
+    operation_id = "previewLoanReschedule",
+    params(LoanPath),
+    request_body = ReschedulePlanInput,
+    responses(
+        (status = 200, description = "The free installments before and the new plan after, with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee.", body = ReschedulePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_loan_reschedule(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<ReschedulePlanInput>,
+) -> Result<ApiJson<ReschedulePreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::lifecycle::preview_reschedule(&module(&state), &caller, path.loan_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/cancel",
+    tag = "loans",
+    operation_id = "cancelLoan",
+    params(LoanPath),
+    request_body = CancelLoanInput,
+    responses(
+        (status = 200, description = "Cancels an approved loan that was NOT paid out yet (stage AWAITING_PAYOUT); its installments become CANCELLED. Needs `loans.loan.manage`; never one's own loan. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn cancel_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<CancelLoanInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::lifecycle::cancel(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/change-requests",
+    tag = "loans",
+    operation_id = "listLoanChangeRequests",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "Every change request of the loan, newest first. Needs `loans.loan.read` on the employee.", body = LoanChangeRequestList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_loan_change_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanChangeRequestList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::changes::list(&module(&state), &caller, path.loan_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/change-requests",
+    tag = "loans",
+    operation_id = "requestLoanChange",
+    params(LoanPath),
+    request_body = LoanChangeInput,
+    responses(
+        (status = 201, description = "The employee asks to postpone, reschedule or settle his OWN repaying loan (`loans.loan.request`); approvals type `loan_change`. An approved POSTPONE / RESCHEDULE is applied by the system; an approved SETTLE waits for HR to record the payment.", body = LoanChangeRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn request_loan_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<LoanChangeInput>,
+) -> Result<(StatusCode, ApiJson<LoanChangeRequest>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        loans::changes::create(&module(&state), &caller, &meta, path.loan_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/timeline",
+    tag = "loans",
+    operation_id = "getLoanTimeline",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "What happened to the loan, oldest first. Needs `loans.loan.read` on the employee.", body = LoanTimeline),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_loan_timeline(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanTimeline>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        loans::timeline::timeline(&module(&state), &caller, path.loan_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/statement/pdf",
+    tag = "loans",
+    operation_id = "downloadLoanStatementPdf",
+    params(LoanPath, StatementQuery),
+    responses(
+        (status = 200, description = "The loan statement (titled as a repayment certificate once the loan is repaid) as a PDF, rendered on demand, never stored. Needs `loans.loan.read` on the employee; only after approval. Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_loan_statement_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiQuery(query): ApiQuery<StatementQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let pdf = loans::statement::pdf(
+        &module(&state),
+        &caller,
+        &meta,
+        path.loan_id,
+        query.language.unwrap_or_default(),
+    )
+    .await?;
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", pdf.file_name))
+        .map_err(|_| ApiError(kernel::AppError::internal()))?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/pdf"),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        pdf.bytes,
+    )
+        .into_response())
 }

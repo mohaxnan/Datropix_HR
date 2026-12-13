@@ -38,7 +38,10 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 9] = [
+const SELF_LINKED: [(&str, &str); 10] = [
+    // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
+    // linked employee in crates/eos tests/loans_lifecycle_db.rs.
+    ("POST", "/v1/loans/{loan_id}/change-requests"),
     // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
     // crates/attendance tests/roster_db.rs.
     ("GET", "/v1/me/schedule"),
@@ -258,8 +261,13 @@ struct CustodyIds {
 
 #[derive(Clone, Copy)]
 struct EosIds {
-    /// ACTIVE, two installments from 2027-01 (nothing held by a run).
+    /// ACTIVE and paid out (T-0154: repaying), two installments from 2027-01 (nothing held by a
+    /// run): read, postpone, reschedule, settle.
     loan: Uuid,
+    /// T-0154: ACTIVE, payment not recorded: disburse.
+    awaiting_payout: Uuid,
+    /// T-0154: ACTIVE, payment not recorded: cancel.
+    loan_to_cancel: Uuid,
     /// DRAFT of the fixture employee: read, recalculate, submit.
     draft: Uuid,
     /// DRAFT of another employee: cancel.
@@ -1142,10 +1150,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let EosIds {
         loan,
+        awaiting_payout,
+        loan_to_cancel,
         draft,
         to_cancel,
         free_employee,
     } = fixture.eos;
+    // Today in Saudi Arabia (the payment date may not be in the future).
+    let today = (chrono::Utc::now() + chrono::TimeDelta::hours(3)).date_naive();
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -1171,6 +1183,86 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/loans/{loan_id}",
             format!("/v1/loans/{loan}"),
+            None,
+            HR,
+        ),
+        // T-0154: the loan life after approval. Order: postpone (version 1 → 2), reschedule
+        // (2 → 3), then the early settlement completes the loan.
+        case(
+            "POST",
+            "/v1/loans/preview",
+            "/v1/loans/preview".into(),
+            Some(json!({
+                "employee_id": employee, "kind": "ADVANCE", "principal": 100000, "installment_count": 1,
+                "first_month": "2027-02"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/loans/summary",
+            "/v1/loans/summary".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/disburse",
+            format!("/v1/loans/{awaiting_payout}/disburse"),
+            Some(json!({"paid_on": today.to_string(), "method": "CASH"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/cancel",
+            format!("/v1/loans/{loan_to_cancel}/cancel"),
+            Some(json!({"reason": "Synthetic cancel reason"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/reschedule/preview",
+            format!("/v1/loans/{loan}/reschedule/preview"),
+            Some(json!({"from_month": "2027-04", "installment_count": 2})),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/postpone",
+            format!("/v1/loans/{loan}/postpone"),
+            Some(json!({
+                "installment_seqs": [1], "reason": "Synthetic postpone reason", "schedule_version": 1
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/reschedule",
+            format!("/v1/loans/{loan}/reschedule"),
+            Some(json!({
+                "from_month": "2027-04", "installment_count": 2,
+                "reason": "Synthetic reschedule reason", "schedule_version": 2
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}/change-requests",
+            format!("/v1/loans/{loan}/change-requests"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}/timeline",
+            format!("/v1/loans/{loan}/timeline"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}/statement/pdf",
+            format!("/v1/loans/{loan}/statement/pdf"),
             None,
             HR,
         ),
@@ -1393,6 +1485,43 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .execute(&mut *tx)
         .await
         .unwrap();
+    // T-0154: paid out, so it is repaying (and owed at end of service, as before).
+    sqlx::query(
+        "UPDATE loans SET disbursed_on = CURRENT_DATE, disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    )
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // T-0154: two approved loans whose payment is not recorded (disburse, cancel).
+    let mut awaiting = Vec::new();
+    for _ in 0..2 {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+             VALUES ($1, $2, 'ADVANCE', 50000, 1, DATE '2027-01-01') RETURNING id",
+        )
+        .bind(t)
+        .bind(employee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             VALUES ($1, $2, 1, DATE '2027-01-01', 50000)",
+        )
+        .bind(t)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        awaiting.push(id);
+    }
     let last = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
     let mut drafts = Vec::new();
     for who in [employee_id, employees[0]] {
@@ -1411,6 +1540,8 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     tx.commit().await.unwrap();
     EosIds {
         loan,
+        awaiting_payout: awaiting[0],
+        loan_to_cancel: awaiting[1],
         draft: drafts[0],
         to_cancel: drafts[1],
         free_employee: employees[1],
@@ -2732,6 +2863,8 @@ fn the_matrix_lists_every_documented_operation() {
         },
         eos: EosIds {
             loan: Uuid::nil(),
+            awaiting_payout: Uuid::nil(),
+            loan_to_cancel: Uuid::nil(),
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             free_employee: Uuid::nil(),

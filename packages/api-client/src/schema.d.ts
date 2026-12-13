@@ -7685,7 +7685,7 @@ export interface components {
          * @description A card of the settings hub (spec 08 §2.1).
          * @enum {string}
          */
-        SettingsSection: "COMPANY" | "ORG" | "POSITIONS" | "GENERAL" | "CALENDAR" | "PATTERNS" | "ATTENDANCE" | "LEAVE" | "PAYROLL" | "PAY_COMPONENTS" | "EOS" | "REQUEST_TYPES" | "DISCIPLINE" | "LETTERS" | "CUSTODY" | "USERS" | "ROLES" | "SECURITY" | "ALERTS" | "AUDIT";
+        SettingsSection: "COMPANY" | "ORG" | "POSITIONS" | "GENERAL" | "CALENDAR" | "PATTERNS" | "ATTENDANCE" | "LEAVE" | "PAYROLL" | "PAY_COMPONENTS" | "EOS" | "LOANS" | "REQUEST_TYPES" | "DISCIPLINE" | "LETTERS" | "CUSTODY" | "USERS" | "ROLES" | "SECURITY" | "ALERTS" | "AUDIT";
         SettingsSetup: {
             /** @description The setting `setup.checklist_hidden`. */
             hidden: boolean;

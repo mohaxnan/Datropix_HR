@@ -38,6 +38,8 @@ pub enum SettingsSection {
     Payroll,
     PayComponents,
     Eos,
+    /// The loan policy (card T-0154, spec 13 §9).
+    Loans,
     RequestTypes,
     Discipline,
     Letters,
@@ -145,7 +147,7 @@ const fn def(
 
 /// The section map of spec 08 §2.1. Codes are the modules' own (the api test checks every one is
 /// in the permission registry); the hub only looks them up.
-pub const SECTIONS: [SectionDef; 20] = {
+pub const SECTIONS: [SectionDef; 21] = {
     use SettingGroup as G;
     use SettingsSection as S;
     const SETTINGS_READ: &str = "platform.settings.read";
@@ -212,6 +214,13 @@ pub const SECTIONS: [SectionDef; 20] = {
             &[],
         ),
         def(S::Eos, "eos.settlement.read", Some("eos.rule.manage"), &[]),
+        // T-0154: the loan policy keys (`loans.loan.read` is everyone's, so the manager code reads).
+        def(
+            S::Loans,
+            "loans.loan.manage",
+            Some("loans.loan.manage"),
+            &[G::Loans],
+        ),
         def(
             S::RequestTypes,
             "approvals.type.read",

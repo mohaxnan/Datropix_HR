@@ -74,6 +74,17 @@ pub async fn seed_loans(tx: &mut TenantTx, today: chrono::NaiveDate) -> Result<u
         .execute(&mut **tx)
         .await
         .map_err(query_failed("activate demo loan"))?;
+        // Paid out on the first of the month (T-0154: payroll deducts paid-out loans only).
+        sqlx::query(
+            "UPDATE loans SET disbursed_on = $3, disbursement_method = 'BANK_TRANSFER', \
+             disbursement_recorded_at = now() WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(t)
+        .bind(id)
+        .bind(first_month)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("record demo loan payment"))?;
         written += 1;
     }
     Ok(written)
