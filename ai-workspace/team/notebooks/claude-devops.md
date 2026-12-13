@@ -2,6 +2,15 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (demo fast lane on main)
 
+- 2026-12-13: T-0161 fast demo on main (worktree `.claude/worktrees/do-demo2`, branch `fix/demo-fast-on-main` = #372 head
+  + origin/main merge; replaces #361/#372). New `infra/docker/demo/seed-modules.mjs`: seeds patterns/roster, tasks,
+  a custom request type THROUGH THE API (15-min admin session row via psql in the db container, deleted after) —
+  no compiling, works with --prebuilt. demo-up `--fetch` (gh run list --commit HEAD → gh run download), stale bundle
+  = stop with 3 options (diff on backend/web/packages/demo paths). perf.yml: "Bundle check" (files + every seed exe
+  refuses without APP_ENV) and seed-modules run twice (2nd = 0 created). Lessons: no module switches exist (tenancy
+  FLAGS empty, nav = permissions); API error body = {error:{code,message,request_id,details[{field,code}]}};
+  GET /v1/auth/session gives membership_id + csrf_token; task start/wait/done = assignee only, cancel = creator.
+
 - 2026-12-13: T-0155 (speed). Branch `task/T-0155-release-speed` stacked on #361 (9517ef45), worktree
   `.claude/worktrees/do-t0155`, PR #372, card `tasks/review/T-0155_release-speed.md`. `[profile.release]` thin LTO,
   cu 1, strip, unwind (CatchPanic), overflow-checks on. demo-up `--release` / `--prebuilt <dir>` (vite preview +
