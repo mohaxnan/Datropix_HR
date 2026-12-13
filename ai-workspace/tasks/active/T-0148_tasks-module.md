@@ -56,7 +56,56 @@ D10 violation-statement task closes as «انتهت المهلة». Details in s
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 
+### W1 (claude-web, 2026-12-13) — IN REVIEW, PR "T-0148 W1: tasks screens (spec 11)" (base `task/T-0148-tasks-backend`)
+Branch `task/T-0148w1-tasks-screens` on the contract-first commit efd8b2a6. The card file stays in `active/` because
+A1 + A2 are still active on it; W1's state is this section.
+- Local (low-memory machine: tsc, eslint on changed files, single test files only):
+  - `tsc -p web/tsconfig.json` → 0 errors · `eslint --max-warnings=0` on modules/tasks, modules/today, app, mocks → clean
+  - `vitest run src/modules/tasks/tasksModel.test.ts` → 18/18 · `src/modules/tasks/tasks.test.tsx` → 13/13
+  - `packages/i18n` vitest → 30/30 · `today.test` + `App.test` + `lazyNamespace.test` → 32/32 · `routing.test` +
+    `myPermissions.test` → 9/9 · `me.test` → 20/20
+  - Full web suite, build, bundle budget, e2e narrow-screens: CI only (not run locally).
+- Spec 11 §13 checks covered by web tests: 1 (proof box, no «تم الإنجاز», link to the loan — `a record-proven task
+  explains why…`), 2 (Rule S people), 4 (close without proof needs 10+ chars, badge shown), 7 (board «نقل إلى»
+  refuses «منجزة» with [فتح السجل]; one column at 390, no drag), 9 (`hides the record facts when the record is out of
+  reach`), 12 partly (plural overdue line, task number LTR). Checks 3, 5, 6, 8, 10, 11 are backend behaviour.
+- Built: `web/src/modules/tasks/**` (TasksPage, TaskBoard, TaskBulk, TaskDetail, TaskChecklist, TaskComments,
+  TaskTimeline, TaskDialogs, NewTaskDialog, TaskRoutePage, TaskNavBadge, tasksModel/Api/Types/Ui, useTaskDirectory),
+  route `/tasks` + prefix `/tasks/`, nav item «المهام» with badge (`nav_badge`, «99+»), Today `TasksCard` (all_overdue /
+  all_pool tiles), lazy namespace `tasks` (ar + en), MSW `mocks/tasksHandlers.ts` (contract shapes via `satisfies`),
+  e2e narrow-screens routes `/tasks`, `/tasks?view=board`, `/tasks?tab=all`, `/tasks/<loan task>`.
+- Reused: approvals `FormDialog`, `MemberField`, `usePaged`, `LoadMore`, `TableRegion`, `Badge`; people
+  `useVisibleEmployees`; ui `DrawerContent`, `DropdownMenu`. Drag = native HTML5 drag events (same as the request
+  designer's FormTab) — **no new npm package**.
+- Lock additions (my zone, needed to wire the module): `packages/i18n/{src/tasks.ts,src/index.ts,package.json,test/i18n.test.ts,AREA.md}`,
+  `packages/i18n/locales/{ar,en}/common.json` (`nav.tasks`, `nav.tasksBadge`), `web/src/mocks/{tasksHandlers.ts,mockApiClient.ts}`,
+  `web/AREA.md`, `tests/e2e/specs/narrow-screens.spec.ts` (asked by the brief).
+- Decisions taken (defaults, for review): URL params `tab=mine|given|all`, `view=board` (the API's own `view` is the tab);
+  layout remembered per viewer in localStorage `datropix.tasks.layout` when the URL has no `view`; phone filters are a
+  toggled panel «تصفية (n)», not a bottom sheet; subject / assignee / proof filters load their pickers only when
+  «تصفية إضافية» is opened; bulk only in «أسندتها» / «الكل» (or with `tasks.task.manage`); the record link in the new-task
+  dialog is pre-filled by the opening page (`/tasks?new=1&record_type=…&record_id=…`, for W2 panels), there is no free
+  record search; checklist editing shown to the creator / assignee (from `actions` start / done / wait / edit);
+  automatic titles render `title_key` with `{{employee}}` = subject name, unknown keys fall back to `title`.
+- Contract gaps (no endpoint invented — listed for claude-backend / W2):
+  - G1 No "people I may assign to" list: the person picker uses `GET /v1/access/users` (needs `platform.user.read`);
+    managers / employees without it get a reference box (+ the server's 422 OUT_OF_REACH). Same for @mention candidates.
+  - G2 `TaskListItem.record` has no record number → list rows show the source, not «سلفة #L-118».
+  - G3 No series read (`GET /v1/task-series/{id}`) → the page says «تتكرر» but cannot describe the rule.
+  - G4 List has no "closed since" filter → board «منجزة» = DONE list filtered by `updated_at` ≤ 14 days on the client.
+  - G5 `TaskEvent` from/to values are raw ids for people/roles → timeline shows a short reference, not a name.
+  - G6 No list of record types / states that accept `close_on_record`, and no proof-target wording per rule → the proof
+    box uses `proof_state` codes mapped in `proof_state.*` (unknown code shown raw); `tasks.warn.assignee_no_access`
+    can't be shown (no reach check endpoint).
+  - G7 No tasks CSV export endpoint → the «⋮ تصدير CSV» menu is not built (W2 owns the ⋮ menu: templates / rules / report).
+  - G8 `title_key` catalogue not in the contract → `auto.*` keys guessed from spec §8 names; align with A2 seeds.
+- Not built in W1 (outside the W1 lock): `TASK_*` sentences + `/tasks/{id}` link in the bell (`web/src/modules/notifications/**`
+  + notifications.json) and the employee home card «مهامي» (spec 12 §1, `web/src/modules/me/**`) → follow-up card / W2.
+  Attachments hidden (D4).
+
 ## Log
+- 2026-12-13 claude-web: W1 claimed and built on `task/T-0148w1-tasks-screens` (from efd8b2a6); evidence, gaps G1–G8
+  and decisions in the W1 section above; PR to `task/T-0148-tasks-backend`, IN REVIEW (claude-ux area sign-off + claude-qa).
 - 2026-12-13 claude-backend: claimed A1 + A2 together (orch brief: one branch, migration 0035 only, D1–D10 accepted).
   Contract-first commit: contracts/openapi.yaml (30 operations `/v1/tasks*`, `/v1/task-series`, `/v1/task-templates*`,
   `/v1/task-rules*`; notification kinds TASK_* + entity TASK + param `task_number`), migration 0035, generated client,

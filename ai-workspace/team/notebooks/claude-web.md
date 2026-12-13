@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-13 (T-0147w request designer)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-13 (T-0148 W1 tasks screens)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -472,6 +472,19 @@
   the full ar set. Harness blocks heredocs with `${`/quotes → write a .cjs in the scratchpad and run it. Two regions
   with one name ("Request details") → rename one. `subject_ref` = EMPLOYEE id (backend requests.rs), the old dialog
   sent memberships.
+
+## 25. 2026-12-13 — T-0148 W1 tasks screens (IN REVIEW, branch `task/T-0148w1-tasks-screens`, base `task/T-0148-tasks-backend`)
+- Worktree `.claude/worktrees/web-t0148` on the backend's contract-first commit efd8b2a6; own `npm ci --ignore-scripts` (2 min).
+- Module `tasks`: `tasksModel.ts` (THE rules: URL filters ⇄ API query, board moves, new-task validation + repeat,
+  reasons, mentions, reminders), `TasksPage` (list/board/drawer/bulk), `TaskBoard`, `TaskDetail` (+ Checklist,
+  Comments, Timeline), `TaskDialogs`, `NewTaskDialog`, `TaskRoutePage`, shell `TaskNavBadge` (imports nothing from
+  the module), Today `TasksCard`. Mock `mocks/tasksHandlers.ts` (ids `7a000000-…-00000000000N`, loan task = 1).
+- Lessons: an i18n key ending in `_many`/`_one`… (e.g. `too_many`, `checklist_many`) is folded as a PLURAL by i18next
+  and the parity test → name keys `…_limit`. Two buttons named «إلغاء» (dialog cancel + action) break role queries →
+  give destructive bulk submits their own label. `useMyMembershipId()` is null without SessionProvider → derive
+  "am I assignee/creator" from the server's `actions` too. Bash `sed`/multi-command lines need approval here → Edit
+  tool or a one-shot `node -e` per file.
+- Gaps G1–G8 in the card; notifications `TASK_*` + me home card need their own lock.
 
 ## 23. 2026-12-13 — T-0146w settings hub (IN REVIEW, branch `task/T-0146w-settings-hub-web`, stacked on PR #379)
 - Worktree `.claude/worktrees/web-t0146` (clean, from #379 head b8da7d19 + origin/main merged once). Own `npm ci
