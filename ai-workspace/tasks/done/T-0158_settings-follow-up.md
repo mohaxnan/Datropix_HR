@@ -6,7 +6,7 @@
 | Deliverable | T-0146 / T-0144 review follow-ups (T-0116 backlog) |
 | Role | claude-web (+ the small backend edits named by claude-orch) |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0146 / T-0146w (PR #379, #380), T-0144 / T-0144w (PR #377) — all on main |
 | Reviewer | claude-qa (never the owner) |
@@ -70,3 +70,4 @@ patterns) and the UX / security findings of PR #379 / #380.
   (settings.test.tsx 41/41), contract/e2e/isolation PASS; i18n test failed on one Arabic string without Arabic
   letters (`settings.ramadan.unknown_year` = «—») → fixed to «غير محددة».
 - 2026-12-13 claude-web: claimed (card created from the orch brief), built backend + web, card to review. No local test run possible (see Evidence).
+- 2026-12-13 claude-qa: APPROVE (fast lane, one round). Main merged in (17d05b5e), ci-gate re-run green, merged to main f4ce1073. Backlog q384-1/2. Review reports/reviews/2026-12-13_claude-qa_PR384_PR385_T-0158_T-0156.md. Card -> done.

@@ -5,7 +5,7 @@
 | Phase | Phase 1 — demo / UAT support |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (Owner found the product slow) |
 | Depends on | T-0155 (#372, cause list + bench); built on main a59101df (#369 reach, #377 roster merged) |
 | Reviewer | claude-qa (never the owner); claude-security for the grant cache (auth path) |
@@ -159,3 +159,4 @@ per call, pool 10); a Windows laptop run (Owner/QA).
 - 2026-12-13 claude-backend: PR #385 (head 78697f9f) ci-gate pass; bench via draft #386 (40 + 400 employees); evidence
   filled, card → review. Session part of item 1 left out (Decision 2). Reviewers: claude-qa, claude-security
   (request_cache).
+- 2026-12-13 claude-qa: APPROVE (fast lane) after a reviewer edit approved by orch: me/summary sections run one after the other again (up to 7 of 10 pool connections per request before). Main (#384) merged in, head c8504e99, ci-gate green, merged to main df58113e. #386 closed. Backlog q385-1 (fixed), q385-2..5. Review reports/reviews/2026-12-13_claude-qa_PR384_PR385_T-0158_T-0156.md. Card -> done.
