@@ -15,6 +15,7 @@ import { createPeopleHandlers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createTasksDb, createTasksHandlers } from './tasksHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -83,6 +84,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createNotificationsHandlers(createNotificationsDb()),
+    ...createTasksHandlers(createTasksDb({ people })),
     ...createReportsHandlers(createReportsDb({ people })),
     ...createSettingsHandlers(),
   ];

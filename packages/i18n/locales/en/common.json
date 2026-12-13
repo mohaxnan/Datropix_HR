@@ -9,6 +9,8 @@
     "openMenu": "Menu",
     "close": "Close",
     "home": "Today",
+    "tasks": "Tasks",
+    "tasksBadge": "({{n}} overdue or due today)",
     "reports": "Reports",
     "me": {
       "group": "My self-service",
