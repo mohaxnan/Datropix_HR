@@ -88,7 +88,11 @@ test('no hand-kept permission list: roles come from the code registry (sync_syst
 });
 
 test('six distinct users, same usernames + ids in Keycloak set-up, seed.sql and api::demo', () => {
-  const kcUsers = [...setup.matchAll(/username: '([a-z0-9.]+)'/g)].map((m) => m[1]);
+  // T-0162: one list (demo-users.mjs) for keycloak-setup.mjs and keycloak-realm-upgrade.mjs.
+  const users = read('infra/docker/demo/demo-users.mjs');
+  assert.match(setup, /import \{ DEMO_LAST_NAME, DEMO_USERS, demoEmail \} from '\.\/demo-users\.mjs';/);
+  assert.doesNotMatch(setup, /username: '[a-z0-9]+\.[a-z0-9]+'/); // no second hand-kept list
+  const kcUsers = [...users.matchAll(/username: '([a-z0-9.]+)'/g)].map((m) => m[1]);
   const rsUsers = [...demoRs.matchAll(/username: "([a-z0-9.]+)"/g)].map((m) => m[1]);
   assert.equal(kcUsers.length, 6);
   assert.equal(new Set(kcUsers).size, 6);
@@ -96,7 +100,9 @@ test('six distinct users, same usernames + ids in Keycloak set-up, seed.sql and 
   for (const user of kcUsers) assert.match(seed, new RegExp(`'${user.replace('.', '\\.')}@demo\\.example\\.test'`));
   for (let n = 1; n <= 6; n += 1) assert.match(seed, new RegExp(`d3000000-0000-4000-b000-00000000000${n}`));
   // Every user's password is generated into .env, never committed.
-  for (const [, name] of setup.matchAll(/password: '(DEMO_[A-Z0-9_]+_PASSWORD)'/g)) assert.match(up, new RegExp(`\\b${name}\\b`));
+  const passwordNames = [...users.matchAll(/password: '(DEMO_[A-Z0-9_]+_PASSWORD)'/g)].map((m) => m[1]);
+  assert.equal(passwordNames.length, 6);
+  for (const name of passwordNames) assert.match(up, new RegExp(`\\b${name}\\b`));
 });
 
 test('the worker runs with the demo (app_worker, WEB_ORIGIN) and demo-down stops it', () => {
@@ -135,7 +141,8 @@ test('demo-up --release / --prebuilt: optimised binaries, no cargo with a bundle
   assert.match(up, /\[ "\$mode" = prebuilt \] \|\| tools\+=\(cargo\)/);
   assert.match(up, /BUILD-INFO\.txt missing/);
   // A bundle from another commit: fine when only docs differ, otherwise a stop with the three ways out.
-  assert.match(up, /git -C "\$root" diff --quiet "\$built_from" HEAD -- "\$\{code_paths\[@\]\}"/);
+  assert.match(up, /git -C "\$root" diff --quiet "\$1" HEAD -- "\$\{code_paths\[@\]\}"/);
+  assert.match(up, /elif same_code "\$built_from"; then/);
   assert.match(up, /DEMO_ALLOW_STALE_BUNDLE:-0\}" = 1/);
   assert.match(up, /bash scripts\/demo-up\.sh --fetch\n\s+2\. go back to the bundle's code:\s+git checkout \$built_from/);
   assert.match(up, /if \[ "\$mode" = release \]; then profile_args=\(--release\); profile_dir=release; fi/);
@@ -193,9 +200,155 @@ const modules = read('infra/docker/demo/seed-modules.mjs');
 
 test('demo-up --fetch downloads the bundle of THIS commit with gh, Windows only, into the gitignored state folder', () => {
   assert.match(up, /--fetch\) mode=prebuilt; prebuilt="" ; fetch=1 ;;/);
-  assert.match(up, /gh run list --workflow perf\.yml --commit "\$head_sha" --status success --limit 1/);
-  assert.match(up, /gh run download "\$run_id" --name demo-bundle-windows-x64 --dir "\$prebuilt"/);
+  assert.match(up, /gh run download "\$run_id" --repo "\$repo_slug" --name demo-bundle-windows-x64 --dir "\$prebuilt"/);
   assert.match(up, /prebuilt="\$state\/bundle-\$\{head_sha:0:12\}"/);
+});
+
+// T-0162 -------------------------------------------------------------------------------------------------------------
+const upgradeText = read('infra/docker/demo/keycloak-realm-upgrade.mjs');
+const upgradeModule = await import('../keycloak-realm-upgrade.mjs');
+
+test('--fetch (q391-1): only perf.yml bundles of a push to main of THIS repository (origin), never a PR or fork run', () => {
+  const list = /gh run list --repo "\$repo_slug" --workflow perf\.yml --branch main --event push --status success --limit \d+/;
+  assert.match(up, list);
+  assert.equal([...up.matchAll(/gh run list/g)].length, 1, 'one listing, always pinned');
+  assert.match(up, /origin_url="\$\(git -C "\$root" remote get-url origin/);
+  assert.match(up, /\[ -n "\$repo_slug" \] \|\| die "--fetch: origin/);
+  // The downloaded bundle must say the commit of the run that was chosen.
+  assert.match(up, /\[ "\$\(sed -n 's\/\^commit=\/\/p' "\$prebuilt\/BUILD-INFO\.txt"\)" = "\$bundle_sha" \]/);
+  // The slug pattern accepts the three GitHub remote forms and nothing else.
+  const pattern = /sed -nE 's#(.+)#\\2#p'/.exec(up)[1];
+  const slug = (url) => { const m = new RegExp(pattern).exec(url); return m ? m[2].replace(/\.git$/, '') : ''; };
+  assert.equal(slug('https://github.com/mohaxnan/Datropix_HR.git'), 'mohaxnan/Datropix_HR');
+  assert.equal(slug('git@github.com:mohaxnan/Datropix_HR.git'), 'mohaxnan/Datropix_HR');
+  assert.equal(slug('ssh://git@github.com/mohaxnan/Datropix_HR'), 'mohaxnan/Datropix_HR');
+  assert.equal(slug('https://example.com/mohaxnan/Datropix_HR.git'), '');
+  assert.equal(slug('https://github.com/a/b/c'), '');
+});
+
+test('--fetch (q391-2): exact commit first, else the newest main run with the same code paths (docs-only HEAD)', () => {
+  const exact = up.indexOf('[ "$sha" = "$head_sha" ]');
+  const fallback = up.indexOf('same_code "$sha"');
+  assert.ok(exact > 0 && fallback > exact, 'exact match before the code-path fallback');
+  // One code-path list for the fallback and the stale-bundle check, defined before --fetch uses it.
+  assert.equal([...up.matchAll(/code_paths=\(/g)].length, 1);
+  assert.ok(up.indexOf('code_paths=(') < up.indexOf('if [ "$fetch" = 1 ]'));
+  assert.match(up, /code_paths=\(backend web packages infra\/docker\/demo infra\/keycloak scripts\/demo-up\.sh\)/);
+  assert.match(up, /same_code\(\) \{[^\n]*\n\s+git -C "\$root" cat-file -e "\$\{1\}\^\{commit\}" 2>\/dev\/null && git -C "\$root" diff --quiet "\$1" HEAD/);
+  // A fallback bundle is stored under its own commit, so the stale check below compares that commit (docs only = fine).
+  assert.match(up, /prebuilt="\$state\/bundle-\$\{bundle_sha:0:12\}"/);
+});
+
+test('realm upgrade runs in demo-up after the migrations, before keycloak-setup; fingerprint recorded after it', () => {
+  const migrate = up.indexOf('"$(bin migrate)"');
+  const runUpgrade = up.indexOf('node "$demo/keycloak-realm-upgrade.mjs" upgrade');
+  const runSetup = up.indexOf('node "$demo/keycloak-setup.mjs"');
+  const runRecord = up.indexOf('node "$demo/keycloak-realm-upgrade.mjs" record');
+  assert.ok(migrate > 0 && migrate < runUpgrade && runUpgrade < runSetup && runSetup < runRecord);
+  assert.match(up, /upgrade "\$\{upgrade_args\[@\]\}" -- "\$\{compose\[@\]\}" >\/dev\/null \\\n\s+\|\| die "Keycloak realm upgrade stopped/);
+  assert.match(up, /realm_file="\$root\/infra\/keycloak\/realms\/datropix-realm\.json"/);
+  // Only the demo's own compose project: the command after -- is demo-up's compose array (env file + demo files).
+  assert.match(up, /upgrade_args=\(--env-file "\$env_file" --kc "\$kc_base" --realm-file "\$realm_file" --state "\$state"\)/);
+});
+
+test('realm upgrade order: backup, then delete, restart, users back WITH their ids, passwords from .env, ids read back', () => {
+  const body = upgradeText.slice(upgradeText.indexOf('export async function upgrade'));
+  const order = ["recordedFingerprint(options.state) === current", 'usersToKeep(', 'backup(options.compose', "'DELETE', `/${REALM}`",
+    "['restart', 'keycloak']", 'waitForRealm(', '/partialImport', '/reset-password', `read.json?.username !== user.username`];
+  let at = -1;
+  for (const step of order) {
+    const next = body.indexOf(step);
+    assert.ok(next > at, `${step} out of order`);
+    at = next;
+  }
+  // The unchanged case returns before any Keycloak call; a realm without demo users (fresh database) before the backup.
+  assert.ok(body.indexOf("return 'unchanged'") < body.indexOf('new Keycloak('));
+  assert.ok(body.indexOf("return 'fresh'") < body.indexOf('backup(options.compose'));
+  // Every failure after the backup names it and how to restore it.
+  assert.match(body, /The Keycloak database from before the upgrade is in: \$\{backupPath\}/);
+  assert.match(body, /pg_restore -U keycloak -d keycloak --clean --if-exists < "\$\{backupPath\}"/);
+  // The one line for the users.
+  assert.match(body, /demo users with an authenticator app \(TOTP\) must link it again at their next sign-in/);
+  // Only realm `datropix`, only users: no credential is copied, no other realm or resource is imported.
+  assert.match(upgradeText, /const REALM = 'datropix';/);
+  assert.doesNotMatch(upgradeText, /credentials:/);
+  assert.match(body, /ifResourceExists: 'FAIL',\n\s+users: keep\.map/);
+});
+
+test('realm upgrade never writes the app database (users.kc_subject is set once by a trigger) and never prints a secret', () => {
+  const sql = [...upgradeText.matchAll(/"(SELECT [^"]+)"/g)].map((m) => m[1]);
+  assert.equal(sql.length, 2);
+  for (const statement of sql) assert.doesNotMatch(statement, /\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/i);
+  assert.doesNotMatch(upgradeText, /\$\{[^}]*\}[^\n]*(FROM|WHERE)/); // fixed query text, no value in SQL
+  assert.match(upgradeText, /'exec', '-T', 'db', 'psql'/);
+  for (const line of upgradeText.split('\n').filter((l) => /console\.(log|error)|say\(/.test(l))) {
+    for (const [, expr] of line.matchAll(/\$\{([^}]*)\}/g)) assert.doesNotMatch(expr, /password|secret|token|env\b/i, line.trim());
+  }
+  // The backup goes into the gitignored state folder, owner-only.
+  assert.match(upgradeText, /openSync\(path, 'w', 0o600\)/);
+  execFileSync('git', ['check-ignore', '-q', 'infra/docker/demo/.state/keycloak-backup-20261213T000000Z.dump'], { cwd: repo });
+});
+
+test('realm upgrade logic: app-database id wins, then Keycloak id, else left to keycloak-setup; loopback only', () => {
+  const { usersToKeep, assertLoopback, parseArgs } = upgradeModule;
+  const keep = usersToKeep(
+    { 'tenant.admin': 'kc-admin', 'employee.demo': 'kc-employee' },
+    { 'employee.demo': 'db-employee', 'employee2.demo': 'db-employee2' },
+  );
+  assert.deepEqual(keep.map((u) => [u.username, u.id, u.source]), [
+    ['tenant.admin', 'kc-admin', 'keycloak'],
+    ['employee.demo', 'db-employee', 'app database'],
+    ['employee2.demo', 'db-employee2', 'app database'],
+  ]);
+  assert.deepEqual(usersToKeep({}, {}), []);
+  for (const ok of ['http://localhost:58280', 'http://127.0.0.1:58280', 'http://[::1]:58280']) assertLoopback(ok);
+  for (const bad of ['https://id.datropix.example', 'http://10.0.0.5:8080', 'http://localhost.evil.test']) {
+    assert.throws(() => assertLoopback(bad), /local demo only/, bad);
+  }
+  const parsed = parseArgs(['upgrade', '--env-file', 'e', '--kc', 'k', '--wait-seconds', '9', '--', 'docker', 'compose', '-f', 'x']);
+  assert.equal(parsed.envFile, 'e');
+  assert.equal(parsed.waitSeconds, '9');
+  assert.deepEqual(parsed.compose, ['docker', 'compose', '-f', 'x']);
+});
+
+test('realm upgrade is a no-op when the realm file did not change (no Keycloak, no Docker call)', async () => {
+  const { mkdtempSync, writeFileSync: write, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const tmp = mkdtempSync(join(tmpdir(), 'demo-realm-'));
+  try {
+    const realmFile = join(tmp, 'realm.json');
+    write(realmFile, '{"realm":"datropix"}\n');
+    const options = { command: 'upgrade', envFile: join(tmp, 'missing.env'), kc: 'http://localhost:1', realmFile, state: join(tmp, 'state'),
+      compose: ['a-command-that-does-not-exist'] };
+    upgradeModule.record(options);
+    assert.equal(upgradeModule.recordedFingerprint(options.state), upgradeModule.fingerprint(realmFile));
+    assert.equal(await upgradeModule.upgrade(options), 'unchanged');
+    // A changed file is no longer "unchanged": the upgrade then needs Keycloak (port 1: refused → error, not a no-op).
+    write(realmFile, '{"realm":"datropix","changed":true}\n');
+    await assert.rejects(upgradeModule.upgrade(options));
+    await assert.rejects(upgradeModule.upgrade({ ...options, kc: 'http://10.0.0.5:1' }), /local demo only/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CI keycloak-live runs the upgrade from the pre-T-0139 realm and signs in a password-only user', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const job = ci.slice(ci.indexOf('\n  keycloak-live:'), ci.indexOf('\n  iac-guardrails:'));
+  assert.match(job, /OLD_REALM_COMMIT: 52dd80f2a24485c3ef4b03c52e784142b7f8f782/);
+  assert.match(job, /node infra\/docker\/demo\/keycloak-realm-upgrade\.mjs upgrade/);
+  assert.match(job, /realm-upgrade\.live\.mjs before/);
+  assert.match(job, /realm-upgrade\.live\.mjs after/);
+  for (const expected of ['fresh', 'rebuilt', 'unchanged']) assert.match(job, new RegExp(`\\[ "\\$result" = ${expected} \\]`));
+  assert.match(job, /docker compose -p "\$DEMO_PROJECT" down -v/);
+  // KCT_URL only on the step: the keycloak-config suite before it must keep its own stack.
+  assert.doesNotMatch(job.slice(0, job.indexOf('steps:')), /KCT_URL/);
+  // The live check runs whenever the upgrade or its inputs change.
+  assert.match(ci, /infra\/docker\/demo\/keycloak-\*\|infra\/docker\/demo\/demo-users\.mjs\|infra\/docker\/demo\/compose\*\.yml\|infra\/docker\/demo\/tests\/realm-upgrade\.live\.mjs\|scripts\/demo-up\.sh\) kc=\$\(\(kc \+ 1\)\)/);
+  const live = read('infra/docker/demo/tests/realm-upgrade.live.mjs');
+  assert.match(live, /acr_values: 'loa2'/);
+  assert.match(live, /pages\.includes\('configure-totp'\)/);
+  assert.match(live, /assert\.equal\(claims\.acr, 'loa1'/);
 });
 
 test('modules seed: throwaway admin session from the environment, deleted afterwards, after the api is up', () => {

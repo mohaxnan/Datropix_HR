@@ -22,6 +22,9 @@ run seeds a fresh database with them and starts the api, so a bundle is tested b
 git checkout main && git pull
 bash scripts/demo-up.sh --fetch      # downloads the bundle of THIS commit (GitHub CLI `gh`, signed in), then starts
 ```
+`--fetch` takes only bundles of this repository's (`origin`) perf.yml runs from a push to `main` (never a pull-request
+run). When the checked-out commit has none (a docs-only commit does not start perf.yml), it takes the newest earlier
+main bundle whose code paths (backend, web, packages, infra/docker/demo, infra/keycloak, demo-up.sh) are the same (T-0162).
 Without `gh`: download the artifact from the run page (Actions → release build + perf → the run of your commit),
 unzip it, then `bash scripts/demo-up.sh --prebuilt <folder>`. A bundle of another commit is used only when the
 backend/web code is the same; otherwise demo-up stops and prints the three ways out (`--fetch`, `git checkout
@@ -58,6 +61,17 @@ Business trip request» with a 5-field form, published (fallback chain: HR admin
 Re-running `demo-up` changes nothing (also on a database seeded by an older demo: the newer screens are added);
 `demo-down` + `demo-up` = clean data again.
 
+**Sign-in settings after a realm change (T-0162).** Keycloak's `--import-realm` skips a realm that already exists, so
+a demo database made before a change of `infra/keycloak/realms/datropix-realm.json` would keep the old sign-in
+settings (2026-12-13: the pre-T-0139 realm made `employee.demo` enrol TOTP). `demo-up` remembers the file's sha256
+(`.state/realm-datropix.sha256`) after a good set-up. When it differs (or is missing) and the realm already has demo
+users, `keycloak-realm-upgrade.mjs` backs up the Keycloak database (`.state/keycloak-backup-<UTC>.dump`), deletes realm
+`datropix`, restarts Keycloak (it imports the current file) and puts the six demo users back **with their ids** (the
+app's `users.kc_subject` link, set once by a trigger, is never touched); passwords come from `.env` again. Users who
+had an authenticator app must link it again at their next sign-in. Any failure stops with the backup path and the
+restore command. Same file → nothing happens; a fresh database → the normal way. CI: job `keycloak-live` runs it from
+the pre-T-0139 realm and signs in a password-only user without enrolment.
+
 ## What runs
 | Piece | Where | Port (knob) |
 |-------|-------|-------------|
@@ -93,6 +107,9 @@ Docker Desktop needs at least 3 GB for its VM (Settings → Resources) when noth
 | `compose.yml` | the containers (every password `${VAR:?}`: no default password) |
 | `compose.theme.yml` | overlay mounting the login theme; added by `demo-up.sh` only if the theme folder exists |
 | `keycloak-setup.mjs` | creates the six Keycloak users, writes the `datropix-api` / `datropix-provisioning` client secrets into `.env` (Node built-in fetch, never prints secrets) |
+| `demo-users.mjs` | the six synthetic users (one list for the two Keycloak scripts) |
+| `keycloak-realm-upgrade.mjs` | T-0162: rebuilds realm `datropix` when its file changed since the last set-up (backup, users back with their ids); loopback Keycloak only |
+| `tests/realm-upgrade.live.mjs` | live check of the upgrade, run by CI job `keycloak-live` |
 | `seed.sql` | the synthetic company, its six users + memberships (psql inside the `db` container; same role pattern as the restore-drill seed) |
 | `backend/bins/api/src/bin/demo-seed-*.rs` | the rest of the data through the real service code; each refuses unless `APP_ENV=local` |
 | `seed-modules.mjs` | shifts + roster, tasks, one custom request type through the api (a 15-minute admin session row written and deleted by `demo-up.sh`; token only in the environment; prints counts) |

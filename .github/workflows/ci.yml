@@ -138,9 +138,11 @@ jobs:
             # keycloak-live (T-0139) runs the live Keycloak config suite (pinned image) when the realm baseline, the
             # identity crate (it relies on the realm's levels), the suite itself or this workflow changes — not for
             # markdown, and not on a docs-only PR (rule below).
+            # T-0162: + the demo realm upgrade (its script, the demo users, the demo compose files, demo-up.sh, its check).
             case "$path" in
               *.md) ;;
               infra/keycloak/*|backend/crates/identity/*|tests/keycloak-config/*|.github/workflows/ci.yml) kc=$((kc + 1)) ;;
+              infra/docker/demo/keycloak-*|infra/docker/demo/demo-users.mjs|infra/docker/demo/compose*.yml|infra/docker/demo/tests/realm-upgrade.live.mjs|scripts/demo-up.sh) kc=$((kc + 1)) ;;
             esac
           done < "$RUNNER_TEMP/changed.z"
           echo "changed paths: docs=$docs other=$other (markdown build inputs: $mdin) infra=$infra e2e=$e2e drill=$drill deps=$deps kc=$kc"
@@ -725,13 +727,16 @@ jobs:
     needs: changes
     if: needs.changes.outputs.kc == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 30 → 40 (T-0162): the demo realm upgrade step boots Keycloak twice more (old realm, then after the rebuild).
+    timeout-minutes: 40
     env:
       KCT_PROJECT: ci-kct
       # Fail fast if Keycloak does not become healthy (a realm that does not import never does).
       KCT_START_PERIOD: 300s
       # Keep the stack after the suite so a failure can print the Keycloak log; the last step removes it.
       KCT_KEEP: "1"
+      # T-0162 step: the demo compose stack under its own project, demo default ports (Keycloak 58280).
+      DEMO_PROJECT: ci-demo-upgrade
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -756,13 +761,82 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+      # T-0162: demo-up over an OLDER demo database. The demo compose stack (own project + ports) starts with the realm
+      # file of 52dd80f2 (before T-0139) and the six demo users linked in the app database; then the checkout's file and
+      # the upgrade script demo-up runs. employee.demo (password only) asking loa2 must then sign in without TOTP
+      # enrolment; ids are kept (also of a user deleted from Keycloak: the app-database link wins); a second run with
+      # the same file does nothing; a realm without demo users (fresh database) takes the normal way.
+      - name: Demo realm upgrade (old realm → upgrade → password-only sign-in without enrolment)
+        env:
+          OLD_REALM_COMMIT: 52dd80f2a24485c3ef4b03c52e784142b7f8f782
+          # Step only: the suite above must keep talking to its own stack (lib.mjs reads KCT_URL).
+          KCT_URL: http://localhost:58280
+        run: |
+          envf="$RUNNER_TEMP/demo.env"
+          state="$RUNNER_TEMP/demo-state"
+          realm=infra/keycloak/realms/datropix-realm.json
+          (umask 077; : > "$envf")
+          for name in DEMO_POSTGRES_PASSWORD DEMO_APP_ROLE_PASSWORD DEMO_KC_DB_PASSWORD DEMO_KC_ADMIN_PASSWORD \
+                      DEMO_TENANT_ADMIN_PASSWORD DEMO_EMPLOYEE_PASSWORD DEMO_HR_PASSWORD DEMO_PAYROLL_PASSWORD \
+                      DEMO_MANAGER_PASSWORD DEMO_EMPLOYEE2_PASSWORD; do
+            printf '%s=Ci%s\n' "$name" "$(openssl rand -hex 12)" >> "$envf"
+          done
+          compose=(docker compose --env-file "$envf" -f infra/docker/demo/compose.yml -f infra/docker/demo/compose.theme.yml)
+          upgrade() { node infra/docker/demo/keycloak-realm-upgrade.mjs upgrade --env-file "$envf" --kc "$KCT_URL" \
+                        --realm-file "$realm" --state "$state" --wait-seconds 600 -- "${compose[@]}"; }
+          setup() { node infra/docker/demo/keycloak-setup.mjs "$envf" "$KCT_URL" http://localhost:5180; }
+          backups() { find "$state" -name 'keycloak-backup-*.dump' 2>/dev/null | wc -l; }
+
+          echo "--- an older demo: realm file of ${OLD_REALM_COMMIT:0:8} (before T-0139)"
+          git fetch --no-tags --depth=1 origin "$OLD_REALM_COMMIT"
+          git show "$OLD_REALM_COMMIT:$realm" > "$realm"
+          "${compose[@]}" up -d --wait --wait-timeout 600
+          result=$(upgrade)
+          [ "$result" = fresh ] && [ "$(backups)" = 0 ] || { echo "::error::no demo user yet: expected 'fresh' and no backup, got '$result'"; exit 1; }
+          subs_before=$(setup)
+          psql_subs=()
+          for key in admin employee hr payroll manager employee2; do
+            psql_subs+=(-v "${key}_sub=$(printf '%s\n' "$subs_before" | sed -n "s/^${key}_sub=//p")")
+          done
+          # The app database's link (users.kc_subject), as seed.sql writes it; only the columns the upgrade reads.
+          "${compose[@]}" exec -T db psql -q -v ON_ERROR_STOP=1 -U postgres -d datropix "${psql_subs[@]}" <<'SQL'
+          CREATE TABLE users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text NOT NULL UNIQUE, kc_subject text);
+          INSERT INTO users (email, kc_subject)
+          VALUES ('tenant.admin@demo.example.test', :'admin_sub'), ('employee.demo@demo.example.test', :'employee_sub'),
+                 ('hr.demo@demo.example.test', :'hr_sub'), ('payroll.demo@demo.example.test', :'payroll_sub'),
+                 ('manager.demo@demo.example.test', :'manager_sub'), ('employee2.demo@demo.example.test', :'employee2_sub');
+          SQL
+          node infra/docker/demo/tests/realm-upgrade.live.mjs before "$envf"
+
+          echo "--- this checkout's realm file + the upgrade demo-up runs"
+          git checkout -- "$realm"
+          result=$(upgrade)
+          [ "$result" = rebuilt ] && [ "$(backups)" = 1 ] || { echo "::error::expected 'rebuilt' with one backup, got '$result'"; exit 1; }
+          subs_after=$(setup)
+          [ "$subs_after" = "$subs_before" ] || { echo "::error::demo user ids changed"; diff <(echo "$subs_before") <(echo "$subs_after"); exit 1; }
+          node infra/docker/demo/keycloak-realm-upgrade.mjs record --realm-file "$realm" --state "$state"
+          node infra/docker/demo/tests/realm-upgrade.live.mjs after "$envf"
+          result=$(upgrade)
+          [ "$result" = unchanged ] && [ "$(backups)" = 1 ] || { echo "::error::same file again: expected 'unchanged', got '$result'"; exit 1; }
+          {
+            echo "### demo realm upgrade (T-0162)"
+            echo "- no demo user yet → fresh (no backup); old realm (${OLD_REALM_COMMIT:0:8}) forced TOTP enrolment at loa2"
+            echo "- upgrade → rebuilt, 1 backup, six ids unchanged (employee2.demo restored from the app-database link)"
+            echo "- employee.demo asking loa2: username/password only, acr loa1; second run → unchanged"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keycloak log (on failure)
         if: failure()
-        run: docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env logs --no-color --tail 300 keycloak || true
+        run: |
+          docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env logs --no-color --tail 300 keycloak || true
+          echo "--- demo stack (T-0162 step)"
+          docker compose -p "$DEMO_PROJECT" logs --no-color --tail 200 keycloak || true
 
       - name: Remove the test stack
         if: always()
-        run: docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env down -v || true
+        run: |
+          docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env down -v || true
+          docker compose -p "$DEMO_PROJECT" down -v || true
 
   # T-0081: infra/scripts/test-guardrails.sh (G0–G15: real infra passes, every seeded violation fails, terraform
   # proofs of the G0 forms, event patterns) took ~7.5 of the old 10-minute iac job. It runs here as parallel shards:
