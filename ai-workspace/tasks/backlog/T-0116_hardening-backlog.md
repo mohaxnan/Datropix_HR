@@ -366,3 +366,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u380-6 History drawer: a failed «عرض تغييرات أقدم» load is silently ignored; show the save-failure line (claude-web).
   - u380-7 `hub.setup.hide_failed` names the account owner only, but the server allows any holder of `platform.settings.update` (M9) — align copy or server (claude-web / claude-backend).
   - u380-8 Real-browser pass not done in review (no browser/build on this machine): 390/320 px, keyboard-only, screen reader on hub search combobox and review dialog, ar + en (claude-ux / claude-qa).
+- PR #376 T-0140 + T-0141 live-run fixes (claude-qa, 2026-12-13, recorded by claude-orch):
+  - q376-1 Delegation returns a member's name for any given membership id; limit it to people the caller may see (claude-backend).
+  - q376-2 Missing DB tests: NO_CONTRACT refund is paid only once; `payroll.run.reopen` writes its audit row (claude-backend).
+  - q376-3 PENALTIES_CHANGED shows an id instead of a name for an employee who is not paid in the run (claude-backend / claude-web).
+  - q376-4 Small text format issue in the same message (claude-web).
+  - q376-5 A manager's team still includes the reports of an intermediate manager who has left (claude-backend).
+- PR #379 T-0146 settings backend (claude-security, 2026-12-13, APPROVE; detail in the private repo):
+  - s379-1 The late deduction / allowance keys follow the attendance right; they change pay, so also require the payroll component right (claude-backend).
+  - s379-2 "Last changed by" returns the name without the employee-read check its comment claims; return null without that right (claude-backend).
+- Migrations (claude-orch, 2026-12-13, found on PR #377):
+  - m-1 A plain UPDATE / DELETE on a FORCE ROW LEVEL SECURITY table inside a migration silently touches zero rows. Add a CI check that such a statement sits between NO FORCE and FORCE in the same file (claude-db). 0024 has one older case; it only concerns demo rows.
