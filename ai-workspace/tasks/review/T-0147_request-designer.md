@@ -6,7 +6,7 @@
 | Deliverable | Request type designer, request picker and dynamic form (spec `ai-workspace/specs/ux/10-request-designer.md`) |
 | Role | claude-backend (part A: migration + approvals crate + contract) → claude-web (part B: screens) |
 | Owner | claude-backend (part A) |
-| Status | ACTIVE (part A backend) |
+| Status | REVIEW (part A backend; part B web open) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0113 (approvals engine, merged); T-0145 for custom roles as step actors (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
@@ -68,7 +68,22 @@ paths using form answers, timeouts, notifications after approval; employees find
   after-approval, POST publish/check, POST publish, POST requests/dry-run (contract commit 99b6f229 first).
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Local (1 GB free, no Docker): `cargo test -p approvals --features openapi --lib` → 22 passed (form, audience,
+  templates, condition check); `cargo check -p approvals --tests` and `cargo check -p api --tests` → clean, 0 warnings;
+  contract lint + client generation (`contracts/tools generate`) → OK.
+- CI only (real PostgreSQL): `crates/approvals/tests/designer_db.rs` — §10.1+§10.3
+  `expense_template_routes_by_amount_and_old_requests_keep_their_version`; §10.2
+  `a_draft_type_is_invisible_and_cannot_be_submitted`; §10.4 `audience_is_enforced_on_submit_on_behalf_and_in_the_picker`;
+  §10.5 `a_submit_limit_refuses_with_the_next_allowed_date`; §10.6+§10.8 (+ no leak into audit / outbox / jobs /
+  notifications / history) `answers_are_validated_shown_only_to_the_right_people_and_never_leak`; §10.7
+  `removing_a_field_used_in_a_condition_is_blocked`; §10.9 `a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged`;
+  timeouts `a_timeout_never_approves_a_custom_request_unless_the_step_says_so`; self-approval
+  `nobody_approves_his_own_custom_request`; publish / delete `publish_guards_and_draft_deletion`. Isolation of
+  `approval_form_versions`: db `TENANT_TABLES` row + `tests/isolation` TenantTable + 3 FK probes. Permission matrix:
+  one row per new operation (11). Contract drift: CI `contract` job.
+- §10.10 (390 px, keyboard, Hijri pickers) = part B (claude-web).
+- Branch merged with origin/main (0033 from #377 already on main → gapless migrations).
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 10 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
+- 2026-12-13 claude-backend: part A built (decisions A-1…A-12), card to review.
