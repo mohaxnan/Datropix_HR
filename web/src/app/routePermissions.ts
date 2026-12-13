@@ -43,7 +43,26 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   ],
   // Company admin
   '/admin/company': [PERMISSION.companyRead],
-  '/admin/settings': [PERMISSION.settingsRead],
+  // The settings hub (T-0146): listed for holders of an admin code (a section's change code or a platform
+  // read). Plain codes here (shell bundle); a test checks it equals `HUB_MENU_CODES` of settingsSections.
+  '/admin/settings': [
+    'platform.company.update',
+    'people.employee.write',
+    'platform.settings.update',
+    'time.shift.manage',
+    'leave.type.manage',
+    'payroll.component.manage',
+    'eos.rule.manage',
+    'approvals.type.manage',
+    'discipline.rule.manage',
+    'letters.template.manage',
+    'custody.asset.manage',
+    'platform.role.manage',
+    'platform.company.read',
+    'platform.settings.read',
+    'platform.role.read',
+    'platform.audit.read',
+  ],
   '/admin/roles': [PERMISSION.roleRead],
   '/admin/request-types': [PERMISSION.approvalsTypeManage],
   '/admin/leave': [PERMISSION.leaveManage],

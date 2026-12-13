@@ -5,7 +5,19 @@ export type SettingGroup = Schemas['SettingGroup'];
 export type SettingChange = Schemas['SettingChange'];
 
 /** Screen order of the groups (contract `SettingGroup`). */
-export const GROUP_ORDER: readonly SettingGroup[] = ['GENERAL', 'DATES', 'WORK_DAYS', 'SECURITY'];
+export const GROUP_ORDER: readonly SettingGroup[] = [
+  'GENERAL',
+  'DATES',
+  'WORK_DAYS',
+  'ATTENDANCE',
+  'LEAVE',
+  'PAYROLL',
+  'DISCIPLINE',
+  'SECURITY',
+  'ALERTS',
+  'TODAY',
+  'SETUP',
+];
 
 /** A draft change: a new value, or `null` = restore the default. */
 export type Draft = { readonly value: unknown };
@@ -79,6 +91,7 @@ export const CHOICES: Readonly<Record<string, { i18n: string; values: readonly s
   'display.calendar': { i18n: 'calendar', values: ['HIJRI_FIRST', 'GREGORIAN_FIRST', 'BOTH'] },
   'display.digits': { i18n: 'digits', values: ['WESTERN', 'ARABIC_INDIC'] },
   'security.mfa_policy': { i18n: 'mfa', values: ['ADMINS', 'ALL_USERS'] },
+  'payroll.late_deduction': { i18n: 'late', values: ['NONE', 'MINUTE_RATE'] },
 };
 
 /** Number limits per integer key (client hint only; the server is the authority). */
@@ -88,6 +101,11 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'security.session_idle_minutes': { min: 5, max: 60 },
   'security.session_absolute_minutes': { min: 60, max: 1440 },
   'security.password_min_length': { min: 12, max: 128 },
+  'leave.annual_carry_over_max_days': { min: 0, max: 366 },
+  'payroll.late_allowance_minutes': { min: 0, max: 600 },
+  'alerts.custody_ack_days': { min: 1, max: 90 },
+  'alerts.approval_pending_days': { min: 1, max: 90 },
+  'discipline.statement_window_days': { min: 1, max: 30 },
 };
 
 /**

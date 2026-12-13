@@ -99,6 +99,9 @@ describe('resources', () => {
     'common:language.en',
     'admin:audit.detail.title',
     'admin:settings.value.digits.WESTERN',
+    // Before ← after lines of the settings review / history (spec 08 §6.1): label and values are Arabic.
+    'admin:settings.review.line',
+    'admin:settings.history_line',
     'reports:chart.row',
   ]);
 

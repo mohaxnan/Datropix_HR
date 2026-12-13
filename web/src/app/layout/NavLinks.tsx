@@ -6,19 +6,14 @@ import {
   ClipboardListIcon,
   ClockIcon,
   FingerprintIcon,
-  TimerIcon,
-  Building2Icon,
   CalendarClockIcon,
-  CalendarCogIcon,
   CalendarDaysIcon,
   FileTextIcon,
   HomeIcon,
   InboxIcon,
-  ListChecksIcon,
   type LucideIcon,
   NetworkIcon,
   TreePalmIcon,
-  ScrollTextIcon,
   SettingsIcon,
   UsersIcon,
   WalletCardsIcon,
@@ -29,17 +24,12 @@ import {
   PackageIcon,
   PackageCheckIcon,
   GavelIcon,
-  ScaleIcon,
   FileBadgeIcon,
-  FileCogIcon,
   FilesIcon,
-  BellRingIcon,
   ReceiptTextIcon,
-  ShieldCheckIcon,
   KeyRoundIcon,
   UserRoundIcon,
   CalendarRangeIcon,
-  UserCogIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
@@ -62,7 +52,21 @@ export const navItemVariants = cva(
 );
 
 /** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean };
+type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean; also?: readonly string[] };
+
+/** Pages opened from the settings hub that live outside `/admin/settings` (the menu marks «الإعدادات»). */
+const SETTINGS_AREA = [
+  '/admin/company',
+  '/admin/roles',
+  '/admin/users',
+  '/admin/request-types',
+  '/admin/leave',
+  '/admin/time',
+  '/discipline/table',
+  '/admin/letter-templates',
+  '/admin/alerts',
+  '/admin/audit',
+] as const;
 type NavGroup = { labelKey?: string; items: NavItem[] };
 
 /** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
@@ -161,17 +165,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.admin.group',
     items: [
-      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon },
-      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon },
-      { href: '/admin/roles', labelKey: 'nav.admin.roles', icon: ShieldCheckIcon },
-      { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
-      { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
-      { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
-      { href: '/admin/time/special-cases', labelKey: 'nav.time.special', icon: UserCogIcon },
-      { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
-      { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
-      { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
-      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
+      // One entry for every company setting (T-0146, spec 08 §4 D3): the admin pages are reached from the
+      // hub; their own addresses stay the same, and the entry is marked current on any of them.
+      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon, also: SETTINGS_AREA },
     ],
   },
 ];
@@ -203,8 +199,10 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
               </p>
             ) : null}
             <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {group.items.map(({ href, labelKey, icon: Icon, exact }) => {
-                const current = exact ? currentPath.replace(/\/+$/, '') === href : isCurrentPath(href, currentPath);
+              {group.items.map(({ href, labelKey, icon: Icon, exact, also }) => {
+                const current = exact
+                  ? currentPath.replace(/\/+$/, '') === href
+                  : isCurrentPath(href, currentPath) || (also ?? []).some((path) => isCurrentPath(path, currentPath));
                 return (
                   <li key={href}>
                     <Link

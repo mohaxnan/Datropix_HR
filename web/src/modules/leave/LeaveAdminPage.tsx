@@ -32,7 +32,10 @@ type Tab = 'types' | 'holidays';
 /** `/admin/leave` — leave types (law parameters as data, versioned) and public holidays per year. */
 export function LeaveAdminPage() {
   const { t } = useLeaveTranslation();
-  const [tab, setTab] = useState<Tab>('types');
+  // `?tab=holidays` opens the holidays directly (links from the settings hub, T-0146).
+  const [tab, setTab] = useState<Tab>(() =>
+    new URLSearchParams(window.location.search).get('tab') === 'holidays' ? 'holidays' : 'types',
+  );
   return (
     <>
       <PageHeader title={t('admin.title')} subtitle={t('admin.subtitle')} />

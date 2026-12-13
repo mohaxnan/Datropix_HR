@@ -459,3 +459,18 @@
 - Lessons: node `-e` scripts with template literals inside Bash double quotes lose backticks / `\(` → write a .cjs in
   the worktree and run it, or use Edit. HR test permission sets must include `people.employee.read` now (the directory
   falls back to the team otherwise). `myPermissions.test` "hides…" can time out under load on clean code too.
+
+## 23. 2026-12-13 — T-0146w settings hub (IN REVIEW, branch `task/T-0146w-settings-hub-web`, stacked on PR #379)
+- Worktree `.claude/worktrees/web-t0146` (clean, from #379 head b8da7d19 + origin/main merged once). Own `npm ci
+  --ignore-scripts` (other worktrees are outside this session's allowed dirs). Delete node_modules at the end if disk is short.
+- `modules/settings/`: `settingsSections.ts` (THE catalog: section → cluster, href, key groups, change code, links;
+  `HUB_MENU_CODES`, AFFECTS map, recent list), `settingsSearch.ts` (normalise + rank), `SettingsHubPage` (combobox
+  search, recent, setup bar, clusters/accordions), `SettingsSectionPage` (review dialog, history drawer, read-only,
+  `?focus=`), `SettingsViewPages` (GOSI + EOS view only), `SettingsRoutePage` (`/admin/settings/<slug>`: page, alias
+  redirect, unknown → hub), `SetupChecklist`, `SettingsHistory`. Old tabbed `SettingsPage.tsx` deleted.
+- Nav: admin group = one «الإعدادات» item with `also` prefixes (marked current on the admin pages). Menu code list =
+  admin codes only (plain module reads are held by managers → would land on denied).
+- Lessons: hand-written MSW fixtures for `EosRules.resignation_tiers` need `exceeding` (generated type marks a
+  defaulted field required). A pure "{{a}} ← {{b}}" ar string fails the Arabic-script test → allowlist it in
+  packages/i18n/test (template keys). A redirecting route page must ignore paths outside its prefix (it re-renders
+  once after `navigate` in tests). `Explore` agent in background is a good way to scan the backend for fixed values.

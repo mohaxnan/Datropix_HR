@@ -1,4 +1,4 @@
-import { type ComponentType, Suspense, lazy } from 'react';
+import { type ComponentType, Suspense, lazy, useEffect } from 'react';
 import { LoadingState } from '@/components/states';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
@@ -7,15 +7,18 @@ import { SessionProvider } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
 import { AppShell } from './layout/AppShell';
-import { usePathname } from './router';
+import { navigate, usePathname } from './router';
 
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
 const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
 const CompanyPage = lazy(() =>
   import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
 );
-const SettingsPage = lazy(() =>
-  import('@/modules/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+const SettingsHubPage = lazy(() =>
+  import('@/modules/settings/SettingsHubPage').then((module) => ({ default: module.SettingsHubPage })),
+);
+const SettingsRoutePage = lazy(() =>
+  import('@/modules/settings/SettingsRoutePage').then((module) => ({ default: module.SettingsRoutePage })),
 );
 const AuditPage = lazy(() => import('@/modules/audit/AuditPage').then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() =>
@@ -170,6 +173,12 @@ function HomePage() {
   return useSelfServiceOnly() ? <MyHomePage /> : <TodayPage />;
 }
 
+/** `/settings` (a guessable short address) → the settings hub. */
+function SettingsAlias() {
+  useEffect(() => navigate('/admin/settings', { replace: true }), []);
+  return <LoadingState />;
+}
+
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
   '/me': MyHomePage,
@@ -177,7 +186,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/me/violations': MyViolationsPage,
   '/me/schedule': MySchedulePage,
   '/admin/company': CompanyPage,
-  '/admin/settings': SettingsPage,
+  '/admin/settings': SettingsHubPage,
+  '/settings': SettingsAlias,
   '/admin/audit': AuditPage,
   '/people/employees': EmployeesPage,
   '/people/org': OrgChartPage,
@@ -237,6 +247,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
+  { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },
   { prefix: '/admin/users/', page: UserAccessRoutePage },
   { prefix: '/me/violations/', page: MyViolationRoutePage },

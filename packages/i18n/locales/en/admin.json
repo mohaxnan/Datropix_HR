@@ -125,7 +125,14 @@
       "GENERAL": "General",
       "DATES": "Dates & display",
       "WORK_DAYS": "Working days",
-      "SECURITY": "Security"
+      "SECURITY": "Security",
+      "LEAVE": "Leave",
+      "TODAY": "Today board",
+      "PAYROLL": "Payroll",
+      "ALERTS": "Alerts",
+      "DISCIPLINE": "Violations",
+      "ATTENDANCE": "Attendance",
+      "SETUP": "Setup"
     },
     "default": "Default: {{value}}",
     "changed": "Changed",
@@ -188,6 +195,46 @@
       "security_password_min_length": {
         "label": "Minimum password length",
         "desc": "The fewest characters a password may have (12–128)."
+      },
+      "leave_annual_carry_over_max_days": {
+        "label": "Annual leave carried over (max days)",
+        "desc": "Unused annual leave days moved to the next year at most (0–366). The rest lapses."
+      },
+      "today_show_birthdays": {
+        "label": "Show birthdays on the Today board",
+        "desc": "Shows colleagues' birthdays (day and month only) on the Today board."
+      },
+      "payroll_late_deduction": {
+        "label": "Late deduction",
+        "desc": "Whether late minutes past the grace are deducted from pay."
+      },
+      "payroll_late_allowance_minutes": {
+        "label": "Grace minutes per month",
+        "desc": "Late minutes forgiven each month before any deduction (0–600)."
+      },
+      "alerts_lead_days": {
+        "label": "Days before an expiry to alert",
+        "desc": "HR and the manager are alerted this many days before a document, contract or probation ends."
+      },
+      "alerts_custody_ack_days": {
+        "label": "Days to wait for a custody acknowledgement",
+        "desc": "HR is alerted when an employee has not acknowledged a handover after this many days (1–90)."
+      },
+      "alerts_approval_pending_days": {
+        "label": "Days before reminding approvers",
+        "desc": "Approvers are reminded when a request has waited this many days (1–90)."
+      },
+      "alerts_disabled_kinds": {
+        "label": "Alerts turned off",
+        "desc": "Alert types the company does not send."
+      },
+      "discipline_statement_window_days": {
+        "label": "Days for the employee's statement",
+        "desc": "Days an employee has to give a written statement on a recorded violation (1–30)."
+      },
+      "setup_checklist_hidden": {
+        "label": "Hide the setup checklist",
+        "desc": "Hides the company setup bar on the settings page."
       }
     },
     "value": {
@@ -213,7 +260,11 @@
       },
       "none": "None",
       "true": "On",
-      "false": "Off"
+      "false": "Off",
+      "late": {
+        "NONE": "Do not deduct",
+        "MINUTE_RATE": "Deduct per minute of wage"
+      }
     },
     "weekday": {
       "1": "Monday",
@@ -245,6 +296,33 @@
       "Africa_Cairo": "Cairo",
       "Europe_London": "London",
       "UTC": "Coordinated Universal Time"
+    },
+    "back": "Settings",
+    "breadcrumb": "Breadcrumb",
+    "history": "Change history",
+    "history_empty": "No changes recorded for this section yet.",
+    "history_filter": "Setting",
+    "history_all": "All settings",
+    "history_more": "Show older changes",
+    "history_denied": "Seeing the history needs the \"View audit log\" permission.",
+    "history_line": "{{before}} → {{after}}",
+    "history_by_system": "System",
+    "controlled_by": "Changed by people with: {{permission}}",
+    "readonly_by": "View only. Changing needs the \"{{permission}}\" permission.",
+    "used_by": "Affects: {{list}}",
+    "last_change": "Last changed: {{date}} · {{name}}",
+    "someone": "a user",
+    "links": "Related lists",
+    "no_keys": "This section has no settings of its own yet. Use the related lists below.",
+    "not_found": "This settings page does not exist.",
+    "review": {
+      "title": "Review changes",
+      "intro": "These changes will be saved and recorded in the audit log.",
+      "line": "{{label}}: {{before}} → {{after}}",
+      "default": "{{value}} (default)",
+      "save_one": "Save {{count}} change",
+      "save_other": "Save {{count}} changes",
+      "security": "Security changes apply to new sessions and raise a security alert."
     }
   },
   "audit": {
@@ -336,5 +414,281 @@
       "permission": "Permission"
     },
     "empty_title": "No activity found"
+  },
+  "hub": {
+    "title": "Settings",
+    "subtitle": "Every company setting in one place. Type a word to find it.",
+    "search": {
+      "label": "Search settings",
+      "placeholder": "Search settings… e.g. rest days, grace, session length",
+      "shortcut": "Press / to search",
+      "group": {
+        "sections": "Sections",
+        "settings": "Settings"
+      },
+      "none": "Nothing found for \"{{q}}\". Try another word.",
+      "suggest": "Suggestions:",
+      "count_one": "{{count}} result",
+      "count_other": "{{count}} results"
+    },
+    "recent": "Recently opened",
+    "cluster": {
+      "company": "Company and structure",
+      "time": "Time, attendance and leave",
+      "pay": "Pay and entitlements",
+      "processes": "Processes and templates",
+      "security": "Security and alerts"
+    },
+    "card": {
+      "defaults": "On default settings",
+      "changed_one": "{{count}} setting changed",
+      "changed_other": "{{count}} settings changed",
+      "last_change": "Changed {{date}} · {{name}}",
+      "units_one": "{{count}} unit",
+      "units_other": "{{count}} units",
+      "positions_one": "{{count}} job title",
+      "positions_other": "{{count}} job titles",
+      "view_only": "View only",
+      "open": "Open"
+    },
+    "section": {
+      "COMPANY": "Company and entities",
+      "ORG": "Org structure",
+      "POSITIONS": "Job titles",
+      "GENERAL": "General and dates",
+      "CALENDAR": "Work week and calendar",
+      "PATTERNS": "Work patterns",
+      "ATTENDANCE": "Attendance rules",
+      "LEAVE": "Leave",
+      "PAYROLL": "Payroll rules",
+      "PAY_COMPONENTS": "Pay components and GOSI",
+      "EOS": "End of service",
+      "REQUEST_TYPES": "Request types and approvals",
+      "DISCIPLINE": "Violations and penalties",
+      "LETTERS": "Letter templates",
+      "CUSTODY": "Custody",
+      "USERS": "Users",
+      "ROLES": "Roles and permissions",
+      "SECURITY": "Sign-in and security",
+      "ALERTS": "Alerts",
+      "AUDIT": "Audit log"
+    },
+    "desc": {
+      "COMPANY": "Name, logo, registrations and the company's legal entities.",
+      "ORG": "Departments and units, and who heads each one.",
+      "POSITIONS": "The job titles employees are hired on.",
+      "GENERAL": "Time zone, currency, language and how dates show.",
+      "CALENDAR": "Week start, rest days, working hours and public holidays.",
+      "PATTERNS": "Shifts, working hours and who works which shift.",
+      "ATTENDANCE": "How lateness is treated and the grace minutes.",
+      "LEAVE": "Leave types, annual carry-over and public holidays.",
+      "PAYROLL": "Payroll rules, with links to GOSI rates and end of service.",
+      "PAY_COMPONENTS": "GOSI contribution rates by regime and date.",
+      "EOS": "End-of-service award rules (Art. 84, 85) by version.",
+      "REQUEST_TYPES": "Which requests exist and who approves each one.",
+      "DISCIPLINE": "Statement windows and the violations table.",
+      "LETTERS": "Templates of the HR letters employees request.",
+      "CUSTODY": "Company assets handed to employees.",
+      "USERS": "Who can sign in to the company.",
+      "ROLES": "What each role may see and do.",
+      "SECURITY": "Session length, two-step verification and passwords.",
+      "ALERTS": "When reminders go out and what the Today board shows.",
+      "AUDIT": "Every important change: who, when and what."
+    },
+    "link": {
+      "legal_entities": "Legal entities",
+      "holidays": "Public holidays",
+      "shifts": "Shifts and special cases",
+      "shift_assignments": "Shift assignments",
+      "leave_types": "Leave types",
+      "gosi_rates": "GOSI rates",
+      "eos_rules": "End-of-service rules",
+      "approval_chains": "Approval chains",
+      "violation_types": "Violations table",
+      "role_lookup": "Who can do what?",
+      "role_compare": "Compare two roles",
+      "alert_schedule": "Alert days and alert types"
+    },
+    "syn": {
+      "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
+      "ORG": "departments, units, hierarchy, org chart, الأقسام، الإدارات، الهيكل، الوحدات",
+      "POSITIONS": "jobs, job titles, roles, الوظائف، المسميات، المهن",
+      "GENERAL": "time zone, currency, language, calendar, hijri, digits, المنطقة الزمنية، العملة، اللغة، التقويم، الهجري، الأرقام",
+      "CALENDAR": "week, working days, calendar, أسبوع العمل، أيام العمل، التقويم",
+      "PATTERNS": "shifts, schedule, roster, working hours, الدوام، الشفت، الورديات، المناوبات، أوقات العمل",
+      "ATTENDANCE": "late, grace, punch, fingerprint, التأخير، السماحية، البصمة، الخصم على التأخير، الحضور",
+      "LEAVE": "annual leave, balance, carry over, الإجازات، الرصيد، الترحيل، الاجازة السنوية",
+      "PAYROLL": "payroll, salary, deductions, allowances, الرواتب، المسير، الخصومات، البدلات",
+      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين",
+      "EOS": "end of service, gratuity, resignation, award, نهاية الخدمة، المكافأة، الاستقالة، مكافأة نهاية الخدمة",
+      "REQUEST_TYPES": "requests, forms, workflow, approvals, الطلبات، النماذج، مسار الموافقة، الاعتماد",
+      "DISCIPLINE": "penalties, violations, warning, deduction, objection, المخالفات، الجزاءات، الإنذار، الخصم، الاعتراض",
+      "LETTERS": "letters, certificates, salary certificate, الخطابات، الشهادات، تعريف بالراتب",
+      "CUSTODY": "assets, laptop, car, devices, العهد، الأصول، الأجهزة، السيارات، فئات العهد",
+      "ROLES": "permissions, roles, access, who sees, الصلاحيات، الأدوار، من يرى",
+      "SECURITY": "security, sign in, login, password, الأمان، الدخول، كلمة المرور",
+      "ALERTS": "notifications, reminders, alerts, التنبيهات، الإشعارات، التذكير",
+      "AUDIT": "audit, log, history, who changed, السجل، التدقيق، من غير",
+      "legal_entities": "entities, branches, commercial registration, الكيانات، الفروع، السجلات",
+      "holidays": "public holidays, eid, national day, العطل الرسمية، الأعياد، اليوم الوطني، يوم التأسيس",
+      "shifts": "special cases, ramadan hours, حالات خاصة، دوام رمضان",
+      "shift_assignments": "assign shift, roster, توزيع الدوام، جدول الدوام",
+      "leave_types": "sick leave, maternity, hajj, annual, الإجازة المرضية، الأمومة، الحج، الإجازة السنوية",
+      "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
+      "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",
+      "approval_chains": "approvers, chain, workflow, مسار الموافقة، المعتمدون، سلسلة الموافقات",
+      "violation_types": "violation types, penalty table, لائحة الجزاءات، جدول المخالفات، أنواع المخالفات",
+      "role_lookup": "who can, permission lookup, من يستطيع",
+      "role_compare": "compare roles, مقارنة الأدوار",
+      "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه"
+    },
+    "key_syn": {
+      "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
+      "work_week_start": "week start, first day, بداية الأسبوع، أول يوم",
+      "work_weekly_hours": "working hours, hours per week, ساعات العمل",
+      "payroll_late_deduction": "late, deduction, التأخير، الخصم على التأخير",
+      "payroll_late_allowance_minutes": "grace, late minutes, السماحية، دقائق السماح",
+      "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
+      "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
+      "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
+      "security_mfa_policy": "2fa, mfa, two factor, التحقق بخطوتين، رمز التحقق، الحماية",
+      "security_password_min_length": "password, كلمة المرور، كلمة السر",
+      "alerts_lead_days": "expiry, iqama, reminder days, انتهاء، الإقامة، أيام التذكير",
+      "alerts_custody_ack_days": "custody, acknowledgement, العهدة، الاستلام",
+      "alerts_approval_pending_days": "pending, waiting, approvals, الطلبات المعلقة، التأخر في الموافقة",
+      "alerts_disabled_kinds": "turn off alerts, إيقاف التنبيهات",
+      "today_show_birthdays": "birthday, birthdays, أعياد الميلاد، الميلاد",
+      "discipline_statement_window_days": "statement, defence, الإفادة، مهلة الرد، الدفاع",
+      "general_timezone": "time zone, timezone, المنطقة الزمنية، التوقيت",
+      "general_currency": "currency, riyal, العملة، الريال",
+      "general_default_language": "language, arabic, english, اللغة، العربية، الإنجليزية",
+      "display_calendar": "hijri, gregorian, calendar, الهجري، الميلادي، التقويم",
+      "display_digits": "digits, numbers, الأرقام",
+      "setup_checklist_hidden": "setup checklist, قائمة الإعداد"
+    },
+    "perm": {
+      "platform_company_update": "Change company profile",
+      "platform_settings_update": "Change company settings",
+      "people_employee_write": "Add and edit employees",
+      "time_shift_manage": "Manage shifts",
+      "leave_type_manage": "Manage leave types",
+      "payroll_component_manage": "Manage pay components",
+      "eos_rule_manage": "Manage end-of-service rules",
+      "approvals_type_manage": "Manage request types",
+      "discipline_rule_manage": "Manage the violations table",
+      "letters_template_manage": "Manage letter templates",
+      "custody_asset_manage": "Manage custody assets",
+      "platform_role_manage": "Manage roles"
+    },
+    "affects": {
+      "weekend_days": "leave day counts · the default schedule · the Today board",
+      "week_start": "how weeks show in schedules and reports",
+      "weekly_hours": "overtime and hourly wage calculations",
+      "late": "late deductions in payroll",
+      "carry_over": "the annual leave balance at the start of the year",
+      "session": "new sessions of all users",
+      "mfa": "sign-in of the users concerned",
+      "password": "new and changed passwords",
+      "alerts": "Today board alerts and notifications",
+      "today": "the Today board",
+      "statement_window": "the statement window of new violations only",
+      "timezone": "every time and alert in the company",
+      "display": "how dates and numbers show for everyone"
+    },
+    "setup": {
+      "title": "Company setup",
+      "bar": "Company setup: {{done}} of {{total}} steps done",
+      "continue": "Continue setup",
+      "hide": "Hide checklist",
+      "hidden": "The checklist is hidden. It stays available here in Settings.",
+      "hide_failed": "The checklist could not be hidden. Only the account owner can hide it.",
+      "intro": "Each step is ticked from your company's data, not by hand.",
+      "done": "Done",
+      "todo": "Not done yet",
+      "open": "Open",
+      "step": {
+        "COMPANY_PROFILE": "Company profile and first legal entity",
+        "WORK_WEEK": "Work week and rest days",
+        "HOLIDAYS": "This year's public holidays",
+        "ORG_STRUCTURE": "Org structure",
+        "DEFAULT_PATTERN": "A default work pattern",
+        "LEAVE_TYPES": "Review leave types",
+        "PAY_COMPONENTS": "Pay components and GOSI rates",
+        "USERS_AND_ROLES": "Invite users and assign roles",
+        "ADMIN_MFA": "Two-step verification for all admins"
+      },
+      "why": {
+        "COMPANY_PROFILE": "Letters, payslips and government files carry these details.",
+        "WORK_WEEK": "Leave days and schedules count from the rest days.",
+        "HOLIDAYS": "Holidays are not counted as leave or absence.",
+        "ORG_STRUCTURE": "Managers approve and see their own units.",
+        "DEFAULT_PATTERN": "Attendance is judged against a work pattern.",
+        "LEAVE_TYPES": "Check the law's defaults fit your policy.",
+        "PAY_COMPONENTS": "Payroll needs the current GOSI rates.",
+        "USERS_AND_ROLES": "Share the work: each person sees only what his role allows.",
+        "ADMIN_MFA": "Admins hold the most sensitive data."
+      }
+    },
+    "gosi": {
+      "title": "GOSI rates",
+      "intro": "Contribution rates per regime. A new rate is a new version from a date; old payslips keep theirs.",
+      "regime": {
+        "SAUDI_LEGACY": "Saudi (before July 2024)",
+        "SAUDI_NEW": "Saudi (new system)",
+        "NON_SAUDI": "Non-Saudi"
+      },
+      "col": {
+        "regime": "Regime",
+        "from": "Effective from",
+        "employee": "Employee share",
+        "employer": "Employer share",
+        "wage": "Contribution wage",
+        "note": "Source"
+      },
+      "wage_range": "{{min}} – {{max}}",
+      "verify": "Check with GOSI",
+      "empty": "No GOSI rates yet. Payroll cannot be calculated until they are added.",
+      "edit_later": "Adding a new rate version from this screen comes in a later update. Ask your provider meanwhile."
+    },
+    "eos": {
+      "title": "End-of-service rules",
+      "intro": "The award rules as data, by version. A new version applies to settlements from its date.",
+      "version": "Version from {{date}}",
+      "current": "In force",
+      "verify": "Check with legal counsel",
+      "days_per_year": "Days of a service year",
+      "first_period": "First {{years}} years",
+      "rate": "{{percent}} of a month's wage per year",
+      "after": "After that",
+      "wage": "Award wage",
+      "leave_wage": "Leave encashment wage",
+      "leave_days": "Day wage = monthly wage ÷ {{days}}",
+      "tiers": "Resignation (Art. 85)",
+      "tier": "From {{years}} years: {{share}} of the award",
+      "tier_exceeding": "More than {{years}} years: {{share}} of the award",
+      "awards": "Award per reason of leaving",
+      "component": {
+        "BASIC": "Basic",
+        "HOUSING": "Housing",
+        "OTHER": "Other allowances"
+      },
+      "reason": {
+        "CONTRACT_END": "Contract end",
+        "EMPLOYER_TERMINATION": "Ended by the employer",
+        "ART_80_DISMISSAL": "Dismissal (Art. 80)",
+        "ART_81_EMPLOYEE_EXIT": "Employee leaves (Art. 81)",
+        "RESIGNATION": "Resignation",
+        "RETIREMENT": "Retirement",
+        "DEATH": "Death",
+        "FORCE_MAJEURE": "Force majeure"
+      },
+      "policy": {
+        "FULL": "Full award",
+        "NONE": "No award",
+        "RESIGNATION_TIERS": "By resignation tiers"
+      },
+      "empty": "No end-of-service rules yet.",
+      "edit_later": "Adding a new rules version from this screen comes in a later update."
+    }
   }
 }

@@ -30,6 +30,8 @@ const ALL = [
   PERMISSION.timeRosterPublish,
   PERMISSION.timeExemptionManage,
   PERMISSION.timeAttendanceRead,
+  // HR reads the company list (T-0141: without it the directory asks GET /v1/people/team instead).
+  PERMISSION.employeeRead,
 ];
 
 function pattern(overrides: Partial<WorkPattern>): WorkPattern {
