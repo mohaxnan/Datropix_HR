@@ -22,6 +22,8 @@
 | [09-violations.md](09-violations.md) | Violations list · Record (page) · Case page · Objections queue · Answer objection · Rule table · Fines register · Penalty sheet · My violations · My violation page (T-0143 on T-0142) |
 | [10-request-designer.md](10-request-designer.md) | Request types list · New type · Type designer (general, form, audience, paths, after approval, test) · Publish review · New request picker · Request form (T-0147; extends 05 §1–§3) |
 | [11-tasks.md](11-tasks.md) | Tasks list (mine / assigned by me / all) · Board · Task page with proof · New task · Reminders · Templates · Automatic tasks and plans (onboarding, exit clearance) · Report (T-0148) |
+| [12-employee-self-service.md](12-employee-self-service.md) | «مساحتي»: home with "needs your action" · menu + phone bar · My profile + change requests · My documents · Leave breakdown · All my requests · Payslip page · Notifications · My account preferences (T-0159) |
+| [13-loans-custody-lifecycle.md](13-loans-custody-lifecycle.md) | Loans: request with eligibility + preview · approver panel · payment record · loan page · postpone / reschedule / early settlement · close + EOS · HR list with totals · policy. Custody: types · asset page · requests · hand-over + employee receipt / dispute · transfer · return · damage case · exit clearance · my items (T-0154) |
 
 ---
 

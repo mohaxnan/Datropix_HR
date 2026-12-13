@@ -129,6 +129,15 @@
   on 196f2c9e, no blocker; backlog u380-1..8; review `reports/reviews/2026-12-13_2359_claude-ux_PR380_T-0146w.md`.
   Tip: `git merge-tree --write-tree origin/main HEAD` == HEAD tree proves a stacked PR needs no re-merge.
 
+- 2026-12-13 (late) wave-2 specs (Owner: "only requests? tasks, employee page, loans…"): `specs/ux/11-tasks` (T-0148),
+  `12-employee-self-service` (T-0159), `13-loans-custody-lifecycle` (T-0154) + build cards split into backend/web parts.
+  Branch `ux/specs-11-13`, PR #387 (spec 11 pushed first), not merged. Key ideas: Rule P (record-proven task close,
+  override with reason + badge), Rule S (subject ≠ requester ≠ creator ≠ assignee), no loan deduction before payout,
+  LOST custody ≠ available, own-data `/v1/me/*` without ids. «to confirm»: Art. 92 10 % loan cap, EOS vs loan balance,
+  Art. 91 damage wording, probation length.
+  Tip: three Explore agents in parallel (one per area) gave the "exists vs missing" inventory in ~3 min.
+  Tip: Grep for dialect «تبي» false-hits «طلباتي/رواتبي» — read the hit before "fixing".
+
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
