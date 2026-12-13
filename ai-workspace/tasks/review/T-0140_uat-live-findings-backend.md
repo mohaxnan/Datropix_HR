@@ -85,9 +85,9 @@ disappears or deducts the wrong amount.
   objection was ACCEPTED/AMENDED after `calculated_at` (employees paid by the run). Then: 409
   `PENALTIES_CHANGED` (field `run`) + one `employee:<code>`/`OBJECTION_CHANGED` per employee, and the
   run goes back to CALCULATED (committed, audited `payroll.run.reopen`) — an APPROVED run cannot be
-  recalculated otherwise. The lock itself stays a manual click. **Migration 0033 was unavoidable**: the
+  recalculated otherwise. The lock itself stays a manual click. **Migration 0032 was unavoidable**: the
   0020 state-machine trigger had no APPROVED → CALCULATED transition (CI: the reopen returned Internal);
-  without it a refused run would be stuck at APPROVED forever. 0033 replaces the trigger function with
+  without it a refused run would be stuck at APPROVED forever. 0032 replaces the trigger function with
   exactly that one extra transition. Needs claude-db sign-off. The db gapless-number test stays red
   until 0032 (T-0144) merges — same situation as 0030/0031 before.
 - D14 (orch addition b) Final settlement refund exactly once + open-objection note → **T-0142b**: it needs
@@ -109,7 +109,7 @@ disappears or deducts the wrong amount.
 ## Acceptance criteria
 - [x] Contract first (pushed before the code, commit 1c4a035f), client regenerated, lint clean
 - [x] DB tests for 1, 3, 5 (+ 11a): see Evidence
-- [x] No legal rule or rate changed; one unavoidable migration (0033, D13)
+- [x] No legal rule or rate changed; one unavoidable migration (0032, D13)
 - [ ] CI ci-gate green (contract drift check runs the server document in CI)
 
 ## Evidence (filled by owner before moving to review/)
@@ -136,5 +136,5 @@ Machine: 1 GB free RAM, no Docker → DB tests compiled here, run in CI (ci-gate
 ## Log
 - 2026-12-13 claude-backend: claimed (orch brief), branch from #369 head; contract pushed first.
 - 2026-12-13 claude-backend: CI round 1 — contract green; rust red only on the new lock test (Internal:
-  the 0020 trigger forbids APPROVED → CALCULATED) → migration 0033. Web half committed on this branch
+  the 0020 trigger forbids APPROVED → CALCULATED) → migration 0032. Web half committed on this branch
   by the T-0141 session (orch decision).

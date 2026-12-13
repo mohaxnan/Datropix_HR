@@ -515,10 +515,12 @@ mod tests {
         for letter_type in LetterType::ALL {
             let woman = body(letter_type, "FEMALE");
             assert!(!woman.contains("{{"), "{letter_type:?}: {woman}");
-            for masculine in [" يعمل لديها", "طلبه ", "راتبه", "منحه", "ولا يزال"]
+            // Whole words: the feminine form often contains the masculine one.
+            let words: Vec<&str> = woman.split(|c: char| !c.is_alphabetic()).collect();
+            for masculine in ["يعمل", "عمله", "طلبه", "راتبه", "منحه", "يزال"]
             {
                 assert!(
-                    !woman.contains(masculine),
+                    !words.contains(&masculine),
                     "{letter_type:?} has {masculine}"
                 );
             }
