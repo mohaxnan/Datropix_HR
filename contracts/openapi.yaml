@@ -80,6 +80,8 @@ tags:
     description: Operational endpoints (health, API description).
   - name: tenancy
     description: Company profile, legal entities, settings and feature flags.
+  - name: settings
+    description: Settings hub (T-0146) — the sections a user may open and the company setup checklist.
   - name: audit
     description: The append-only audit log.
   - name: access
@@ -743,8 +745,13 @@ paths:
     get:
       tags: [tenancy]
       operationId: getCompanySettings
-      summary: Every company setting (spec §7) with its default.
-      description: "Permission: `platform.settings.read`."
+      summary: The company settings the caller may read, with default, change rights and last change.
+      description: |
+        Per key group (T-0146, spec 08 §5.2): a group is listed when the caller holds
+        `platform.settings.read`, `platform.settings.update` or the group's change permission —
+        LEAVE `leave.type.manage`, PAYROLL `payroll.component.manage`, ATTENDANCE `time.shift.manage`,
+        DISCIPLINE `discipline.rule.manage`; every other group only the platform permissions.
+        403 when no group is readable. `changed_at` / `changed_by` come from the latest audit event of the key.
       responses:
         "200":
           description: Every company setting with its default.
@@ -763,7 +770,11 @@ paths:
       operationId: updateCompanySettings
       summary: Change some settings, all or none.
       description: |
-        Permission: `platform.settings.update`. Each change names a `key` from `getCompanySettings`;
+        Permission per key (T-0146): `platform.settings.update`, or the key group's change permission
+        (see `getCompanySettings`; SECURITY, GENERAL, DATES, WORK_DAYS, TODAY, ALERTS, SETUP need
+        `platform.settings.update`). A key the caller may not change → 403 with field error
+        `changes[i].key` NOT_ALLOWED; nothing is changed. The response lists the groups the caller may read.
+        Each change names a `key` from `getCompanySettings`;
         `value: null` (or no `value`) restores the default. Field errors point at `changes[i].key`
         (UNKNOWN_SETTING, DUPLICATE) or `changes[i].value` (INVALID_VALUE, OUT_OF_RANGE, DUPLICATE,
         INCONSISTENT for rules across keys: idle timeout ≤ absolute session length; the week start is
@@ -790,6 +801,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CompanySettingsResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/settings/hub:
+    get:
+      tags: [settings]
+      operationId: getSettingsHub
+      summary: The settings hub cards the caller may open (spec 08 §1, §2.1).
+      description: |
+        A section is listed only when the caller holds its read or change permission with scope ALL
+        (spec 08 §2.1); hidden sections are not counted anywhere. The hub never grants anything.
+      responses:
+        "200":
+          description: The visible sections with their status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsHub"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/settings/setup:
+    get:
+      tags: [settings]
+      operationId: getSettingsSetup
+      summary: The company setup checklist, computed from data (spec 08 §3).
+      description: |
+        Permission: `platform.company.update` (owner and HR admin by default). Steps whose section the
+        caller may not read are left out.
+        Hide the checklist with `updateCompanySettings` key `setup.checklist_hidden`.
+      responses:
+        "200":
+          description: The checklist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsSetup"
         default:
           description: Any error, in the standard error format.
           content:
@@ -7165,7 +7219,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE, ATTENDANCE, SETUP]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -7193,7 +7247,7 @@ components:
     SettingView:
       type: object
       description: One company setting. `value` and `default_value` have the JSON shape named by `value_type`.
-      required: [key, group, value_type, value, default_value, is_default]
+      required: [key, group, value_type, value, default_value, is_default, can_change, changed_at, changed_by]
       properties:
         key:
           type: string
@@ -7208,6 +7262,19 @@ components:
         is_default:
           type: boolean
           description: True when no value is stored (the default applies).
+        can_change:
+          type: boolean
+          description: True when the caller may change this key (its group's change permission, T-0146).
+        changed_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: Time of the latest audited change of this key; null when never changed.
+        changed_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SettingChanger"
+          description: Who made the latest change; null when never changed or changed by the system.
     SettingChange:
       type: object
       additionalProperties: false
@@ -7234,6 +7301,85 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SettingView"
+    SettingChanger:
+      type: object
+      description: The user who made a change (from the audit log). Names come from his employee record.
+      required: [membership_id, display_name_ar, display_name_en]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        display_name_ar:
+          type: [string, "null"]
+          description: Null when the user is not linked to an employee.
+        display_name_en:
+          type: [string, "null"]
+    SettingsSection:
+      type: string
+      description: A card of the settings hub (spec 08 §2.1).
+      enum: [COMPANY, ORG, POSITIONS, GENERAL, CALENDAR, PATTERNS, ATTENDANCE, LEAVE, PAYROLL, PAY_COMPONENTS, EOS, REQUEST_TYPES, DISCIPLINE, LETTERS, CUSTODY, USERS, ROLES, SECURITY, ALERTS, AUDIT]
+    HubSection:
+      type: object
+      description: One section card the caller may open.
+      required: [section, can_change, changed_count, last_changed_at, last_changed_by, list_count]
+      properties:
+        section:
+          $ref: "#/components/schemas/SettingsSection"
+        can_change:
+          type: boolean
+          description: True when the caller holds the section's change permission.
+        changed_count:
+          type: [integer, "null"]
+          format: int32
+          description: Keys of this section that differ from the default; null for a list section or when the caller may not read its keys.
+        last_changed_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        last_changed_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SettingChanger"
+        list_count:
+          type: [integer, "null"]
+          format: int32
+          description: Number of items of a list section (ORG = org units, POSITIONS = positions); null otherwise.
+    SettingsHub:
+      type: object
+      required: [sections]
+      properties:
+        sections:
+          type: array
+          description: Only the sections the caller may read, in display order.
+          items:
+            $ref: "#/components/schemas/HubSection"
+    SetupStep:
+      type: string
+      description: A step of the company setup checklist (spec 08 §3), in order.
+      enum: [COMPANY_PROFILE, WORK_WEEK, HOLIDAYS, ORG_STRUCTURE, DEFAULT_PATTERN, LEAVE_TYPES, PAY_COMPONENTS, USERS_AND_ROLES, ADMIN_MFA]
+    SetupStepStatus:
+      type: object
+      required: [step, section, done]
+      properties:
+        step:
+          $ref: "#/components/schemas/SetupStep"
+        section:
+          $ref: "#/components/schemas/SettingsSection"
+        done:
+          type: boolean
+          description: Computed from the company's data, never ticked by hand.
+    SettingsSetup:
+      type: object
+      required: [hidden, steps]
+      properties:
+        hidden:
+          type: boolean
+          description: The setting `setup.checklist_hidden`.
+        steps:
+          type: array
+          description: Only the steps whose section the caller may read, in order.
+          items:
+            $ref: "#/components/schemas/SetupStepStatus"
     FlagSource:
       type: string
       description: DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.

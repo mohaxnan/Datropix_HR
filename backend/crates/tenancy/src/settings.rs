@@ -8,15 +8,16 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use access::Caller;
+use access::{AccessDenied, Caller, Permission, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::{Database, TenantTx};
-use kernel::AppError;
+use kernel::{AppError, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
+use uuid::Uuid;
 
-use crate::{SETTINGS_READ, SETTINGS_UPDATE, field_error, query_failed};
+use crate::{COMPANY_UPDATE, SETTINGS_READ, SETTINGS_UPDATE, field_error, query_failed};
 
 /// Audit action of a settings change (one event per changed key).
 pub const SETTING_UPDATE: Action = Action::new("tenancy.setting.update");
@@ -46,6 +47,11 @@ pub enum SettingGroup {
     Alerts,
     /// Disciplinary procedure (card T-0142).
     Discipline,
+    /// Attendance rules (card T-0146: the late-deduction keys moved here from PAYROLL; key names
+    /// are unchanged).
+    Attendance,
+    /// The settings-hub setup checklist (card T-0146).
+    Setup,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -148,11 +154,13 @@ pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
 /// Never switchable: a bank-account change is an anti-fraud alert.
 pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
+/// The setup checklist of the settings hub is hidden (card T-0146, spec 08 §3). Default false.
+pub const SETUP_CHECKLIST_HIDDEN: &str = "setup.checklist_hidden";
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 23] = [
+pub const SETTINGS: [SettingDef; 24] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -268,14 +276,14 @@ pub const SETTINGS: [SettingDef; 23] = [
     },
     SettingDef {
         key: LATE_DEDUCTION,
-        group: SettingGroup::Payroll,
+        group: SettingGroup::Attendance,
         value_type: ValueType::String,
         default: || json!("NONE"),
         check: |v| one_of(v, &["NONE", "MINUTE_RATE"]),
     },
     SettingDef {
         key: LATE_ALLOWANCE_MINUTES,
-        group: SettingGroup::Payroll,
+        group: SettingGroup::Attendance,
         value_type: ValueType::Integer,
         default: || json!(0),
         check: |v| {
@@ -325,6 +333,19 @@ pub const SETTINGS: [SettingDef; 23] = [
         check: |v| {
             let (min, max) = DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE;
             int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: SETUP_CHECKLIST_HIDDEN,
+        group: SettingGroup::Setup,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: |v| {
+            if v.is_boolean() {
+                Ok(())
+            } else {
+                Err("INVALID_VALUE")
+            }
         },
     },
     SettingDef {
@@ -403,6 +424,8 @@ pub struct CompanySettings {
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
     pub discipline_statement_window_days: u16,
+    /// The settings-hub setup checklist is hidden (T-0146).
+    pub setup_checklist_hidden: bool,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -460,6 +483,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
             .unwrap_or(5),
+        setup_checklist_hidden: get(SETUP_CHECKLIST_HIDDEN).as_bool().unwrap_or(false),
     })
 }
 
@@ -478,6 +502,152 @@ pub struct SettingView {
     pub default_value: Value,
     /// True when no value is stored (the default applies).
     pub is_default: bool,
+    /// True when the caller may change this key (its group's change permission, T-0146).
+    pub can_change: bool,
+    /// Time of the latest audited change of this key; null when never changed.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub changed_at: Option<Timestamp>,
+    /// Who made the latest change; null when never changed or changed by the system.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub changed_by: Option<SettingChanger>,
+}
+
+/// The user who made a change (from the audit log). Names come from his employee record; the
+/// tenancy crate cannot read employees, so it leaves them null and the settings hub fills them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettingChanger {
+    pub membership_id: Uuid,
+    /// Null when the user is not linked to an employee.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub display_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub display_name_en: Option<String>,
+}
+
+// --- rights per key group (card T-0146, spec 08 §5.2 D2) -----------------------------------------
+
+/// Leave keys: the leave-module manager.
+pub const LEAVE_SETTINGS_CHANGE: Permission = Permission::new("leave.type.manage");
+/// Payroll keys: the payroll-component manager.
+pub const PAYROLL_SETTINGS_CHANGE: Permission = Permission::new("payroll.component.manage");
+/// Attendance-rule keys: the shift manager.
+pub const ATTENDANCE_SETTINGS_CHANGE: Permission = Permission::new("time.shift.manage");
+/// Disciplinary-procedure keys: the violation-table manager.
+pub const DISCIPLINE_SETTINGS_CHANGE: Permission = Permission::new("discipline.rule.manage");
+
+/// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
+/// without one are changed with `platform.settings.update` only — SECURITY among them.
+pub fn change_permission(group: SettingGroup) -> Permission {
+    match group {
+        SettingGroup::Leave => LEAVE_SETTINGS_CHANGE,
+        SettingGroup::Payroll => PAYROLL_SETTINGS_CHANGE,
+        SettingGroup::Attendance => ATTENDANCE_SETTINGS_CHANGE,
+        SettingGroup::Discipline => DISCIPLINE_SETTINGS_CHANGE,
+        SettingGroup::Company => COMPANY_UPDATE,
+        SettingGroup::General
+        | SettingGroup::Dates
+        | SettingGroup::WorkDays
+        | SettingGroup::Security
+        | SettingGroup::Today
+        | SettingGroup::Alerts
+        | SettingGroup::Setup => SETTINGS_UPDATE,
+    }
+}
+
+/// True when the caller holds `permission` for the whole company (scope ALL). Never logs a denial:
+/// it only decides what is shown.
+pub async fn holds(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+) -> Result<bool, AppError> {
+    if tx.tenant() != caller.principal.tenant {
+        tracing::error!("permission lookup in a transaction of another tenant");
+        return Err(AppError::internal());
+    }
+    let grants = caller
+        .access
+        .grants(tx, &caller.principal, permission)
+        .await?;
+    Ok(grants.covers(&caller.principal, &Target::Tenant))
+}
+
+/// What the caller may do with the keys of each group. `platform.settings.update` keeps changing
+/// every key it changed before T-0146 (orch rule: nobody loses a right the spec does not take);
+/// a module permission adds the keys of its own group only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SettingRights {
+    pub settings_read: bool,
+    pub settings_update: bool,
+    pub leave: bool,
+    pub payroll: bool,
+    pub attendance: bool,
+    pub discipline: bool,
+}
+
+impl SettingRights {
+    /// Looks the rights up in the caller's tenant transaction.
+    pub async fn of(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Self, AppError> {
+        Ok(SettingRights {
+            settings_read: holds(tx, caller, SETTINGS_READ).await?,
+            settings_update: holds(tx, caller, SETTINGS_UPDATE).await?,
+            leave: holds(tx, caller, LEAVE_SETTINGS_CHANGE).await?,
+            payroll: holds(tx, caller, PAYROLL_SETTINGS_CHANGE).await?,
+            attendance: holds(tx, caller, ATTENDANCE_SETTINGS_CHANGE).await?,
+            discipline: holds(tx, caller, DISCIPLINE_SETTINGS_CHANGE).await?,
+        })
+    }
+
+    fn module(&self, group: SettingGroup) -> bool {
+        match group {
+            SettingGroup::Leave => self.leave,
+            SettingGroup::Payroll => self.payroll,
+            SettingGroup::Attendance => self.attendance,
+            SettingGroup::Discipline => self.discipline,
+            _ => false,
+        }
+    }
+
+    /// The keys of `group` may be changed. Company profile keys never (own endpoint).
+    pub fn can_change(&self, group: SettingGroup) -> bool {
+        group != SettingGroup::Company && (self.settings_update || self.module(group))
+    }
+
+    /// The keys of `group` may be read: `platform.settings.read`, or a change right on the group.
+    pub fn can_read(&self, group: SettingGroup) -> bool {
+        group != SettingGroup::Company && (self.settings_read || self.can_change(group))
+    }
+
+    pub fn reads_any(&self) -> bool {
+        SETTINGS.iter().any(|def| self.can_read(def.group))
+    }
+
+    pub fn changes_any(&self) -> bool {
+        SETTINGS.iter().any(|def| self.can_change(def.group))
+    }
+}
+
+/// The audit actions of a settings change (their `after_data` is `{key: value}`).
+pub const CHANGE_ACTIONS: [Action; 2] = [SETTING_UPDATE, SECURITY_SETTING_UPDATE];
+
+/// The latest audited change of every key that was ever changed (who-changed lives in the audit
+/// log, migration 0008 rule). Names are left null (see [`SettingChanger`]).
+pub async fn latest_changes(
+    tx: &mut TenantTx,
+) -> Result<BTreeMap<String, (Timestamp, Option<SettingChanger>)>, AppError> {
+    let latest = audit::latest::latest_per_field(tx, "tenant_setting", &CHANGE_ACTIONS).await?;
+    Ok(latest
+        .into_iter()
+        .map(|(key, change)| {
+            let by = change.membership_id.map(|membership_id| SettingChanger {
+                membership_id,
+                display_name_ar: None,
+                display_name_en: None,
+            });
+            (key, (change.at, by))
+        })
+        .collect())
 }
 
 /// One change of a settings update. `value: null` (or no `value`) restores the default.
@@ -490,7 +660,9 @@ pub struct SettingChange {
     pub value: Option<Value>,
 }
 
-/// Every setting of the screen (not the `company.*` profile keys). Needs `platform.settings.read`.
+/// Every setting of the screen (not the `company.*` profile keys), without change meta. Needs
+/// `platform.settings.read`. For services that read whole groups (alerts); the API lists with
+/// [`list_visible_settings`].
 pub async fn list_settings(
     database: &Database,
     caller: &Caller<'_>,
@@ -502,8 +674,39 @@ pub async fn list_settings(
     Ok(views(&stored))
 }
 
+/// The settings of every group the caller may read ([`SettingRights::can_read`]), with
+/// `can_change` and the latest change (names null). 403 when no group is readable.
+pub async fn list_visible_settings(
+    database: &Database,
+    caller: &Caller<'_>,
+) -> Result<Vec<SettingView>, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    let rights = SettingRights::of(&mut tx, caller).await?;
+    if !rights.reads_any() {
+        tracing::info!("access denied: no settings group readable");
+        return Err(AccessDenied.into());
+    }
+    let stored = load_stored(&mut tx).await?;
+    let latest = latest_changes(&mut tx).await?;
+    tx.commit().await?;
+    Ok(views(&stored)
+        .into_iter()
+        .filter(|view| rights.can_read(view.group))
+        .map(|mut view| {
+            view.can_change = rights.can_change(view.group);
+            if let Some((at, by)) = latest.get(&view.key) {
+                view.changed_at = Some(*at);
+                view.changed_by.clone_from(by);
+            }
+            view
+        })
+        .collect())
+}
+
 /// Applies `changes` atomically: all valid or none, one audit event per changed key, in the same
-/// transaction. Needs `platform.settings.update`. Returns the settings after the change.
+/// transaction. Needs, per key, the change right of its group ([`SettingRights::can_change`]):
+/// no right on any group → 403 before validation; a key outside the caller's rights → 403 with
+/// field error `changes[i].key` NOT_ALLOWED, nothing changed. Returns every setting after the change.
 pub async fn update_settings(
     database: &Database,
     caller: &Caller<'_>,
@@ -511,8 +714,13 @@ pub async fn update_settings(
     changes: &[SettingChange],
 ) -> Result<Vec<SettingView>, AppError> {
     let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
-    caller.require(&mut tx, SETTINGS_UPDATE).await?;
+    let rights = SettingRights::of(&mut tx, caller).await?;
+    if !rights.changes_any() {
+        tracing::info!("access denied: no settings group changeable");
+        return Err(AccessDenied.into());
+    }
     validate_changes(changes)?;
+    check_rights(&rights, changes)?;
     let mut stored = load_stored_for_update(&mut tx).await?;
     let before = stored.clone();
     for change in changes {
@@ -683,8 +891,30 @@ fn views(stored: &Stored) -> Vec<SettingView> {
             value: effective(stored, def.key),
             default_value: def.default_value(),
             is_default: !stored.contains_key(def.key),
+            can_change: false,
+            changed_at: None,
+            changed_by: None,
         })
         .collect()
+}
+
+/// Every (known, deduplicated) key must be in a group the caller may change.
+fn check_rights(rights: &SettingRights, changes: &[SettingChange]) -> Result<(), AppError> {
+    let problems: Vec<_> = changes
+        .iter()
+        .enumerate()
+        .filter(|(_, change)| {
+            definition(&change.key).is_some_and(|def| !rights.can_change(def.group))
+        })
+        .map(|(index, _)| field_error(format!("changes[{index}].key"), "NOT_ALLOWED"))
+        .collect();
+    if problems.is_empty() {
+        return Ok(());
+    }
+    tracing::info!("access denied: a setting outside the caller's groups");
+    let mut error = AppError::from(AccessDenied);
+    error.details = problems;
+    Err(error)
 }
 
 fn validate_changes(changes: &[SettingChange]) -> Result<(), AppError> {
@@ -1039,6 +1269,143 @@ mod tests {
         for key in [SESSION_IDLE_MINUTES, SESSION_ABSOLUTE_MINUTES, MFA_POLICY] {
             assert_eq!(audit_action(key), SECURITY_SETTING_UPDATE, "{key}");
         }
+    }
+
+    #[test]
+    fn each_group_has_the_change_permission_of_spec_08() {
+        use SettingGroup as G;
+        let expected = [
+            (G::General, "platform.settings.update"),
+            (G::Dates, "platform.settings.update"),
+            (G::WorkDays, "platform.settings.update"),
+            (G::Security, "platform.settings.update"),
+            (G::Today, "platform.settings.update"),
+            (G::Alerts, "platform.settings.update"),
+            (G::Setup, "platform.settings.update"),
+            (G::Leave, "leave.type.manage"),
+            (G::Payroll, "payroll.component.manage"),
+            (G::Attendance, "time.shift.manage"),
+            (G::Discipline, "discipline.rule.manage"),
+        ];
+        for (group, code) in expected {
+            assert_eq!(change_permission(group).to_string(), code, "{group:?}");
+        }
+        assert_eq!(definition(LATE_DEDUCTION).unwrap().group, G::Attendance);
+        assert_eq!(
+            definition(LATE_ALLOWANCE_MINUTES).unwrap().group,
+            G::Attendance
+        );
+        assert_eq!(definition(SETUP_CHECKLIST_HIDDEN).unwrap().group, G::Setup);
+    }
+
+    #[test]
+    fn rights_matrix_per_group() {
+        use SettingGroup as G;
+        let groups = [
+            G::General,
+            G::Dates,
+            G::WorkDays,
+            G::Security,
+            G::Leave,
+            G::Today,
+            G::Payroll,
+            G::Alerts,
+            G::Discipline,
+            G::Attendance,
+            G::Setup,
+        ];
+        // `platform.settings.update` keeps every group it had before T-0146.
+        let admin = SettingRights {
+            settings_read: true,
+            settings_update: true,
+            ..SettingRights::default()
+        };
+        for group in groups {
+            assert!(
+                admin.can_change(group) && admin.can_read(group),
+                "{group:?}"
+            );
+        }
+        assert!(!admin.can_change(G::Company) && !admin.can_read(G::Company));
+
+        // A payroll officer: only the payroll keys, read and change (spec 08 §9 check 2).
+        let payroll = SettingRights {
+            payroll: true,
+            ..SettingRights::default()
+        };
+        for group in groups {
+            let mine = group == G::Payroll;
+            assert_eq!(payroll.can_change(group), mine, "{group:?}");
+            assert_eq!(payroll.can_read(group), mine, "{group:?}");
+        }
+        let error = check_rights(
+            &payroll,
+            &[
+                SettingChange {
+                    key: LATE_ALLOWANCE_MINUTES.into(),
+                    value: None,
+                },
+                SettingChange {
+                    key: WEEKEND_DAYS.into(),
+                    value: Some(json!([5, 6])),
+                },
+            ],
+        )
+        .unwrap_err();
+        assert_eq!(error.code, kernel::ErrorCode::Forbidden);
+        let fields: Vec<(String, String)> = error
+            .details
+            .into_iter()
+            .map(|d| (d.field, d.code))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                ("changes[0].key".into(), "NOT_ALLOWED".into()),
+                ("changes[1].key".into(), "NOT_ALLOWED".into()),
+            ]
+        );
+
+        // Read alone changes nothing; a module right adds exactly its own group.
+        let reader = SettingRights {
+            settings_read: true,
+            ..SettingRights::default()
+        };
+        assert!(reader.reads_any() && !reader.changes_any());
+        for (rights, group) in [
+            (
+                SettingRights {
+                    leave: true,
+                    ..SettingRights::default()
+                },
+                G::Leave,
+            ),
+            (
+                SettingRights {
+                    attendance: true,
+                    ..SettingRights::default()
+                },
+                G::Attendance,
+            ),
+            (
+                SettingRights {
+                    discipline: true,
+                    ..SettingRights::default()
+                },
+                G::Discipline,
+            ),
+        ] {
+            for other in groups {
+                assert_eq!(
+                    rights.can_change(other),
+                    other == group,
+                    "{group:?} {other:?}"
+                );
+            }
+            // Security keys never follow a module permission (stricter audit action stays).
+            assert!(!rights.can_change(G::Security));
+        }
+        assert!(!SettingRights::default().reads_any());
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub mod payroll;
 pub mod people;
 pub mod reports;
 pub mod roles;
+pub mod settings;
 pub mod tenancy;
 pub mod time;
 pub mod today;
@@ -110,6 +111,8 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(tenancy::get_settings, tenancy::update_settings))
         .routes(routes!(tenancy::list_feature_flags))
+        .routes(routes!(settings::get_settings_hub))
+        .routes(routes!(settings::get_settings_setup))
         .routes(routes!(audit::list_audit_events))
         .routes(routes!(roles::list_permissions))
         .routes(routes!(roles::list_roles, roles::create_role))

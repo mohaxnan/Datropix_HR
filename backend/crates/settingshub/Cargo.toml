@@ -1,0 +1,31 @@
+[package]
+name = "settingshub"
+description = "Layer 4 settings hub (T-0146, UX spec 08): the settings sections a caller may open, their status, the setup checklist, and the company settings with the changer's name. Composes tenancy, audit, access, people, leave, attendance and payroll through their public services with the caller's own permissions; grants nothing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = ["dep:utoipa", "kernel/openapi", "tenancy/openapi"]
+
+[dependencies]
+access = { workspace = true }
+attendance = { workspace = true }
+audit = { workspace = true }
+chrono = { workspace = true }
+db = { workspace = true }
+kernel = { workspace = true }
+leave = { workspace = true }
+payroll = { workspace = true }
+people = { workspace = true }
+serde = { workspace = true }
+tenancy = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
