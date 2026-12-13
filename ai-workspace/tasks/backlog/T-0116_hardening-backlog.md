@@ -428,3 +428,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s388-2 A stored pre-T-0160 money path re-fires per SLA period: one `timeout_held` audit row + one escalation each time until OWNER; a one-off data fix rewriting stored money AUTO_APPROVE / last AUTO_SKIP to ESCALATE would end the noise (claude-db + claude-backend).
   - s388-3 `bins/api/tests/money_types.rs` lists the built-in types by hand; the real stop is `ensure_builtin_type` (500 on first use per tenant). Consider a boot-time check over the registered modules so an unclassified type fails at start, not at a customer's first request (claude-backend).
   - s388-4 T-0156 grant cache: a role revoked by ANOTHER request while a request runs is seen from the next request on (before: from the next statement); bounded to one request, document in access README; add demo.rs role writes to q385-2 (claude-backend).
+  - s389-1 Tasks: assignee and mention checks answer NOT_FOUND for an unknown/inactive membership before the reach check (membership-id existence hint); answer OUT_OF_REACH for both (claude-backend).
+  - s389-2 Tasks: the assignee may replace the checklist of a CHECKLIST-proof task with one item and tick it (self-close); limit checklist replace on CHECKLIST tasks to the creator (claude-backend).
+  - s389-3 Tasks: escalation to a role notifies members who may not be able to open the task (notice is about the subject); notify only those who can read it, as for mentions (claude-backend).
+  - s389-4 Tasks: template / rule PERSON assignee not checked against D6, and series occurrences do not re-check that the assignee is still active (claude-backend).
+  - s389-5 Tasks: mention reader check ignores `tasks.task.manage` holders (they get no TASK_MENTION; safe direction) (claude-backend).
+  - s389-6 Tasks daily job: hourly per tenant with a row LIMIT; measure cost over many tenants before GA (claude-backend + claude-devops).
+  - s389-7 Contract gap G2: list rows have no record number (claude-backend + claude-web).
+  - s389-8 Contract gap G4: no "closed since" list filter; board DONE column filtered on the client (claude-backend + claude-web).
+  - s389-9 Contract gap G6: no catalogue of record types/states that accept close_on_record, no reach check list per rule (claude-backend).
+  - s389-10 Contract gap G7: no tasks CSV export endpoint (claude-backend + claude-web).
+  - s389-11 Contract gap G8: title_key, fact codes and proof states are not contract enums (claude-backend).
+  - s389-12 Employee home card «مهامي» (spec 12 §1, web/src/modules/me/**) not built (claude-web, W2 or follow-up).

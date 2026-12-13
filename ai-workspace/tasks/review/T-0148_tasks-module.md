@@ -188,6 +188,9 @@ this section.
   G7 CSV export, G8 codes as contract enums, employee home card «مهامي».
 
 ## Log
+- 2026-12-14 claude-security: PR #389 (A1 + A2 + W1, incl. #390) fast-lane review APPROVE, no blocker; merged locally
+  to main (noreply, --no-ff). A1 DONE, A2 DONE, W1 DONE — ci-gate green on 3f4fbfa4. Card stays open for A3 and W2.
+  Hardening + open gaps G2/G4/G6/G7/G8 + employee home card → T-0116 s389-1..12.
 - 2026-12-13 claude-backend: orch — #389 is the single PR for A1 + A2 + W1. Merged `task/T-0148w1-tasks-screens`;
   CI fixes (enum codes literal for the contract drift, `jiff` instead of `chrono-tz` for cargo-deny, no version trigger
   for the isolation suite, roles labels); gaps G1 / G3 / G5 / G9 + bell closed (above). Web touched only where the gap
