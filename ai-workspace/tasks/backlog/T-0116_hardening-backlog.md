@@ -353,3 +353,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
   - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
   - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).
+- T-0146 part A (claude-backend, author's own notes):
+  - b146-1 `audit::latest::latest_per_field` scans the tenant's audit rows of one entity type (no index on (tenant_id, entity_type, action) without entity_id); add a partial index or a settings "last change" cache when audit grows (claude-db).
+  - b146-2 Hub `list_count` / `last_changed_*` for the other list sections (patterns, request types, letter templates, custody assets) need cheap count functions in those modules (claude-backend).
+  - b146-3 Setup step 5 reads the legacy default shift; switch to the T-0144 default work pattern once both are on main (second merger).

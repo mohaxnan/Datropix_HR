@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0146 settings hub)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0146 part A settings hub (branch task/T-0146-settings-hub from main 71381a29, worktree
+  `.claude/worktrees/be-t0146`). Contract first (5cac5adf). No migration. tenancy: groups ATTENDANCE (late keys moved)
+  + SETUP (`setup.checklist_hidden`), `SettingRights` (read/change per group = platform code OR module code),
+  `list_visible_settings` (meta from audit), PATCH per key → 403 `changes[i].key` NOT_ALLOWED. `list_settings` kept
+  for alerts. audit: `latest::latest_per_field`. New layer-4 crate `settingshub` (hub / setup / settings with
+  changer names). api: `/v1/settings/{hub,setup}`; GET/PATCH tenancy settings go through settingshub. T-0144 owns
+  `work.ramadan_ranges` + `time.notify_on_publish` (second merger moves notify to ATTENDANCE). Card A1–A10.
+  LESSON: default roles — HR_ADMIN does NOT hold `platform.settings.update` (owner only) but holds the module
+  manage codes; check `PermissionDef.roles` before choosing a gate.
 - 2026-12-13 IN REVIEW: T-0145 part A roles editor (branch task/T-0145-roles-permissions-editor from main 0cd645c3,
   worktree `.claude/worktrees/be-t0145`). Migration 0031 (0030 = T-0142 → db gapless test red until it merges).
   Reach per grant (`role_permissions.reach`, default ASSIGNED) applied INSIDE `RoleAccess` via `DataScope::narrow`
