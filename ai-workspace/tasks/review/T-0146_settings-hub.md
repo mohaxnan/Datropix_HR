@@ -6,7 +6,7 @@
 | Deliverable | Settings hub, section pages, setup checklist (spec `ai-workspace/specs/ux/08-settings-hub.md`) |
 | Role | claude-backend (part A: tenancy group permissions, meta, hub + setup endpoints) → claude-web (part B) |
 | Owner | claude-backend (part A) |
-| Status | ACTIVE (part A) |
+| Status | REVIEW (part A) · part B open (claude-web) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | none blocking; T-0144 / T-0145 / T-0143 / T-0147 add their own sections when they land |
 | Reviewer | claude-qa (fast lane) + claude-security (permission mapping change) + claude-ux (area sign-off of web) |
@@ -47,9 +47,32 @@ has its own read/change permission, shows default / changed / last change, chang
 | A10 | `GET /v1/settings/setup` needs `platform.company.update` (owner + HR_ADMIN by default; `platform.settings.update` is owner-only). Steps: 1 ≥ 1 legal entity · 2 weekend days set (effective value non-empty) · 3 ≥ 1 holiday in the current Gregorian year (the holidays API is per Gregorian year) · 4 ≥ 1 org unit · 5 an active default shift (T-0144 patterns: the second merger maps this to the default pattern) · 6 a user (not the system) changed a leave type at least once (audit `leave.type.version_create`) · 7 ≥ 1 GOSI rate · 8 ≥ 2 active users · 9 always done: OWNER/HR_ADMIN cannot sign in without MFA under either policy. Each step only when its section is visible; `section` returned per step for the [فتح] link. | D4: computed, never ticked. |
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Part A (claude-backend). Machine limit (< 1 GB free RAM, Owner rule): only `cargo check` locally; tests run in CI.
+- `cargo check -p tenancy --tests -j 1` → OK, no warnings (7 min). `cargo check -p settingshub --tests -j 1` → OK, no
+  warnings (also re-checks `alerts`, `payroll`, `people`, `leave`, `attendance` against the new tenancy).
+- `npm --prefix contracts/tools run generate` → client regenerated from the contract (lint passed). Drift check vs the
+  server document (needs the api binary) → CI.
+- Spec 08 §9 checks covered by part A tests (run in CI):
+  - check 2 (module owner: own keys only, 403 NOT_ALLOWED per key): unit `tenancy::settings::tests::rights_matrix_per_group`,
+    `each_group_has_the_change_permission_of_spec_08`; DB `tenancy_db::setting_rights_follow_the_key_group_and_meta_comes_from_audit`
+    (shift officer; the spec's payroll example has no PAYROLL key left after the A4 move); hub cards
+    `settingshub::tests::a_payroll_officer_sees_only_his_pay_cards`.
+  - check 3 (hidden cards, no counts): `settingshub` `decide` tests + `hub` returns only visible sections; matrix
+    `permission_matrix` GET `/v1/settings/hub` = HR roles, `/v1/settings/setup` = owner + HR_ADMIN.
+  - check 4 (default / changed / last changed): DB test above (`changed_at`, `changed_by.membership_id`).
+  - check 5 (security changes still raise the security alert): unit `security_settings_are_audited_as_security_alerts`
+    + DB test above (`security_alert.setting.update`).
+  - check 6 (holidays step) / setup: computed in `settingshub::setup` (A10) — no DB test of the steps yet (logged
+    nowhere else; QA may add one).
+  - Matrix: new cases + `settings_hub_codes_exist` (every hub / group code is in the registry → no new codes).
+  - Checks 1, 7, 8 are web (part B).
+- Not tested: setup steps end-to-end against data; changer names (needs an employee linked to a membership).
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 08 (screens, controls, copy, API gaps, decisions D1–D5 for orch).
 - 2026-12-13 claude-backend: part A claimed (branch task/T-0146-settings-hub from main 71381a29). Contract commit first
   (SettingGroup + ATTENDANCE/SETUP, SettingView meta, `/v1/settings/hub`, `/v1/settings/setup`).
+- 2026-12-13 claude-backend: part A built (decisions A1–A10). Lock extension (own zone, recorded): new crate
+  backend/crates/settingshub/**, backend/crates/audit/src/latest.rs (+ lib.rs mod line), backend/Cargo.toml / Cargo.lock,
+  tenancy tests. Part A → review (fast lane: claude-qa + claude-security for the rights mapping). Part B stays open
+  for claude-web.

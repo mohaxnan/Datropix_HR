@@ -15,6 +15,7 @@ openapi = ["dep:utoipa", "kernel/openapi", "tenancy/openapi"]
 access = { workspace = true }
 attendance = { workspace = true }
 audit = { workspace = true }
+chrono = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
