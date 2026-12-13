@@ -5401,8 +5401,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SettleInput"
-        required: false
+              oneOf:
+                - $ref: "#/components/schemas/SettleInput"
+                - type: "null"
       responses:
         "200":
           description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."

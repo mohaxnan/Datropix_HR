@@ -109,6 +109,10 @@ Built (contract first, d98a182d pushed early for claude-web):
 - B1-20 Not built in B1: EOS «balance not covered by the settlement» line (§7, eos crate) → open point for orch.
 - B1-21 DB tests live in `crates/eos/tests/loans_lifecycle_db.rs` (eos has payroll + loans + approvals; loans
   cannot dev-depend on payroll, which depends on it).
+- B1-22 `loan_change` is listed in `approvals::money::MONEY_TYPES` (one line; T-0160's guard refuses any
+  unclassified built-in type — it is a money type: its module is `loans`). Isolation suite `tests/isolation`:
+  3 registry rows, 14 FK probes, targets `LoanChangeRequest` / `LoanPayment`. Settle's optional body is
+  `oneOf [SettleInput, null]` in the contract (what utoipa emits).
 - Files outside the B1 lock list (my zone, minimal): `tenancy/settings.rs` (keys), `settingshub` (section),
   `alerts/kinds.rs` (kinds), `people/directory.rs` (2 read helpers), `payroll/time_locks.rs` (port impl),
   `api/extract.rs` (optional JSON body), test fixtures in eos / discipline tests (payment record), db isolation

@@ -13394,7 +13394,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["SettleInput"];
+                "application/json": components["schemas"]["SettleInput"] | null;
             };
         };
         responses: {

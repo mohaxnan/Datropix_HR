@@ -23,6 +23,8 @@ pub const MONEY_TYPES: &[&str] = &[
     "payroll_run",
     // Employee loan / advance (crate loans).
     "loan",
+    // Employee change to a loan: postpone / reschedule / early settlement (crate loans, T-0154).
+    "loan_change",
     // End-of-service and final settlement confirmation (crate eos).
     "eos_settlement",
 ];

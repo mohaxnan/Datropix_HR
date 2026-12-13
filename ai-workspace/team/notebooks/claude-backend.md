@@ -13,8 +13,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-13 IN REVIEW: T-0154 part B1 loans lifecycle backend (branch task/T-0154-b1-loans, worktree
-  `.claude/worktrees/be-t0154`). Contract pushed first (d98a182d). Migration 0036 (0035 = T-0148, not on main →
-  gapless test red until it lands). loans: `policy` (eligibility, preview), `lifecycle` (disburse / postpone /
+  `.claude/worktrees/be-t0154`). Contract pushed first (d98a182d). Migration 0036 (0035 = T-0148, merged). PR #392. loans: `policy` (eligibility, preview), `lifecycle` (disburse / postpone /
   reschedule / settle / cancel, all with loan row + open installments FOR UPDATE and `schedule_version` STALE check),
   `changes` (type `loan_change`, job applies in a savepoint), `timeline` (+ table `loan_events`), `statement`
   (Typst), `notices`. Port `loans::PayrollMonths` (impl `payroll::time_locks::LockedMonths`). Policy keys group
