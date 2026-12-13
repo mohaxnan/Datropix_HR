@@ -476,6 +476,46 @@ async fn backfill_keeps_every_existing_result() {
     // Upgrade.
     db::migrations::MIGRATOR.run(migrator).await.unwrap();
 
+    // The backfill reached the existing rows (FORCE RLS was lifted for the migration only) …
+    let mut tx = owner_tx(migrator, t).await;
+    let (assignments, published, same_instant): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE status = 'PUBLISHED' AND kind = 'STANDING'), \
+         count(*) FILTER (WHERE published_at = created_at) FROM time_shift_assignments WHERE tenant_id = $1",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(assignments, 3);
+    assert_eq!(published, 3, "existing assignments stay published");
+    assert_eq!(same_instant, 3, "published_at = created_at");
+    let (graces, periods): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM time_shifts WHERE tenant_id = $1 \
+                 AND late_grace_minutes = grace_minutes AND early_leave_grace_minutes = grace_minutes \
+                 AND check_in_opens_before = 240 AND check_in_closes_after IS NULL AND check_out_closes_after = 480), \
+                (SELECT count(*) FROM time_shift_periods WHERE tenant_id = $1)",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(graces, 4, "every shift keeps the T-0120 rule");
+    assert_eq!(periods, 5 + 6 + 7 + 1, "one period per work day of each shift");
+    tx.commit().await.unwrap();
+    // … and FORCE row level security is on again.
+    let forced: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT relname::text, relrowsecurity, relforcerowsecurity FROM pg_class \
+         WHERE relname IN ('time_shifts', 'time_shift_assignments', 'time_shift_periods', 'time_employee_rules') \
+           AND relnamespace = 'public'::regnamespace ORDER BY relname",
+    )
+    .fetch_all(migrator)
+    .await
+    .unwrap();
+    assert_eq!(forced.len(), 4);
+    for (table, enabled, force) in forced {
+        assert!(enabled && force, "{table}: RLS must stay ENABLE + FORCE");
+    }
+
     let tenant = TenantContext {
         tenant_id: TenantId::from_uuid(t),
     };

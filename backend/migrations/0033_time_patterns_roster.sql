@@ -6,6 +6,13 @@
 -- EXPAND ONLY, no behaviour change on upgrade: every existing shift keeps the T-0120 arithmetic (late and early-leave
 -- grace = the old grace_minutes, punch window 4 h before the start to 8 h after the end, no check-in cut-off), every
 -- existing assignment becomes STANDING + PUBLISHED. Guard: attendance/tests/roster_db.rs (backfill test).
+--
+-- Backfill across every tenant: FORCE ROW LEVEL SECURITY applies to the owner too, so the backfill statements would
+-- see no row. FORCE is lifted on the two tables for this migration's transaction only and restored at the end of
+-- this file (same transaction: on any error everything rolls back with FORCE still on). Migrations never set
+-- app.tenant_id (static scan I-SQL-6). The catalog test checks ENABLE + FORCE on every tenant table afterwards.
+ALTER TABLE time_shifts NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE time_shift_assignments NO FORCE ROW LEVEL SECURITY;
 
 -- time_shifts: pattern settings ---------------------------------------------------------------------------------
 
@@ -220,3 +227,7 @@ VALUES ('time.roster.read', 'time', 'View the roster of people in scope'),
        ('time.roster.change_past', 'time', 'Change the schedule of past days of people in scope'),
        ('time.exemption.manage', 'time', 'Manage punch exemptions and Ramadan reduced hours of people in scope')
 ON CONFLICT (code) DO NOTHING;
+
+-- Restore FORCE (lifted at the top of this file for the cross-tenant backfill).
+ALTER TABLE time_shifts FORCE ROW LEVEL SECURITY;
+ALTER TABLE time_shift_assignments FORCE ROW LEVEL SECURITY;
