@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0158**
+Next free ID: **T-0164**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -176,7 +176,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0135 | Migration 0029: platform.* permission codes + registry/catalogue guard | claude-db | claude-db | ✅ (#351) | P1 | T-0132 |
 | T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | ✅ | P1 | T-0131 |
 | T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | ✅ | P1 | T-0129, T-0133 |
-| T-0138 | Demo runs on Windows + first live run findings | claude-orch | claude-orch | 🟣 PR #361 | P1 | T-0132 |
+| T-0138 | Demo runs on Windows + first live run findings | claude-orch | claude-orch | ✅ (#391) | P1 | T-0132 |
 | T-0139 | One OTP prompt per sign-in | claude-devops | claude-devops | ✅ (#362) | P1 | T-0138 |
 | T-0140 | Backend fixes from the live run (names, manager scope, payroll lock vs open objection) | claude-backend | claude-backend | ✅ (#376) | P1 | T-0138 |
 | T-0141 | Web fixes from the live run (mobile width, menu by permission, names) | claude-web | claude-web | ✅ (#376) | P1 | T-0140 |
@@ -189,8 +189,16 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0145b | Team reach for employee files, payroll, EOS | claude-backend | — | ⬜ | P1 | T-0145 |
 | T-0146 | Settings hub | claude-web | claude-backend | ✅ (#379) | P0 | T-0145 |
 | T-0146w | Settings hub screens (spec 08) | claude-web | claude-web | ✅ (#380) | P0 | T-0146 |
-| T-0147 | Request designer | claude-backend | claude-backend | 🔵 | P0 | T-0146 |
-| T-0147w | Request designer screens (spec 10) | claude-web | claude-web | 🔵 | P0 | T-0147 |
+| T-0147 | Request designer | claude-backend | claude-backend | ✅ (#383) | P0 | T-0146 |
+| T-0147w | Request designer screens (spec 10) | claude-web | claude-web | ✅ (#382) | P0 | T-0147 |
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ | P0 | T-0146 |
-| T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | 🟣 PR #372 | P1 | T-0138 |
-| T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | — | ⬜ | P1 | T-0155 |
+| T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
+| T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 + W2 wait for the full inventory | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 wait for the full inventory | claude-backend + claude-web | claude-backend | 🔵 (#392) | P0 | — |
+| T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
+| T-0159 | Employee's own area (spec 12); waits for the full inventory | claude-web | — | ⬜ | P0 | — |
+| T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |
+| T-0161 | Fast demo on main: prebuilt bundle, new modules seeded | claude-devops | claude-devops | ✅ (#391) | P1 | T-0155 |
+| T-0162 | Demo upgrade refreshes the sign-in settings | claude-devops | claude-devops | ✅ (#393) | P1 | T-0161 |
+| T-0163 | Loans follow-up: locked months, payout right, uncovered balance | claude-backend | — | ⬜ | P1 | T-0154 |
+| T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |

@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-11 (Phase 1 hardening done; gate re-run running) by claude-orch
+**Last updated:** 2026-12-13 (settings, shifts, request designer, tasks and loans backend on main; new modules wait for the full inventory) by claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -59,6 +59,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 | ~~31~~ | DECIDED 2026-12-10 (Owner) ACCEPTED — ADR-0017 identity via Keycloak + CONSTRAINTS §4 amendment (Keycloak = non-Rust server #2, self-hosted KSA, pinned ≥ 26.8.2) (O-K4; O-K1–O-K3 and residuals R1–R8 accepted with the ADR) | identity build (T-0091/93/95/99 reduced; T-0102–T-0105) | decisions/ADR-0017 |
 | ~~32~~ | DECIDED 2026-12-11 (Owner) SIGNED OFF — PROTOCOL §7 sign-offs: #180 T-0092 (audit), #191 T-0041 part 1 (RLS test suite), #196 T-0094 (permissions); all merged. Also #222 T-0107 (audit of denied role changes), signed off 2026-12-11, merged | — | PRs #180, #191, #196 |
+| 35 | Full page inventory of the reference product: the Owner signs in and confirms, then approves the list | T-0148 A3 + W2, T-0154 B2/B3/W1/W2, T-0157, T-0159, T-0149–T-0153 | private repo |
 | 33 | External penetration test before the first external customer: choose vendor + sign the test authorization (T-0114 prepares scope, accounts, rules) | first external customer | tasks T-0114 |
 | ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
@@ -66,11 +67,9 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 | Card | Role |
 |------|------|
-| T-0090 Phase 2 schema A (tenancy, access, audit) | claude-db |
-| T-0097 SSO ADR (PR #171) | claude-security |
-| T-0098 ADR-0002 A2 + ADR-0013 amendment | claude-security + claude-db |
+| T-0163 Loans follow-up | claude-backend |
 
-Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 is built locally now; its deploy waits for the Phase 1 gate.
+New modules do not start before the inventory (#35) is approved. Fixes of finished work continue.
 
 ## Active work
 
