@@ -536,13 +536,20 @@ pub async fn unit_chains(
     tx: &mut TenantTx,
     employees: &[people::directory::EmployeeFacts],
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, AppError> {
-    let mut units = HashMap::new();
-    for employee in employees.iter().filter(|e| e.org_unit_id.is_some()) {
-        if let Some(subject) = people::directory::subject_of_employee(tx, employee.id).await? {
-            units.insert(employee.id, subject.org_units);
-        }
+    // T-0156: one batched read instead of subject_of_employee per employee (same unit chains).
+    let ids: Vec<Uuid> = employees
+        .iter()
+        .filter(|e| e.org_unit_id.is_some())
+        .map(|e| e.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
     }
-    Ok(units)
+    Ok(people::directory::subjects_of(tx, &ids)
+        .await?
+        .into_iter()
+        .map(|(id, subject)| (id, subject.org_units))
+        .collect())
 }
 
 #[cfg(test)]

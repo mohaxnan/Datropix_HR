@@ -63,5 +63,36 @@ pub async fn annual_available_x100(
     Ok(Some(balance.available_x100))
 }
 
+/// [`annual_available_x100`] of many employees in a fixed number of statements (card T-0156: the
+/// end-of-service liability report called it once per employee, about 8 statements each). Same
+/// rules; an unknown employee or a company without an annual (ACCRUAL) type maps to `None`, as
+/// does an id missing from the result. Seeds the leave setup on first use (when at least one
+/// employee exists, as the single call does).
+pub async fn annual_available_for(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+    as_of: NaiveDate,
+) -> Result<HashMap<Uuid, Option<i64>>, AppError> {
+    let employees = people::directory::employee_facts_of(tx, employee_ids).await?;
+    let mut out: HashMap<Uuid, Option<i64>> = employee_ids.iter().map(|id| (*id, None)).collect();
+    if employees.is_empty() {
+        return Ok(out);
+    }
+    crate::ensure_setup(tx).await?;
+    let annual = crate::types::current_versions(tx, as_of)
+        .await?
+        .into_iter()
+        .find(|t| t.code == ANNUAL_TYPE_CODE && t.balance_rule == crate::law::BalanceRule::Accrual);
+    let Some(annual) = annual else {
+        return Ok(out);
+    };
+    let balances =
+        crate::balances::balances_of(tx, &employees, std::slice::from_ref(&annual), as_of).await?;
+    for (employee, items) in balances {
+        out.insert(employee, items.first().map(|b| b.available_x100));
+    }
+    Ok(out)
+}
+
 /// The code of the annual leave type (leave::law defaults).
 pub const ANNUAL_TYPE_CODE: &str = "annual";

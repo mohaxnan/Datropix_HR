@@ -23,6 +23,7 @@ mod cursor;
 pub mod editor;
 pub mod effective;
 pub mod registry;
+pub mod request_cache;
 pub mod roles;
 mod scope;
 #[cfg(feature = "test-util")]

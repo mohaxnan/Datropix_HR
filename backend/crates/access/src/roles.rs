@@ -357,6 +357,7 @@ pub async fn assign_role(
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| assignment_write_failed(error, scope))?;
+    crate::request_cache::clear();
     let assignment = to_assignment(&row).map_err(query_failed("read role assignment"))?;
     log.record(
         &mut tx,
@@ -449,6 +450,7 @@ pub async fn unassign_role(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("delete role assignment"))?;
+    crate::request_cache::clear();
     if deleted.rows_affected() == 0 {
         // Removed concurrently by another request.
         return Err(AppError::not_found());
@@ -556,6 +558,7 @@ pub async fn change_scope(
     .await
     .map_err(|error| assignment_write_failed(error, new_scope))?
     .ok_or_else(AppError::not_found)?;
+    crate::request_cache::clear();
     let after = to_assignment(&row).map_err(query_failed("read role assignment"))?;
     log.record(
         &mut tx,
@@ -809,6 +812,7 @@ pub async fn sync_system_roles(
             .execute(&mut **tx)
             .await
             .map_err(query_failed("grant default permissions"))?;
+            crate::request_cache::clear();
         }
         if !remove.is_empty() {
             sqlx::query(
@@ -821,6 +825,7 @@ pub async fn sync_system_roles(
             .execute(&mut **tx)
             .await
             .map_err(query_failed("revoke default permissions"))?;
+            crate::request_cache::clear();
         }
         if created.is_some() || !add.is_empty() || !remove.is_empty() {
             log.record(

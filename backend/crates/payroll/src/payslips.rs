@@ -457,7 +457,16 @@ async fn finish_pdf(
     run: &PayrollRun,
     language: PayslipLanguage,
 ) -> Result<PayslipPdf, AppError> {
-    let rendered = payslip_pdf::render(&mut tx, payslip, run, language, module.today()).await?;
+    // T-0156: read everything, close the read transaction, render without holding a connection,
+    // then audit in a short second transaction. As before, the download is audited only when the
+    // PDF was produced (a failed render writes no audit row).
+    let prepared = payslip_pdf::prepare(&mut tx, payslip, run, language, module.today()).await?;
+    tx.commit().await?;
+    let rendered = prepared.render().await?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),

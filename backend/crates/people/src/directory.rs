@@ -64,6 +64,26 @@ pub async fn employee_facts(
         .map_err(query_failed("decode employee facts"))
 }
 
+/// [`employee_facts`] of many employees in one statement (T-0156); unknown ids are missing.
+pub async fn employee_facts_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<Vec<EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee facts"))?;
+    rows.iter()
+        .map(to_facts)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode employee facts"))
+}
+
 /// Every ACTIVE employee of the tenant, oldest hire first (demo seed, batch jobs).
 pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, AppError> {
     let rows = sqlx::query(
@@ -246,6 +266,89 @@ pub async fn subject_of_employee(
         org_units,
         managers,
     }))
+}
+
+/// [`subject_of_employee`] of many employees in three statements (card T-0156: attendance called
+/// it once per employee, three statements each). Same rules: the unit chain from the employee's
+/// unit up (50 levels), the manager chain as users up to the first manager without one
+/// ([`MAX_MANAGER_DEPTH`] levels). Unknown ids are missing from the map.
+/// `directory_db.rs::batched_subjects_equal_the_per_employee_subject` compares both.
+pub async fn subjects_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Subject>, AppError> {
+    use std::collections::HashMap;
+
+    let facts = employee_facts_of(tx, employee_ids).await?;
+    if facts.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let units: Vec<Uuid> = facts.iter().filter_map(|f| f.org_unit_id).collect();
+    let mut unit_chain: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    if !units.is_empty() {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "WITH RECURSIVE up AS ( \
+               SELECT id AS start, id, parent_id, 1 AS depth FROM org_units WHERE tenant_id = $1 AND id = ANY($2) \
+               UNION ALL \
+               SELECT up.start, o.id, o.parent_id, up.depth + 1 FROM org_units o JOIN up ON o.tenant_id = $1 AND o.id = up.parent_id \
+               WHERE up.depth < 50) \
+             SELECT start, id FROM up ORDER BY start, depth",
+        )
+        .bind(tenant)
+        .bind(&units)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read org unit chains"))?;
+        for (start, id) in rows {
+            unit_chain.entry(start).or_default().push(id);
+        }
+    }
+    let ids: Vec<Uuid> = facts.iter().map(|f| f.id).collect();
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "WITH RECURSIVE chain AS ( \
+           SELECT id AS start, manager_id AS id, 1 AS depth FROM employees \
+           WHERE tenant_id = $1 AND id = ANY($2) AND manager_id IS NOT NULL \
+           UNION ALL \
+           SELECT chain.start, e.manager_id, chain.depth + 1 FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id \
+           WHERE chain.depth < $3 AND e.manager_id IS NOT NULL) \
+         SELECT chain.start, e.membership_id FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id \
+         ORDER BY chain.start, chain.depth",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .bind(MAX_MANAGER_DEPTH)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read manager chains"))?;
+    let mut chains: HashMap<Uuid, Vec<Option<Uuid>>> = HashMap::new();
+    for (start, membership) in rows {
+        chains.entry(start).or_default().push(membership);
+    }
+    Ok(facts
+        .into_iter()
+        .map(|f| {
+            let org_units = f
+                .org_unit_id
+                .and_then(|unit| unit_chain.get(&unit).cloned())
+                .unwrap_or_default();
+            let managers = chains
+                .remove(&f.id)
+                .unwrap_or_default()
+                .into_iter()
+                .map_while(|membership| membership)
+                .collect();
+            (
+                f.id,
+                Subject {
+                    membership_id: f.membership_id,
+                    legal_entity_id: Some(f.legal_entity_id),
+                    org_units,
+                    managers,
+                },
+            )
+        })
+        .collect())
 }
 
 fn to_facts(row: &sqlx::postgres::PgRow) -> Result<EmployeeFacts, sqlx::Error> {

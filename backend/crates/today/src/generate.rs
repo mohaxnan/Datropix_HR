@@ -89,7 +89,16 @@ struct Wanted {
 
 /// Registers the company's daily schedule if it does not exist yet (in the caller's transaction).
 pub async fn ensure_schedule(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<(), AppError> {
+    // T-0156: the board called this on every read. Once this process has SEEN the schedule (a
+    // committed row: it is visible in the snapshot before this transaction wrote anything), it is
+    // remembered per tenant and not read again. Schedules are never deleted, so the answer cannot
+    // go stale; the set holds tenant ids only (no data), and a new process starts empty.
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    if registered(tenant) {
+        return Ok(());
+    }
     if jobs::schedule_exists(tx, &SCHEDULE).await? {
+        remember(tenant);
         return Ok(());
     }
     let spec = ScheduleSpec {
@@ -101,6 +110,22 @@ pub async fn ensure_schedule(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<()
     };
     jobs::upsert_schedule(tx, &spec, now).await?;
     Ok(())
+}
+
+static REGISTERED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn registered(tenant: Uuid) -> bool {
+    REGISTERED
+        .lock()
+        .map(|set| set.contains(&tenant))
+        .unwrap_or(false)
+}
+
+fn remember(tenant: Uuid) {
+    if let Ok(mut set) = REGISTERED.lock() {
+        set.insert(tenant);
+    }
 }
 
 /// One run for the transaction's tenant at `now` (see the module docs).
