@@ -6,7 +6,7 @@
 | Deliverable | Work patterns, roster, special cases, my schedule (spec `ai-workspace/specs/ux/07-shifts-roster.md`) |
 | Role | claude-backend (part A: migration + attendance crate + contract) → claude-web (part B: screens) |
 | Owner | claude-backend (part A) |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0120 (attendance v1, merged); T-0145 only for the new permission labels (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
@@ -54,7 +54,24 @@ roster that is drafted then published; marks exempt and Ramadan-reduced employee
 | B13 | Locked payroll months come in through the port `attendance::PayrollLocks`, implemented by `payroll::time_locks::LockedMonths` and wired in the api | `time` may not depend on `payroll` (payroll depends on time) |
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- PR #377 (part A; contains #376 T-0140 for migration 0032 and #378 T-0144w web). #376 merges first.
+- Local: `cargo test -p attendance --lib` 32/32 ✓; `cargo clippy -p attendance -p tenancy -p alerts -p access -p payroll
+  -p api -p db -p reports --all-targets -- -D warnings` ✓; `cargo fmt` ✓; contract generate ✓; private-paths history ✓.
+  DB / isolation / matrix / drift: CI.
+- Spec 07 §11 → tests:
+  1 two-period 9–1 / 5–10 → `compute::tests::two_period_fixed_day_table` · 2 OPEN 7 h 30 = 30 short, never late →
+  `open_daily_counts_missing_hours_never_lateness` · 3 temporary 17–19 then standing → `book::tests::precedence_temporary_standing_unit_default`
+  · 4 draft no effect, publish notified + audited → `roster_db::a_draft_changes_nothing_until_published_and_publish_is_audited`
+  · 5 past 403 / locked 409 → `roster_db::past_days_need_the_permission_and_never_a_locked_month` · 6 13 h span warns
+  and saves → `patterns::tests::a_13_hour_span_warns_and_still_saves` · 7 exempt → `exempt_days_are_never_judged` +
+  `roster_db::a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged` · 8 Ramadan only flagged + dates →
+  `book::tests::exemptions_and_ramadan_need_the_dates`, `ramadan_grid_replaces_the_normal_one` · 9 backfill →
+  `roster_db::backfill_keeps_every_existing_result` · 10 TEAM reach + isolation → roster_db TEAM test, isolation
+  registry rows `time_shift_periods` / `time_employee_rules` + FK probes · 11 web → PR #378.
+- Also: overnight + midnight (`overnight_shift_window_and_bounds`, `open_around_midnight_and_weekly`), no double count
+  (`several_periods_never_count_a_punch_twice`), holiday/rest overtime (`rest_day_and_holiday_hours_are_all_overtime`),
+  pattern edit never changes yesterday (roster_db past test), versions / deactivation / default history
+  (`versions_deactivation_and_default_history`), permission matrix 16 new ops.
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 07 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
