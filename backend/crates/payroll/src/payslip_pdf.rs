@@ -44,8 +44,7 @@ pub struct PayslipHeader {
 
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
 fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> String {
-    let built_in = line_label(code, language);
-    if built_in != code {
+    if let Some(built_in) = pick_label(SYSTEM_LABELS, code, language) {
         return built_in;
     }
     header
@@ -56,7 +55,7 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
             PayslipLanguage::Ar => ar.clone(),
             PayslipLanguage::En => en.clone(),
         })
-        .unwrap_or(built_in)
+        .unwrap_or_else(|| line_label(code, language))
 }
 
 /// `YYYY-MM` as the month's name and year (`نوفمبر 2026` / `November 2026`); as given when it is
@@ -96,60 +95,99 @@ pub struct PayslipPdf {
     pub bytes: Vec<u8>,
 }
 
-/// The printed name of a line code (the code itself for a company's own component or entry code).
+/// The printed name of a line code: a system line, then a one-off entry type (T-0167); any other
+/// code (an older free code) is printed readable, `_` as a space.
 pub fn line_label(code: &str, language: PayslipLanguage) -> String {
-    const LABELS: &[(&str, &str, &str)] = &[
-        ("BASIC", "الراتب الأساسي", "Basic salary"),
-        ("HOUSING", "بدل السكن", "Housing allowance"),
-        ("OTHER", "بدلات أخرى", "Other allowances"),
-        ("OVERTIME", "العمل الإضافي", "Overtime"),
-        ("ABSENCE", "خصم الغياب", "Absence"),
-        ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
-        ("LATE", "خصم التأخير", "Late arrival"),
-        (
-            "GOSI_EMPLOYEE",
-            "التأمينات الاجتماعية (حصة الموظف)",
-            "GOSI (employee share)",
-        ),
-        (
-            "GOSI_EMPLOYER",
-            "التأمينات الاجتماعية (حصة المنشأة)",
-            "GOSI (employer share)",
-        ),
-        ("LOAN_INSTALLMENT", "قسط سلفة", "Loan installment"),
-        ("SALARY_ADVANCE", "سلفة على الراتب", "Salary advance"),
-        // The loans crate's line code of a salary advance (T-0154: the label was missing).
-        (
-            "ADVANCE_RECOVERY",
-            "استرداد سلفة على الراتب",
-            "Salary advance recovery",
-        ),
-        (
-            "DISCIPLINARY_DEDUCTION",
-            "جزاء تأديبي",
-            "Disciplinary deduction",
-        ),
-        (
-            "SUSPENSION_UNPAID",
-            "إيقاف عن العمل بدون أجر",
-            "Unpaid suspension",
-        ),
-        (
-            "DISCIPLINARY_REFUND",
-            "استرداد جزاء بعد الاعتراض",
-            "Penalty refund (objection)",
-        ),
-        ("TRANSPORT", "بدل النقل", "Transport allowance"),
-    ];
-    LABELS
+    pick_label(SYSTEM_LABELS, code, language)
+        .or_else(|| pick_label(ENTRY_LABELS, code, language))
+        .unwrap_or_else(|| code.replace('_', " "))
+}
+
+fn pick_label(
+    labels: &[(&str, &str, &str)],
+    code: &str,
+    language: PayslipLanguage,
+) -> Option<String> {
+    labels
         .iter()
         .find(|(c, _, _)| *c == code)
         .map(|(_, ar, en)| match language {
             PayslipLanguage::Ar => (*ar).to_owned(),
             PayslipLanguage::En => (*en).to_owned(),
         })
-        .unwrap_or_else(|| code.to_owned())
 }
+
+/// The one-off entry types the web offers (the same list as web `payrollModel.ENTRY_TYPES` and
+/// the `payroll:line.*` strings). A company component with the same code keeps its own name.
+const ENTRY_LABELS: &[(&str, &str, &str)] = &[
+    ("BONUS", "مكافأة", "Bonus"),
+    ("COMMISSION", "عمولة", "Commission"),
+    ("ALLOWANCE_DIFFERENCE", "فرق بدل", "Allowance difference"),
+    (
+        "PRIOR_UNDERPAYMENT",
+        "فرق راتب لم يُصرف في شهر سابق",
+        "Underpaid in an earlier month",
+    ),
+    ("OTHER_ADDITION", "إضافة أخرى", "Other addition"),
+    (
+        "DAMAGE_OR_LOSS",
+        "تلف أو فقدان عهدة",
+        "Damage or loss of company property",
+    ),
+    ("TRAFFIC_FINE", "مخالفة مرورية", "Traffic fine"),
+    ("PHONE_BILL", "فاتورة هاتف", "Phone bill"),
+    (
+        "PRIOR_OVERPAYMENT",
+        "استرداد مبلغ صُرف بالزيادة سابقًا",
+        "Overpaid in an earlier month",
+    ),
+    ("OTHER_DEDUCTION", "حسم آخر", "Other deduction"),
+];
+
+/// Lines the system writes (calculation, loans, discipline); they win over a company's names.
+const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
+    ("BASIC", "الراتب الأساسي", "Basic salary"),
+    ("HOUSING", "بدل السكن", "Housing allowance"),
+    ("OTHER", "بدلات أخرى", "Other allowances"),
+    ("OVERTIME", "العمل الإضافي", "Overtime"),
+    ("ABSENCE", "خصم الغياب", "Absence"),
+    ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
+    ("LATE", "خصم التأخير", "Late arrival"),
+    (
+        "GOSI_EMPLOYEE",
+        "التأمينات الاجتماعية (حصة الموظف)",
+        "GOSI (employee share)",
+    ),
+    (
+        "GOSI_EMPLOYER",
+        "التأمينات الاجتماعية (حصة المنشأة)",
+        "GOSI (employer share)",
+    ),
+    ("LOAN_INSTALLMENT", "قسط سلفة", "Loan installment"),
+    ("SALARY_ADVANCE", "سلفة على الراتب", "Salary advance"),
+    // The loans crate's line code of a salary advance (T-0154: the label was missing).
+    (
+        "ADVANCE_RECOVERY",
+        "استرداد سلفة على الراتب",
+        "Salary advance recovery",
+    ),
+    (
+        "DISCIPLINARY_DEDUCTION",
+        "جزاء تأديبي",
+        "Disciplinary deduction",
+    ),
+    (
+        "SUSPENSION_UNPAID",
+        "إيقاف عن العمل بدون أجر",
+        "Unpaid suspension",
+    ),
+    (
+        "DISCIPLINARY_REFUND",
+        "استرداد جزاء بعد الاعتراض",
+        "Penalty refund (objection)",
+    ),
+    ("TRANSPORT", "بدل النقل", "Transport allowance"),
+];
 
 fn detail(line: &PayLine, language: PayslipLanguage) -> String {
     let ar = language == PayslipLanguage::Ar;
@@ -514,9 +552,15 @@ mod tests {
             label_of("BASIC", &header, PayslipLanguage::Ar),
             "الراتب الأساسي"
         );
+        // An unknown older code prints readable.
         assert_eq!(
             label_of("OTHER_CODE", &header, PayslipLanguage::Ar),
-            "OTHER_CODE"
+            "OTHER CODE"
+        );
+        // T-0167: a one-off entry type prints its name.
+        assert_eq!(
+            label_of("TRAFFIC_FINE", &header, PayslipLanguage::Ar),
+            "مخالفة مرورية"
         );
         assert_eq!(month_name("2026-11", PayslipLanguage::Ar), "نوفمبر 2026");
         assert_eq!(month_name("2026-01", PayslipLanguage::En), "January 2026");
@@ -538,7 +582,21 @@ mod tests {
             line_label("GOSI_EMPLOYEE", PayslipLanguage::Ar),
             "التأمينات الاجتماعية (حصة الموظف)"
         );
-        assert_eq!(line_label("BONUS_Q4", PayslipLanguage::Ar), "BONUS_Q4");
+        assert_eq!(line_label("BONUS_Q4", PayslipLanguage::Ar), "BONUS Q4");
+        // T-0167: every entry type, and the default codes of an empty code, have both names.
+        for (code, _, _) in ENTRY_LABELS {
+            assert_ne!(line_label(code, PayslipLanguage::Ar), *code);
+            assert_ne!(line_label(code, PayslipLanguage::En), *code);
+            assert!(!SYSTEM_LABELS.iter().any(|(system, _, _)| system == code));
+        }
+        for code in [crate::runs::OTHER_ADDITION, crate::runs::OTHER_DEDUCTION] {
+            assert!(ENTRY_LABELS.iter().any(|(entry, _, _)| *entry == code));
+        }
+        assert_eq!(line_label("BONUS", PayslipLanguage::Ar), "مكافأة");
+        assert_eq!(
+            line_label("OTHER_DEDUCTION", PayslipLanguage::En),
+            "Other deduction"
+        );
         // T-0154: the code the loans crate writes for a salary advance has a label.
         assert_eq!(
             line_label(

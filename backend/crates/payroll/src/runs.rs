@@ -506,13 +506,26 @@ pub async fn add_entry(
     Ok(created)
 }
 
+/// The code an ADDITION / DEDUCTION gets when none is sent (T-0167): "other addition / deduction",
+/// named on the payslip. Never a code the calculation writes itself.
+pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
+pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
+
+/// The entry's code: OVERTIME always; an empty ADDITION / DEDUCTION code becomes the "other" code.
+fn entry_code(kind: EntryKind, code: Option<&str>) -> String {
+    let given = code.map(str::trim).filter(|c| !c.is_empty());
+    match (kind, given) {
+        (EntryKind::Overtime, _) => "OVERTIME".to_owned(),
+        (_, Some(code)) => code.to_owned(),
+        (EntryKind::Addition, None) => OTHER_ADDITION.to_owned(),
+        (EntryKind::Deduction, None) => OTHER_DEDUCTION.to_owned(),
+    }
+}
+
 /// (code, amount, minutes) of a valid entry.
 fn check_entry(input: &RunEntryInput) -> Result<(String, Option<i64>, Option<i32>), AppError> {
     let mut problems = Vec::new();
-    let code = match input.kind {
-        EntryKind::Overtime => "OVERTIME".to_owned(),
-        _ => input.code.clone().unwrap_or_default(),
-    };
+    let code = entry_code(input.kind, input.code.as_deref());
     if !is_code(&code) {
         problems.push(field_error("code", "INVALID_VALUE"));
     }
@@ -1387,6 +1400,35 @@ mod tests {
         let error = check_entry(&bad).unwrap_err();
         let fields: Vec<_> = error.details.iter().map(|d| d.field.as_str()).collect();
         assert_eq!(fields, vec!["code", "amount"]);
+    }
+
+    /// T-0167: the web form called the code optional, the server refused an empty one.
+    #[test]
+    fn an_entry_without_a_code_gets_the_other_code_of_its_kind() {
+        for (kind, expected) in [
+            (EntryKind::Addition, OTHER_ADDITION),
+            (EntryKind::Deduction, OTHER_DEDUCTION),
+        ] {
+            for code in [None, Some(String::new()), Some("   ".to_owned())] {
+                let mut input = entry(kind);
+                input.code = code;
+                let (code, amount, _) = check_entry(&input).unwrap();
+                assert_eq!((code.as_str(), amount), (expected, Some(100)));
+            }
+            let mut named = entry(kind);
+            named.code = Some("TRAFFIC_FINE".to_owned());
+            assert_eq!(check_entry(&named).unwrap().0, "TRAFFIC_FINE");
+        }
+        let mut overtime = entry(EntryKind::Overtime);
+        overtime.code = None;
+        overtime.amount = None;
+        overtime.overtime_minutes = Some(60);
+        assert_eq!(check_entry(&overtime).unwrap().0, "OVERTIME");
+        // The defaults are valid codes and none is a code the calculation writes.
+        for code in [OTHER_ADDITION, OTHER_DEDUCTION] {
+            assert!(crate::is_code(code));
+            assert!(!["BASIC", "HOUSING", "OTHER", "OVERTIME"].contains(&code));
+        }
     }
 
     #[test]

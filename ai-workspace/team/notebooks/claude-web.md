@@ -517,3 +517,15 @@
   reschedule / payout) exists on the web yet; reuse `payrollConflictKey` there.
 - Lesson: detail codes (409 `details[].code`) are not top-level `ErrorCode`s → per-screen mapping, not
   `error.codes.*`. Worktree had no node_modules: `npm ci --ignore-scripts` at the root, then `npx vitest run <files>`.
+
+## 27. 2026-12-15 — T-0167 named deductions (IN REVIEW, branch `task/T-0167-named-deductions`, off main 8a288286 + orch records commit)
+- Owner could not save a deduction: form said code optional, `runs.rs check_entry` refused "". Server now
+  defaults OTHER_ADDITION / OTHER_DEDUCTION (`entry_code()`); I was allowed to edit runs.rs + payslip_pdf.rs.
+- THE name list: `payrollModel.ts` `ENTRY_TYPES` (per kind, "other" last) + `isKnownLineCode` (system + loans/
+  discipline + TRANSPORT + entry types) → `payroll:line.<code>`; `readableCode` for anything else. Mirrored in
+  `payslip_pdf.rs` `ENTRY_LABELS` (keep both in sync). `carried.line.*` strings removed (folded into `line.*`).
+- Form: «البند» (kind) + «النوع» (type select, hidden for overtime); "other" needs the note.
+- Run page links to `/reports/payroll?entity=&run=` when calculated + `reports.payroll.read`.
+- Lessons: a test that renders a second screen must `unmount()` the first (the HR note was still on the run
+  page). TS loses `values.kind` narrowing inside a render-prop → compute the list before `return`. Doc comments
+  on API structs are contract text (openapi.yaml + schema.d.ts) → don't touch them without cargo.

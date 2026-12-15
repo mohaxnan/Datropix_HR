@@ -103,8 +103,53 @@ export const KNOWN_LINE_CODES = [
   'DEDUCTION',
 ] as const;
 
+/**
+ * The types of a one-off addition / deduction (T-0167): a short fixed list, each a stable code the
+ * server stores and a name in `payroll:line.<code>`. The PDF prints the same names (backend
+ * `payslip_pdf.rs` ENTRY_LABELS). The last type of each kind is "other": it needs the note.
+ * ADVANCE_RECOVERY is the loans crate's own code: a manual one reads the same on the payslip.
+ */
+export const ENTRY_TYPES = {
+  ADDITION: ['BONUS', 'COMMISSION', 'ALLOWANCE_DIFFERENCE', 'PRIOR_UNDERPAYMENT', 'OTHER_ADDITION'],
+  DEDUCTION: ['ADVANCE_RECOVERY', 'DAMAGE_OR_LOSS', 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT', 'OTHER_DEDUCTION'],
+} as const;
+
+/** The code the server gives an addition / deduction sent without one (backend `runs.rs`). */
+export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
+
+/**
+ * Lines the loans and discipline modules add to a payslip, plus TRANSPORT (named on the PDF too).
+ * Not reserved for company components (unchanged rule; see T-0116 t167-2).
+ */
+const MODULE_LINE_CODES = [
+  'LOAN_INSTALLMENT',
+  'SALARY_ADVANCE',
+  'ADVANCE_RECOVERY',
+  'DISCIPLINARY_DEDUCTION',
+  'SUSPENSION_UNPAID',
+  'DISCIPLINARY_REFUND',
+  'TRANSPORT',
+] as const;
+
+/** Every code with a name in `payroll:line.*`: THE one list for the entries table, the run and the payslip. */
+const NAMED_LINE_CODES: ReadonlySet<string> = new Set<string>([
+  ...KNOWN_LINE_CODES,
+  ...MODULE_LINE_CODES,
+  ...ENTRY_TYPES.ADDITION,
+  ...ENTRY_TYPES.DEDUCTION,
+]);
+
 export function isKnownLineCode(code: string): boolean {
-  return (KNOWN_LINE_CODES as readonly string[]).includes(code);
+  return NAMED_LINE_CODES.has(code);
+}
+
+/** An unknown (older, free) code made readable: `BONUS_Q4` → `BONUS Q4`. */
+export function readableCode(code: string): string {
+  return code.replace(/_+/g, ' ').trim() || code;
+}
+
+export function isOtherEntryCode(code: string): boolean {
+  return code === OTHER_ENTRY_CODE.ADDITION || code === OTHER_ENTRY_CODE.DEDUCTION;
 }
 
 /**
@@ -179,23 +224,29 @@ export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', cod
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
-/** Entry codes: upper-case English letters, digits and `_` (they appear in the WPS file and the payslip). */
+/** Component codes: upper-case English letters, digits and `_` (they appear in the WPS file and the payslip). */
 const ENTRY_CODE = /^[A-Z][A-Z0-9_]{1,29}$/;
 
-/** Client checks (the server repeats them); errors are i18n keys in the `payroll` namespace. */
+/**
+ * Client checks (the server repeats them); errors are i18n keys in the `payroll` namespace. An
+ * addition / deduction needs a type from {@link ENTRY_TYPES}; "other" needs the note (it says what it is).
+ */
 export function validateEntry(values: EntryValues): { errors: EntryErrors; body?: RunEntryInput } {
   const errors: EntryErrors = {};
   if (!values.employee_id) errors.employee_id = 'form.required';
-  const code = values.code.trim().toUpperCase();
-  if (code && !ENTRY_CODE.test(code)) errors.code = 'entries.error.code';
   const note = values.note.trim();
   if (note.length > 200) errors.note = 'form.tooLong';
   let amount: number | null = null;
   let minutes: number | null = null;
+  let code: string | null = null;
   if (values.kind === 'OVERTIME') {
     minutes = parseOvertime(values.hours);
     if (minutes === null) errors.hours = values.hours.trim() ? 'entries.error.hours' : 'form.required';
   } else {
+    const types: readonly string[] = ENTRY_TYPES[values.kind];
+    code = types.includes(values.code) ? values.code : null;
+    if (!code) errors.code = 'form.required';
+    else if (isOtherEntryCode(code) && !note && !errors.note) errors.note = 'entries.error.otherNote';
     amount = parseSar(values.amount);
     if (amount === null) errors.amount = values.amount.trim() ? 'form.amount' : 'form.required';
   }
@@ -205,7 +256,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
     body: {
       employee_id: values.employee_id,
       kind: values.kind,
-      code: code || null,
+      code,
       amount,
       overtime_minutes: minutes,
       note: note || null,

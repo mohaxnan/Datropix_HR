@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readPayrollPath, readRunsQuery } from './paths';
 import {
   EMPTY_ENTRY,
+  ENTRY_TYPES,
+  OTHER_ENTRY_CODE,
   actionsFor,
   carriedOf,
   carriedTotal,
@@ -9,9 +11,11 @@ import {
   formatHours,
   formatSar,
   isChanged,
+  isKnownLineCode,
   parseOvertime,
   parseSar,
   payslipColumns,
+  readableCode,
   sarInputValue,
   serverErrors,
   validateComponent,
@@ -130,26 +134,63 @@ describe('run status → actions', () => {
 });
 
 describe('entry form', () => {
-  it('asks for the employee and the amount', () => {
-    expect(validateEntry(EMPTY_ENTRY).errors).toEqual({ employee_id: 'form.required', amount: 'form.required' });
+  it('asks for the employee, the type and the amount', () => {
+    expect(validateEntry(EMPTY_ENTRY).errors).toEqual({ employee_id: 'form.required', code: 'form.required', amount: 'form.required' });
   });
 
-  it('builds an addition in halalas with an upper-case code', () => {
-    const { body } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, amount: '500.25', code: 'bonus', note: ' Eid ' });
+  it('builds an addition in halalas with the chosen type', () => {
+    const { body } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, amount: '500.25', code: 'BONUS', note: ' Eid ' });
     expect(body).toEqual({ employee_id: EMP, kind: 'ADDITION', code: 'BONUS', amount: 50025, overtime_minutes: null, note: 'Eid' });
   });
 
-  it('builds overtime from hours, without an amount', () => {
-    const { body, errors } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '3:30', amount: 'ignored' });
+  it('builds a deduction without a note (T-0167: the Owner could not save one)', () => {
+    const { body, errors } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'DEDUCTION', amount: '150', code: 'TRAFFIC_FINE' });
+    expect(errors).toEqual({});
+    expect(body).toEqual({ employee_id: EMP, kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15000, overtime_minutes: null, note: null });
+  });
+
+  it('accepts only a type of the chosen kind (no free code)', () => {
+    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'DEDUCTION', amount: '1', code: 'BONUS' }).errors).toEqual({ code: 'form.required' });
+    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, amount: '1', code: 'MY_CODE' }).errors).toEqual({ code: 'form.required' });
+  });
+
+  it('"Other" needs the note that says what it is', () => {
+    for (const [kind, code] of [['ADDITION', OTHER_ENTRY_CODE.ADDITION], ['DEDUCTION', OTHER_ENTRY_CODE.DEDUCTION]] as const) {
+      expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind, amount: '10', code, note: '  ' }).errors).toEqual({ note: 'entries.error.otherNote' });
+      expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind, amount: '10', code, note: 'Uniform' }).body).toMatchObject({ code, note: 'Uniform' });
+    }
+  });
+
+  it('builds overtime from hours, without an amount or a type', () => {
+    const { body, errors } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '3:30', amount: 'ignored', code: 'BONUS' });
     expect(errors).toEqual({});
     expect(body).toMatchObject({ kind: 'OVERTIME', amount: null, overtime_minutes: 210, code: null });
   });
 
-  it('refuses a bad code and bad hours', () => {
-    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '9:99', code: '1X' }).errors).toEqual({
-      hours: 'entries.error.hours',
-      code: 'entries.error.code',
-    });
+  it('refuses bad hours', () => {
+    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '9:99' }).errors).toEqual({ hours: 'entries.error.hours' });
+  });
+});
+
+describe('line names (one shared list, T-0167)', () => {
+  it('names every entry type, loans and penalties, and keeps the seed codes', () => {
+    const all = [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION, 'LOAN_INSTALLMENT', 'DISCIPLINARY_DEDUCTION', 'SUSPENSION_UNPAID', 'SALARY_ADVANCE'];
+    for (const code of all) expect(isKnownLineCode(code)).toBe(true);
+    expect(ENTRY_TYPES.ADDITION).toContain('BONUS');
+    expect(ENTRY_TYPES.DEDUCTION).toContain('ADVANCE_RECOVERY');
+    expect(ENTRY_TYPES.ADDITION.at(-1)).toBe(OTHER_ENTRY_CODE.ADDITION);
+    expect(ENTRY_TYPES.DEDUCTION.at(-1)).toBe(OTHER_ENTRY_CODE.DEDUCTION);
+  });
+
+  it('never offers a code the calculation writes (reserved for components)', () => {
+    for (const code of [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION]) {
+      expect(validateComponent({ code, name_ar: 'س', name_en: 'x', amount: '1', effective_from: '2026-12-01', effective_to: '' }).errors.code).not.toBe('pay.error.reserved');
+    }
+  });
+
+  it('makes an unknown older code readable', () => {
+    expect(isKnownLineCode('BONUS_Q4')).toBe(false);
+    expect(readableCode('BONUS_Q4')).toBe('BONUS Q4');
   });
 });
 
