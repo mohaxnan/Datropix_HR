@@ -56,6 +56,9 @@ pub struct PunchInput {
     pub employee_id: Uuid,
     pub punched_at: Timestamp,
     pub direction: PunchDirection,
+    /// Why it was entered by hand, 3-300 characters (T-0149). Never written to the audit log.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -69,6 +72,8 @@ pub struct PunchRecord {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recorded_by_membership_id: Option<Uuid>,
     pub created_at: Timestamp,
+    /// The note of a punch entered by hand (T-0149). Always sent.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -113,21 +118,27 @@ pub async fn create(
     if at > module.now() + Duration::minutes(FUTURE_TOLERANCE_MINUTES) {
         return Err(invalid("punched_at", "IN_THE_FUTURE"));
     }
+    let note = match input.note.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(text) if (3..=300).contains(&text.chars().count()) => Some(text),
+        Some(_) => return Err(invalid("note", "INVALID_LENGTH")),
+    };
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     require_on_employee(&mut tx, caller, PUNCH_MANAGE, input.employee_id).await?;
     let row = sqlx::query(
-        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id) \
-         VALUES ($1, $2, $3, $4, 'MANUAL', $5) ON CONFLICT DO NOTHING \
-         RETURNING id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at",
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id, note) \
+         VALUES ($1, $2, $3, $4, 'MANUAL', $5, $6) ON CONFLICT DO NOTHING \
+         RETURNING id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at, note",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.employee_id)
     .bind(at)
     .bind(input.direction.db_value())
     .bind(caller.principal.membership_id)
+    .bind(note)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert punch"))?;
@@ -315,7 +326,7 @@ pub async fn list(
     let (start, end) = local_range(from, to);
     let (after_at, after_id) = after.unzip();
     let rows = sqlx::query(
-        "SELECT id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at \
+        "SELECT id, employee_id, punched_at, direction, source, recorded_by_membership_id, created_at, note \
          FROM time_punches WHERE tenant_id = $1 AND employee_id = $2 AND punched_at >= $3 AND punched_at < $4 \
            AND ($5::timestamptz IS NULL OR (punched_at, id) > ($5, $6)) \
          ORDER BY punched_at, id LIMIT $7",
@@ -457,5 +468,6 @@ fn to_punch(row: &sqlx::postgres::PgRow) -> Result<PunchRecord, sqlx::Error> {
         },
         recorded_by_membership_id: row.try_get("recorded_by_membership_id")?,
         created_at: Timestamp::from_datetime(created_at),
+        note: row.try_get("note")?,
     })
 }

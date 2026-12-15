@@ -938,6 +938,12 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             (settings::LATE_ALLOWANCE_MINUTES, false),
             (settings::SHEET_CLOSE_DAY, false),
             (settings::ATTENDANCE_DIFFERENCE_RECOVERY, false),
+            (settings::ATTENDANCE_SOURCE, false),
+            (settings::EARLY_LEAVE_DEDUCTION, false),
+            (settings::SHORT_HOURS_DEDUCTION, false),
+            (settings::MISSING_PUNCH_DEDUCTION, false),
+            (settings::SHEET_OPEN_EXCEPTIONS, true),
+            (settings::LATE_ROUNDING_MINUTES, false),
             (settings::NOTIFY_ON_PUBLISH, true),
         ]
     );
@@ -975,6 +981,12 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::LATE_ALLOWANCE_MINUTES,
             settings::SHEET_CLOSE_DAY,
             settings::ATTENDANCE_DIFFERENCE_RECOVERY,
+            settings::ATTENDANCE_SOURCE,
+            settings::EARLY_LEAVE_DEDUCTION,
+            settings::SHORT_HOURS_DEDUCTION,
+            settings::MISSING_PUNCH_DEDUCTION,
+            settings::SHEET_OPEN_EXCEPTIONS,
+            settings::LATE_ROUNDING_MINUTES,
             settings::NOTIFY_ON_PUBLISH,
         ]
     );

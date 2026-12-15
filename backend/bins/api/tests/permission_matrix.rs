@@ -423,6 +423,8 @@ struct TimeIds {
     draft: Uuid,
     future: Uuid,
     rule: Uuid,
+    /// T-0149: a decision in force on the fixture employee's absence of 2026-11-04.
+    sheet_decision: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -731,7 +733,9 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         }
         body
     };
-    let mut cases = vec![
+    // The sheet first: the cases below change the shift and the days it is computed from.
+    let mut cases = sheet_cases(fixture);
+    cases.extend(vec![
         case(
             "GET",
             "/v1/time/shifts",
@@ -837,9 +841,101 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
-    ];
+    ]);
     cases.extend(roster_cases(fixture));
     cases
+}
+
+/// T-0149: the monthly sheet of November 2026 (spec ux/15 §2). Read: HR + manager at TEAM (an
+/// employee has his own page); decide and leave out: `time.sheet.manage` (HR); the manager's answer:
+/// `time.sheet.review` covering the person (the fixture employee is in no team, so the owner only).
+fn sheet_cases(fixture: &Fixture) -> Vec<Case> {
+    const SHEET_READERS: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
+    let employee = fixture.employee_id;
+    let decision = fixture.time.sheet_decision;
+    let sheet = format!("/v1/time/sheets/{}/2026-11", fixture.legal_entity_id);
+    let case = |method, template, path: &str, body, allowed| Case {
+        method,
+        template,
+        uri: format!("{sheet}{path}"),
+        body,
+        allowed,
+    };
+    // Two unknown people: a list of several answers row by row (200) and stores nothing.
+    let unknown = |day: &str| {
+        json!({
+            "employee_id": Uuid::now_v7(), "work_date": day, "decision": "CONFIRMED",
+            "facts_key": "Absent.x.x.0.0.0.0"
+        })
+    };
+    let exclusion = format!("/exclusions/{employee}");
+    vec![
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}",
+            "",
+            None,
+            SHEET_READERS,
+        ),
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/employees",
+            "/employees",
+            None,
+            SHEET_READERS,
+        ),
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/items",
+            "/items",
+            None,
+            SHEET_READERS,
+        ),
+        case(
+            "POST",
+            "/v1/time/sheets/{legal_entity_id}/{month}/decisions",
+            "/decisions",
+            Some(json!({"decisions": [unknown("2026-11-01"), unknown("2026-11-02")]})),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/sheets/{legal_entity_id}/{month}/decisions/{decision_id}",
+            &format!("/decisions/{decision}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/sheets/{legal_entity_id}/{month}/opinions",
+            "/opinions",
+            Some(json!({
+                "employee_id": employee, "work_date": "2026-11-05", "opinion": "DID_NOT_ATTEND"
+            })),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/time/sheets/{legal_entity_id}/{month}/team-review",
+            "/team-review",
+            None,
+            OWNER,
+        ),
+        case(
+            "PUT",
+            "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
+            &exclusion,
+            Some(json!({"reason": "Matrix exclusion"})),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
+            &exclusion,
+            None,
+            HR,
+        ),
+    ]
 }
 
 /// T-0144: patterns (read: everyone; manage: `time.shift.manage`), roster (read: HR + manager at
@@ -2619,7 +2715,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .await;
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
-    let time = time_ids(db, tenant, employee_id).await;
+    let time = time_ids(db, tenant, legal_entity_id, employee_id).await;
     let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
@@ -2648,7 +2744,12 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
 
 /// A shift with an assignment of the fixture employee, and a correction for him (on behalf),
 /// written through the attendance services by a separate owner.
-async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> TimeIds {
+async fn time_ids(
+    db: &TestDb,
+    tenant: TenantContext,
+    legal_entity_id: Uuid,
+    employee_id: Uuid,
+) -> TimeIds {
     static ACCESS: access::RoleAccess = access::RoleAccess;
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
     let as_owner = access::Caller {
@@ -2782,6 +2883,43 @@ async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Time
     )
     .await
     .unwrap();
+    let absence = attendance::sheet::items(
+        &module,
+        &as_owner,
+        legal_entity_id,
+        "2026-11",
+        &attendance::sheet::ItemFilter {
+            item_type: Some(attendance::sheet::SheetItemType::Absence),
+            employee_id: Some(employee_id),
+            ..attendance::sheet::ItemFilter::default()
+        },
+        &kernel::PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items
+    .into_iter()
+    .find(|item| item.work_date == date(2026, 11, 4))
+    .unwrap();
+    let decided = attendance::sheet::decide(
+        &module,
+        &as_owner,
+        &meta,
+        legal_entity_id,
+        "2026-11",
+        &attendance::sheet::SheetDecisionsInput {
+            decisions: vec![attendance::sheet::SheetDecisionInput {
+                employee_id,
+                work_date: absence.work_date,
+                decision: attendance::sheet::SheetDecisionCode::Confirmed,
+                accepted_minutes: None,
+                reason: None,
+                facts_key: absence.facts_key,
+            }],
+        },
+    )
+    .await
+    .unwrap();
     TimeIds {
         shift: shift.id,
         assignment: assignment.id,
@@ -2790,6 +2928,7 @@ async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Time
         draft: draft.items[0].id,
         future: future.id,
         rule: rule.id,
+        sheet_decision: decided.results[0].decision_id.unwrap(),
     }
 }
 
@@ -2997,6 +3136,7 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             future: Uuid::nil(),
             rule: Uuid::nil(),
+            sheet_decision: Uuid::nil(),
         },
         payroll: PayrollIds {
             draft: Uuid::nil(),

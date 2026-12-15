@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-db (part 1 built; next: claude-backend, part 2a) |
+| Owner | claude-backend (parts 1 and 2a built; next: 2b, and 4a on the contract) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -87,6 +87,10 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `crates/db/tests/common/mod.rs`, 8 rows + 24 FK probes in `tests/isolation`, restore-drill seed. Run: `cargo fmt --all --check` (backend,
   isolation) and the node guards, green. **Not run:** no compile, no clippy, no test, the SQL never met a PostgreSQL (low memory; CI does it).
   `versions_are_a_gapless_sequence_from_one` stays red until 0037 (T-0168) and 0038 (T-0171) are merged.
+- Part 2a (claude-backend): contract commit `ee7d7e1d`; DB tests `attendance/tests/{sheet_db,week_across_months_db}.rs`, unit tests in
+  `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
+  The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
+  Not run locally: no build and no test (told not to).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -101,3 +105,17 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     `payroll.attendance_difference_recovery` (ONE_BY_ONE / OFF). The second key is not in spec §8 yet. Nothing reads them before 2b and 3.
   - D6 Both keys change pay, so a shift manager also needs the payroll-component right (as T-0158).
 - 2026-12-15 claude-db: for parts 2a, 2b, 3 see HANDOFF in `reports/daily/2026-12-15_2359_claude-db_T-0149-part1.md`.
+- 2026-12-16 claude-backend: part 2a built on `task/T-0149-sheet-backend`. Decisions:
+  - B1 Only served calls are in the contract. Confirm, reopen, history, differences, PDF, Excel and the employee's month come with 2b.
+  - B2 Every row has its own `facts_key`. A changed day: the row is open again with `day_changed`; the old key gives 409 `DAY_CHANGED`.
+  - B3 One decision in a call answers with its error; several always answer 200 with a result per row, and the good ones are saved.
+  - B4 The account owner may decide his own record (spec §2); everyone else gets `OWN_RECORD`. HR does not see the manager's answer about himself.
+  - B5 F4: a week is judged in the month in which it ends, if all seven days were his and on the weekly pattern. A week with a missing
+    punch is not judged (the same reason as F5).
+  - B6 Late rounding (default 0) changes the late minutes of the day itself, so with the live source payroll sees it too. A decision keeps the
+    exact minutes, so another step does not end it.
+  - B7 F4 and F5 change the payslip fact `short_minutes` only. It prices nothing, so no net pay changes. F4 can add the warning
+    `ATTENDANCE_NOT_PRICED` to a payslip, F5 can remove it.
+- 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
+  new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
+  Card stays active for parts 2b, 3, 4a, 4b.

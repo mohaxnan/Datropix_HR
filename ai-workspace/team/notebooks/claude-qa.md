@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #410 T-0149 part 2a (sheet backend) fast lane **APPROVE @ ab6dce6b + MERGED** (local --no-ff,
+  noreply id, records on top); card stays active (2b/3/4a/4b). Backlog q410-1..6. Reading + CI log only (run 49661511968).
+  Lesson: save `gh run view --log` to the scratchpad and Grep it, instead of piping long sed/grep chains.
 - 2026-12-15 late (newest): #400 core HR roadmap + 15 cards (planning only) fast lane **APPROVE @ dad22892 + MERGED
   fe1b2b95** (local --no-ff, noreply id; BOARD next-ID conflict → T-0180; records 7fc3aca0). 5 code claims confirmed;
   backlog q400-1..6. Lesson: Bash blocks `cd X && git` and `git -C` grep outside allowed dirs → Grep/Read the merge worktree.
@@ -1057,3 +1060,6 @@
 - 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
   merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
   review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.
+- 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
+  handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
+  on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.
