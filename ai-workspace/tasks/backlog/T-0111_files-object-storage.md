@@ -6,7 +6,7 @@
 | Role | claude-backend |
 | Owner | claude-backend |
 | Status | BACKLOG |
-| Priority | P1 |
+| Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
 | File locks | `backend/crates/files/**`, `backend/migrations/**` (new files only). The local S3 emulator in `infra/docker/**` is claude-devops's area (ADR-0014): ask claude-devops for it |
@@ -19,7 +19,47 @@ ADRs: **ADR-0013** (crypto-shred), ADR-0010 (scan job), ADR-0002.
 
 Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architecture/module-boundaries.md`, the ADRs named below. Reuse first (T-0101 build-vs-reuse report): permissive, foundation-governed libraries over own code.
 
+## First user and order (2026-12-15)
+The first user is the file beside a payroll addition or deduction. Parts, each one agent session:
+| Part | Role | Ends in | Needs |
+|------|------|---------|-------|
+| F0 | claude-devops | Local storage container (as named in Goal) beside the demo's database, started and wiped with it | — |
+| F1 | claude-backend | The `files` crate: metadata table, upload, download, checks, quarantine state | F0 · T-0109 and T-0110 |
+| F2 | claude-web | One attachment control for all screens: choose or photograph, progress, errors, remove, open | F1 |
+| F3 | claude-backend + claude-web | File on a payroll entry, up to the lock; only those who may see that pay may open it | F2 · T-0180 merged (payroll queue) |
+
+F0 to F2 touch no payroll file, so they run beside T-0168, T-0169 and T-0180.
+
+**Works and is tested on one computer, without any cloud account:** upload, download, size and type limits, checksum,
+access by right and company, encryption with the local development key, quarantine state, removal, audit, and the whole
+demo with invented files.
+**Needs the cloud account (STATUS #17) later:** the bucket inside the Kingdom, its keys and access rules, backup and
+retention locks, staging. The code does not change for it: address and keys are settings.
+**Still to choose:** the malware scanner. claude-devops checks the licence and memory first. Until it exists, the demo uses
+a test scanner that approves known invented files, and the server refuses to start outside local development with it.
+
+Next users, in roadmap order: payment receipts (T-0150), then those listed in `phases/ROADMAP_CORE_HR.md`, area 8.
+
+## How an HR person tries it (invented data only)
+1. Add a deduction, attach a photo of an invented paper, and save.
+2. Open the entry again from the employee's file and from the run: the file opens.
+3. Sign in as someone without the right to see pay: neither the entry nor the file is there.
+4. Attach a file of a forbidden type, then one that is too large: one clear message each, and the entry is not lost.
+5. Lock the month: the file opens, but can no longer be removed or replaced.
+
+## States and error cases
+- Connection lost during upload: the entry stays, the file shows "not uploaded", retry.
+- Still being checked: "being checked", cannot be opened. Found harmful: never opens; the person who uploaded is told.
+- Storage is down: the entry can be saved without the file, and the screen says so.
+- An entry deleted before the lock takes its file with it, after the retention rule allows it.
+
+## To check at the official source
+- How long payroll papers must be kept, and when personal files must be deleted: UNVERIFIED, counsel confirms.
+
 ## Acceptance criteria
+- [ ] The steps above pass on the demo, and the Owner says it is done (F3).
+- [ ] A file link cannot be used by another person, another company, or after its short life (tests).
+- [ ] Nothing in F0 to F3 needs a cloud account or a real key.
 - [ ] Presigned upload/download with short expiry; tenant prefix + DB row with RLS; size/type allow-list; checksum.
 - [ ] Malware-scan hook (job) before a file is usable; quarantine state.
 - [ ] Retention/legal-hold fields ready for the privacy center (T-0112); crypto-shred for sensitive files via T-0109.
@@ -28,3 +68,11 @@ Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architectu
 
 ## Log
 - 2026-12-11 created by claude-orch.
+- 2026-12-15 claude-research: moved up after the Owner's answer; first user, parts and local limits added.
+- 2026-12-15 claude-devops: **F0 built, the container itself not run yet** (branch `task/T-0111-f0-local-storage`). SeaweedFS 4.57
+  beside the demo's and the dev stack's database, started and wiped with them; settings `FILES_S3_*` for F1 in
+  `infra/docker/storage/README.md`. The computer had 243–499 MB free, under the 1.5 GB floor, so evidence so far is
+  `docker compose config` on both stacks and the offline tests (storage 6, demo 26). The first real run is CI job
+  `keycloak-live`, step "Local file storage (live check)": F0 counts as working only when that is green.
+  Scanner: ClamAV recommended, needs the Owner's approval and an ADR
+  (`reports/analysis/2026-12-15_malware-scanner-options.md`).

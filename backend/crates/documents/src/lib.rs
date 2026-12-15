@@ -126,6 +126,20 @@ impl World for SealedWorld {
 /// exports a PDF. `inputs` must be a JSON object; numbers must be integers (money is halalas,
 /// formatted by the caller).
 pub fn render_pdf(layout: &str, inputs: &serde_json::Value) -> Result<Vec<u8>, RenderError> {
+    render(layout, inputs, true)
+}
+
+/// [`render_pdf`] without the accessibility tags (T-0168): for a long table made to be printed, where
+/// the tags alone are four fifths of the file and would pass [`MAX_PDF_BYTES`]. Use [`render_pdf`]
+/// whenever the file fits.
+pub fn render_pdf_untagged(
+    layout: &str,
+    inputs: &serde_json::Value,
+) -> Result<Vec<u8>, RenderError> {
+    render(layout, inputs, false)
+}
+
+fn render(layout: &str, inputs: &serde_json::Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
     let Value::Dict(dict) = to_value(inputs) else {
         return Err(RenderError::Compile(
             1,
@@ -140,8 +154,14 @@ pub fn render_pdf(layout: &str, inputs: &serde_json::Value) -> Result<Vec<u8>, R
     };
     let Warned { output, .. } = typst::compile::<PagedDocument>(&world);
     let result = match output {
-        Ok(document) => typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-            .map_err(|_| RenderError::Export),
+        Ok(document) => typst_pdf::pdf(
+            &document,
+            &typst_pdf::PdfOptions {
+                tagged,
+                ..typst_pdf::PdfOptions::default()
+            },
+        )
+        .map_err(|_| RenderError::Export),
         Err(errors) => Err(RenderError::Compile(
             errors.len(),
             errors.iter().map(|e| e.message.to_string()).collect(),

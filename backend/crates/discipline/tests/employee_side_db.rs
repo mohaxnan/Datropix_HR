@@ -484,6 +484,15 @@ async fn a_lock_after_an_objection_changed_is_refused_until_recalculated() {
         .await
         .unwrap();
     assert_eq!(reopened.status, payroll::runs::RunStatus::Calculated);
+    // T-0168: it cannot be sent again as it is; its totals are out of date.
+    assert!(reopened.needs_recalculation);
+    let error = payroll::runs::review(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused_codes(&error),
+        [("run".to_owned(), "ENTRIES_CHANGED".to_owned())]
+    );
     // Nothing was deducted by the refused lock.
     let held = discipline::violations::get(&w.discipline, &hr, penalty)
         .await
