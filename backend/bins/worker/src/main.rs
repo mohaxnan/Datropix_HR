@@ -26,7 +26,14 @@ async fn main() -> ExitCode {
     let database = db::Database::connect_lazy(&config.database);
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
-    let worker = match registry(&database, &config.web_origin)
+    let files = match files_handlers(&config) {
+        Ok(files) => files,
+        Err(error) => {
+            tracing::error!(%error, "worker failed to start: uploaded files");
+            return ExitCode::FAILURE;
+        }
+    };
+    let worker = match registry(&database, &config.web_origin, files)
         .and_then(|registry| Worker::new(database.clone(), registry, worker_config.clone()))
     {
         Ok(worker) => worker,
@@ -48,11 +55,47 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Storage, scanner and key of the file jobs, or `None` with the reason in the log.
+fn files_handlers(
+    config: &WorkerProcessConfig,
+) -> Result<Option<files::jobs::ScanHandler>, Box<dyn std::error::Error>> {
+    let (Some(ready), Some(key_file)) = (config.files.ready(), &config.local_kek_file) else {
+        tracing::warn!(
+            storage = config.files.storage.is_some(),
+            scanner = config.files.scanner.is_some(),
+            encryption = config.local_kek_file.is_some(),
+            "file jobs are off (FILES_S3_*, FILES_SCANNER and SECRETS_KEK are all needed)"
+        );
+        return Ok(None);
+    };
+    let kek = secrets::LocalKek::from_key_file(key_file)?;
+    Ok(Some(files::jobs::ScanHandler {
+        backend: files::Backend {
+            storage: files::Storage::s3(&ready.storage)?,
+            keyring: Arc::new(secrets::Keyring::new(Arc::new(kek))),
+        },
+        scanner: ready.scanner.build(),
+    }))
+}
+
 /// The composition root: every module registers its job handlers, external writes, event
 /// subscriptions and system tasks here (architecture/module-boundaries.md: bins wire, crates own
 /// the logic). Built-in kinds (outbox dispatch, external read-back) need no registration.
-fn registry(database: &db::Database, web_origin: &str) -> Result<Registry, JobsError> {
+fn registry(
+    database: &db::Database,
+    web_origin: &str,
+    files: Option<files::jobs::ScanHandler>,
+) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
+    // Uploaded files (T-0111): check a quarantined file, delete bytes that may go. Not set up =
+    // no handler: the jobs wait in the queue until a worker has the settings.
+    if let Some(scan) = files {
+        let sweep = files::jobs::SweepHandler {
+            storage: scan.backend.storage.clone(),
+        };
+        registry.register_job(files::SCAN_JOB, scan, JobOptions::default())?;
+        registry.register_job(files::SWEEP_JOB, sweep, JobOptions::default())?;
+    }
     // Approvals (T-0113): step timeouts. A subject is an employee (people directory, T-0118); a
     // subject that is not an employee is still read as a membership.
     let approvals = approvals::Approvals::new(

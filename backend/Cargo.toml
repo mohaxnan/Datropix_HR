@@ -22,6 +22,7 @@ members = [
     "crates/eos",
     "crates/documents",
     "crates/letters",
+    "crates/files",
     "crates/today",
     "crates/selfservice",
     "crates/settingshub",
@@ -61,6 +62,7 @@ payroll = { path = "crates/payroll" }
 eos = { path = "crates/eos" }
 documents = { path = "crates/documents" }
 letters = { path = "crates/letters" }
+files = { path = "crates/files" }
 today = { path = "crates/today" }
 selfservice = { path = "crates/selfservice" }
 settingshub = { path = "crates/settingshub" }

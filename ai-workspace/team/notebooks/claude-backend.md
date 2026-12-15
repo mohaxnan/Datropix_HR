@@ -12,12 +12,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch task/T-0180-free-entry-name, worktree
-  `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
+- 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
+  task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
   and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by
   code, never by name. New calculated line = add it to `SYSTEM_LABELS`, that also reserves its code and name.
   LESSONS: a reserved migration number leaves the gapless test red and `cargo test` then stops before payroll: take the
-  evidence from a scratch branch with the number filled; `python` is a store stub here and hangs, use node.
+  evidence from a scratch branch with the number filled; `python` is a store stub here and hangs, use node;
+  isolation test sql7 runs every FK probe as app_user AND app_worker, so a new table needs those INSERT columns for both; a literal UUID
+  beside a name like `…_key` trips gitleaks: generate it in the test.
+- 2026-12-16 DRAFT PR #408: T-0111 F1 `files` crate (branch task/T-0111-f1-files, worktree `.claude/worktrees/be-t0111`,
+  migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
+  LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
+  refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
+  features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
+  is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

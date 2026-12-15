@@ -73,7 +73,7 @@ Out (do NOT do here):
 ## Evidence (filled by owner before moving to review/)
 - Backend and the client key, 2026-12-16: CI run 49662528947 on `scratch/t0180-evidence` (= the PR's content with 0041 renamed to 0040,
   because 0040 of T-0111 is not merged): every job green, rust 867 tests, with node, e2e, isolation, contract and restore-drill.
-  On PR #412 only the rust job is red: `versions_are_a_gapless_sequence_from_one` waits for 0040. Nothing was run locally.
+  Since the merge of #408 (0040) PR #412 runs the whole suite itself. Nothing was run locally.
 - Tests of the acceptance lines: `crates/payroll/tests/payroll_db.rs`, section T-0180 (names, unchanged runs, columns = totals, locked
   payslip, one name at once, refused names, other company 404, repeated save).
 - Web (part 3), 2026-12-16, after merging 866c110f: `vitest run --maxWorkers=1 src/modules/payroll src/modules/reports/reports.test.tsx`
@@ -87,6 +87,7 @@ Out (do NOT do here):
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-orch: column per named item added to the run page (the Owner asked under which column a deduction appears).
 - 2026-12-16 claude-backend: parts 1 and 2 built (PR #412, contract commit d646b4e0, migration 0041). The card stays active for part 3.
+- 2026-12-16 claude-backend: review fixes q412-1, q412-2 (in part, D11), q412-3, q412-6; origin/main with 0040 merged in.
 - 2026-12-16 claude-web: part 3 built on branch `task/T-0180-web` (not pushed; orch joins it with the backend PR).
 
 ## For part 3 (claude-web)

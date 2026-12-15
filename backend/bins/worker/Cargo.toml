@@ -13,6 +13,7 @@ attendance = { workspace = true }
 db = { workspace = true }
 discipline = { workspace = true }
 eos = { workspace = true }
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
@@ -21,6 +22,8 @@ loans = { workspace = true }
 payroll = { workspace = true }
 people = { workspace = true }
 runtime = { workspace = true }
+# Opens the encrypted content of uploaded files for the scanner (T-0111).
+secrets = { workspace = true }
 tasks = { workspace = true }
 today = { workspace = true }
 tokio = { workspace = true }

@@ -1060,3 +1060,6 @@
 - 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
   merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
   review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.
+- 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
+  handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
+  on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.

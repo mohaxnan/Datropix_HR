@@ -655,6 +655,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'ADVANCE', 1000, 1, DATE '2027-01-01', p.marker FROM e, p"
         ),
     },
+    // T-0111 files: metadata only (the bytes are in object storage); a link's file is created in the
+    // same statement, its hash is random.
+    TenantTable {
+        name: "public.files",
+        insert: with_params!(
+            "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+             uploaded_by_membership_id) SELECT p.tenant_id, 'qa_record', gen_random_uuid(), p.marker, \
+             'application/pdf', 10, sha256('synthetic'::bytea), p.membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.file_links",
+        insert: with_params!(
+            ", f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                     uploaded_by_membership_id) SELECT p.tenant_id, 'qa_record', gen_random_uuid(), p.marker, \
+                     'application/pdf', 10, sha256('synthetic'::bytea), p.membership_id FROM p RETURNING tenant_id, id) \
+             INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
+             SELECT f.tenant_id, f.id, p.membership_id, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), \
+             now() + interval '1 minute' FROM f, p"
+        ),
+    },
     // T-0123 letters: a letter gets its own employee (`employee_cte!`); a company has ONE template
     // per (type, language), so the template fixture is an upsert (the positive control runs after
     // the seed in the same tenant; INSERT ... ON CONFLICT still goes through RLS WITH CHECK).
@@ -976,6 +997,8 @@ pub enum FkTarget {
     /// T-0154: a loan change request and a loan payment of B.
     LoanChangeRequest,
     LoanPayment,
+    /// T-0111: an uploaded file of B.
+    File,
     /// T-0149: an attendance sheet of B and its confirmed version.
     TimeSheet,
     TimeSheetVersion,
@@ -2053,6 +2076,34 @@ pub const FK_PROBES: &[FkProbe] = &[
             task_probe_cte!(),
             "INSERT INTO task_events (tenant_id, task_id, kind, rule_id) SELECT $2, t.id, 'CREATED', $1::uuid FROM t"
         ),
+    },
+    // T-0111 files.
+    FkProbe {
+        constraint: "public.files.files_uploaded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                    uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.files.files_removed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE files SET status = 'REMOVED', removed_at = now(), removed_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND status <> 'REMOVED' \
+                    AND id = (SELECT id FROM files WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.file_links.file_links_file_fk",
+        target: FkTarget::File,
+        statement: "INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
+                    VALUES ($2, $1::uuid, $3, sha256('probe'::bytea), now() + interval '1 minute')",
+    },
+    FkProbe {
+        constraint: "public.file_links.file_links_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
+                    SELECT $2, id, $1::uuid, sha256('probe'::bytea), now() + interval '1 minute' \
+                    FROM files WHERE tenant_id = $2 ORDER BY id LIMIT 1",
     },
 ];
 

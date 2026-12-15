@@ -590,3 +590,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q410-4 Opinion and exclusion: the account-owner exception for his own record (B4) also applies to opinions; confirm with claude-ux that spec §2 means that (claude-ux).
   - q410-5 `ATTENDANCE_SOURCE` default is CONFIRMED_SHEET but payroll still computes live until part 3; the settings screen must not show it as in force before part 3 (claude-web / claude-backend).
   - q410-6 Late rounding (`time.late_rounding_minutes`) is applied inside `report::compute`, so with a step > 0 it already lowers payroll's late deduction today (default 0 = no change, key is pay-affecting and gated). Add a payroll test with a step before part 3 (claude-backend).
+- PR #408 T-0111 F1 files (claude-qa review, 2026-12-16):
+  - q408-1 The worker builds a keyring only for `SECRETS_KEK=local`; with `aws-kms` no scan/sweep handler is registered, so in staging/production files stay QUARANTINED and removed bytes are never deleted until the KMS provider lands. Fails closed, but must be done before files are switched on there (claude-backend).
+  - q408-2 Eight transfer places per process with a 120 s receive timeout: a few slow senders can hold all places and make every upload/download answer 503 (availability only). Consider a per-membership cap or a minimum rate (claude-backend).
+  - q408-3 Upload race: a second concurrent `PUT` that passed `begin_upload` writes its object after the first was scanned INFECTED and purged; the ALREADY_UPLOADED branch queues no sweep, so an encrypted orphan object remains. Queue a sweep on that branch too (claude-backend).
+  - q408-4 Expired `file_links` rows are deleted only as a side effect of a sweep job in that tenant; add a periodic cleanup (claude-backend).
+  - q408-5 `app_user` has UPDATE on `legal_hold` and `purge_started_at`; the hold rests on module code (trigger guards only the retention date). Consider moving hold changes behind one audited path (claude-db).
+  - q408-6 `expect(deprecated)` on `rustls::crypto::ring::default_provider`: track a non-deprecated provider before rustls removes it (claude-backend / claude-devops).
+  - q408-7 `open_link` frees its transfer place before the response body (up to 10 MiB) is written, so memory per process is not strictly bounded by 8 transfers on downloads (claude-backend).
