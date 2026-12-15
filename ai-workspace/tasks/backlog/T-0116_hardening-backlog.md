@@ -554,7 +554,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q405-5 No test that an APPROVED/LOCKED run stays unchanged when punches arrive later (the `is_open` guard exists, untested for this rule) (claude-qa).
   - q405-6 The T-0182 tests were never seen failing before the fix (pushed with it); add a red-first note or rely on qa hand numbers (claude-backend).
 - PR #401 T-0171 department head (claude-qa, fast lane, 2026-12-16):
-  - q401-1 `PUT /org-units/{id}/head` checks `people.employee.write` without the caller's scope: a custom role with Team scope + that right can name any head, himself included (audited; same as org-unit edit today). Limit to ALL scope or to units in reach (claude-backend).
+  - ~~q401-1~~ CLOSED by T-0183 (2026-12-16), not confirmed: `PUT /org-units/{id}/head` uses `Caller::require`, which already needs `people.employee.write` for the whole company; a narrower role gets 403, as for every org-unit edit. Regression tests added.
   - q401-2 `org_units_head_employee_fk` has no ON DELETE: if any path ever hard-deletes an employee who heads a unit it fails with 23503; map it to a clear 409 or clear the head first (claude-db).
   - q401-3 ar/en `noApprover.SKIP.self_actor` can never show (the engine never skips for `self_actor`); remove or keep as guard (claude-web).
   - q401-4 Fallback after "no department head" goes to HR admin/owner; when the requester IS the only HR admin the owner decides — no test for that path with DEPARTMENT_HEAD (claude-qa).

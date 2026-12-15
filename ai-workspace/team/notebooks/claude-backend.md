@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW: T-0183 (branch task/T-0183-unit-head-reach, worktree `.claude/worktrees/be-t0183`). q401-1 was not
+  a gap: org units, heads and positions use `Caller::require` = company-wide. Tests and docs only. LESSONS: `require` =
+  whole company, `require_for` = one person, `grants` = any reach; check a reported gap in the code before fixing it. A
+  matrix member scoped to an org unit holds a foreign key on it: that unit can no longer be deleted in the same fixture.
 - 2026-12-15 IN REVIEW: T-0182 (branch task/T-0182-no-punch-month, stacked on T-0168). No punch by any employee of the RUN in
   the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
   Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an
