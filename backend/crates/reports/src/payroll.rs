@@ -427,6 +427,7 @@ mod tests {
                 carried_forward: vec![],
             },
             warnings: vec![],
+            component_names: vec![],
         }
     }
 

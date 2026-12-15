@@ -10,6 +10,17 @@ worker job `payroll.run.decided`; demo bin `demo-seed-payroll`.
 rejected / cancelled) → lock (manual, `payroll.run.lock`) → `LOCKED`. The database enforces the state machine and
 freezes payslips / entries / totals once reviewed (triggers in 0020).
 
+**Entries after the calculation (T-0168, migration 0037).** Adding or deleting an entry of a `CALCULATED` run raises
+`needs_recalculation` under the run's row lock; so does a refused lock. Only a calculation clears it. While it is raised,
+review answers 409 `run: ENTRIES_CHANGED`, and the status trigger refuses REVIEWED / APPROVED / LOCKED on any code path.
+A run approved before 0037 with a newer entry is sent back to `CALCULATED` by the decision job or by the lock.
+
+## Pay history (src/history.rs, T-0168)
+`GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
+that employee, newest first, in any status, with the totals of the LOCKED months only. Stored payslips, nothing calculated
+again; calculated pay, never proof of payment. One payslip read (HR or own) carries `component_names`: the company's
+names of its component codes. `reporting::component_labels` gives a report one name per code (the newest).
+
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;
 - fixed components = contract basic + housing + other + recurring components valid on the last paid day; pro rata

@@ -1013,6 +1013,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
         case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/pay-history",
+            format!("/v1/payroll/employees/{employee}/pay-history?year=2026"),
+            None,
+            HR,
+        ),
+        case(
             "POST",
             "/v1/payroll/employees/{employee_id}/pay",
             format!("/v1/payroll/employees/{employee}/pay"),

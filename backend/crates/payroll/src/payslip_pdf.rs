@@ -44,11 +44,19 @@ pub struct PayslipHeader {
 
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
 fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> String {
+    label_with(code, &header.component_names, language)
+}
+
+/// [`label_of`] with the company's component names given (also the payroll report, T-0168).
+pub(crate) fn label_with(
+    code: &str,
+    component_names: &[(String, String, String)],
+    language: PayslipLanguage,
+) -> String {
     if let Some(built_in) = pick_label(SYSTEM_LABELS, code, language) {
         return built_in;
     }
-    header
-        .component_names
+    component_names
         .iter()
         .find(|(c, _, _)| c == code)
         .map(|(_, ar, en)| match language {
@@ -244,9 +252,9 @@ pub fn layout_inputs(
             "total": money(payslip.gross_amount.halalas()),
         }),
         json!({
-            "title": pick("الاستقطاعات", "Deductions"),
+            "title": pick("الحسميات", "Deductions"),
             "rows": rows(LineKind::Deduction),
-            "total_label": pick("إجمالي الاستقطاعات", "Total deductions"),
+            "total_label": pick("إجمالي الحسميات", "Total deductions"),
             "total": money(payslip.deduction_amount.halalas()),
         }),
     ];
@@ -345,7 +353,7 @@ pub fn layout_inputs(
 }
 
 /// The names of the employee's own pay components, the latest version of each code.
-async fn component_names(
+pub(crate) async fn component_names(
     tx: &mut TenantTx,
     employee_id: Uuid,
 ) -> Result<Vec<(String, String, String)>, AppError> {
@@ -466,6 +474,7 @@ mod tests {
             net_total: Money::from_halalas(0),
             employer_contribution_total: Money::from_halalas(0),
             warning_count: 0,
+            needs_recalculation: false,
             calculated_at: None,
             reviewed_at: None,
             approved_at: None,
@@ -516,6 +525,7 @@ mod tests {
                 }],
             },
             warnings: vec![],
+            component_names: vec![],
         }
     }
 
@@ -637,6 +647,9 @@ mod tests {
         );
         assert_ne!(draft["draft"], "");
         assert_eq!(draft["facts"][0][1], "سارة أحمد");
+        // T-0168: one word for deductions in Arabic, «حسم».
+        assert_eq!(draft["sections"][1]["title"], "الحسميات");
+        assert_eq!(draft["sections"][1]["total_label"], "إجمالي الحسميات");
     }
 
     #[test]

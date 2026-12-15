@@ -386,6 +386,7 @@ mod tests {
                 carried_forward: vec![],
             },
             warnings: vec![],
+            component_names: vec![],
         };
         assert_eq!(split(&payslip), (950_000, 110_000));
     }

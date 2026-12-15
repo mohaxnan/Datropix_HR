@@ -251,6 +251,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
             payroll::get_employee_pay,
             payroll::create_pay_component
         ))
+        .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(

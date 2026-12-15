@@ -14,6 +14,7 @@ use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
+use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, RunComparison};
 use payroll::runs::{
     PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList, RunFilter,
@@ -103,6 +104,15 @@ pub struct PayslipQuery {
     pub cursor: Option<String>,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayHistoryQuery {
+    /// Calendar year of the payroll months, 2000–2100; default the newest year with data, else this year (Saudi time).
+    #[param(minimum = 2000, maximum = 2100)]
+    pub year: Option<i32>,
+}
+
 // --- pay components -------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -124,6 +134,30 @@ pub async fn get_employee_pay(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::components::employee_pay(&module(&state), &caller, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/employees/{employee_id}/pay-history",
+    tag = "payroll",
+    operation_id = "getEmployeePayHistory",
+    params(PayrollEmployeePath, PayHistoryQuery),
+    responses(
+        (status = 200, description = "One employee's payroll months of a year: his one-off entries and his payslip totals, with the total of the LOCKED months. Needs payroll.run.read. 404 unknown employee. A former employee keeps his history; a year without data answers with no months.", body = PayHistory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_pay_history(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollEmployeePath>,
+    ApiQuery(query): ApiQuery<PayHistoryQuery>,
+) -> Result<ApiJson<PayHistory>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::history::pay_history(&module(&state), &caller, path.employee_id, query.year)
+            .await?,
     ))
 }
 
@@ -392,7 +426,7 @@ pub async fn calculate_payroll_run(
     operation_id = "reviewPayrollRun",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id).", body = PayrollRun),
+        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first).", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
