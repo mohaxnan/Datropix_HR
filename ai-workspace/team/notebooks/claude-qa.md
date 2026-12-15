@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #414 T-0111 demo files settings fast lane **APPROVE @ 3135ff5c + MERGED** (local --no-ff,
+  noreply id, merged inside my own worktree on a branch from fresh origin/main, records on top); card stays active.
+  Backlog q414-1..2. Static suites run + 2 mutations caught. Lesson: mutate with Edit + rerun one test
+  (`--test-name-pattern`) instead of sed loops (harness blocks shell variables/loops).
 - 2026-12-16 (newest): #410 T-0149 part 2a (sheet backend) fast lane **APPROVE @ ab6dce6b + MERGED** (local --no-ff,
   noreply id, records on top); card stays active (2b/3/4a/4b). Backlog q410-1..6. Reading + CI log only (run 49661511968).
   Lesson: save `gh run view --log` to the scratchpad and Grep it, instead of piping long sed/grep chains.

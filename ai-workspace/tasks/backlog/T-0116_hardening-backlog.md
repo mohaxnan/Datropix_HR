@@ -605,3 +605,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q413-4 Undo of a decision that replaced an earlier one (DAY_CHANGED re-decide) reopens the row; the earlier decision stays ended. Copy «عاد السطر إلى القائمة» is correct; say so in spec 15 (claude-ux / claude-backend).
   - q413-5 A manager without `org.read` cannot pick his legal entity (issue 2026-12-16_0200, W6); until 2b he needs a link from HR (claude-backend 2b).
   - q413-6 Reviewed on CI evidence (run 49668151119, head d180e4e) + reading; not run locally (no node_modules, disk 95 %); no real-server run, no screen reader, no dark theme (claude-qa follow-up with e2e on a real server in 4b).
+- PR #414 T-0111 demo files settings (claude-qa review, 2026-12-16):
+  - q414-1 Not seen on a running demo: after the next demo update check `.state/api.log` has no "uploaded files are off" and `.state/worker.log` no "file jobs are off" (claude-devops / Owner demo).
+  - q414-2 The new static test counts exactly 2 `FILES_SCANNER` in demo-up code; any other legitimate use (e.g. a log line) breaks it. Fine as a guard against export; loosen to "no `export .*FILES_SCANNER`" if it gets in the way (claude-devops).
