@@ -1,7 +1,10 @@
 //! Worker process configuration (variables documented in the root `.env.example`).
 
+use std::path::PathBuf;
+
 use db::DbConfig;
-use runtime::config::{ConfigError, EnvSource, RuntimeConfig};
+use files::FilesConfig;
+use runtime::config::{AppEnv, ConfigError, EnvSource, RuntimeConfig};
 
 /// The worker's database URL. Same variable NAME as the api's, but the deploy injects the
 /// `app_worker` secret here (infra/modules/platform/ecs.tf): never the api's role or the migrator.
@@ -11,6 +14,10 @@ pub const DATABASE_URL_VAR: &str = "DATABASE_URL";
 pub const WEB_ORIGIN_VAR: &str = "WEB_ORIGIN";
 pub const DEFAULT_WEB_ORIGIN: &str = "http://localhost:5173";
 
+/// The key-encryption key provider, same variables as the api's (T-0109).
+pub const SECRETS_KEK_VAR: &str = "SECRETS_KEK";
+pub const SECRETS_LOCAL_KEK_FILE_VAR: &str = "SECRETS_LOCAL_KEK_FILE";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerProcessConfig {
     pub runtime: RuntimeConfig,
@@ -19,6 +26,10 @@ pub struct WorkerProcessConfig {
     pub database: DbConfig,
     /// `WEB_ORIGIN` (`http(s)://host[:port]`, no path), default [`DEFAULT_WEB_ORIGIN`].
     pub web_origin: String,
+    /// `SECRETS_KEK=local`: the dev key file. `None` = no keyring in this process.
+    pub local_kek_file: Option<PathBuf>,
+    /// File storage and scanner (T-0111), same variables and rules as the api's.
+    pub files: FilesConfig,
 }
 
 impl WorkerProcessConfig {
@@ -36,11 +47,53 @@ impl WorkerProcessConfig {
                 reason: "must be an http(s) origin such as https://app.example.com",
             });
         }
+        let runtime = RuntimeConfig::from_env(env)?;
+        let files = FilesConfig::from_lookup(
+            |name| env.get(name),
+            matches!(runtime.app_env, AppEnv::Local | AppEnv::Test),
+        )
+        .map_err(|error| ConfigError {
+            name: error.name,
+            reason: error.reason,
+        })?;
         Ok(WorkerProcessConfig {
-            runtime: RuntimeConfig::from_env(env)?,
+            local_kek_file: local_kek_file(env, runtime.app_env)?,
+            files,
+            runtime,
             database: DbConfig::from_env(env, DATABASE_URL_VAR)?,
             web_origin,
         })
+    }
+}
+
+/// The dev key file of `SECRETS_KEK=local`, refused outside `local` / `test` like in the api. The
+/// cloud provider is not built into the binaries yet (T-0109): `aws-kms` means no keyring here.
+fn local_kek_file(env: &impl EnvSource, app_env: AppEnv) -> Result<Option<PathBuf>, ConfigError> {
+    let value = |name: &str| {
+        env.get(name)
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    match value(SECRETS_KEK_VAR).as_deref() {
+        None | Some("aws-kms") => Ok(None),
+        Some("local") => {
+            secrets::check_kek_allowed(secrets::KekKind::Local, app_env.as_str()).map_err(
+                |_| ConfigError {
+                    name: SECRETS_KEK_VAR,
+                    reason: "local is not allowed in staging or production (use aws-kms)",
+                },
+            )?;
+            value(SECRETS_LOCAL_KEK_FILE_VAR)
+                .map(|file| Some(PathBuf::from(file)))
+                .ok_or(ConfigError {
+                    name: SECRETS_LOCAL_KEK_FILE_VAR,
+                    reason: "is required when SECRETS_KEK=local",
+                })
+        }
+        Some(_) => Err(ConfigError {
+            name: SECRETS_KEK_VAR,
+            reason: "must be local or aws-kms",
+        }),
     }
 }
 
@@ -73,6 +126,27 @@ mod tests {
         env.insert(WEB_ORIGIN_VAR.to_owned(), "app.example.test".to_owned());
         let error = WorkerProcessConfig::from_env(&env).unwrap_err();
         assert_eq!(error.name, WEB_ORIGIN_VAR);
+    }
+
+    #[test]
+    fn the_local_key_and_the_test_scanner_are_for_local_work_only() {
+        let env = |app_env: &str, name: &str, value: &str| {
+            HashMap::from([
+                (DATABASE_URL_VAR.to_owned(), URL.to_owned()),
+                ("APP_ENV".to_owned(), app_env.to_owned()),
+                (SECRETS_LOCAL_KEK_FILE_VAR.to_owned(), "dev.key".to_owned()),
+                (name.to_owned(), value.to_owned()),
+            ])
+        };
+        for (name, value) in [(files::config::SCANNER, "test"), (SECRETS_KEK_VAR, "local")] {
+            for app_env in ["local", "test"] {
+                assert!(WorkerProcessConfig::from_env(&env(app_env, name, value)).is_ok());
+            }
+            for app_env in ["staging", "production"] {
+                let error = WorkerProcessConfig::from_env(&env(app_env, name, value)).unwrap_err();
+                assert_eq!(error.name, name, "{app_env}");
+            }
+        }
     }
 
     #[test]

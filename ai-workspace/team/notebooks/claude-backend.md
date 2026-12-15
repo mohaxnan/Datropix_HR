@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 DRAFT PR #408: T-0111 F1 `files` crate (branch task/T-0111-f1-files, worktree `.claude/worktrees/be-t0111`,
+  migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
+  LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
+  refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
+  features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
+  is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

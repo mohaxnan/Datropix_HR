@@ -1234,6 +1234,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. */
+        get: operations["listFiles"];
+        put?: never;
+        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. */
+        post: operations["registerFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One file. Ask again while it is QUARANTINED. 404 for a file the caller may not see. */
+        get: operations["getFile"];
+        put?: never;
+        post?: never;
+        /** @description Removes the file; its bytes are deleted from storage afterwards. 409 `file` LEGAL_HOLD while it is under a legal hold; 404 for a file the caller may not see. Audited. */
+        delete: operations["removeFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Step 2 of 2: the raw bytes, exactly `size_bytes` of them, sent by the person who registered the file. 413 FILE_TOO_LARGE when more arrive; 400 `content` SIZE_MISMATCH / CHECKSUM_MISMATCH; 415 `content` CONTENT_TYPE_MISMATCH when the bytes are not of the declared type; 409 `status` ALREADY_UPLOADED; 503 when storage does not answer or too many transfers run (retry). After a refusal the file stays AWAITING_UPLOAD. */
+        put: operations["uploadFileContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{file_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A download link that works for 60 seconds and only for the signed-in person who asked for it. 409 `status` NOT_UPLOADED / BEING_CHECKED / HARMFUL / CHECK_FAILED when the file is not CLEAN. */
+        post: operations["createFileLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/links/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The file behind a link, as an attachment that is not cached; `Content-Type` is the file's own type. 404 for an expired link, another person and another company. Audited. */
+        get: operations["openFileLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -5735,6 +5822,42 @@ export interface components {
          */
         FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
         /**
+         * Format: binary
+         * @description The bytes of a file.
+         */
+        FileContent: string;
+        FileLink: {
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it. */
+            url: string;
+        };
+        FileList: {
+            items: components["schemas"]["FileRecord"][];
+        };
+        /** @description One file of a record (never its content or its hash). */
+        FileRecord: {
+            content_type: string;
+            created_at: components["schemas"]["Timestamp"];
+            file_name: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            owner_id: string;
+            owner_type: string;
+            /** Format: int64 */
+            size_bytes: number;
+            status: components["schemas"]["FileStatus"];
+            /** @description When the bytes arrived; null while they have not. */
+            uploaded_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            uploaded_by_membership_id: string;
+        };
+        /**
+         * @description AWAITING_UPLOAD: registered, the bytes have not arrived. QUARANTINED: being checked. CLEAN: can be opened. INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, remove it and send another. REMOVED: never returned.
+         * @enum {string}
+         */
+        FileStatus: "AWAITING_UPLOAD" | "QUARANTINED" | "CLEAN" | "INFECTED" | "SCAN_FAILED" | "REMOVED";
+        /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
          */
@@ -7001,6 +7124,23 @@ export interface components {
         MyViolationPage: {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
+        };
+        NewFileInput: {
+            /** @description `application/pdf`, `image/jpeg` or `image/png`. */
+            content_type: string;
+            /** @description 1–200 characters, with the extension of `content_type`. */
+            file_name: string;
+            /** Format: uuid */
+            owner_id: string;
+            /** @description Code of the kind of record the file belongs to. */
+            owner_type: string;
+            /** @description SHA-256 of the bytes, 64 lower-case hex characters. */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description 1 to 10485760 (10 MiB).
+             */
+            size_bytes: number;
         };
         /** @description Exactly one of `assignee_membership_id` / `pool_role_id`. `close_on_record` (needs `record` of a type with a target state) = RECORD proof; else `checklist_closes` (needs at least one item) = CHECKLIST; else SELF. `repeat` needs `due_on`. */
         NewTaskInput: {
@@ -13297,6 +13437,231 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listFiles: {
+        parameters: {
+            query: {
+                /** @description Id of the record. */
+                owner_id: string;
+                /** @description Code of the kind of record. */
+                owner_type: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files of the record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    registerFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFileInput"];
+            };
+        };
+        responses: {
+            /** @description AWAITING_UPLOAD; send the bytes with uploadFileContent. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRecord"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's details, never its content. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRecord"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadFileContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description Received and QUARANTINED until it is checked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRecord"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createFileLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLink"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    openFileLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The last part of the link's `url`. */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bytes of the file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["FileContent"];
                 };
             };
             /** @description Any error, in the standard error format. */
