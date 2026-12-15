@@ -71,6 +71,11 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
+- Backend and the client key, 2026-12-16: CI run 49662528947 on `scratch/t0180-evidence` (= the PR's content with 0041 renamed to 0040,
+  because 0040 of T-0111 is not merged): every job green, rust 867 tests, with node, e2e, isolation, contract and restore-drill.
+  On PR #412 only the rust job is red: `versions_are_a_gapless_sequence_from_one` waits for 0040. Nothing was run locally.
+- Tests of the acceptance lines: `crates/payroll/tests/payroll_db.rs`, section T-0180 (names, unchanged runs, columns = totals, locked
+  payslip, one name at once, refused names, other company 404, repeated save).
 - Web (part 3), 2026-12-16, after merging 866c110f: `vitest run --maxWorkers=1 src/modules/payroll src/modules/reports/reports.test.tsx`
   → 7 files, 159 passed. Before that merge: `src/modules/tasks`, `src/modules/loans`, `approvals.test.tsx`, reports → 93 passed;
   `packages/i18n` → 30 passed. `tsc`, eslint on the touched folders, `npm run build` with the CSS and bundle checks: clean.
