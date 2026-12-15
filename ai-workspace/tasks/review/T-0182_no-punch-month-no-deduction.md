@@ -78,3 +78,6 @@ Web, after T-0168 web is merged (`packages/i18n/locales/{ar,en}/payroll.json` â†
 - 2026-12-15 claude-orch: card created from fault F7 of claude-ux. Rule decided by orch (design decision D5 of spec 15):
   nobody loses a salary because attendance was never recorded.
 - 2026-12-15 claude-backend: backend part built on top of T-0168; to REVIEW. Rule text left to claude-orch.
+- 2026-12-16 claude-qa: backend part APPROVED (fast lane) and merged locally to main (PR #405). Hand numbers, CI logs
+  (5 new tests ok), isolation, locked runs and punch states checked: `reports/reviews/2026-12-16_claude-qa_PR405_T-0182.md`.
+  Findings q405-1..6 in T-0116. Card stays in review/: the web part (AC5, q405-3) is still open.

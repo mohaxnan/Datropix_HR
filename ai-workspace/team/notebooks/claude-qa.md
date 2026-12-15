@@ -1044,3 +1044,6 @@
 - 2026-12-15 late: fast lane #402 (planning: roadmap 1.1, spec 15, T-0180..T-0182, issue F1–F9) → APPROVE, merged
   locally to main. Findings q402-1..6. Lesson: for planning PRs verify "confirmed in code" claims with git grep at the
   PR head (catalog.rs, runs.rs lock, punches.rs create) — fast and enough.
+- 2026-12-16: fast lane #405 (T-0182 backend, no-punch month) → APPROVE, merged locally to main; findings q405-1..6;
+  card stays in review/ for the web part. Lesson: CI job logs (`gh api .../actions/jobs/<id>/logs`) are the quick way
+  to prove new tests ran; grep test names, not only "test result".
