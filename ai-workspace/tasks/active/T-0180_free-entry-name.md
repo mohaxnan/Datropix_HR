@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 1b |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (parts 1 and 2), then claude-web (part 3) |
+| Status | ACTIVE — parts 1 and 2 |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner; same dialog and crate) · T-0169 merged |
 | Reviewer | claude-qa |
 | Branch | task/T-0180-free-entry-name |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-16 / — |
 
 ## Goal
 HR types any name for a deduction or addition, such as "Till shortage", and that name appears in the run, the payslip and the reports. The company remembers it and offers it next time.
@@ -24,6 +24,8 @@ In:
 - English name is optional; without it, the Arabic name is shown everywhere.
 - The note stays free text for HR and is not shown to the employee, as today. The dialog says so.
 - Two different names never merge into one line, in the payslip or in the month comparison.
+- Run page: the total columns can be opened into one column per named item that occurs in the run (allowances, additions,
+  deductions), so HR reads each deduction under its own name; the totals stay, and phone width shows the totals only.
 - Server refuses names and codes that belong to calculated lines (absence, lateness, loans, insurance): rows q398-1 and q398-2 of T-0116.
 
 Out (do NOT do here):
@@ -38,7 +40,7 @@ Out (do NOT do here):
 | 3 | claude-web | Field with suggestions in the one entry dialog (employee's file and run page) · note hint. |
 
 ## Files / areas locked
-- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- Hot spots, one card at a time: backend/migrations/0041 (reserved by orch), contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**, backend/crates/reports/src/payroll.rs
 - web/src/modules/payroll/**, its mocks and i18n files
 
@@ -48,7 +50,8 @@ Out (do NOT do here):
 3. Open another employee and type the first letters: the name is offered.
 4. Add a second free name for the first employee: the payslip shows two lines, not one.
 5. Type "Absence": refused, with the reason.
-6. Export the payroll report: the names are there, not codes.
+6. Open the deductions column of the run: "Till shortage" has its own column, and the columns add up to the total.
+7. Export the payroll report: the names are there, not codes.
 
 ## States and error cases
 - Empty name, only symbols, or too long: refused under the field; what was typed stays.
@@ -73,3 +76,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-15 claude-orch: column per named item added to the run page (the Owner asked under which column a deduction appears).
