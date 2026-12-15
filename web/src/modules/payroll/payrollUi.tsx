@@ -11,7 +11,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
-import { formatSar, isKnownLineCode, RUN_STEPS } from './payrollModel';
+import { formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
 import type { PayrollRun, RunStatus } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -53,10 +53,14 @@ export function Sar({ halalas, unit = false, signed = false }: { halalas: number
   );
 }
 
-/** A payslip line's name: known codes have a label; recurring / one-off codes show as typed. */
+/**
+ * A payslip / entry line's name from the one shared list (payrollModel `isKnownLineCode`): system
+ * lines, loans and penalties, the one-off entry types. Any other code (a company component, an older
+ * free entry code) shows readable, `_` as a space.
+ */
 export function useLineLabel() {
   const { t } = usePayrollTranslation();
-  return (code: string) => (isKnownLineCode(code) ? t(`line.${code}`) : code);
+  return (code: string) => (isKnownLineCode(code) ? t(`line.${code}`) : readableCode(code));
 }
 
 /** The company's legal entities (a run is per entity). Failure leaves the list empty. */

@@ -4,13 +4,6 @@ import type { CarriedLine, CarryReason } from './payrollTypes';
 import { Sar, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-/** The name of a carried line (loan installment, penalty…), falling back to the payslip line label. */
-function useCarriedLabel() {
-  const { t } = usePayrollTranslation();
-  const lineLabel = useLineLabel();
-  return (code: string) => t(`carried.line.${code}`, { defaultValue: lineLabel(code) });
-}
-
 /** The cap in plain words: short name with the article. */
 export function useCarryReason() {
   const { t } = usePayrollTranslation();
@@ -23,7 +16,8 @@ export function useCarryReason() {
  */
 export function CarriedForwardSection({ lines }: { lines: CarriedLine[] }) {
   const { t } = usePayrollTranslation();
-  const label = useCarriedLabel();
+  // The name of a carried line (loan installment, penalty…): the same list as the payslip lines.
+  const label = useLineLabel();
   const reasonOf = useCarryReason();
   if (lines.length === 0) return null;
   const title = t('carried.title');

@@ -1,4 +1,14 @@
-import { CalculatorIcon, DownloadIcon, LockIcon, PlusIcon, SendIcon, Trash2Icon, TriangleAlertIcon, UsersIcon } from 'lucide-react';
+import {
+  CalculatorIcon,
+  DownloadIcon,
+  FileSpreadsheetIcon,
+  LockIcon,
+  PlusIcon,
+  SendIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  UsersIcon,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -9,12 +19,15 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, CheckboxField, FilterTabs, FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { REPORT_PATHS } from '@/modules/reports/paths';
+import { filtersQuery } from '@/modules/reports/reportsModel';
 import { EmployeeSelect, useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from './payrollApi';
 import {
   EMPTY_ENTRY,
+  ENTRY_TYPES,
   type EntryErrors,
   type EntryValues,
   actionsFor,
@@ -24,6 +37,7 @@ import {
   downloadText,
   formatHours,
   isChanged,
+  isOtherEntryCode,
   payslipColumns,
   serverErrors,
   validateEntry,
@@ -37,10 +51,13 @@ import {
   type RunEntry,
   type WpsFile,
 } from './payrollTypes';
-import { RunStatusBadge, RunSteps, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
+import { RunStatusBadge, RunSteps, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Tab = 'employees' | 'entries';
+
+/** The payroll report (Reports → Payroll: names + net, print, Excel) needs its own permission. */
+const PAYROLL_REPORT_READ = 'reports.payroll.read';
 
 /** `/payroll/runs/<id>` — one run: progress, totals, actions by status, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
@@ -49,6 +66,7 @@ export function PayrollRunPage({ runId }: { runId: string }) {
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   const entities = useLegalEntities();
   const monthLabel = useMonthLabel();
+  const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
   // Bumped after an action that changes the numbers (calculate): the tables reload.
   const [version, setVersion] = useState(0);
@@ -75,10 +93,19 @@ export function PayrollRunPage({ runId }: { runId: string }) {
           </span>
         }
       />
-      <p className="mb-4 text-sm">
+      <p className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <Link href={PAYROLL_PATHS.runs} className="text-primary underline-offset-4 hover:underline">
           {t('run.back')}
         </Link>
+        {current.calculated_at && permissions.can(PAYROLL_REPORT_READ) ? (
+          <Link
+            href={`${REPORT_PATHS.report('PAYROLL')}${filtersQuery({ legal_entity_id: current.legal_entity_id, run_id: current.id })}`}
+            className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+          >
+            <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
+            {t('run.report')}
+          </Link>
+        ) : null}
       </p>
       <RunSteps run={current} />
       <Notice text={notice} />
@@ -547,6 +574,7 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
   const [removing, setRemoving] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const editable = actionsFor(run.status).includes('entries') && permissions.can(PERMISSION.payrollRunManage);
+  const lineLabel = useLineLabel();
 
   async function remove(entry: RunEntry) {
     setRemoving(entry.id);
@@ -588,8 +616,8 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
             <thead className="bg-muted text-muted-foreground">
               <tr>
                 <th scope="col" className={thClasses}>{t('col.employee')}</th>
-                <th scope="col" className={thClasses}>{t('col.kind')}</th>
-                <th scope="col" className={thClasses}>{t('col.code')}</th>
+                <th scope="col" className={thClasses}>{t('entries.kindLabel')}</th>
+                <th scope="col" className={thClasses}>{t('entries.typeLabel')}</th>
                 <th scope="col" className={moneyClasses}>{t('col.value')}</th>
                 <th scope="col" className={thClasses}>{t('col.note')}</th>
                 {editable ? <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th> : null}
@@ -600,7 +628,7 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
                 <tr key={entry.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
-                  <td className={tdClasses}><bdi dir="ltr" className="font-mono">{entry.code}</bdi></td>
+                  <td className={tdClasses}>{lineLabel(entry.code)}</td>
                   <td className={moneyClasses}>
                     {entry.kind === 'OVERTIME' && entry.overtime_minutes !== null ? (
                       t('entries.hours', { h: formatHours(entry.overtime_minutes) })
@@ -666,6 +694,7 @@ function EntryDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
+  const lineLabel = useLineLabel();
 
   async function submit() {
     const checked = validateEntry(values);
@@ -689,6 +718,8 @@ function EntryDialog({
   }
 
   const overtime = values.kind === 'OVERTIME';
+  const other = !overtime && isOtherEntryCode(values.code);
+  const types: readonly string[] = values.kind === 'OVERTIME' ? [] : ENTRY_TYPES[values.kind];
   return (
     <FormDialog
       title={t('entries.addTitle')}
@@ -710,9 +741,14 @@ function EntryDialog({
           />
         )}
       </Field>
-      <Field label={t('col.kind')} required>
+      <Field label={t('entries.kindLabel')} required>
         {(control) => (
-          <Select {...control} value={values.kind} onChange={(event) => set('kind', event.target.value as EntryValues['kind'])}>
+          <Select
+            {...control}
+            value={values.kind}
+            // Another kind has other types: the chosen type is cleared.
+            onChange={(event) => setValues((prev) => ({ ...prev, kind: event.target.value as EntryValues['kind'], code: '' }))}
+          >
             {ENTRY_KINDS.map((kind) => (
               <option key={kind} value={kind}>
                 {t(`kind.${kind}`)}
@@ -721,6 +757,20 @@ function EntryDialog({
           </Select>
         )}
       </Field>
+      {!overtime ? (
+        <Field label={t('entries.typeLabel')} required error={errors.code ? t(errors.code) : undefined}>
+          {(control) => (
+            <Select {...control} value={values.code} onChange={(event) => set('code', event.target.value)}>
+              <option value="">{t('entries.pickType')}</option>
+              {types.map((code) => (
+                <option key={code} value={code}>
+                  {lineLabel(code)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       {overtime ? (
         <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
           {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
@@ -730,10 +780,12 @@ function EntryDialog({
           {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
         </Field>
       )}
-      <Field label={t('col.code')} hint={t('entries.codeHint')} error={errors.code ? t(errors.code) : undefined}>
-        {(control) => <Input {...control} dir="ltr" value={values.code} onChange={(event) => set('code', event.target.value)} />}
-      </Field>
-      <Field label={t('col.note')} error={errors.note ? t(errors.note) : undefined}>
+      <Field
+        label={t('col.note')}
+        hint={other ? t('entries.noteOtherHint') : t('entries.noteHint')}
+        required={other}
+        error={errors.note ? t(errors.note) : undefined}
+      >
         {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
       </Field>
     </FormDialog>

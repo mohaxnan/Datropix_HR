@@ -20,13 +20,15 @@ import { PayTab } from './PayTab';
 vi.setConfig({ testTimeout: 20_000 });
 
 const THIS_MONTH = monthOf(todayCivilDate());
-const ALL = grantedPermissions([PERMISSION.employeeRead, 
+const ALL_CODES = [
+  PERMISSION.employeeRead,
   PERMISSION.payrollRunRead,
   PERMISSION.payrollRunManage,
   PERMISSION.payrollRunLock,
   PERMISSION.payrollRunExport,
   PERMISSION.payrollComponentManage,
-]);
+];
+const ALL = grantedPermissions(ALL_CODES);
 
 function mockApi(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
@@ -101,7 +103,9 @@ describe('Payroll run', () => {
     const first = people.employees[0]!;
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
     await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
-    await user.selectOptions(within(dialog).getByLabelText(/النوع/), 'OVERTIME');
+    await user.selectOptions(within(dialog).getByLabelText(/^البند/), 'OVERTIME');
+    // Overtime has no type to choose.
+    expect(within(dialog).queryByLabelText(/^النوع/)).toBeNull();
     await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2:30');
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('2:30 ساعة')).toBeInTheDocument();
@@ -122,6 +126,100 @@ describe('Payroll run', () => {
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
     expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
+  });
+
+  it('saves a deduction by its Arabic type, "other" needs the note, and the name shows in the table and the payslip (T-0167)', async () => {
+    const { client, db, people } = mockApi();
+    const run = currentRun(db);
+    const page = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
+    const { user } = page;
+    await user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    const first = people.employees[0]!;
+
+    // A deduction: choose the kind, then a type from the short list (no English code to type).
+    await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
+    let dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
+    expect(within(dialog).queryByLabelText(/الرمز/)).toBeNull();
+    await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
+    await user.selectOptions(within(dialog).getByLabelText(/^البند/), 'DEDUCTION');
+    const type = within(dialog).getByLabelText(/^النوع/);
+    expect(within(type).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'اختر النوع',
+      'استرداد سلفة على الراتب',
+      'تلف أو فقدان عهدة',
+      'مخالفة مرورية',
+      'فاتورة هاتف',
+      'استرداد مبلغ صُرف بالزيادة سابقًا',
+      'حسم آخر',
+    ]);
+    await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '150');
+    // No type → asked for one, nothing sent.
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(dialog).findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
+    expect(db.entries).toHaveLength(0);
+    await user.selectOptions(type, 'TRAFFIC_FINE');
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    const table = await screen.findByRole('table', { name: 'الإضافات والحسميات والعمل الإضافي لهذا الشهر' });
+    expect(within(table).getByText('مخالفة مرورية')).toBeInTheDocument();
+    expect(within(table).queryByText('TRAFFIC_FINE')).toBeNull();
+    expect(db.entries[0]).toMatchObject({ kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15_000, note: null });
+
+    // "Other" without a note is refused on the form; with it, it saves.
+    await user.click(screen.getByRole('button', { name: 'إضافة بند' }));
+    dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
+    await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
+    await user.selectOptions(within(dialog).getByLabelText(/^النوع/), 'OTHER_ADDITION');
+    await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '200');
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(dialog).findByText('اكتب في الملاحظة ما هذا البند، لأنك اخترت «أخرى».')).toBeInTheDocument();
+    expect(db.entries).toHaveLength(1);
+    await user.type(within(dialog).getByLabelText(/ملاحظة/), 'بدل زي');
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(table).findByText('إضافة أخرى')).toBeInTheDocument();
+    expect(db.entries[1]).toMatchObject({ kind: 'ADDITION', code: 'OTHER_ADDITION', note: 'بدل زي' });
+
+    // After the calculation the employee's payslip from this run names both lines.
+    await user.click(screen.getByRole('button', { name: 'احسب المسير' }));
+    expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    page.unmount();
+    const { unmount } = renderScreen(<PayslipPage runId={run.id} employeeId={first.id} />, { client });
+    const earnings = await screen.findByRole('table', { name: 'الاستحقاقات' });
+    expect(within(earnings).getByRole('rowheader', { name: 'إضافة أخرى' })).toBeInTheDocument();
+    const deductions = screen.getByRole('table', { name: 'الحسميات' });
+    expect(within(deductions).getByRole('rowheader', { name: 'مخالفة مرورية' })).toBeInTheDocument();
+    // The HR note is not on the payslip.
+    expect(screen.queryByText('بدل زي')).toBeNull();
+    unmount();
+  });
+
+  it('the mock gives an empty code the "other" code, as the server does (T-0167)', async () => {
+    const { client, db, people } = mockApi();
+    const run = currentRun(db);
+    const post = (kind: 'ADDITION' | 'DEDUCTION', code: string | null) =>
+      client.POST('/v1/payroll/runs/{run_id}/entries', {
+        params: { path: { run_id: run.id } },
+        body: { employee_id: people.employees[0]!.id, kind, code, amount: 100, overtime_minutes: null, note: null },
+      });
+    expect((await post('DEDUCTION', null)).data?.code).toBe('OTHER_DEDUCTION');
+    expect((await post('ADDITION', '')).data?.code).toBe('OTHER_ADDITION');
+    expect((await post('ADDITION', 'bonus')).response.status).toBe(400);
+  });
+
+  it('links to the payroll report of this run for holders of the report permission', async () => {
+    const { client, db } = mockApi();
+    const locked = db.runs.find((run) => run.status === 'LOCKED')!;
+    const { unmount } = renderScreen(<PayrollRunPage runId={locked.id} />, {
+      client,
+      permissions: grantedPermissions([...ALL_CODES, 'reports.payroll.read']),
+    });
+    const link = await screen.findByRole('link', { name: /تقرير المسير/ });
+    expect(link).toHaveAttribute('href', `/reports/payroll?entity=${locked.legal_entity_id}&run=${locked.id}`);
+    unmount();
+    renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /تقرير المسير/ })).toBeNull();
   });
 
   it('a lock refused because an objection changed says who and offers the recalculation (T-0140)', async () => {
@@ -283,7 +381,7 @@ describe('Payslip', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /قسيمة راتب/ })).toBeInTheDocument();
     const earnings = screen.getByRole('table', { name: 'الاستحقاقات' });
     expect(within(earnings).getByRole('rowheader', { name: 'الراتب الأساسي' })).toBeInTheDocument();
-    expect(within(earnings).getByRole('rowheader', { name: 'TRANSPORT' })).toBeInTheDocument();
+    expect(within(earnings).getByRole('rowheader', { name: 'بدل النقل' })).toBeInTheDocument();
     const deductions = screen.getByRole('table', { name: 'الحسميات' });
     expect(within(deductions).getByText(/التأمينات الاجتماعية \(حصة الموظف\)/)).toBeInTheDocument();
     expect(within(deductions).getByText(/نسبة 9\.75٪/)).toBeInTheDocument();
@@ -293,6 +391,21 @@ describe('Payslip', () => {
     expect(print).toHaveBeenCalled();
     // Nothing carried → no carried section.
     expect(screen.queryByRole('table', { name: 'مبالغ مُرحَّلة إلى الشهر القادم' })).toBeNull();
+  });
+
+  it('names loan and penalty lines like the PDF, and an older free code readable (T-0167)', async () => {
+    const { client, db, people } = mockApi();
+    const previous = db.runs.find((run) => run.status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(previous.id)!.find((candidate) => candidate.employee_id === employee.id)!;
+    const deduction = (code: string) => ({ code, kind: 'DEDUCTION' as const, amount: 1_000, quantity: null, unit: null, rate_bp: null });
+    slip.lines.push(deduction('LOAN_INSTALLMENT'), deduction('DISCIPLINARY_DEDUCTION'), deduction('ADVANCE_RECOVERY'), deduction('OLD_FREE_CODE'));
+    renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
+    const deductions = await screen.findByRole('table', { name: 'الحسميات' });
+    for (const name of ['قسط سلفة', 'جزاء تأديبي', 'استرداد سلفة على الراتب', 'OLD FREE CODE']) {
+      expect(within(deductions).getByRole('rowheader', { name })).toBeInTheDocument();
+    }
+    expect(within(deductions).queryByText('LOAN_INSTALLMENT')).toBeNull();
   });
 
   it('lists the amounts carried to next month with the reason (printed too)', async () => {

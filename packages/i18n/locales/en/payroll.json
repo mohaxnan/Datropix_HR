@@ -71,6 +71,7 @@
     "preparing": "Preparing the file…",
     "waitingApproval": "The run was sent for approval and can't be edited until it is decided.",
     "openRequest": "Open the approval request",
+    "report": "Run report (names and net, print and Excel)",
     "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
     "warnings": "This run has {{n}} warning(s). Check the marked employees before sending it.",
@@ -141,7 +142,11 @@
     "amountHint": "For example 250 or 1250.50",
     "hoursLabel": "Overtime hours",
     "hoursHint": "Whole hours (like 4) or hours and minutes (like 2:30).",
-    "codeHint": "Optional: an English code shown on the payslip, like BONUS.",
+    "kindLabel": "Item",
+    "typeLabel": "Type",
+    "pickType": "Choose a type",
+    "noteHint": "An internal HR note. The employee doesn't see it, and it isn't on the payslip.",
+    "noteOtherHint": "Required with “Other”: say what this item is. The employee doesn't see it, and it isn't on the payslip.",
     "hours": "{{h}} h",
     "remove": "Delete",
     "emptyTitle": "No items for this month",
@@ -149,7 +154,8 @@
     "recalcHint": "The items changed. Recalculate the run to include them.",
     "error": {
       "code": "Use capital English letters, digits and _ only, starting with a letter.",
-      "hours": "Write the hours like 4 or 2:30."
+      "hours": "Write the hours like 4 or 2:30.",
+      "otherNote": "You chose “Other”: write in the note what this item is."
     }
   },
   "form": {
@@ -171,7 +177,24 @@
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
-    "DEDUCTION": "Deduction"
+    "DEDUCTION": "Deduction",
+    "TRANSPORT": "Transport allowance",
+    "LOAN_INSTALLMENT": "Loan installment",
+    "SALARY_ADVANCE": "Salary advance",
+    "ADVANCE_RECOVERY": "Salary advance recovery",
+    "DISCIPLINARY_DEDUCTION": "Disciplinary deduction",
+    "SUSPENSION_UNPAID": "Unpaid suspension",
+    "DISCIPLINARY_REFUND": "Penalty refund (objection)",
+    "BONUS": "Bonus",
+    "COMMISSION": "Commission",
+    "ALLOWANCE_DIFFERENCE": "Allowance difference",
+    "PRIOR_UNDERPAYMENT": "Underpaid in an earlier month",
+    "OTHER_ADDITION": "Other addition",
+    "DAMAGE_OR_LOSS": "Damage or loss of company property",
+    "TRAFFIC_FINE": "Traffic fine",
+    "PHONE_BILL": "Phone bill",
+    "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
+    "OTHER_DEDUCTION": "Other deduction"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -277,13 +300,6 @@
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months."
-    },
-    "line": {
-      "LOAN_INSTALLMENT": "Loan installment",
-      "SALARY_ADVANCE": "Salary advance recovery",
-      "ADVANCE_RECOVERY": "Salary advance recovery",
-      "DISCIPLINARY_DEDUCTION": "Disciplinary deduction",
-      "SUSPENSION_UNPAID": "Unpaid suspension"
     }
   }
 }

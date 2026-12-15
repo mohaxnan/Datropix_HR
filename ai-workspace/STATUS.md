@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-13 (settings, shifts, request designer, tasks and loans backend on main; new modules wait for the full inventory) by claude-orch
+**Last updated:** 2026-12-15 (loans and payroll protections on main; new modules wait for the full inventory) by claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -65,9 +65,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 ## Ready to start now (no blockers)
 
-| Card | Role |
-|------|------|
-| T-0163 Loans follow-up | claude-backend |
+_None._ T-0162…T-0166 are done (#393–#397). Small findings wait in T-0116 and go with the next screens work.
 
 New modules do not start before the inventory (#35) is approved. Fixes of finished work continue.
 
@@ -86,6 +84,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-15 — T-0164, T-0165, T-0166 merged (#395, #396, #397): payroll never locks with changed loan deductions, clear messages for it, an approved loan change always ends in a visible state. Known gap: b166-1 (T-0116).
 - 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 ACCEPTED by the Owner 2026-12-10 with CONSTRAINTS §4 v1.7, #183 merged); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
 - 2026-12-12 — Owner signed off T-0090 (merged #173); accepted ADR-0002 A2 + ADR-0013 A1 (G6 option C) and ADR-0016. Open Owner item: #29 (app_auth role, before first external tenant).
 - 2026-12-11 — Owner: resume work and start Phase 2 planning/build locally. Wave 1 cards T-0090…T-0097 created.

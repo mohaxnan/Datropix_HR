@@ -24,6 +24,7 @@ import {
   useFilterOptions,
   usePickName,
 } from './reportsUi';
+import { useLineLabel } from '@/modules/payroll/payrollUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { useReportsTranslation } from './useReportsTranslation';
 
@@ -113,6 +114,8 @@ function Payroll({ data }: { data: PayrollReport }) {
   const { t } = useReportsTranslation();
   const monthLabel = useMonthLabel();
   const pick = usePickName();
+  // Pay item names: the payroll module's one shared list (T-0167), readable for any other code.
+  const lineLabel = useLineLabel();
   const { totals } = data;
   const provisional = data.status !== 'APPROVED' && data.status !== 'LOCKED';
   return (
@@ -164,9 +167,7 @@ function Payroll({ data }: { data: PayrollReport }) {
           >
             {data.by_component.map((component) => (
               <tr key={`${component.kind}-${component.code}`} className="border-t border-border">
-                <th scope="row" className={`${tdClasses} font-normal`}>
-                  <bdi dir="ltr" className="font-mono">{component.code}</bdi>
-                </th>
+                <th scope="row" className={`${tdClasses} font-normal`}>{lineLabel(component.code)}</th>
                 <td className={tdClasses}>{t(`payroll.kindName.${component.kind}`)}</td>
                 <td className={numClasses}>{component.employee_count}</td>
                 <td className={numClasses}><Sar halalas={component.amount} unit={false} /></td>

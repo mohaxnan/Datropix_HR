@@ -1,7 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import { sarInputValue } from '@/modules/payroll/payrollModel';
+import { OTHER_ENTRY_CODE, sarInputValue } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -299,12 +299,17 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       if (!editable(run)) return error(409, 'CONFLICT');
       const input = (await request.json()) as RunEntryInput;
+      // As the server (runs.rs check_entry, T-0167): OVERTIME always; an empty ADDITION / DEDUCTION
+      // code becomes OTHER_ADDITION / OTHER_DEDUCTION; any other code must match the code pattern.
+      const given = input.code?.trim() || null;
+      const code = input.kind === 'OVERTIME' ? 'OVERTIME' : (given ?? OTHER_ENTRY_CODE[input.kind]);
+      if (!/^[A-Z][A-Z0-9_]{0,30}$/.test(code)) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
       const entry: RunEntry = {
         id: uuid('94000000', ++db.seq),
         run_id: run.id,
         employee_id: input.employee_id,
         kind: input.kind,
-        code: input.code ?? input.kind,
+        code,
         amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
         overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
         note: input.note ?? null,
