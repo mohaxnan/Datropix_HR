@@ -16,6 +16,13 @@
   the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
   Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an
   absence now needs at least one punch by somebody in the run inside that month.
+- 2026-12-15 IN REVIEW: T-0171 parts 1 + 2 department head (branch task/T-0171-department-head, stacked on #400, worktree
+  `.claude/worktrees/be-t0171`). Migration 0038 (0037 = T-0168: the gapless test is red until it is merged in). New
+  `people::heads` (set / clear, list without head, `approver_for` = walk up with a seen-array); port
+  `OrgDirectory::department_head` takes `excluded`; history reason `no_department_head`. Part 3 = claude-web. LESSONS: an
+  input field that clears something when null must be REQUIRED in serde (`deserialize_with`), else `{}` clears it; a new
+  field on a shared response type stays optional in the contract until the web mocks send it; permission-matrix cases run
+  in order on one fixture (the employee is already deactivated when later cases run).
 - 2026-12-15 IN REVIEW: T-0168 backend (branch task/T-0168-backend, worktree `.claude/worktrees/be-t0168`). Migration 0037
   `payroll_runs.needs_recalculation`: raised by entry add / delete and a refused lock under the run's row lock, cleared by
   calculate, checked in `review` (409 `run: ENTRIES_CHANGED`) and by the status trigger. `payroll/src/history.rs` = pay

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::chain::{StepActor, StepSpec};
+use crate::chain::{IfNoActor, StepActor, StepSpec};
 use crate::condition::Facts;
 use crate::requests::{HistoryEvent, RequestStatus};
 use crate::{Approvals, STEP_TIMEOUT, query_failed};
@@ -18,6 +18,11 @@ use crate::{Approvals, STEP_TIMEOUT, query_failed};
 /// System role codes used by the fallback (access default roles).
 pub(crate) const HR_ADMIN: &str = "hr_admin";
 pub(crate) const OWNER: &str = "owner";
+
+/// Why a step has no approver of its own (`approval_history.reason`).
+const NO_ACTOR: &str = "no_actor";
+/// Nobody heads the subject's unit or a unit above it, other than the requester / subject (T-0171).
+const NO_DEPARTMENT_HEAD: &str = "no_department_head";
 
 /// Who holds the active step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,13 +205,21 @@ pub(crate) async fn resolve(
     parties: &Parties,
     step: &StepSpec,
 ) -> Result<Resolution, AppError> {
+    let mut missing = NO_ACTOR;
     let person = match step.actor {
         StepActor::Person => step.membership_id,
         StepActor::DirectManager => step
             .manager_level
             .and_then(|level| parties.managers.get(usize::from(level).saturating_sub(1)))
             .copied(),
-        StepActor::DepartmentHead => engine.org.department_head(tx, parties.subject_ref).await?,
+        StepActor::DepartmentHead => {
+            missing = NO_DEPARTMENT_HEAD;
+            let excluded = parties.excluded();
+            engine
+                .org
+                .department_head(tx, parties.subject_ref, &excluded)
+                .await?
+        }
         StepActor::Role => {
             let code = step.role_code.clone().unwrap_or_default();
             if has_eligible_member(tx, &code, &parties.excluded()).await? {
@@ -215,7 +228,7 @@ pub(crate) async fn resolve(
                     reason: None,
                 });
             }
-            return fallback(tx, parties, "no_actor").await;
+            return fallback(tx, parties, NO_ACTOR).await;
         }
     };
     match person {
@@ -224,20 +237,36 @@ pub(crate) async fn resolve(
             assignee: Assignee::Member(member),
             reason: None,
         }),
-        _ => fallback(tx, parties, "no_actor").await,
+        _ => fallback(tx, parties, missing).await,
     }
+}
+
+/// The reason a step is passed over instead of going to the fallback: nobody was found for it and its
+/// `if_no_actor` is SKIP. Never the last step (`last`).
+pub(crate) fn skip_reason(
+    step: &StepSpec,
+    resolution: &Resolution,
+    last: bool,
+) -> Option<&'static str> {
+    if last || step.if_no_actor != Some(IfNoActor::Skip) {
+        return None;
+    }
+    resolution
+        .reason
+        .filter(|reason| [NO_ACTOR, NO_DEPARTMENT_HEAD].contains(reason))
 }
 
 /// The first step from `from` (1-based) that gets an approver: a step without one whose
 /// `if_no_actor` is SKIP is skipped, unless it is the last step (that one escalates, so a request
-/// never ends without a decider, T-0147 §3.4). `(step number, resolution, skipped step numbers)`.
+/// never ends without a decider, T-0147 §3.4). `(step number, resolution, skipped steps with the
+/// reason)`; the caller writes the skipped ones with [`record_skips`].
 pub(crate) async fn first_active(
     engine: &Approvals,
     tx: &mut TenantTx,
     parties: &Parties,
     steps: &[StepSpec],
     from: i32,
-) -> Result<(i32, Resolution, Vec<i32>), AppError> {
+) -> Result<(i32, Resolution, Vec<SkippedStep>), AppError> {
     let mut skipped = Vec::new();
     let mut step_no = from;
     loop {
@@ -245,11 +274,8 @@ pub(crate) async fn first_active(
         let step = steps.get(index).ok_or_else(AppError::internal)?;
         let resolution = resolve(engine, tx, parties, step).await?;
         let last = index + 1 >= steps.len();
-        if !last
-            && resolution.reason == Some("no_actor")
-            && step.if_no_actor == Some(crate::chain::IfNoActor::Skip)
-        {
-            skipped.push(step_no);
+        if let Some(reason) = skip_reason(step, &resolution, last) {
+            skipped.push((step_no, reason));
             step_no += 1;
             continue;
         }
@@ -257,14 +283,17 @@ pub(crate) async fn first_active(
     }
 }
 
+/// A step passed over: its number and the reason.
+pub(crate) type SkippedStep = (i32, &'static str);
+
 /// The SKIP history rows of steps skipped for want of an approver.
 pub(crate) async fn record_skips(
     tx: &mut TenantTx,
     request_id: Uuid,
     round: i32,
-    skipped: &[i32],
+    skipped: &[SkippedStep],
 ) -> Result<(), AppError> {
-    for step in skipped {
+    for (step, reason) in skipped {
         insert_history(
             tx,
             History {
@@ -275,7 +304,7 @@ pub(crate) async fn record_skips(
                 actor: None,
                 on_behalf_of: None,
                 to: None,
-                reason: Some("no_actor"),
+                reason: Some(*reason),
                 comment: None,
             },
         )

@@ -12,7 +12,7 @@ import { type DryRun, asApiObject } from '../approvalsTypes';
 import { Badge, usePersonLabel, usePick } from '../approvalsUi';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { useDryRunStepLabel } from './dryRunUi';
+import { fallbackKey, useDryRunStepLabel } from './dryRunUi';
 import { type AnswerErrors, type FormValues, initialValues, serverAnswerErrors, toAnswers } from './formModel';
 import { RequestFormFields } from './RequestFormFields';
 import type { DesignerContext } from './RequestTypeDesigner';
@@ -132,7 +132,7 @@ export function TestTab({ context }: { context: DesignerContext }) {
                     {step.fallback_reason ? (
                       <span className="inline-flex items-center gap-1 text-xs text-warning-fg">
                         <CircleAlertIcon className="size-3.5" aria-hidden="true" />
-                        {t(`rd.test.fallback.${step.fallback_reason === 'self_actor' ? 'self_actor' : 'no_actor'}`)}
+                        {t(`rd.test.fallback.${fallbackKey(step)}`)}
                       </span>
                     ) : null}
                   </li>

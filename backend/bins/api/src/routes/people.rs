@@ -16,6 +16,7 @@ use people::employees::{
     DeactivateInput, Employee, EmployeeFilter, EmployeeInput, EmployeePage, EmployeeStatus,
 };
 use people::events::EmploymentEventList;
+use people::heads::{OrgUnitHeadInput, OrgUnitWithoutHeadList};
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
 use people::positions::{Position, PositionInput, PositionList};
 use serde::{Deserialize, Serialize};
@@ -650,6 +651,51 @@ pub async fn delete_org_unit(
     let caller = caller(&state, principal);
     people::org_units::delete(&ctx(&state, &caller), &meta, path.org_unit_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/org-units/without-head",
+    tag = "people",
+    operation_id = "listOrgUnitsWithoutHead",
+    responses(
+        (status = 200, description = "The units whose own head cannot approve (T-0171).", body = OrgUnitWithoutHeadList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_org_units_without_head(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<OrgUnitWithoutHeadList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::heads::without_head(&ctx(&state, &caller)).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/org-units/{org_unit_id}/head",
+    tag = "people",
+    operation_id = "setOrgUnitHead",
+    params(OrgUnitPath),
+    request_body = OrgUnitHeadInput,
+    responses(
+        (status = 200, description = "The org unit with its head.", body = OrgUnit),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_org_unit_head(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<OrgUnitPath>,
+    ApiJson(input): ApiJson<OrgUnitHeadInput>,
+) -> Result<ApiJson<OrgUnit>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::heads::set(&ctx(&state, &caller), &meta, path.org_unit_id, &input).await?,
+    ))
 }
 
 // --- positions ------------------------------------------------------------------------------------

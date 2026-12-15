@@ -5,6 +5,7 @@ import type {
   EmployeeInput,
   EmployeeListQuery,
   IdentityDocumentInput,
+  OrgUnitHeadInput,
   OrgUnitInput,
   PositionInput,
 } from './peopleTypes';
@@ -57,6 +58,10 @@ export const peopleApi = {
   createOrgUnit: (client: ApiClient, body: OrgUnitInput) => client.POST('/v1/people/org-units', { body }),
   updateOrgUnit: (client: ApiClient, id: string, body: OrgUnitInput) =>
     client.PUT('/v1/people/org-units/{org_unit_id}', { params: { path: { org_unit_id: id } }, body }),
+  /** The units whose own head cannot approve, and the unit above that covers each (T-0171). */
+  listOrgUnitsWithoutHead: (client: ApiClient) => client.GET('/v1/people/org-units/without-head'),
+  setOrgUnitHead: (client: ApiClient, id: string, body: OrgUnitHeadInput) =>
+    client.PUT('/v1/people/org-units/{org_unit_id}/head', { params: { path: { org_unit_id: id } }, body }),
   listPositions: (client: ApiClient) => client.GET('/v1/people/positions'),
   createPosition: (client: ApiClient, body: PositionInput) => client.POST('/v1/people/positions', { body }),
   updatePosition: (client: ApiClient, id: string, body: PositionInput) =>

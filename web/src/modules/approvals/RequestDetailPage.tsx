@@ -1,4 +1,4 @@
-import { ArrowRightIcon, CheckIcon, CircleDotIcon, CircleIcon } from 'lucide-react';
+import { ArrowRightIcon, CheckIcon, CircleDotIcon, CircleIcon, CircleMinusIcon } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -29,6 +29,15 @@ import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+/** Why a step has no approver of its own (`HistoryEntry.reason`): one sentence each for «passed over» and «handed on». */
+const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor'] as const;
+
+/** The two roles a step without an approver goes to, by name; another code is shown as it is. */
+function useRoleName() {
+  const { t } = useApprovalsTranslation();
+  return (code: string | null | undefined): string => (code === 'hr_admin' || code === 'owner' ? t(`detail.role.${code}`) : (code ?? ''));
+}
 
 type Dialog = { kind: 'decide'; decision: Decision } | { kind: 'cancel' } | { kind: 'resubmit' } | null;
 
@@ -182,8 +191,12 @@ function PathSection({ detail }: { detail: RequestDetail }) {
   const dates = useDateFormatters();
   const member = useMemberLabel();
   const actor = useStepActorLabel();
+  const roleName = useRoleName();
   const { request, steps } = detail;
-  const stateOf = (n: number): 'done' | 'current' | 'upcoming' | 'none' => {
+  // Passed over in this round: nobody decided the step, so it must not look approved.
+  const skipped = new Set(detail.history.filter((entry) => entry.event === 'SKIP' && entry.round === request.round).map((entry) => entry.step));
+  const stateOf = (n: number): 'done' | 'skipped' | 'current' | 'upcoming' | 'none' => {
+    if (skipped.has(n)) return 'skipped';
     if (request.status === 'APPROVED') return 'done';
     if (request.current_step && n < request.current_step) return 'done';
     if (request.status === 'IN_APPROVAL' && n === request.current_step) return 'current';
@@ -195,12 +208,12 @@ function PathSection({ detail }: { detail: RequestDetail }) {
         {steps.map((step: StepSpec, index) => {
           const n = index + 1;
           const s = stateOf(n);
-          const Icon = s === 'done' ? CheckIcon : s === 'current' ? CircleDotIcon : CircleIcon;
+          const Icon = s === 'done' ? CheckIcon : s === 'skipped' ? CircleMinusIcon : s === 'current' ? CircleDotIcon : CircleIcon;
           const assignee =
             s === 'current'
               ? request.assignee_membership_id
                 ? member(request.assignee_membership_id, request.assignee)
-                : request.assignee_role_code
+                : roleName(request.assignee_role_code)
               : null;
           return (
             <li key={n} aria-current={s === 'current' ? 'step' : undefined} className="flex gap-3">
@@ -214,7 +227,7 @@ function PathSection({ detail }: { detail: RequestDetail }) {
                   {s !== 'none' ? (
                     <span className="text-muted-foreground">
                       {' · '}
-                      {s === 'done' ? t('detail.stepDone') : s === 'current' ? t('detail.stepWaiting') : t('detail.stepUpcoming')}
+                      {s === 'done' ? t('detail.stepDone') : s === 'skipped' ? t('detail.stepSkipped') : s === 'current' ? t('detail.stepWaiting') : t('detail.stepUpcoming')}
                     </span>
                   ) : null}
                 </p>
@@ -241,6 +254,11 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
+  const roleName = useRoleName();
+  const eventLabel = (entry: HistoryEntry) => {
+    const reason = NO_APPROVER_REASONS.find((known) => known === entry.reason);
+    return reason && (entry.event === 'SKIP' || entry.event === 'ESCALATE') ? t(`history.noApprover.${entry.event}.${reason}`) : t(`history.${entry.event}`);
+  };
   // Newest first (the API gives oldest first).
   const rows = [...history].reverse();
   return (
@@ -253,7 +271,7 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
             </time>
             <div className="flex min-w-0 flex-col gap-1 text-sm">
               <p>
-                <span className="font-medium">{t(`history.${entry.event}`)}</span>
+                <span className="font-medium">{eventLabel(entry)}</span>
                 {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
                   <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor) })}</>
                 ) : null}
@@ -261,7 +279,7 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
                   <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : entry.to_role_code })}</>
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : roleName(entry.to_role_code) })}</>
                 ) : null}
               </p>
               <p className="text-xs text-muted-foreground">

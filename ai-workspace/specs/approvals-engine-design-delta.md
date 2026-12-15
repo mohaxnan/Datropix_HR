@@ -33,8 +33,9 @@ company-defined form payload storage (D9); working-day SLAs (calendar days now, 
 pub trait OrgDirectory: Send + Sync {
     /// Membership of the n-th line manager of `subject` (1 = direct manager). None = no such manager.
     fn line_manager(&self, tx, subject: SubjectRef, level: u8) -> Future<Option<MembershipId>>;
-    /// Membership of the head of the subject's department. None = no head / no department.
-    fn department_head(&self, tx, subject: SubjectRef) -> Future<Option<MembershipId>>;
+    /// Membership of the nearest department head up the tree who can approve and is not `excluded`
+    /// (requester, subject). None = nobody (T-0171).
+    fn department_head(&self, tx, subject: SubjectRef, excluded: &[MembershipId]) -> Future<Option<MembershipId>>;
     /// The membership that IS the subject (an employee with a login), if any — used for self-approval checks.
     fn membership_of(&self, tx, subject: SubjectRef) -> Future<Option<MembershipId>>;
     /// Values of catalog fields `employee.*` for conditions (codes / numbers / dates only, no names).
@@ -100,7 +101,7 @@ Stored as `jsonb`, parsed with serde into a closed Rust enum — there is no int
    - ROLE → the role; ANY active member holding that role with a data scope covering the subject may decide
      (checked at decision time via `access`).
    - DIRECT_MANAGER level n (1..3) → `OrgDirectory::line_manager(subject, n)`.
-   - DEPARTMENT_HEAD → `OrgDirectory::department_head(subject)`.
+   - DEPARTMENT_HEAD → `OrgDirectory::department_head(subject, excluded)`.
 3. **Fallback** (spec §6 "missing actor → escalate to HR_ADMIN"): no actor, inactive actor, or the actor IS the
    requester or the subject (`membership_of`) → the step is assigned to the system role `hr_admin`; history
    gets an `ESCALATE` row with reason `no_actor` / `self_actor`.

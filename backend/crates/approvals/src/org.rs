@@ -5,7 +5,7 @@
 //! membership id of the tenant; nobody has a manager or a department, so DIRECT_MANAGER and
 //! DEPARTMENT_HEAD steps fall back to HR_ADMIN, and there are no employee facts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -48,11 +48,14 @@ pub trait OrgDirectory: Send + Sync {
         subject_ref: Uuid,
     ) -> OrgFuture<'a, Option<Subject>>;
 
-    /// Membership of the head of the subject's department, if any.
+    /// The active membership that answers a DEPARTMENT_HEAD step for the subject: the head of his
+    /// department, else of the nearest department above that has one (T-0171). `excluded` (the
+    /// requester and the subject) is never the answer: the search goes on above him.
     fn department_head<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         subject_ref: Uuid,
+        excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>>;
 
     /// `employee.*` condition facts (codes, integers, booleans; never names).
@@ -139,6 +142,7 @@ impl OrgDirectory for MembershipDirectory {
         &'a self,
         _tx: &'a mut TenantTx,
         _subject_ref: Uuid,
+        _excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {
         Box::pin(async { Ok(None) })
     }
@@ -146,6 +150,19 @@ impl OrgDirectory for MembershipDirectory {
     fn facts<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Facts> {
         Box::pin(async { Ok(Facts::new()) })
     }
+}
+
+/// Those of `ids` that are ACTIVE memberships of the transaction's tenant.
+pub async fn active_members(tx: &mut TenantTx, ids: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
+    let active: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("check memberships"))?;
+    Ok(active.into_iter().collect())
 }
 
 /// True when `membership_id` is an ACTIVE membership of the transaction's tenant.

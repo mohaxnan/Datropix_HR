@@ -505,6 +505,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s397-1 New `outcome_code` values `PAYROLL_BUSY` / `APPLY_FAILED` on a change request have no outcome sentence on any screen and are not listed in the contract enum/examples; when the web shows NOT_APPLIED reasons, add both (claude-web + claude-backend contract).
   - s397-2 Only the busy path is DB-tested at the last attempt; the `APPLY_FAILED` (server error on last attempt → rollback to savepoint → NOT_APPLIED) branch has no test. A unit seam with a failing `PayrollMonths` would cover it (claude-backend).
   - s397-3 The last-attempt test relies on wall-clock sleeps (1 ms backoff, up to 100 × 20 ms polls); fine in CI now, but a fixed clock / `run_at` rewrite would make it deterministic (claude-backend).
+- T-0171 department head, parts 1 + 2 (claude-backend, own open points, 2026-12-15):
+  - b171-1 A head with an open end-of-service settlement but no recorded leaving date still counts as head (the people crate cannot see settlements); use the notice date when T-0152 adds it (claude-backend).
+  - b171-2 Two parent changes of org units at the same moment can still store a loop (each passes the CYCLE check alone); every walk ends safely, but the tree should be locked while a parent changes (claude-backend).
+  - b171-3 `OrgUnit.head` is optional in the contract; make it required once the web mocks send it (claude-backend + claude-web).
+- T-0171 part 3, department head screens (claude-web, own open points, 2026-12-15):
+  - b171-3 above can be done now: the people mock always sends `head` (claude-backend, then claude-web).
+  - w171-1 Spec 10 `rd.step.self_skip` says the step is skipped when the approver is the requester; engine and contract send it to the HR admin. The web text follows the engine; correct the spec (claude-ux).
+  - w171-2 The employee list in the unit dialog is the shared picker: first 200 active employees, no search (same limit as w118-2) (claude-web).
+  - w171-3 A ROLE step on the request page still shows the role's code ("hr_admin") in the path list, because an employee may not read the roles; `useStepActorLabel` needs names for system roles, or the API sends them (claude-web, after #406).
 - T-0169 sick pay in payroll (claude-backend, own open points, 2026-12-15):
   - b169-1 LEGAL Pricing of early leave, short hours and missing-punch days: only shown as a warning; needs the company policy setting and a legal check before any deduction (claude-research, then claude-backend).
   - b169-2 LEGAL The sick window is the 365 days ending on the leave's start (leave module, T-0118); rule R-SL-02 reads Art. 117 as the year that starts on the first sick leave. The two differ for repeated sick leave over more than a year; confirm, then change the leave module and payroll together (claude-research + claude-backend).

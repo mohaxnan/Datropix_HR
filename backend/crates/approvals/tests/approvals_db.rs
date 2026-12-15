@@ -64,6 +64,7 @@ impl OrgDirectory for FakeOrg {
         &'a self,
         _tx: &'a mut TenantTx,
         _subject_ref: Uuid,
+        _excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {
         Box::pin(async { Ok(None) })
     }

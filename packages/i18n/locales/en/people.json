@@ -214,12 +214,35 @@
   },
   "org": {
     "title": "Organization chart",
-    "subtitle": "Departments and who they report to.",
+    "subtitle": "Departments, who they report to and who heads them.",
     "tree": "Department tree",
     "employees": "Employees: {{n}}",
     "showEmployees": "Show employees of {{name}}",
     "emptyTitle": "No departments yet",
-    "empty": "Departments appear here once they are added."
+    "empty": "Departments appear here once they are added.",
+    "head": "Department head",
+    "headSince": "since {{date}}",
+    "headIssue": {
+      "NO_HEAD": "No head",
+      "INACTIVE": "Head no longer employed",
+      "NO_USER": "Head has no sign-in account"
+    },
+    "headIssueHelp": {
+      "INACTIVE": "The head of this department is no longer employed, so requests do not reach them. Choose another head.",
+      "NO_USER": "The head of this department has no sign-in account, so requests do not reach them. Create an account or choose another head."
+    },
+    "headless": {
+      "title": "Departments without a head who can approve: {{n}}",
+      "help": "A “department head” step in these departments goes to the head of the nearest department above.",
+      "loading": "Looking for departments without a head…",
+      "failed": "The departments without a head could not be shown.",
+      "retry": "Try again",
+      "coveredBy": "Covered by the head of {{name}}",
+      "covered": "Covered by the head of a department above",
+      "uncovered": "Covered by nobody: the “If no approver is found” rule of the path applies",
+      "setHead": "Set head",
+      "setHeadOf": "Set the head of {{name}}"
+    }
   },
   "positions": {
     "title": "Positions",
@@ -334,17 +357,34 @@
       "parent_id": "Part of",
       "title_ar": "Title (Arabic)",
       "title_en": "Title (English)",
-      "ssco_code": "SSCO code"
+      "ssco_code": "SSCO code",
+      "head": "Department head",
+      "head_since": "Head since"
     },
     "hint": {
       "code": "Optional short code, e.g. HR-01.",
       "parent": "The department this one belongs to.",
-      "ssco": "Saudi occupation classification code, 4 to 10 digits."
+      "ssco": "Saudi occupation classification code, 4 to 10 digits.",
+      "head": "New requests with a “department head” step go to this person. Requests already waiting keep their approver.",
+      "head_since": "Not after today and not before the hire date."
     },
     "error": {
       "ssco": "Enter 4 to 10 digits.",
       "cycle": "A department cannot be placed under itself or one of its sub-departments.",
-      "duplicate": "Another department already uses this code."
+      "duplicate": "Another department already uses this code.",
+      "head_not_found": "This employee does not exist.",
+      "head_inactive": "This employee is not active. Choose another one.",
+      "head_since_future": "The date cannot be after today.",
+      "head_since_before_hire": "The date is before this employee was hired.",
+      "head_since_not_allowed": "A date needs a head."
+    },
+    "head": {
+      "none": "No head",
+      "loading": "Loading employees…",
+      "listFailed": "The employees could not be loaded.",
+      "retry": "Try again",
+      "truncated": "Only the first {{n}} employees are listed.",
+      "unitSavedOnly": "The department is saved, but its head is not saved yet."
     }
   },
   "import": {

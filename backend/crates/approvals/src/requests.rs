@@ -852,7 +852,7 @@ pub async fn resubmit(
         request.subject_membership,
     )
     .await?;
-    let (step_no, resolution, skipped): (i32, Resolution, Vec<i32>) =
+    let (step_no, resolution, skipped): (i32, Resolution, Vec<engine::SkippedStep>) =
         engine::first_active(engine, &mut tx, &parties, &steps, 1).await?;
     let active = usize::try_from(step_no - 1)
         .ok()
