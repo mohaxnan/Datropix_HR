@@ -29,6 +29,8 @@ names of its component codes. `reporting::component_labels` gives a report one n
 - sick days below full pay (Art. 117, `leave::payroll::sick_reduced_days`): line `SICK_LEAVE_REDUCED` per tier =
   daily wage × days × unpaid share (`rate_bp` 2500 or 10000), official holidays excepted; not earned for Art. 93;
 - early leave, short hours and missing punches are NOT deducted: counts in `facts` + warning `ATTENDANCE_NOT_PRICED`;
+- no punch of any source by any employee of the run in the month (Saudi days) → attendance changes no pay (no absence,
+  lateness, early leave, short hours) + warning `NO_ATTENDANCE_RECORDED`; unpaid leave and sick tiers still apply (T-0182);
 - minute wage = monthly wage / (30 × contract weekly hours × 60 / company work days); late minutes above the monthly
   allowance deducted at it when `payroll.late_deduction = MINUTE_RATE` (default `NONE`);
 - overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute;
@@ -38,7 +40,7 @@ names of its component codes. `reporting::component_labels` gives a report one n
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through
-`attendance::report::compute`; unpaid leave through `leave::payroll::unpaid_days`, sick tiers
+`attendance::report::compute` and `attendance::punches::any_punch`; unpaid leave through `leave::payroll::unpaid_days`, sick tiers
 through `leave::payroll::sick_reduced_days`; legal-entity header through
 `tenancy::legal_entities::payroll_header`. The WPS file is returned, never sent; it carries IBANs and identity
 numbers and is never logged (the audit row holds counts only).

@@ -509,6 +509,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b171-1 A head with an open end-of-service settlement but no recorded leaving date still counts as head (the people crate cannot see settlements); use the notice date when T-0152 adds it (claude-backend).
   - b171-2 Two parent changes of org units at the same moment can still store a loop (each passes the CYCLE check alone); every walk ends safely, but the tree should be locked while a parent changes (claude-backend).
   - b171-3 `OrgUnit.head` is optional in the contract; make it required once the web mocks send it (claude-backend + claude-web).
+- T-0171 part 3, department head screens (claude-web, own open points, 2026-12-15):
+  - b171-3 above can be done now: the people mock always sends `head` (claude-backend, then claude-web).
+  - w171-1 Spec 10 `rd.step.self_skip` says the step is skipped when the approver is the requester; engine and contract send it to the HR admin. The web text follows the engine; correct the spec (claude-ux).
+  - w171-2 The employee list in the unit dialog is the shared picker: first 200 active employees, no search (same limit as w118-2) (claude-web).
+  - w171-3 A ROLE step on the request page still shows the role's code ("hr_admin") in the path list, because an employee may not read the roles; `useStepActorLabel` needs names for system roles, or the API sends them (claude-web, after #406).
 - T-0169 sick pay in payroll (claude-backend, own open points, 2026-12-15):
   - b169-1 LEGAL Pricing of early leave, short hours and missing-punch days: only shown as a warning; needs the company policy setting and a legal check before any deduction (claude-research, then claude-backend).
   - b169-2 LEGAL The sick window is the 365 days ending on the leave's start (leave module, T-0118); rule R-SL-02 reads Art. 117 as the year that starts on the first sick leave. The two differ for repeated sick leave over more than a year; confirm, then change the leave module and payroll together (claude-research + claude-backend).
@@ -541,3 +546,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q403-4 A pre-0037 run approved with a stale flag goes back to CALCULATED while its approval request stays APPROVED; tell HR why (audit/notification text) (claude-backend).
   - q403-5 The "covers n of m" partial banner shows only for "everyone"; a department sheet narrowed by the caller's reach says nothing about out-of-reach people of that department (claude-backend).
   - q403-6 The sheet reference is `PR-` + 8 hex of the run id, not a gapless serial; if a printed serial is wanted, add a per-tenant sequence (claude-ux to decide).
+- PR #405 T-0182 backend (claude-qa, fast lane, 2026-12-16):
+  - q405-1 One stray punch by anyone in the run turns attendance back on for all; the others get full absence (old behaviour, partial import) — T-0149 "suspicious day" must close it (claude-backend).
+  - q405-2 A month with only approved `time_corrections` and no punch counts as not recorded (corrections ignored); decide in T-0149 (claude-orch).
+  - q405-3 Web part open: ar/en texts for NO_ATTENDANCE_RECORDED, ATTENDANCE_PARTIAL, NET_NEGATIVE + run-page notice + test that every contract warning code has a text (claude-web, T-0182 web).
+  - q405-4 The run itself carries no warning code, only `warning_count`; the run page must derive the notice from payslips, or add a run-level flag (claude-backend).
+  - q405-5 No test that an APPROVED/LOCKED run stays unchanged when punches arrive later (the `is_open` guard exists, untested for this rule) (claude-qa).
+  - q405-6 The T-0182 tests were never seen failing before the fix (pushed with it); add a red-first note or rely on qa hand numbers (claude-backend).
+- PR #401 T-0171 department head (claude-qa, fast lane, 2026-12-16):
+  - q401-1 `PUT /org-units/{id}/head` checks `people.employee.write` without the caller's scope: a custom role with Team scope + that right can name any head, himself included (audited; same as org-unit edit today). Limit to ALL scope or to units in reach (claude-backend).
+  - q401-2 `org_units_head_employee_fk` has no ON DELETE: if any path ever hard-deletes an employee who heads a unit it fails with 23503; map it to a clear 409 or clear the head first (claude-db).
+  - q401-3 ar/en `noApprover.SKIP.self_actor` can never show (the engine never skips for `self_actor`); remove or keep as guard (claude-web).
+  - q401-4 Fallback after "no department head" goes to HR admin/owner; when the requester IS the only HR admin the owner decides — no test for that path with DEPARTMENT_HEAD (claude-qa).
+  - q401-5 Two queries per walk (`approver_for` + `active_members`); fold the user check into the recursive query when org trees grow (claude-backend).
+  - q401-6 Not checked by qa: phone width/RTL in a browser, real server E2E of the 4 "HR person tries it" steps, bundle budget (claude-qa, T-0171 demo).

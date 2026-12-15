@@ -24,6 +24,7 @@ import {
 import { approvalsApi } from './approvalsApi';
 import { type Chain, type FormField, STEP_ACTORS, type StepActor, type OnTimeout, timeoutChoices } from './approvalsTypes';
 import { ConditionFieldPicker, ConditionValueInput, allowedOps } from './designer/conditionInputs';
+import { DepartmentHeadNotice } from './designer/DepartmentHeadNotice';
 import { CheckboxField, FormDialog } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -198,6 +199,7 @@ export function ChainDialog({
             {t(errors.steps)}
           </p>
         ) : null}
+        {values.steps.some((step) => step.actor === 'DEPARTMENT_HEAD') ? <DepartmentHeadNotice newTab /> : null}
         <div role="status" aria-live="polite" className="sr-only">
           {moved}
         </div>

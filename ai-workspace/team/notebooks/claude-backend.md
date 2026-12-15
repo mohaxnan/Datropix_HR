@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15 IN REVIEW: T-0182 (branch task/T-0182-no-punch-month, stacked on T-0168). No punch by any employee of the RUN in
+  the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
+  Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an
+  absence now needs at least one punch by somebody in the run inside that month.
 - 2026-12-15 IN REVIEW: T-0171 parts 1 + 2 department head (branch task/T-0171-department-head, stacked on #400, worktree
   `.claude/worktrees/be-t0171`). Migration 0038 (0037 = T-0168: the gapless test is red until it is merged in). New
   `people::heads` (set / clear, list without head, `approver_for` = walk up with a seen-array); port

@@ -2,6 +2,7 @@ import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
+import { departmentHeadFor } from './departmentHeads';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
@@ -49,6 +50,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
+  approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
