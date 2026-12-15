@@ -63,6 +63,9 @@ export const PERMISSION = {
   timeShiftManage: 'time.shift.manage',
   timeCorrectionSubmit: 'time.correction.submit',
   timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
+  // Monthly attendance sheet (T-0149 contract).
+  timeSheetReview: 'time.sheet.review',
+  timeSheetManage: 'time.sheet.manage',
   // Shifts & roster (T-0144 contract).
   timeRosterRead: 'time.roster.read',
   timeRosterAssign: 'time.roster.assign',

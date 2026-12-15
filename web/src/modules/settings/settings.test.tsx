@@ -198,6 +198,36 @@ describe('section page (spec 08 §2.2)', () => {
     expect(await screen.findByRole('link', { name: 'Special cases' })).toHaveAttribute('href', '/admin/time/special-cases');
   });
 
+  it('the rules of the monthly sheet: "Not set" is its own choice, rounding is a number, the closing day is a list', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    const early = await screen.findByRole('group', { name: 'Early leave deduction' });
+    expect(within(early).getByRole('radio', { name: 'Not set' })).toBeChecked();
+    await user.click(within(early).getByRole('radio', { name: 'No deduction' }));
+    await user.click(within(screen.getByRole('group', { name: 'Round late minutes down' })).getByRole('radio', { name: '10 minutes' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Closing day of the sheet' }), 'Day 25');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/Verify the legal basis/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save 3 changes' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const { changes } = requests.find((request) => request.method === 'PATCH')!.body as { changes: Array<{ key: string; value: unknown }> };
+    expect(Object.fromEntries(changes.map((change) => [change.key, change.value]))).toEqual({
+      'payroll.early_leave_deduction': 'NONE',
+      'time.late_rounding_minutes': 10,
+      'time.sheet_close_day': '25',
+    });
+  });
+
+  it('asks to check the legal basis before a deduction from pay is turned on (T-0149)', async () => {
+    const { client } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    const short = await screen.findByRole('group', { name: 'Short hours deduction' });
+    await user.click(within(short).getByRole('radio', { name: 'The wage of the minutes' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(within(await screen.findByRole('dialog')).getByText(/Verify the legal basis at the official source/)).toBeInTheDocument();
+  });
+
   it('a deep link to a section the caller may not read shows the denied pattern only (u380-4)', async () => {
     const settings = allSettings().filter((s) => s.group === 'LEAVE');
     const { client } = api({}, settings);

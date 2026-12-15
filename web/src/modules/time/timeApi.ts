@@ -33,8 +33,6 @@ export const timeApi = {
     client.GET('/v1/time/employees/{employee_id}/attendance', {
       params: { path: { employee_id: employeeId }, query: { from, to } },
     }),
-  summary: (client: ApiClient, month: string, query: { limit?: number; cursor?: string } = {}) =>
-    client.GET('/v1/time/attendance/summary', { params: { query: compact({ month, limit: TIME_PAGE_SIZE, ...query }) } }),
   listCorrections: (
     client: ApiClient,
     query: { employee_id?: string; status?: CorrectionStatus; limit?: number; cursor?: string } = {},

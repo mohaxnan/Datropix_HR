@@ -1,3 +1,5 @@
+import { isCivilDate } from '@datropix/date-utils';
+
 /** Attendance screen paths (one place; the app routes and every link use these). */
 export const TIME_PATHS = {
   board: '/time/board',
@@ -6,7 +8,11 @@ export const TIME_PATHS = {
   employeeMonth: (employeeId: string, month?: string) =>
     `/time/attendance?employee=${encodeURIComponent(employeeId)}${month ? `&month=${encodeURIComponent(month)}` : ''}`,
   punches: '/time/punches',
-  summary: '/time/summary',
+  /** The monthly attendance sheet of one legal entity (T-0149); `/time/summary?month=` leads here. */
+  sheet: (entity?: string | null, month?: string | null) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
+    return query ? `/time/sheet?${query}` : '/time/sheet';
+  },
   shifts: '/admin/time',
   // Shifts & roster (T-0144w, spec ux/07).
   patterns: '/admin/time/patterns',
@@ -15,6 +21,8 @@ export const TIME_PATHS = {
   pattern: (id: string) => `/admin/time/patterns/${encodeURIComponent(id)}`,
   specialCases: '/admin/time/special-cases',
   roster: '/time/roster',
+  /** One person's line of the roster on a day (the attendance sheet: a day without a work pattern). */
+  rosterForPerson: (date: string, employeeCode: string) => `/time/roster?${new URLSearchParams({ date, q: employeeCode }).toString()}`,
   rosterForPattern: (shiftId: string) => `/time/roster?pattern=${encodeURIComponent(shiftId)}`,
 } as const;
 
@@ -32,6 +40,24 @@ export function readNewPatternQuery(search: string): { kind: 'FIXED' | 'OPEN'; c
     kind: params.get('kind') === 'OPEN' ? 'OPEN' : 'FIXED',
     copy: copy && /^[0-9a-f-]{36}$/i.test(copy) ? copy : null,
   };
+}
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** `?entity=…&month=…` of the monthly sheet (invalid values are ignored). */
+export function readSheetQuery(search: string): { entity: string | null; month: string | null } {
+  const params = new URLSearchParams(search);
+  const entity = params.get('entity') ?? '';
+  const month = params.get('month') ?? '';
+  return { entity: UUID.test(entity) ? entity : null, month: MONTH.test(month) ? month : null };
+}
+
+/** `?date=…&q=…` of the roster: the day to open and the person to find (invalid values are ignored). */
+export function readRosterLink(search: string): { date: string | null; q: string } {
+  const params = new URLSearchParams(search);
+  const date = params.get('date') ?? '';
+  return { date: /^\d{4}-\d{2}-\d{2}$/.test(date) && isCivilDate(date) ? date : null, q: (params.get('q') ?? '').slice(0, 100) };
 }
 
 /** `?employee=…&month=…` of the attendance page (invalid values are ignored). */

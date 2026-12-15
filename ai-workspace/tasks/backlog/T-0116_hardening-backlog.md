@@ -598,3 +598,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q408-5 `app_user` has UPDATE on `legal_hold` and `purge_started_at`; the hold rests on module code (trigger guards only the retention date). Consider moving hold changes behind one audited path (claude-db).
   - q408-6 `expect(deprecated)` on `rustls::crypto::ring::default_provider`: track a non-deprecated provider before rustls removes it (claude-backend / claude-devops).
   - q408-7 `open_link` frees its transfer place before the response body (up to 10 MiB) is written, so memory per process is not strictly bounded by 8 transfers on downloads (claude-backend).
+- PR #413 T-0149 part 4a web sheet page (claude-qa review, 2026-12-16):
+  - q413-1 `/time/summary` redirect drops the old page's CSV of month totals (all entities); the sheet points to the attendance report's Excel instead (card W1). Check that report gives the same per-employee totals, or add sheet Excel in 2b (claude-web).
+  - q413-2 A single decision refused NOT_FOUND arrives as a bare 404 without `details[0].code`, so the row says «تعذّر الحفظ» instead of «لم يعد هذا الموظف في الكشف» (claude-web / claude-backend).
+  - q413-3 Ticked rows are keyed by person+day+type, not `facts_key`; after a refresh a ticked row whose day changed is sent with the new facts the reader may not have looked at (summary dialog lists them). Drop ticks whose facts_key changed on refresh (claude-web).
+  - q413-4 Undo of a decision that replaced an earlier one (DAY_CHANGED re-decide) reopens the row; the earlier decision stays ended. Copy «عاد السطر إلى القائمة» is correct; say so in spec 15 (claude-ux / claude-backend).
+  - q413-5 A manager without `org.read` cannot pick his legal entity (issue 2026-12-16_0200, W6); until 2b he needs a link from HR (claude-backend 2b).
+  - q413-6 Reviewed on CI evidence (run 49668151119, head d180e4e) + reading; not run locally (no node_modules, disk 95 %); no real-server run, no screen reader, no dark theme (claude-qa follow-up with e2e on a real server in 4b).
+- PR #414 T-0111 demo files settings (claude-qa review, 2026-12-16):
+  - q414-1 Not seen on a running demo: after the next demo update check `.state/api.log` has no "uploaded files are off" and `.state/worker.log` no "file jobs are off" (claude-devops / Owner demo).
+  - q414-2 The new static test counts exactly 2 `FILES_SCANNER` in demo-up code; any other legitimate use (e.g. a log line) breaks it. Fine as a guard against export; loosen to "no `export .*FILES_SCANNER`" if it gets in the way (claude-devops).

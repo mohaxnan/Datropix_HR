@@ -568,3 +568,14 @@
   approvals `FormDialog`). Native `<select>` options also have role `option` → scope tests to the listbox. A fresh worktree needs
   `npm run tokens` before `npx vite`. eslint refuses ranges of combining marks in ONE character class → use alternation.
 - Browser check without Docker: `vite --mode mock --port 5198` + `playwright-core` (channel msedge) in the scratchpad.
+## 30. 2026-12-16 — T-0149 part 4a monthly attendance sheet (branch `task/T-0149-sheet-web`, joins PR #410)
+- `modules/time/sheet/`: `sheetModel.ts` = the rules (actions per row, missing time, reasons); `SheetPage` loads the sheet and holds the
+  contexts; `ItemsSection` = a group with filters and bulk; `EmployeesSection`, `EmployeePanel`; `useItemActions` runs one action and
+  keeps the choice after 409 `DAY_CHANGED`. Strings: namespace `sheet` (lazy).
+- `useSheetList` reads again without a loading flash. `useFollowChanges` tells the other lists that a decision was saved.
+- Mock `mocks/sheetHandlers.ts` computes the rows from `TimeDb` on every read: change a punch in a test and the facts key changes.
+- `/time/summary` redirects. `MonthlySummaryPage` and its call are gone from the web.
+- For 2b: add confirm, reopen, differences, history and files; remove `SheetPage`'s "not available yet" text and the "Payroll does not
+  apply this yet" hints in `admin.json` (after part 3).
+- Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
+- Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.

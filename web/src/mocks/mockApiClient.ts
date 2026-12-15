@@ -16,6 +16,7 @@ import { createPeopleHandlers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTasksDb, createTasksHandlers } from './tasksHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
@@ -51,6 +52,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
+  const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
@@ -77,7 +79,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createApprovalsHandlers(approvals),
     ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
     ...createScheduleHandlers(createScheduleDb({ people })),
-    ...createTimeHandlers(createTimeDb({ employees: people.employees, approvals })),
+    ...createTimeHandlers(time),
+    ...createSheetHandlers(createSheetDb(time, { owner: true, seed: true })),
     ...createTodayHandlers(),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
