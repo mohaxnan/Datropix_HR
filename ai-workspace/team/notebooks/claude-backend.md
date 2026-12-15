@@ -16,7 +16,12 @@
   migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
   LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
   refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
-  features (`object_store`, `reqwest`), choose `ring` by hand.
+  features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
+  is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
+- 2026-12-16 IN REVIEW: T-0183 (branch task/T-0183-unit-head-reach, worktree `.claude/worktrees/be-t0183`). q401-1 was not
+  a gap: org units, heads and positions use `Caller::require` = company-wide. Tests and docs only. LESSONS: `require` =
+  whole company, `require_for` = one person, `grants` = any reach; check a reported gap in the code before fixing it. A
+  matrix member scoped to an org unit holds a foreign key on it: that unit can no longer be deleted in the same fixture.
 - 2026-12-15 IN REVIEW: T-0182 (branch task/T-0182-no-punch-month, stacked on T-0168). No punch by any employee of the RUN in
   the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
   Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an

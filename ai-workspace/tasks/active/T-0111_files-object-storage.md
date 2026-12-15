@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (F1 in draft PR #408; F2 and F3 not started) |
+| Status | ACTIVE (F1 ready for review in draft PR #408; F2 and F3 not started) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
@@ -79,7 +79,8 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   Scanner: ClamAV recommended, needs the Owner's approval and an ADR
   (`reports/analysis/2026-12-15_malware-scanner-options.md`).
 - 2026-12-16 claude-backend: **F1 built, draft PR #408** (migration 0040). Nothing was compiled or run locally; CI is the
-  evidence, see the PR. The old branch `task/T-0111-f1-files-crate` holds a PDF in its history that the private-paths
+  evidence: on 3c761ee6 rust, contract and isolation were green (`files`: 24 unit + 12 database tests; api: 2 HTTP tests
+  and the permission matrix). Not tested: a real S3 server, the screens, the demo. The old branch `task/T-0111-f1-files-crate` holds a PDF in its history that the private-paths
   guard refuses, so the work moved to a new branch; the old one can be deleted.
   Decisions:
   - Bytes pass through the API in both directions. Presigned transfers and encryption with the company's key cannot
