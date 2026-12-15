@@ -11,7 +11,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import { CarriedForwardSection } from './CarriedForward';
-import { carriedOf, formatHours, linesOfKind } from './payrollModel';
+import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -208,7 +208,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning })}</li>
+                <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning, ...notPricedOf(slip) })}</li>
               ))}
             </ul>
           </section>
