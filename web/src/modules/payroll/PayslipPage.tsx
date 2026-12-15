@@ -1,12 +1,16 @@
-import { PrinterIcon } from 'lucide-react';
+import { DownloadIcon, PrinterIcon } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { saveBlob } from '@/modules/letters/lettersModel';
+import { usePdfLanguage } from '@/modules/me/meUi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
@@ -28,9 +32,21 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const monthLabel = useMonthLabel();
   const entities = useLegalEntities();
   const directory = useEmployeeDirectory();
-  const lineLabel = useLineLabel();
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   const payslip = useApiLoad(() => payrollApi.getPayslip(client, runId, employeeId), [client, runId, employeeId]);
+  const lineLabel = useLineLabel(payslip.state.status === 'ready' ? payslip.state.data.component_names : []);
+  const language = usePdfLanguage();
+  const [busy, setBusy] = useState(false);
+  const [pdfFailure, setPdfFailure] = useState<ApiFailure | null>(null);
+
+  async function downloadPdf(month: string) {
+    setBusy(true);
+    setPdfFailure(null);
+    const outcome = await callApi(() => payrollApi.payslipPdf(client, runId, employeeId, language));
+    setBusy(false);
+    if (outcome.ok) saveBlob(`payslip-${month}.pdf`, new Blob([outcome.data as BlobPart], { type: 'application/pdf' }));
+    else setPdfFailure(outcome.failure);
+  }
 
   if (run.state.status === 'loading' || payslip.state.status === 'loading') return <LoadingState lines={10} />;
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
@@ -106,14 +122,30 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link href={PAYROLL_PATHS.run(runId)} className="text-sm text-primary underline-offset-4 hover:underline">
-          {t('payslip.back')}
-        </Link>
-        <Button type="button" variant="outline" onClick={() => window.print()}>
-          <PrinterIcon aria-hidden="true" />
-          {t('payslip.print')}
-        </Button>
+        <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <Link href={PAYROLL_PATHS.run(runId)} className="text-primary underline-offset-4 hover:underline">
+            {t('payslip.back')}
+          </Link>
+          <Link href={PEOPLE_PATHS.employeePay(employeeId)} className="text-primary underline-offset-4 hover:underline">
+            {t('payslip.employeeFile')}
+          </Link>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={busy} aria-busy={busy || undefined} onClick={() => void downloadPdf(current.month)}>
+            <DownloadIcon aria-hidden="true" />
+            {busy ? t('payslip.pdfBusy') : t('payslip.pdf')}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => window.print()}>
+            <PrinterIcon aria-hidden="true" />
+            {t('payslip.print')}
+          </Button>
+        </div>
       </div>
+      {pdfFailure ? (
+        <div className="mb-4 print:hidden">
+          <SaveFailureMessage failure={pdfFailure} />
+        </div>
+      ) : null}
       {draft ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t('payslip.draft')}

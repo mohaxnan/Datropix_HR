@@ -48,6 +48,22 @@ B2 starts after B1 is merged (both change the contract). W1 needs B1, W2 needs B
 - W2: web/src/modules/payroll/**, web/src/modules/reports/**, web/src/mocks/{payrollHandlers,reportsHandlers}.ts,
   packages/i18n/locales/{ar,en}/{payroll,reports,me}.json
 
+## Web evidence (W1, W2 — claude-web, 2026-12-15, branch task/T-0168-web)
+Kept apart from the backend's Evidence, so the two PRs do not collide. The card file moves with the backend PR.
+- Typecheck, eslint, i18n parity (30 tests), production build with the CSS and bundle guards: pass.
+- Tests (one worker): payroll 111, reports 28, me 20, people 59, approvals 46, leave 27, loans 20: pass.
+  On this busy machine two tests missed the 1-second wait in one run and passed when run again (previous salaries: its wait is
+  now 5 s; `me.test.tsx` home page: unchanged). Five people / approvals tests passed only with a longer test timeout than 5 s.
+- M1–M8 one test each, nothing typed lost on the 409, focus, states, refusals: `employeePay.test.tsx`, `entryMonth.test.ts`,
+  `handover.test.tsx`. Tests use mocks written from the contract.
+- NOT checked: a real browser (390 px is by CSS only), the real server, the printed file, the Owner's steps of spec §8.
+
+### Different from the spec (web)
+- Refused fields are 400, not 422 (contract). Texts printed only on the sheet (signature, page number) are not in the web copy.
+- One year picker for the entered items and the previous salaries. The current-month section shows every run not locked.
+- The run page form keeps its own title and «حفظ». After "the run closed before saving" the month is picked again by hand.
+- Added texts: refusals for a closed run, at most 500 chosen, one page per employee, a year with no locked month.
+
 ## Acceptance criteria
 - [ ] The Owner does spec §8 steps 1–12 on the demo with invented data and says it is done.
 - [ ] Given a CALCULATED run, when an entry is added or deleted, then sending it for approval is refused with 409

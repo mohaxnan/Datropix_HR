@@ -4,9 +4,17 @@ export const PAYROLL_PATHS = {
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   payslip: (runId: string, employeeId: string) =>
     `/payroll/runs/${encodeURIComponent(runId)}/payslips/${encodeURIComponent(employeeId)}`,
+  /** The salary handover sheet; the department choice is kept as `?unit=`. */
+  handover: (runId: string, unit?: string) =>
+    `/payroll/runs/${encodeURIComponent(runId)}/handover${unit ? `?unit=${encodeURIComponent(unit)}` : ''}`,
 } as const;
 
 const ID = '[0-9a-f-]{36}';
+
+/** `/payroll/runs/<run>/handover` → the run id, else null. */
+export function readHandoverPath(pathname: string): string | null {
+  return new RegExp(`^/payroll/runs/(${ID})/handover/*$`, 'i').exec(pathname)?.[1] ?? null;
+}
 
 /** `/payroll/runs/<run>` or `/payroll/runs/<run>/payslips/<employee>` → the ids (null when the path is neither). */
 export function readPayrollPath(pathname: string): { runId: string; employeeId: string | null } | null {

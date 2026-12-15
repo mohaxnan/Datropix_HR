@@ -148,7 +148,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.Content>
         <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
           <Suspense fallback={<LoadingState lines={4} />}>
-            <PayTab employeeId={employee.id} />
+            <PayTab employee={{ id: employee.id, legal_entity_id: employee.legal_entity_id, name, code: employee.employee_code }} />
           </Suspense>
         </Tabs.Content>
         <Tabs.Content value="custody" className={cn('rounded-card', focusRingClasses)}>

@@ -8,6 +8,7 @@ import type {
   EmployeePay,
   PayComponent,
   PayComponentInput,
+  PayHistory,
   PayLine,
   PayrollRun,
   PayrollRunInput,
@@ -65,6 +66,7 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     approved_at: null,
     locked_at: null,
     created_at: T0,
+    needs_recalculation: false,
   };
 }
 
@@ -130,9 +132,66 @@ function componentsIn(db: PayrollDb, employeeId: string, from: string, to: strin
 /** Integer halalas: round half up. */
 const round = (value: number) => Math.round(value);
 
+/** Who the run pays: active employees of its legal entity (simplified). */
+function paidIn(db: PayrollDb, run: PayrollRun) {
+  return db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
+}
+
+/** An entry was added or deleted: a CALCULATED run is out of date until it is calculated again (T-0168 G2). */
+function entriesChanged(run: PayrollRun) {
+  if (run.status === 'CALCULATED') run.needs_recalculation = true;
+}
+
+/** `GET …/pay-history`: his months of one year, newest first, with the total of the LOCKED ones (T-0168 G1). */
+function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): PayHistory {
+  const all = db.runs
+    .map((run) => ({
+      run,
+      slip: db.payslips.get(run.id)?.find((slip) => slip.employee_id === employeeId) ?? null,
+      entries: db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employeeId),
+    }))
+    .filter(({ slip, entries }) => slip || entries.length > 0)
+    .sort((a, b) => b.run.month.localeCompare(a.run.month));
+  const yearOf = (month: string) => Number(month.slice(0, 4));
+  const years = [...new Set(all.map(({ run }) => yearOf(run.month)))];
+  const year = wanted ?? years[0] ?? yearOf(db.today);
+  const ofYear = all.filter(({ run }) => yearOf(run.month) === year);
+  const locked = ofYear.flatMap(({ run, slip }) => (run.status === 'LOCKED' && slip ? [slip] : []));
+  const sum = (pick: (slip: Payslip) => number) => locked.reduce((total, slip) => total + pick(slip), 0);
+  return {
+    employee_id: employeeId,
+    year,
+    years,
+    months: ofYear.map(({ run, slip, entries }) => ({
+      run_id: run.id,
+      legal_entity_id: run.legal_entity_id,
+      month: run.month,
+      period_start: run.period_start,
+      period_end: run.period_end,
+      status: run.status,
+      needs_recalculation: run.needs_recalculation,
+      locked_at: run.locked_at,
+      payslip: slip && {
+        payslip_id: slip.id,
+        gross_amount: slip.gross_amount,
+        deduction_amount: slip.deduction_amount,
+        net_amount: slip.net_amount,
+        warnings: slip.warnings,
+      },
+      entries,
+    })),
+    locked_totals: {
+      months: locked.length,
+      gross_amount: sum((slip) => slip.gross_amount),
+      deduction_amount: sum((slip) => slip.deduction_amount),
+      net_amount: sum((slip) => slip.net_amount),
+    },
+  };
+}
+
 function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
-  const employees = db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
+  const employees = paidIn(db, run);
   for (const employee of employees) {
     const contract = contractOf(db, employee.id);
     if (!contract) continue;
@@ -172,6 +231,8 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const days = Number(run.period_end.slice(8));
     const carried = db.carried.get(employee.id) ?? [];
     const warnings = employee.iban ? [] : ['NO_IBAN'];
+    const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
+    if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
     if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');
     if (carried.some((line) => line.reason === 'ART_93_HALF_WAGE_CAP')) warnings.push('DEDUCTIONS_OVER_HALF_WAGE');
     slips.push({
@@ -189,6 +250,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried },
       warnings,
+      component_names: [],
     });
   }
   slips.sort((a, b) => a.employee_code.localeCompare(b.employee_code));
@@ -202,6 +264,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
     warning_count: slips.reduce((sum, slip) => sum + slip.warnings.length, 0),
     calculated_at: new Date().toISOString(),
+    needs_recalculation: false,
   } satisfies Partial<PayrollRun>);
 }
 
@@ -227,6 +290,7 @@ function paged<T>(items: T[], url: URL, key: (item: T) => string) {
 export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
   const findRun = (id: string) => db.runs.find((run) => run.id === id);
   const editable = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
+  const notOpen = () => error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_OPEN' }]);
 
   return [
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
@@ -251,6 +315,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
           components.reduce((sum, component) => sum + component.amount, 0),
       };
       return HttpResponse.json(body);
+    }),
+    http.get('*/v1/payroll/employees/:employeeId/pay-history', ({ params, request }) => {
+      const id = String(params.employeeId);
+      if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
+      const year = new URL(request.url).searchParams.get('year');
+      return HttpResponse.json(payHistory(db, id, year ? Number(year) : null));
     }),
     http.post('*/v1/payroll/employees/:employeeId/pay', async ({ params, request }) => {
       const input = (await request.json()) as PayComponentInput;
@@ -297,13 +367,16 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (!editable(run)) return error(409, 'CONFLICT');
+      if (!editable(run)) return notOpen();
       const input = (await request.json()) as RunEntryInput;
       // As the server (runs.rs check_entry, T-0167): OVERTIME always; an empty ADDITION / DEDUCTION
       // code becomes OTHER_ADDITION / OTHER_DEDUCTION; any other code must match the code pattern.
       const given = input.code?.trim() || null;
       const code = input.kind === 'OVERTIME' ? 'OVERTIME' : (given ?? OTHER_ENTRY_CODE[input.kind]);
       if (!/^[A-Z][A-Z0-9_]{0,30}$/.test(code)) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
+      if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
+        return error(400, 'VALIDATION_FAILED', [{ field: 'employee_id', code: 'NOT_IN_RUN' }]);
+      }
       const entry: RunEntry = {
         id: uuid('94000000', ++db.seq),
         run_id: run.id,
@@ -316,28 +389,31 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         created_at: new Date().toISOString(),
       };
       db.entries.push(entry);
+      entriesChanged(run);
       return HttpResponse.json(entry, { status: 201 });
     }),
     http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (!editable(run)) return error(409, 'CONFLICT');
+      if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
       db.entries.splice(index, 1);
+      entriesChanged(run);
       return new HttpResponse(null, { status: 204 });
     }),
     http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (!editable(run)) return error(409, 'CONFLICT');
+      if (!editable(run)) return notOpen();
       calculate(db, run);
       return HttpResponse.json(run);
     }),
     http.post('*/v1/payroll/runs/:runId/review', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (run.status !== 'CALCULATED') return error(409, 'CONFLICT');
+      if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
+      if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
       Object.assign(run, { status: 'REVIEWED', reviewed_at: new Date().toISOString(), approval_request_id: uuid('92000000', ++db.seq) });
       return HttpResponse.json(run);
     }),
@@ -354,7 +430,19 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId', ({ params }) => {
       const slip = (db.payslips.get(String(params.runId)) ?? []).find((candidate) => candidate.employee_id === params.employeeId);
-      return slip ? HttpResponse.json(slip) : error(404, 'NOT_FOUND');
+      if (!slip) return error(404, 'NOT_FOUND');
+      // Only ONE payslip carries the company's component names (the list leaves them empty).
+      const names = new Map(
+        db.components
+          .filter((component) => component.employee_id === slip.employee_id && slip.lines.some((line) => line.code === component.code))
+          .map(({ code, name_ar, name_en }) => [code, { code, name_ar, name_en }]),
+      );
+      return HttpResponse.json({ ...slip, component_names: [...names.values()] });
+    }),
+    http.get('*/v1/payroll/runs/:runId/payslips/:employeeId/pdf', ({ params }) => {
+      const slip = (db.payslips.get(String(params.runId)) ?? []).some((candidate) => candidate.employee_id === params.employeeId);
+      if (!slip) return error(404, 'NOT_FOUND');
+      return new HttpResponse(new Blob(['%PDF-mock'], { type: 'application/pdf' }), { headers: { 'Content-Type': 'application/pdf' } });
     }),
     http.get('*/v1/payroll/runs/:runId/comparison', ({ params }) => {
       const run = findRun(String(params.runId));
