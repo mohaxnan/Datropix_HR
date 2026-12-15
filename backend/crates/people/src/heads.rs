@@ -93,7 +93,8 @@ pub struct OrgUnitWithoutHeadList {
     pub items: Vec<OrgUnitWithoutHead>,
 }
 
-/// Needs `people.employee.write`. 404 unknown unit; 400 `employee_id` NOT_FOUND (also another
+/// Needs `people.employee.write` for the whole company, also to name oneself: a head is an approver,
+/// so a grant for a team, a unit or a legal entity is refused (T-0183). 404 unknown unit; 400 `employee_id` NOT_FOUND (also another
 /// company's employee) / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE / NOT_ALLOWED (a date
 /// without a head). Audited when something changes.
 pub async fn set(

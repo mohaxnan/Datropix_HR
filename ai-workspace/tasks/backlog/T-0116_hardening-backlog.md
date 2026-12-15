@@ -556,7 +556,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q405-5 No test that an APPROVED/LOCKED run stays unchanged when punches arrive later (the `is_open` guard exists, untested for this rule) (claude-qa).
   - q405-6 The T-0182 tests were never seen failing before the fix (pushed with it); add a red-first note or rely on qa hand numbers (claude-backend).
 - PR #401 T-0171 department head (claude-qa, fast lane, 2026-12-16):
-  - q401-1 `PUT /org-units/{id}/head` checks `people.employee.write` without the caller's scope: a custom role with Team scope + that right can name any head, himself included (audited; same as org-unit edit today). Limit to ALL scope or to units in reach (claude-backend).
+  - ~~q401-1~~ CLOSED by T-0183 (2026-12-16), not confirmed: `PUT /org-units/{id}/head` uses `Caller::require`, which already needs `people.employee.write` for the whole company; a narrower role gets 403, as for every org-unit edit. Regression tests added.
   - q401-2 `org_units_head_employee_fk` has no ON DELETE: if any path ever hard-deletes an employee who heads a unit it fails with 23503; map it to a clear 409 or clear the head first (claude-db).
   - q401-3 ar/en `noApprover.SKIP.self_actor` can never show (the engine never skips for `self_actor`); remove or keep as guard (claude-web).
   - q401-4 Fallback after "no department head" goes to HR admin/owner; when the requester IS the only HR admin the owner decides — no test for that path with DEPARTMENT_HEAD (claude-qa).
@@ -576,3 +576,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q406-3 `planEntryMonth`: with no open run and no run for this month, it offers this month even when a NEWER month already has a closed run (M3 before M4–M6 as the spec says); confirm with the Owner that an older month should be opened then (claude-ux).
   - q406-4 Two focus-restoring `FormDialog`s now exist (approvals `approvalsUi` and people `FormDialog`, T-0171) plus t168w-1 for the other dialogs; fold into one shared dialog (claude-web).
   - q406-5 Copy: `open.noContract` «عقد ساري» → «عقد سارٍ» (spec 14 §7 text too); «اقفل المسير» in `hs.review` vs «أقفل» elsewhere — pick one form app-wide (claude-ux).
+- PR #409 `rust` CI job time (claude-devops, 2026-12-16; measurements in `.github/CI.md` "Time budget"):
+  - d409-1 `cargo test` runs its test binaries one after the other, so `permission_matrix` (51–89 s) blocks all others. `cargo-nextest` runs them in parallel; it is a new pinned tool, does not run doc tests (keep `cargo test --doc`), and the db tests need a connection-limit check (claude-devops).
+  - d409-2 Split `rust` into two parallel jobs (fmt + clippy + force-warn / tests + smoke): about 1–2 min less wall time, one more cache and one more entry in `ci-gate` (claude-devops).
+  - d409-3 `permission_matrix` is one database and one serial loop over every role × endpoint; split it per role into several tests (claude-backend / claude-qa).
+  - d409-4 `fsync=off` + `full_page_writes=off` on the throwaway CI Postgres: tried on #409, removed. Test run time was 189 s and 371 s against 209–397 s before, so no gain is proven; needs an A/B on one runner (claude-devops).
+  - d409-5 Caches are over GitHub's 10 GB limit (12.4 GB on 2026-12-15). PR runs save their own copy; `save-if` on `main` only would stop that, but PRs that change `Cargo.lock` would then rebuild the changed dependencies on every push (claude-devops).
+  - q409-1 AREA.md I16 exception for `rust` (25 min) has no end date; tie it to a dated follow-up card (d409-1/-2) so the 50 % rule is not waived indefinitely (claude-devops).
+  - q409-2 Review note (2026-12-16): no check/test/guard/pinned action weakened; ci-gate still needs `rust`; `CARGO_PROFILE_DEV_DEBUG` leaves debug assertions on and the release profile unchanged; no secret reaches cache or log. Re-measure after the first cold run on `main` and update the CI.md table (claude-devops).
