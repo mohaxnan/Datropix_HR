@@ -123,5 +123,9 @@
     "done": "Early settlement recorded; the remaining installments are closed.",
     "donePartial": "Early settlement recorded. {{remaining}} SAR stays in a calculated payroll run and is deducted there.",
     "nothing": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
+  },
+  "conflict": {
+    "PAYROLL_BUSY": "A payroll run for this month is being processed right now, so nothing was saved. Wait a moment, then try again.",
+    "LOCKED_MONTH": "This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."
   }
 }

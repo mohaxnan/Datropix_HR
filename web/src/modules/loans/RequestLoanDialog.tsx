@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
@@ -17,6 +17,7 @@ import {
   installmentPlan,
   installmentsText,
   parseCount,
+  payrollConflictKey,
   validateLoan,
 } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
@@ -40,6 +41,7 @@ const SERVER_CODE: Record<string, string> = {
   INACTIVE: 'request.error.inactive',
   NOT_LINKED: 'request.error.notLinked',
   TOO_LONG: 'form.tooLong',
+  LOCKED_MONTH: 'conflict.LOCKED_MONTH',
 };
 
 /**
@@ -66,6 +68,8 @@ export function RequestLoanDialog({
   const [errors, setErrors] = useState<LoanFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** A refusal from payroll (T-0164) said in words: PAYROLL_BUSY / LOCKED_MONTH. */
+  const [conflict, setConflict] = useState<string | null>(null);
 
   const set = (key: keyof LoanFormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
   const amount = parseSar(values.amount);
@@ -79,6 +83,7 @@ export function RequestLoanDialog({
     if (!body) return true;
     setSaving(true);
     setFailure(null);
+    setConflict(null);
     const outcome = await callApi(() => loansApi.request(client, body));
     setSaving(false);
     if (outcome.ok) {
@@ -94,7 +99,9 @@ export function RequestLoanDialog({
       setErrors(fields);
       return true;
     }
-    setFailure(outcome.failure);
+    const conflictKey = payrollConflictKey(outcome.failure);
+    if (conflictKey) setConflict(conflictKey);
+    else setFailure(outcome.failure);
     return false;
   }
 
@@ -174,6 +181,11 @@ export function RequestLoanDialog({
           <p className="text-muted-foreground">{t('request.planEmpty')}</p>
         )}
       </div>
+      {conflict ? (
+        <InlineMessage tone="warning" role="alert">
+          {t(conflict)}
+        </InlineMessage>
+      ) : null}
     </FormDialog>
   );
 }

@@ -507,3 +507,13 @@
   defaulted field required). A pure "{{a}} ← {{b}}" ar string fails the Arabic-script test → allowlist it in
   packages/i18n/test (template keys). A redirecting route page must ignore paths outside its prefix (it re-renders
   once after `navigate` in tests). `Explore` agent in background is a good way to scan the backend for fixed values.
+
+## 26. 2026-12-15 — T-0165 payroll/loan collision messages (IN REVIEW, branch `task/T-0165-payroll-loan-messages`, off main a8870dbd)
+- PayrollRunPage: `lockRefusalOf()` reads PENALTIES_CHANGED and/or LOANS_CHANGED from one 409 (employee:<code> /
+  OBJECTION_CHANGED | LOAN_CHANGED); after the refusal the run is re-read with `getRun` + `setData` (no loading
+  flash) so the status is CALCULATED at once. `penaltiesChangedOf` removed (no other user).
+- loansModel `payrollConflictKey()` → `loans:conflict.PAYROLL_BUSY | LOCKED_MONTH`; used by RequestLoanDialog
+  (LOCKED_MONTH also as `first_month` field error) and the settle dialog. No loan-change screen (postpone /
+  reschedule / payout) exists on the web yet; reuse `payrollConflictKey` there.
+- Lesson: detail codes (409 `details[].code`) are not top-level `ErrorCode`s → per-screen mapping, not
+  `error.codes.*`. Worktree had no node_modules: `npm ci --ignore-scripts` at the root, then `npx vitest run <files>`.

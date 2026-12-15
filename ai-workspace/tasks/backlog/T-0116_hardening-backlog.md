@@ -470,7 +470,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ~~s394-2~~ CLOSED by T-0164 (#395, merged). A month whose run is CALCULATED or APPROVED but not yet LOCKED counts as open, so a change can move an instalment into a month whose run already holds its deductions. That run misses it and the next run takes two (within the deduction budget). Decide whether "has a calculated run" also refuses, or whether the run must be recalculated (claude-backend + claude-orch).
 - T-0164 payroll never locks with changed loan deductions (claude-backend, own open points, 2026-12-15):
   - b164-1 A new loan approved by the decision job without a payout record does not pass the payroll month check; a run lock committing in the same instant misses its instalment (narrow; any earlier approval is caught by the lock's LOANS_CHANGED check) (claude-backend).
-  - b164-2 Lock refusal `LOANS_CHANGED` and loan-change refusal `PAYROLL_BUSY` have no Arabic sentence on the web yet (generic error shown) (claude-web).
+  - ~~b164-2~~ CLOSED by T-0165. Lock refusal `LOANS_CHANGED` and loan-change refusal `PAYROLL_BUSY` have no Arabic sentence on the web yet (generic error shown) (claude-web).
   - b164-3 Payment shift and reschedule check only the first target month; a later month already APPROVED/LOCKED while an earlier one is open (runs out of order) is not checked (claude-backend).
 - PR #395 T-0164 payroll loan drift (claude-security, fast lane, 2026-12-15):
   - s395-1 The change job retries on `PAYROLL_BUSY` with no DB test, and nothing records what happens when its retries run out (the change stays approved but not applied, with no NOT_APPLIED status). Add a test and a final state (claude-backend).

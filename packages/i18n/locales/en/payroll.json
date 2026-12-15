@@ -92,6 +92,7 @@
     "point2": "Any later correction goes into next month's run.",
     "confirm": "Yes, lock the run",
     "penaltiesChanged": "Not locked: an objection to a penalty changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
+    "loansChanged": "Not locked: a loan installment changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
     "recalculateNow": "Recalculate now"
   },
   "totals": {

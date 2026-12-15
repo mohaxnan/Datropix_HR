@@ -9,6 +9,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { LoanPage } from './LoanPage';
 import { LoansPage, MyLoansPage } from './LoansPages';
+import { payrollConflictKey } from './loansModel';
 import { LOANS_PATHS } from './paths';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -114,6 +115,25 @@ describe('HR loans list', () => {
     expect(within(filtered).getByText(/سلفة على الراتب/)).toBeInTheDocument();
   });
 
+  it('explains a first month whose payroll is approved or locked (LOCKED_MONTH, T-0165)', async () => {
+    const locked = http.post('*/v1/loans', () =>
+      HttpResponse.json(
+        { error: { code: 'CONFLICT', message: 'locked', request_id: null, details: [{ field: 'first_month', code: 'LOCKED_MONTH' }] } },
+        { status: 409 },
+      ),
+    );
+    const { client } = mockApi([locked]);
+    const { user } = renderScreen(<MyLoansPage />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Request a loan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request a loan' });
+    await user.type(within(dialog).getByLabelText(/Amount in SAR/), '3000');
+    await user.type(within(dialog).getByLabelText(/Number of monthly installments/), '3');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(
+      await within(dialog).findByText("This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."),
+    ).toBeInTheDocument();
+  });
+
   it('files a loan for an employee', async () => {
     const { client, db, people } = mockApi();
     const { user } = renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
@@ -156,6 +176,31 @@ describe('Loan detail', () => {
     expect(db.loans[0]!).toMatchObject({ status: 'COMPLETED', outstanding: 0, completed_via: 'EARLY_SETTLEMENT' });
     expect(screen.getByText('بسداد مبكر')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'سداد مبكر' })).toBeNull();
+  });
+
+  it('says in words when a payroll step of the month is running (PAYROLL_BUSY, T-0165)', async () => {
+    const busy = http.post('*/v1/loans/:loanId/settle', () =>
+      HttpResponse.json(
+        { error: { code: 'CONFLICT', message: 'busy', request_id: 'req-3', details: [{ field: 'month', code: 'PAYROLL_BUSY' }] } },
+        { status: 409 },
+      ),
+    );
+    const { client, db } = mockApi([busy]);
+    const { user } = renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'سداد مبكر' }));
+    const dialog = await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' });
+    await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
+    expect(
+      await within(dialog).findByText('يجري الآن تنفيذ خطوة على مسير رواتب هذا الشهر، فلم يُحفظ شيء. انتظر لحظة ثم حاول مرة أخرى.'),
+    ).toBeInTheDocument();
+    expect(db.loans[0]!.status).toBe('ACTIVE');
+  });
+
+  it('maps the payroll refusals of a loan change to their sentences, and nothing else', () => {
+    expect(payrollConflictKey({ details: [{ field: 'month', code: 'PAYROLL_BUSY' }] })).toBe('conflict.PAYROLL_BUSY');
+    expect(payrollConflictKey({ details: [{ field: 'from_month', code: 'LOCKED_MONTH' }] })).toBe('conflict.LOCKED_MONTH');
+    expect(payrollConflictKey({ details: [{ field: 'loan', code: 'NOTHING_TO_SETTLE' }] })).toBeNull();
+    expect(payrollConflictKey({ details: [] })).toBeNull();
   });
 
   it('links a pending request to its approval and offers no settlement', async () => {

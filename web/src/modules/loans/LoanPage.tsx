@@ -14,7 +14,7 @@ import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { loansApi } from './loansApi';
-import { canSettle, regularInstallment } from './loansModel';
+import { canSettle, payrollConflictKey, regularInstallment } from './loansModel';
 import { InstallmentBadge, LoanStatusBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan } from './loanTypes';
 import { LOANS_PATHS, readLoanPath } from './paths';
@@ -187,17 +187,21 @@ function SettleDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [nothing, setNothing] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
 
   async function submit() {
     setSaving(true);
     setFailure(null);
+    setConflict(null);
     const outcome = await callApi(() => loansApi.settle(client, loan.id));
     setSaving(false);
     if (outcome.ok) {
       onSettled(outcome.data);
       return false;
     }
+    const conflictKey = payrollConflictKey(outcome.failure);
     if (outcome.failure.details.some((detail) => detail.code === 'NOTHING_TO_SETTLE')) setNothing(true);
+    else if (conflictKey) setConflict(conflictKey);
     else setFailure(outcome.failure);
     return false;
   }
@@ -221,6 +225,11 @@ function SettleDialog({
       {nothing ? (
         <InlineMessage tone="warning" role="alert">
           {t('settle.nothing')}
+        </InlineMessage>
+      ) : null}
+      {conflict ? (
+        <InlineMessage tone="warning" role="alert">
+          {t(conflict)}
         </InlineMessage>
       ) : null}
     </FormDialog>
