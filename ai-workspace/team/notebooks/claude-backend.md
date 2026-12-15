@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, stacked on #407, worktree
+  `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
+  its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and
+  judges a week where it ends. F5: one punch has no short minutes. Port `AbsenceCalendar::pending_leave` (leave implements it). Six new
+  setting keys + `tenancy::settings::sheet_policy`. Next: part 2b (confirm, reopen, differences), then 3 (payroll).
+  LESSONS: a PR that conflicts with main gets no CI, so merge main first; a tuple type of four nested generics fails clippy
+  (`type Line = …`); on Windows a Bash command over ~30 KB is refused, write big files with the Write tool.
 - 2026-12-15 IN REVIEW: T-0182 (branch task/T-0182-no-punch-month, stacked on T-0168). No punch by any employee of the RUN in
   the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
   Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an
