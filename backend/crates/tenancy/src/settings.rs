@@ -147,6 +147,21 @@ pub const SHEET_CLOSE_DAYS: [&str; 10] = [
 /// Whether money may be taken back in a later salary for an attendance difference (T-0149):
 /// `ONE_BY_ONE` (default: HR decides each one) or `OFF`. Owner question O2.
 pub const ATTENDANCE_DIFFERENCE_RECOVERY: &str = "payroll.attendance_difference_recovery";
+/// Where payroll takes attendance from (T-0149, spec ux/15 §8): `CONFIRMED_SHEET` (default), `LIVE`
+/// or `NONE`. Payroll follows it from part 3 of the card on; until then it computes live.
+pub const ATTENDANCE_SOURCE: &str = "payroll.attendance_source";
+/// Early leave and short hours: `UNSET` (default: the company has not chosen, nothing is deducted),
+/// `NONE` or `MINUTE_RATE`. Payroll follows both from part 3 on.
+pub const EARLY_LEAVE_DEDUCTION: &str = "payroll.early_leave_deduction";
+pub const SHORT_HOURS_DEDUCTION: &str = "payroll.short_hours_deduction";
+/// A missing punch: `UNSET` (default) or `NONE`. No deducting value until an official source allows
+/// one (decision D8).
+pub const MISSING_PUNCH_DEDUCTION: &str = "payroll.missing_punch_deduction";
+/// Open exceptions when the sheet is confirmed: `WARN` (default) or `STOP`.
+pub const SHEET_OPEN_EXCEPTIONS: &str = "time.sheet_open_exceptions";
+/// Late minutes of a day are rounded DOWN to this step (T-0157); 0 (default) = not rounded.
+pub const LATE_ROUNDING_MINUTES: &str = "time.late_rounding_minutes";
+pub const LATE_ROUNDING_STEPS: [i64; 4] = [0, 5, 10, 15];
 /// Days before an expiry / contract end / probation end at which HR and the direct manager are
 /// alerted (card T-0130): 1–5 distinct values, each 1–365; default 60, 30, 7.
 pub const ALERT_LEAD_DAYS: &str = "alerts.lead_days";
@@ -237,7 +252,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 42] = [
+pub const SETTINGS: [SettingDef; 48] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -381,6 +396,52 @@ pub const SETTINGS: [SettingDef; 42] = [
         value_type: ValueType::String,
         default: || json!("ONE_BY_ONE"),
         check: |v| one_of(v, &["ONE_BY_ONE", "OFF"]),
+    },
+    SettingDef {
+        key: ATTENDANCE_SOURCE,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("CONFIRMED_SHEET"),
+        check: |v| one_of(v, &["CONFIRMED_SHEET", "LIVE", "NONE"]),
+    },
+    SettingDef {
+        key: EARLY_LEAVE_DEDUCTION,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("UNSET"),
+        check: |v| one_of(v, &["UNSET", "NONE", "MINUTE_RATE"]),
+    },
+    SettingDef {
+        key: SHORT_HOURS_DEDUCTION,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("UNSET"),
+        check: |v| one_of(v, &["UNSET", "NONE", "MINUTE_RATE"]),
+    },
+    SettingDef {
+        key: MISSING_PUNCH_DEDUCTION,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("UNSET"),
+        check: |v| one_of(v, &["UNSET", "NONE"]),
+    },
+    SettingDef {
+        key: SHEET_OPEN_EXCEPTIONS,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("WARN"),
+        check: |v| one_of(v, &["WARN", "STOP"]),
+    },
+    SettingDef {
+        key: LATE_ROUNDING_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| match v.as_i64() {
+            Some(n) if LATE_ROUNDING_STEPS.contains(&n) => Ok(()),
+            Some(_) => Err("OUT_OF_RANGE"),
+            None => Err("INVALID_VALUE"),
+        },
     },
     SettingDef {
         key: ALERT_LEAD_DAYS,
@@ -735,6 +796,117 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
     })
 }
 
+/// Where payroll takes attendance from ([`ATTENDANCE_SOURCE`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SheetAttendanceSource {
+    ConfirmedSheet,
+    Live,
+    None,
+}
+
+/// What happens to minutes not worked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SheetDeductionRule {
+    /// The company has not chosen: nothing is deducted and payroll keeps its warning.
+    Unset,
+    None,
+    /// The wage of the minutes.
+    MinuteRate,
+}
+
+/// Open exceptions when the sheet is confirmed ([`SHEET_OPEN_EXCEPTIONS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SheetOpenExceptionsRule {
+    Warn,
+    Stop,
+}
+
+/// Money back for an attendance difference ([`ATTENDANCE_DIFFERENCE_RECOVERY`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SheetDifferenceRecovery {
+    OneByOne,
+    Off,
+}
+
+/// The settings the monthly attendance sheet follows (T-0149, spec ux/15 §8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SheetPolicy {
+    pub attendance_source: SheetAttendanceSource,
+    /// Never UNSET.
+    pub late_deduction: SheetDeductionRule,
+    /// Late minutes a month that are never deducted.
+    pub late_allowance_minutes: i64,
+    /// Late minutes of a day are rounded down to this step; 0 = not rounded.
+    pub late_rounding_minutes: i64,
+    pub early_leave_deduction: SheetDeductionRule,
+    pub short_hours_deduction: SheetDeductionRule,
+    /// UNSET or NONE.
+    pub missing_punch_deduction: SheetDeductionRule,
+    pub open_exceptions: SheetOpenExceptionsRule,
+    /// 20-28; null = the end of the month.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub close_day: Option<i32>,
+    pub difference_recovery: SheetDifferenceRecovery,
+}
+
+/// The attendance sheet policy of the transaction's tenant, defaults filled in. Every stored value
+/// passed its check, so an unknown text can only be the default.
+pub async fn sheet_policy(tx: &mut TenantTx) -> Result<SheetPolicy, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(sheet_policy_of(|key| effective(&stored, key)))
+}
+
+fn sheet_policy_of(get: impl Fn(&str) -> Value) -> SheetPolicy {
+    let is = |key: &str, value: &str| get(key).as_str() == Some(value);
+    let rule = |key: &str| {
+        if is(key, "MINUTE_RATE") {
+            SheetDeductionRule::MinuteRate
+        } else if is(key, "NONE") {
+            SheetDeductionRule::None
+        } else {
+            SheetDeductionRule::Unset
+        }
+    };
+    let int = |key: &str| get(key).as_i64().unwrap_or_default();
+    SheetPolicy {
+        attendance_source: if is(ATTENDANCE_SOURCE, "LIVE") {
+            SheetAttendanceSource::Live
+        } else if is(ATTENDANCE_SOURCE, "NONE") {
+            SheetAttendanceSource::None
+        } else {
+            SheetAttendanceSource::ConfirmedSheet
+        },
+        late_deduction: rule(LATE_DEDUCTION),
+        late_allowance_minutes: int(LATE_ALLOWANCE_MINUTES),
+        late_rounding_minutes: int(LATE_ROUNDING_MINUTES),
+        early_leave_deduction: rule(EARLY_LEAVE_DEDUCTION),
+        short_hours_deduction: rule(SHORT_HOURS_DEDUCTION),
+        missing_punch_deduction: rule(MISSING_PUNCH_DEDUCTION),
+        open_exceptions: if is(SHEET_OPEN_EXCEPTIONS, "STOP") {
+            SheetOpenExceptionsRule::Stop
+        } else {
+            SheetOpenExceptionsRule::Warn
+        },
+        close_day: get(SHEET_CLOSE_DAY)
+            .as_str()
+            .and_then(|day| day.parse().ok()),
+        difference_recovery: if is(ATTENDANCE_DIFFERENCE_RECOVERY, "OFF") {
+            SheetDifferenceRecovery::Off
+        } else {
+            SheetDifferenceRecovery::OneByOne
+        },
+    }
+}
+
 /// The typed company settings of the transaction's tenant, defaults filled in.
 pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppError> {
     let stored = load_stored(tx).await?;
@@ -863,11 +1035,16 @@ pub const LOANS_SETTINGS_CHANGE: Permission = Permission::new("loans.loan.manage
 
 /// Attendance-rule keys that change pay (late deduction, monthly sheet): a module right changes them
 /// only with [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
-pub const PAY_AFFECTING_KEYS: [&str; 4] = [
+pub const PAY_AFFECTING_KEYS: [&str; 9] = [
     LATE_DEDUCTION,
     LATE_ALLOWANCE_MINUTES,
     SHEET_CLOSE_DAY,
     ATTENDANCE_DIFFERENCE_RECOVERY,
+    ATTENDANCE_SOURCE,
+    EARLY_LEAVE_DEDUCTION,
+    SHORT_HOURS_DEDUCTION,
+    MISSING_PUNCH_DEDUCTION,
+    LATE_ROUNDING_MINUTES,
 ];
 
 /// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
@@ -1555,6 +1732,52 @@ mod tests {
         }
     }
 
+    /// T-0149: nothing is deducted until the company chooses, and every stored value is read back.
+    #[test]
+    fn sheet_policy_defaults_and_choices() {
+        let default = |key: &str| {
+            SETTINGS
+                .iter()
+                .find(|def| def.key == key)
+                .map(SettingDef::default_value)
+                .unwrap()
+        };
+        assert_eq!(
+            sheet_policy_of(default),
+            SheetPolicy {
+                attendance_source: SheetAttendanceSource::ConfirmedSheet,
+                late_deduction: SheetDeductionRule::None,
+                late_allowance_minutes: 0,
+                late_rounding_minutes: 0,
+                early_leave_deduction: SheetDeductionRule::Unset,
+                short_hours_deduction: SheetDeductionRule::Unset,
+                missing_punch_deduction: SheetDeductionRule::Unset,
+                open_exceptions: SheetOpenExceptionsRule::Warn,
+                close_day: None,
+                difference_recovery: SheetDifferenceRecovery::OneByOne,
+            }
+        );
+        let chosen = sheet_policy_of(|key| match key {
+            ATTENDANCE_SOURCE => json!("LIVE"),
+            LATE_ROUNDING_MINUTES => json!(10),
+            EARLY_LEAVE_DEDUCTION | LATE_DEDUCTION => json!("MINUTE_RATE"),
+            SHORT_HOURS_DEDUCTION | MISSING_PUNCH_DEDUCTION => json!("NONE"),
+            SHEET_OPEN_EXCEPTIONS => json!("STOP"),
+            SHEET_CLOSE_DAY => json!("25"),
+            ATTENDANCE_DIFFERENCE_RECOVERY => json!("OFF"),
+            other => default(other),
+        });
+        assert_eq!(chosen.attendance_source, SheetAttendanceSource::Live);
+        assert_eq!(chosen.late_rounding_minutes, 10);
+        assert_eq!(chosen.late_deduction, SheetDeductionRule::MinuteRate);
+        assert_eq!(chosen.early_leave_deduction, SheetDeductionRule::MinuteRate);
+        assert_eq!(chosen.short_hours_deduction, SheetDeductionRule::None);
+        assert_eq!(chosen.missing_punch_deduction, SheetDeductionRule::None);
+        assert_eq!(chosen.open_exceptions, SheetOpenExceptionsRule::Stop);
+        assert_eq!(chosen.close_day, Some(25));
+        assert_eq!(chosen.difference_recovery, SheetDifferenceRecovery::Off);
+    }
+
     #[test]
     fn keys_are_unique_and_match_the_table_check() {
         let mut keys = HashSet::new();
@@ -1576,12 +1799,32 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 33] = [
+        let cases: [(&str, Value, Result<(), &str>); 48] = [
             (SHEET_CLOSE_DAY, json!("MONTH_END"), Ok(())),
             (SHEET_CLOSE_DAY, json!("25"), Ok(())),
             (SHEET_CLOSE_DAY, json!("29"), Err("INVALID_VALUE")),
             (SHEET_CLOSE_DAY, json!(25), Err("INVALID_VALUE")),
             (ATTENDANCE_DIFFERENCE_RECOVERY, json!("OFF"), Ok(())),
+            (ATTENDANCE_SOURCE, json!("LIVE"), Ok(())),
+            (ATTENDANCE_SOURCE, json!("SHEET"), Err("INVALID_VALUE")),
+            (EARLY_LEAVE_DEDUCTION, json!("MINUTE_RATE"), Ok(())),
+            (EARLY_LEAVE_DEDUCTION, json!("DAY"), Err("INVALID_VALUE")),
+            (SHORT_HOURS_DEDUCTION, json!("NONE"), Ok(())),
+            (SHORT_HOURS_DEDUCTION, json!(1), Err("INVALID_VALUE")),
+            (MISSING_PUNCH_DEDUCTION, json!("NONE"), Ok(())),
+            // No deducting value for a missing punch (decision D8).
+            (
+                MISSING_PUNCH_DEDUCTION,
+                json!("MINUTE_RATE"),
+                Err("INVALID_VALUE"),
+            ),
+            (SHEET_OPEN_EXCEPTIONS, json!("STOP"), Ok(())),
+            (SHEET_OPEN_EXCEPTIONS, json!("BLOCK"), Err("INVALID_VALUE")),
+            (LATE_ROUNDING_MINUTES, json!(0), Ok(())),
+            (LATE_ROUNDING_MINUTES, json!(15), Ok(())),
+            (LATE_ROUNDING_MINUTES, json!(7), Err("OUT_OF_RANGE")),
+            (LATE_ROUNDING_MINUTES, json!(-5), Err("OUT_OF_RANGE")),
+            (LATE_ROUNDING_MINUTES, json!("5"), Err("INVALID_VALUE")),
             (
                 ATTENDANCE_DIFFERENCE_RECOVERY,
                 json!("ALWAYS"),
