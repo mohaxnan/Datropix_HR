@@ -1063,3 +1063,7 @@
 - 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
   handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
   on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.
+- 2026-12-16: fast lane #413 (T-0149 part 4a web sheet) → APPROVE + one copy fix (DUPLICATE, ar/en), merged locally to
+  main; q413-1..6. Lessons: the sheet's single-decision POST returns an error (not a 200 with REFUSED), so check both
+  paths in the page; when node_modules is absent and disk is tight, prove tests via the CI job log of the same head SHA
+  and check main's later changes are additive (`git diff HEAD...origin/main -- schema.d.ts | grep ^-`).
