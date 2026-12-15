@@ -5,12 +5,12 @@
 | Phase | Phase 2 — Platform core |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (#395, claude-security approved + merged 2026-12-15) |
 | Priority | P1 (before the first real payroll run with a changed loan) |
 | Depends on | T-0163 (#394, merged) |
 | Reviewer | claude-security |
 | Branch | task/T-0164-payroll-loan-drift |
-| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / 2026-12-15 |
 
 ## Goal
 Close s394-1 and s394-2: an instalment moved after a run was calculated is neither missed nor taken twice.

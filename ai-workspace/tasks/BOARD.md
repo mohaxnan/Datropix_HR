@@ -201,5 +201,5 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0161 | Fast demo on main: prebuilt bundle, new modules seeded | claude-devops | claude-devops | ✅ (#391) | P1 | T-0155 |
 | T-0162 | Demo upgrade refreshes the sign-in settings | claude-devops | claude-devops | ✅ (#393) | P1 | T-0161 |
 | T-0163 | Loans follow-up: locked months, payout right, uncovered balance | claude-backend | claude-backend | ✅ (#394) | P1 | T-0154 |
-| T-0164 | Payroll never locks with loan deductions that changed after calculation | claude-backend | claude-backend | 🔵 | P1 | T-0163 |
+| T-0164 | Payroll never locks with loan deductions that changed after calculation | claude-backend | claude-backend | ✅ (#395) | P1 | T-0163 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |

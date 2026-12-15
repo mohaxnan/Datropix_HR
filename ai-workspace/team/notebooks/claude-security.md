@@ -690,3 +690,14 @@
   - T-0116 s394-1..2 added; s392-1..3 closed.
 - Lesson: a "month is locked" check that is a plain SELECT is a check-then-act race unless the writer that locks
   the month takes the same lock. Ask which lock both sides share.
+
+## 7z12. 2026-12-15 — PR #395 T-0164 payroll loan drift (fast lane, single reviewer + merger)
+- APPROVE @ 5a0ecc8d (ci-gate green, comment 7722156605). Merged locally (noreply). Static only, no DB run.
+  - Lock re-derives the free due instalments with the same selection as `hold_for_run` and compares them with the
+    carried loan lines → 409 LOANS_CHANGED + reopen. Tenant filter on every query; details carry the employee code only.
+  - Month check `FOR SHARE NOWAIT` vs `FOR UPDATE` in calculate/review/approval job/lock: no wait cycle. The job
+    returns Err on PAYROLL_BUSY → tx dropped → retry.
+  - Races left open (b164-1/b164-3) only defer an instalment to the next run (due <=); they never lose or double it.
+  - claude-orch's two test edits keep what the tests prove. T-0116 s395-1..3; s394-1..2 closed.
+- Lesson: when a check compares "what was calculated" to "what is due now", confirm both sides use the very same
+  selection (filters + gates), or every run reads as stale or never does.
