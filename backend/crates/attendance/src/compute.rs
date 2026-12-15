@@ -1403,6 +1403,34 @@ mod tests {
         assert_eq!(compute_day(&facts(&plan, &worked)).short_minutes, 0);
     }
 
+    /// T-0149 F5: with one punch the worked time is unknown, so the day shows a missing punch and
+    /// not a whole day of short hours as well.
+    #[test]
+    fn one_punch_on_an_hours_per_day_pattern_is_only_a_missing_punch() {
+        use PunchDirection::{In, Out};
+        let rule = open_rule(OpenMode::Daily, 480);
+        let d = sunday();
+        for only in [punch(d, 9, 0, In), punch(d, 17, 0, Out)] {
+            let result = run(&rule, d, &[only]);
+            assert_eq!(result.status, DayStatus::Present);
+            assert!(result.missing_punch);
+            assert_eq!(result.worked_minutes, 0);
+            assert_eq!(result.short_minutes, 0, "judged when the time is completed");
+        }
+        // Completed by a correction: 6 hours worked, two hours short.
+        let plan = rule.plan(d, false);
+        let punches = [punch(d, 9, 0, In)];
+        let completed = compute_day(&DayFacts {
+            correction: Some(Correction {
+                check_in: None,
+                check_out: Some(at(d, 15, 0)),
+            }),
+            ..facts(&plan, &punches)
+        });
+        assert!(!completed.missing_punch);
+        assert_eq!(completed.short_minutes, 120);
+    }
+
     #[test]
     fn open_around_midnight_and_weekly() {
         use PunchDirection::{In, Out};
