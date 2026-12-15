@@ -7,6 +7,7 @@
 > Status: DRAFT — detailed into cards when Phase 2 is accepted.
 > Prerequisite: Phase 2 accepted · knowledge/saudi-labor-rules.md reviewed by Owner
 > Version 0.1 — 2026-12-07
+> Build order, slices and cards: [ROADMAP_CORE_HR.md](ROADMAP_CORE_HR.md) (2026-12-15)
 
 ## Objective
 A company can run its full monthly HR cycle in the system.
