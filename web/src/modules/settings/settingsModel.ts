@@ -133,15 +133,43 @@ export function weekdaysFrom(weekStart: number): number[] {
   return Array.from({ length: 7 }, (_, index) => ((start - 1 + index) % 7) + 1);
 }
 
+export interface Choice {
+  /** Labels are `settings.value.<i18n>.<value>`. */
+  readonly i18n: string;
+  readonly values: ReadonlyArray<string | number>;
+  /** Many values: a list to pick from instead of radio buttons. */
+  readonly list?: boolean;
+}
+
 /** Allowed choices per enum-like key (contract `updateCompanySettings` description). */
-export const CHOICES: Readonly<Record<string, { i18n: string; values: readonly string[] }>> = {
+export const CHOICES: Readonly<Record<string, Choice>> = {
   'general.currency': { i18n: 'currency', values: ['SAR'] },
   'general.default_language': { i18n: 'language', values: ['ar', 'en'] },
   'display.calendar': { i18n: 'calendar', values: ['HIJRI_FIRST', 'GREGORIAN_FIRST', 'BOTH'] },
   'display.digits': { i18n: 'digits', values: ['WESTERN', 'ARABIC_INDIC'] },
   'security.mfa_policy': { i18n: 'mfa', values: ['ADMINS', 'ALL_USERS'] },
   'payroll.late_deduction': { i18n: 'late', values: ['NONE', 'MINUTE_RATE'] },
+  // The monthly attendance sheet (T-0149, spec ux/15 §8). UNSET deducts nothing and is not the same as NONE.
+  'payroll.attendance_source': { i18n: 'attendance_source', values: ['CONFIRMED_SHEET', 'LIVE', 'NONE'] },
+  'payroll.early_leave_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'MINUTE_RATE'] },
+  'payroll.short_hours_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'MINUTE_RATE'] },
+  'payroll.missing_punch_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE'] },
+  'payroll.attendance_difference_recovery': { i18n: 'difference_recovery', values: ['ONE_BY_ONE', 'OFF'] },
+  'time.sheet_open_exceptions': { i18n: 'open_exceptions', values: ['WARN', 'STOP'] },
+  'time.sheet_close_day': {
+    i18n: 'close_day',
+    values: ['MONTH_END', '20', '21', '22', '23', '24', '25', '26', '27', '28'],
+    list: true,
+  },
+  'time.late_rounding_minutes': { i18n: 'late_rounding', values: [0, 5, 10, 15] },
 };
+
+/** Deductions from pay: choosing MINUTE_RATE asks to check the legal basis first (spec ux/15 §8). */
+export const DEDUCTION_KEYS: ReadonlySet<string> = new Set([
+  'payroll.late_deduction',
+  'payroll.early_leave_deduction',
+  'payroll.short_hours_deduction',
+]);
 
 /** Number limits per integer key (client hint only; the server is the authority). */
 export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {

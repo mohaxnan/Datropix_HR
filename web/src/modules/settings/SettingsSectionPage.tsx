@@ -13,6 +13,7 @@ import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { SettingControl, formatSettingValue } from './SettingControl';
 import { SettingsHistory } from './SettingsHistory';
 import {
+  DEDUCTION_KEYS,
   type Drafts,
   type SettingChange,
   type SettingView,
@@ -182,6 +183,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     const text = formatSettingValue(t, setting.key, value);
     return isDefault ? t('settings.review.default', { value: text }) : text;
   };
+  const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && change.value === 'MINUTE_RATE');
   const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
 
   return (
@@ -287,6 +289,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
               );
             })}
           </ul>
+          {startsDeducting ? <InlineMessage tone="warning">{t('settings.review.deduction')}</InlineMessage> : null}
           {touchesSecurity ? <InlineMessage>{t('settings.review.security')}</InlineMessage> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setReviewing(false)} autoFocus>

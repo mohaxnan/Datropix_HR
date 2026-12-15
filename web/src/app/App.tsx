@@ -6,6 +6,7 @@ import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
+import { TIME_PATHS, readSheetQuery } from '@/modules/time/paths';
 import { AppShell } from './layout/AppShell';
 import { navigate, usePathname } from './router';
 
@@ -72,9 +73,7 @@ const AttendanceCalendarPage = lazy(() =>
   import('@/modules/time/AttendanceCalendarPage').then((module) => ({ default: module.AttendanceCalendarPage })),
 );
 const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module) => ({ default: module.PunchesPage })));
-const MonthlySummaryPage = lazy(() =>
-  import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
-);
+const SheetPage = lazy(() => import('@/modules/time/sheet/SheetPage').then((module) => ({ default: module.SheetPage })));
 const PatternsPage = lazy(() => import('@/modules/time/PatternsPage').then((module) => ({ default: module.PatternsPage })));
 const PatternEditorRoutePage = lazy(() =>
   import('@/modules/time/PatternEditorPage').then((module) => ({ default: module.PatternEditorRoutePage })),
@@ -183,6 +182,12 @@ function SettingsAlias() {
   return <LoadingState />;
 }
 
+/** `/time/summary?month=` (the old monthly summary) → the monthly attendance sheet (T-0149). */
+function SummaryAlias() {
+  useEffect(() => navigate(TIME_PATHS.sheet(null, readSheetQuery(window.location.search).month), { replace: true }), []);
+  return <LoadingState />;
+}
+
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
   '/me': MyHomePage,
@@ -210,7 +215,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/attendance': AttendanceCalendarPage,
   '/time/board': DailyBoardPage,
   '/time/punches': PunchesPage,
-  '/time/summary': MonthlySummaryPage,
+  '/time/sheet': SheetPage,
+  '/time/summary': SummaryAlias,
   '/time/roster': RosterPage,
   '/admin/time': PatternsPage,
   '/admin/time/patterns': PatternsPage,
