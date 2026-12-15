@@ -36,7 +36,7 @@ test('no default password: every secret is ${VAR:?}', () => {
 
 test('every published port is loopback only; Keycloak DB never published', () => {
   const ports = [...compose.matchAll(/^\s*-\s*"([^"]+:\d+)"\s*$/gm)].map((m) => m[1]);
-  assert.equal(ports.length, 3); // db, mail, keycloak
+  assert.equal(ports.length, 4); // db, mail, keycloak, storage (S3 only)
   for (const port of ports) assert.match(port, /^127\.0\.0\.1:/, port);
   const kcDb = compose.split(/\n  (?=[a-z-]+:\n)/).find((s) => s.startsWith('kc-db:'));
   assert.ok(kcDb && !/ports:/.test(kcDb));

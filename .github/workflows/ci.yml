@@ -141,6 +141,8 @@ jobs:
             # T-0162: + the demo realm upgrade (its script, the demo users, the demo compose files, demo-up.sh, its check).
             case "$path" in
               *.md) ;;
+              # T-0111 F0: + the local file storage (its live check runs on the same demo stack).
+              infra/docker/storage/*|infra/docker/docker-compose.yml) kc=$((kc + 1)) ;;
               infra/keycloak/*|backend/crates/identity/*|tests/keycloak-config/*|.github/workflows/ci.yml) kc=$((kc + 1)) ;;
               infra/docker/demo/keycloak-*|infra/docker/demo/demo-users.mjs|infra/docker/demo/compose*.yml|infra/docker/demo/tests/realm-upgrade.live.mjs|scripts/demo-up.sh) kc=$((kc + 1)) ;;
             esac
@@ -713,6 +715,8 @@ jobs:
           # T-0115: one-command local demo (infra/docker/demo, scripts/demo-*.sh): static rules + bash syntax.
           node --test infra/docker/demo/tests/static.test.mjs
           bash -n scripts/demo-up.sh && bash -n scripts/demo-down.sh
+          # T-0111 F0: local file storage: compose rules + check.sh against a stub server.
+          node --test infra/docker/storage/tests/static.test.mjs
           # Network only for `apk add bash git` inside the throwaway container; the repo is mounted read-only.
           docker run --rm -v "$PWD/infra/docker/keycloak:/src:ro" -v "$PWD/infra/docker/keycloak/tests:/t:ro" \
             alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
@@ -778,7 +782,7 @@ jobs:
           (umask 077; : > "$envf")
           for name in DEMO_POSTGRES_PASSWORD DEMO_APP_ROLE_PASSWORD DEMO_KC_DB_PASSWORD DEMO_KC_ADMIN_PASSWORD \
                       DEMO_TENANT_ADMIN_PASSWORD DEMO_EMPLOYEE_PASSWORD DEMO_HR_PASSWORD DEMO_PAYROLL_PASSWORD \
-                      DEMO_MANAGER_PASSWORD DEMO_EMPLOYEE2_PASSWORD; do
+                      DEMO_MANAGER_PASSWORD DEMO_EMPLOYEE2_PASSWORD DEMO_S3_ACCESS_KEY DEMO_S3_SECRET_KEY; do
             printf '%s=Ci%s\n' "$name" "$(openssl rand -hex 12)" >> "$envf"
           done
           compose=(docker compose --env-file "$envf" -f infra/docker/demo/compose.yml -f infra/docker/demo/compose.theme.yml)
@@ -825,12 +829,28 @@ jobs:
             echo "- employee.demo asking loa2: username/password only, acr loa1; second run → unchanged"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # T-0111 F0: the real storage image on the demo stack started above: upload/download, everything without the key
+      # refused, files survive a recreated container, and no start at all without keys.
+      - name: Local file storage (live check)
+        env:
+          STORAGE_CHECK_ENV_FILE: ${{ runner.temp }}/demo.env
+        run: |
+          compose=(docker compose --env-file "$STORAGE_CHECK_ENV_FILE" -f infra/docker/demo/compose.yml)
+          bash infra/docker/storage/check.sh demo keep
+          "${compose[@]}" up -d --wait --wait-timeout 200 --force-recreate --no-deps storage
+          bash infra/docker/storage/check.sh demo verify
+          out=$(timeout 60 docker compose -f infra/docker/docker-compose.yml --profile files run --rm --no-deps storage 2>&1) \
+            && { echo "::error::storage started without keys"; exit 1; }
+          grep -q 'storage: refusing to start without keys' <<<"$out" || { echo "$out"; exit 1; }
+          echo "### local file storage memory (limit 256 MiB): $(docker stats --no-stream --format '{{.MemUsage}}' "$("${compose[@]}" ps -q storage)")" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keycloak log (on failure)
         if: failure()
         run: |
           docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env logs --no-color --tail 300 keycloak || true
           echo "--- demo stack (T-0162 step)"
           docker compose -p "$DEMO_PROJECT" logs --no-color --tail 200 keycloak || true
+          docker compose -p "$DEMO_PROJECT" logs --no-color --tail 100 storage || true
 
       - name: Remove the test stack
         if: always()
