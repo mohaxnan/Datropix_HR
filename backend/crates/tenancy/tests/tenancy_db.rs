@@ -936,6 +936,8 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
         [
             (settings::LATE_DEDUCTION, false),
             (settings::LATE_ALLOWANCE_MINUTES, false),
+            (settings::SHEET_CLOSE_DAY, false),
+            (settings::ATTENDANCE_DIFFERENCE_RECOVERY, false),
             (settings::NOTIFY_ON_PUBLISH, true),
         ]
     );
@@ -971,6 +973,8 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
         [
             settings::LATE_DEDUCTION,
             settings::LATE_ALLOWANCE_MINUTES,
+            settings::SHEET_CLOSE_DAY,
+            settings::ATTENDANCE_DIFFERENCE_RECOVERY,
             settings::NOTIFY_ON_PUBLISH,
         ]
     );

@@ -74,6 +74,12 @@ pub const ROSTER_PUBLISH: Permission = Permission::new("time.roster.publish");
 pub const ROSTER_CHANGE_PAST: Permission = Permission::new("time.roster.change_past");
 /// Manage punch exemptions and Ramadan reduced hours of people in scope.
 pub const EXEMPTION_MANAGE: Permission = Permission::new("time.exemption.manage");
+/// Give an opinion on the monthly sheet for people in scope (T-0149, spec ux/15 §2).
+pub const SHEET_REVIEW: Permission = Permission::new("time.sheet.review");
+/// Decide the exceptions and differences of the monthly sheet for people in scope.
+pub const SHEET_MANAGE: Permission = Permission::new("time.sheet.manage");
+/// Confirm and reopen the monthly sheet.
+pub const SHEET_CONFIRM: Permission = Permission::new("time.sheet.confirm");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -137,6 +143,22 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: EXEMPTION_MANAGE,
         description: "Manage punch exemptions and Ramadan reduced hours of people in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0149 (migration 0039): checked by the sheet services of parts 2a and 2b.
+    PermissionDef {
+        permission: SHEET_REVIEW,
+        description: "Give an opinion on the monthly attendance sheet for people in scope",
+        roles: &[DefaultRole::Manager],
+    },
+    PermissionDef {
+        permission: SHEET_MANAGE,
+        description: "Decide exceptions and differences of the monthly attendance sheet for people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: SHEET_CONFIRM,
+        description: "Confirm and reopen the monthly attendance sheet",
         roles: &[DefaultRole::HrAdmin],
     },
 ];

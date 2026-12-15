@@ -360,4 +360,36 @@ INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body)
 SELECT tenant_id, id, creator_membership_id, 'Synthetic comment' FROM tasks WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id)
 SELECT tenant_id, id, 'CREATED', creator_membership_id FROM tasks WHERE tenant_id = :'tenant'::uuid;
+-- T-0149 attendance month (migration 0039): the March sheet with decisions, opinions and an exclusion, confirmed as
+-- version 1 with a day per employee; then a late fact per employee and the confirmation in the history.
+INSERT INTO time_sheets (tenant_id, legal_entity_id, month)
+SELECT tenant_id, id, DATE '2026-03-01' FROM legal_entities WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, reason,
+                                  decided_by_membership_id)
+SELECT s.tenant_id, s.id, e.id, DATE '2026-03-05', 'ABSENCE', 'EXCUSED', '{}', 'Synthetic reason',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM time_sheets AS s JOIN employees AS e ON e.tenant_id = s.tenant_id WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, note,
+                                 given_by_membership_id)
+SELECT d.tenant_id, d.sheet_id, d.employee_id, d.work_date, 'ABSENCE',
+       'WORKED_OR_EXCUSED', 'Synthetic note', d.decided_by_membership_id
+FROM time_sheet_decisions AS d WHERE d.tenant_id = :'tenant'::uuid;
+INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id)
+SELECT tenant_id, sheet_id, employee_id, 'Synthetic reason', decided_by_membership_id
+FROM time_sheet_decisions WHERE tenant_id = :'tenant'::uuid ORDER BY employee_id LIMIT 1;
+INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id)
+SELECT s.tenant_id, s.id, 1, DATE '2026-03-31', '{"time.sheet_close_day": "MONTH_END"}',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM time_sheets AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused)
+SELECT v.tenant_id, v.id, e.id, DATE '2026-03-05', 'ABSENT', true
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
+UPDATE time_sheets SET current_version_id = (SELECT v.id FROM time_sheet_versions AS v WHERE v.sheet_id = time_sheets.id)
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after)
+SELECT tenant_id, version_id, employee_id, work_date, 'PUNCH', '{"status": "ABSENT"}', '{"status": "PRESENT"}'
+FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id)
+SELECT tenant_id, sheet_id, 'CONFIRMED', id, confirmed_by_membership_id
+FROM time_sheet_versions WHERE tenant_id = :'tenant'::uuid;
 COMMIT;
