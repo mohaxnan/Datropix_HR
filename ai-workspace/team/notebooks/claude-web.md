@@ -529,3 +529,30 @@
 - Lessons: a test that renders a second screen must `unmount()` the first (the HR note was still on the run
   page). TS loses `values.kind` narrowing inside a render-prop → compute the list before `return`. Doc comments
   on API structs are contract text (openapi.yaml + schema.d.ts) → don't touch them without cargo.
+
+## 29. 2026-12-15 — T-0171 part 3 department head screens (branch `task/T-0171-web`, joined with PR #401 by orch)
+- `OrgUnitDialog` saves two things: the unit, then `PUT …/head`. `stored` = the unit as the server has it, so a refused
+  head never creates the unit twice; only what changed is sent. Rules in `orgForms.ts` (`chooseHead`, `orgHeadChanged`,
+  `orgHeadServerErrors`). `OrgChartPage.refresh()` re-reads without a loading flash, so the focus survives a save.
+- `UnitsWithoutHead` (org chart) and `designer/DepartmentHeadNotice` (paths tab + path dialog) read `GET …/without-head`.
+- Request page: reasons `no_actor` / `no_department_head` / `self_actor` have their own sentence; a SKIP row of the
+  current round marks the step «تُخطّيت دون اعتماد» on the path. `hr_admin` / `owner` are shown by name there.
+- Mock: `mocks/departmentHeads.ts` = the server's head rules on `PeopleDb.heads` + `memberships`;
+  `ApprovalsDb.departmentHead` is the bridge (set in `createDemoApiClient`; unset = nobody found, like the server).
+- people `FormDialog` gives the focus back to the button that opened it (same idea as `approvalsUi` in T-0168).
+- Trap: the unit names now appear twice on the chart page → scope tests to the list «شجرة الإدارات».
+- Trap: `people.json` has one-line objects → never rewrite the whole file with a JSON dump.
+
+## 28. 2026-12-15 — T-0168 W1 + W2 pay sections and handover sheet (IN REVIEW, branch `task/T-0168-web`, needs the backend PR first)
+- `entryMonth.ts` = the month rule M1–M8 (`planEntryMonth`, `entryRefusalOf`, `hasSameEntry`). `EntryDialog` is shared by
+  the run page (run fixed, employee chosen) and the employee's file (`EmployeeEntryDialog`: employee fixed, month chosen).
+  A month is never changed silently: after a 409 the user picks it again.
+- `EmployeePaySections`: current month cards, items entered by hand, previous salaries; one year picker for both lists.
+  `useQuietLoad` re-reads after a save without a loading flash, so the opening button stays for the focus.
+- `HandoverPage` (`/payroll/runs/<id>/handover?unit=`) reads the payroll report; files = POST `/v1/reports/payroll/handover/*`.
+- `needs_recalculation` → `RecalculateNotice` in `payrollUi` (file + run page). `useLineLabel(names)`: our names first,
+  then the company names the API sends, then the readable code.
+- Mocks: `createReportsDb({ people, payroll })` shares the payroll db; without `payroll` the report uses made-up amounts.
+- Lessons: a Radix dialog opened from state (no trigger) loses the focus on close → `FormDialog` in `approvalsUi` now
+  gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
+  background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.

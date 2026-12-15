@@ -19,6 +19,11 @@ export type IdentityDocumentInput = Schemas['IdentityDocumentInput'];
 export type ContractInput = Schemas['ContractInput'];
 export type ContractType = Schemas['ContractType'];
 export type OrgUnitInput = Schemas['OrgUnitInput'];
+/** T-0171: the head of an org unit, and why a unit's own head cannot approve. */
+export type OrgUnitHead = Schemas['OrgUnitHead'];
+export type OrgUnitHeadInput = Schemas['OrgUnitHeadInput'];
+export type OrgUnitHeadIssue = Schemas['OrgUnitHeadIssue'];
+export type OrgUnitWithoutHead = Schemas['OrgUnitWithoutHead'];
 export type PositionInput = Schemas['PositionInput'];
 
 export const EMPLOYEE_STATUSES: readonly EmployeeStatus[] = ['ACTIVE', 'INACTIVE'];

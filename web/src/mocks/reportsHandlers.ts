@@ -1,6 +1,9 @@
 import type { Schemas } from '@datropix/api-client';
 import { addDays } from '@datropix/date-utils';
 import { http, HttpResponse, type JsonBodyType, type RequestHandler } from 'msw';
+import { payrollResources } from '@datropix/i18n/payroll';
+import type { Payslip } from '@/modules/payroll/payrollTypes';
+import type { PayrollDb } from './payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
 
 /**
@@ -30,20 +33,41 @@ export interface ReportsDb {
   people: PeopleDb;
   /** What `GET /v1/reports` lists; empty → 403. */
   allowed: ReportCode[];
+  /** The payroll mock: its stored payslips feed the payroll report and the handover sheet. Absent → made-up amounts. */
+  payroll: PayrollDb | null;
 }
 
-export function createReportsDb({ people, allowed = [...ALL_REPORTS] }: { people: PeopleDb; allowed?: ReportCode[] }): ReportsDb {
-  return { people, allowed };
+export function createReportsDb({
+  people,
+  allowed = [...ALL_REPORTS],
+  payroll = null,
+}: {
+  people: PeopleDb;
+  allowed?: ReportCode[];
+  payroll?: PayrollDb | null;
+}): ReportsDb {
+  return { people, allowed, payroll };
 }
 
-const error = (status: number, code: string) =>
-  HttpResponse.json({ error: { code, message: 'mock', request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details: [] } }, { status });
+const error = (status: number, code: string, details: Array<{ field: string; code: string }> = []) =>
+  HttpResponse.json({ error: { code, message: 'mock', request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
+
+/** A department and every one below it (as the server's filter). */
+function unitTree(db: ReportsDb, unitId: string): Set<string> {
+  const tree = new Set([unitId]);
+  for (let size = 0; size !== tree.size; ) {
+    size = tree.size;
+    for (const unit of db.people.orgUnits) if (unit.parent_id && tree.has(unit.parent_id)) tree.add(unit.id);
+  }
+  return tree;
+}
 
 function employeesOf(db: ReportsDb, url: URL): ReportEmployee[] {
   const entity = url.searchParams.get('legal_entity_id');
-  const unit = url.searchParams.get('org_unit_id');
+  const unitId = url.searchParams.get('org_unit_id');
+  const units = unitId ? unitTree(db, unitId) : null;
   return db.people.employees
-    .filter((e) => (!entity || e.legal_entity_id === entity) && (!unit || e.org_unit_id === unit))
+    .filter((e) => (!entity || e.legal_entity_id === entity) && (!units || (e.org_unit_id !== null && units.has(e.org_unit_id))))
     .map((e) => {
       const orgUnit = db.people.orgUnits.find((u) => u.id === e.org_unit_id) ?? null;
       return {
@@ -161,7 +185,9 @@ function leave(db: ReportsDb, url: URL): Schemas['LeaveReport'] {
 }
 
 function payroll(db: ReportsDb, url: URL, runId: string): Schemas['PayrollReport'] {
-  const entity = MOCK_LEGAL_ENTITIES[0]!;
+  const run = db.payroll?.runs.find((candidate) => candidate.id === runId);
+  const slips = run ? (db.payroll!.payslips.get(run.id) ?? []) : null;
+  const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run?.legal_entity_id) ?? MOCK_LEGAL_ENTITIES[0]!;
   const sum = (rows: Schemas['PayrollAmounts'][]): Schemas['PayrollAmounts'] =>
     rows.reduce(
       (acc, r) => ({
@@ -174,7 +200,22 @@ function payroll(db: ReportsDb, url: URL, runId: string): Schemas['PayrollReport
       }),
       { employee_count: 0, gross: 0, deductions: 0, net: 0, gosi_employee: 0, gosi_employer: 0 },
     );
-  const items = employeesOf(db, url).map((employee, i) => {
+  const lineSum = (slip: Payslip, code: string) => slip.lines.reduce((total, line) => total + (line.code === code ? line.amount : 0), 0);
+  const stored = slips?.flatMap((slip) => {
+    const employee = employeesOf(db, url).find((candidate) => candidate.id === slip.employee_id);
+    if (!employee) return [];
+    return [
+      {
+        employee,
+        gross: slip.gross_amount,
+        deductions: slip.deduction_amount,
+        gosi_employee: lineSum(slip, 'GOSI_EMPLOYEE'),
+        gosi_employer: lineSum(slip, 'GOSI_EMPLOYER'),
+        net: slip.net_amount,
+      },
+    ];
+  });
+  const items = stored ?? employeesOf(db, url).map((employee, i) => {
     const gross = 1_000_000 + i * 25_050;
     const gosi = Math.round(gross * 0.0975);
     const deductions = gosi + (i % 3) * 10_000;
@@ -188,8 +229,8 @@ function payroll(db: ReportsDb, url: URL, runId: string): Schemas['PayrollReport
     legal_entity_id: entity.id,
     legal_entity_name_ar: entity.name_ar,
     legal_entity_name_en: entity.name_en,
-    month: db.people.today.slice(0, 7),
-    status: 'CALCULATED',
+    month: run?.month ?? db.people.today.slice(0, 7),
+    status: run?.status ?? 'CALCULATED',
     totals: amounts(items),
     by_org_unit: [...units.values()].map((rows) => ({
       org_unit_id: rows[0]!.employee.org_unit_id,
@@ -197,7 +238,9 @@ function payroll(db: ReportsDb, url: URL, runId: string): Schemas['PayrollReport
       name_en: rows[0]!.employee.org_unit_name_en,
       amounts: amounts(rows),
     })),
-    by_component: items.length
+    by_component: stored
+      ? components(db, (slips ?? []).filter((slip) => stored.some((row) => row.employee.id === slip.employee_id)))
+      : items.length
       ? [
           { code: 'BASIC', kind: 'EARNING', employee_count: items.length, amount: items.reduce((s, r) => s + r.gross, 0) },
           { code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', employee_count: items.length, amount: items.reduce((s, r) => s + r.gosi_employee, 0) },
@@ -205,6 +248,49 @@ function payroll(db: ReportsDb, url: URL, runId: string): Schemas['PayrollReport
       : [],
     items,
   };
+}
+
+/** Totals per pay item, each with the name the server prints (company components: the newest name). */
+function components(db: ReportsDb, slips: readonly Payslip[]): Schemas['ComponentTotal'][] {
+  const totals = new Map<string, Schemas['ComponentTotal']>();
+  for (const line of slips.flatMap((slip) => slip.lines)) {
+    const key = `${line.kind}-${line.code}`;
+    const own = db.payroll!.components.findLast((component) => component.code === line.code);
+    const name = (locale: 'ar' | 'en') => {
+      const known: Record<string, string> = payrollResources[locale].line;
+      return known[line.code] ?? (locale === 'ar' ? own?.name_ar : own?.name_en) ?? line.code.replace(/_+/g, ' ');
+    };
+    const total = totals.get(key) ?? { code: line.code, kind: line.kind, name_ar: name('ar'), name_en: name('en'), employee_count: 0, amount: 0 };
+    total.employee_count += 1;
+    total.amount += line.amount;
+    totals.set(key, total);
+  }
+  return [...totals.values()];
+}
+
+/** The handover files: the refusals of the contract (`HandoverInput`), in the server's order. */
+function handover(db: ReportsDb, input: Schemas['HandoverInput'], pdf: boolean) {
+  if (!db.allowed.includes('PAYROLL')) return error(403, 'FORBIDDEN');
+  const refuse = (field: string, code: string) => error(400, 'VALIDATION_FAILED', [{ field, code }]);
+  const run = db.payroll?.runs.find((candidate) => candidate.id === input.run_id);
+  if (input.employee_ids && input.org_unit_id) return refuse('employee_ids', 'NOT_WITH_ORG_UNIT');
+  if (input.employee_ids && (input.employee_ids.length < 1 || input.employee_ids.length > 500)) return refuse('employee_ids', 'OUT_OF_RANGE');
+  if (!run) return error(404, 'NOT_FOUND');
+  if (run.status !== 'APPROVED' && run.status !== 'LOCKED') return error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_APPROVED' }]);
+  const units = input.org_unit_id ? unitTree(db, input.org_unit_id) : null;
+  const slips = (db.payroll!.payslips.get(run.id) ?? []).filter((slip) => {
+    if (input.employee_ids) return input.employee_ids.includes(slip.employee_id);
+    const unit = db.people.employees.find((employee) => employee.id === slip.employee_id)?.org_unit_id;
+    return !units || (!!unit && units.has(unit));
+  });
+  if (input.employee_ids && slips.length !== new Set(input.employee_ids).size) return refuse('employee_ids', 'NOT_IN_RUN');
+  if (slips.length === 0) return refuse(input.org_unit_id ? 'org_unit_id' : 'run_id', 'NO_EMPLOYEES');
+  const perEmployee = pdf && input.layout === 'PER_EMPLOYEE';
+  const printed = perEmployee ? slips.filter((slip) => slip.net_amount > 0) : slips;
+  if (printed.length === 0) return refuse('layout', 'NOTHING_TO_HAND_OVER');
+  if (printed.length > (perEmployee ? 300 : 1_000)) return refuse('org_unit_id', 'TOO_MANY_ROWS');
+  const type = pdf ? 'application/pdf' : XLSX_TYPE;
+  return new HttpResponse(new Blob([pdf ? '%PDF-mock' : 'xlsx:handover'], { type }), { headers: { 'Content-Type': type } });
 }
 
 function expiringDocuments(db: ReportsDb, url: URL): Schemas['ExpiringDocumentsReport'] {
@@ -362,6 +448,8 @@ export function createReportsHandlers(db: ReportsDb): RequestHandler[] {
     ...report(db, 'ATTENDANCE', 'attendance', (url) => attendance(db, url, period(db, url)), { dated: true }),
     ...report(db, 'LEAVE', 'leave', (url) => leave(db, url)),
     ...report(db, 'PAYROLL', 'payroll', (url) => payroll(db, url, url.searchParams.get('run_id') ?? '')),
+    http.post('*/v1/reports/payroll/handover/pdf', async ({ request }) => handover(db, (await request.json()) as Schemas['HandoverInput'], true)),
+    http.post('*/v1/reports/payroll/handover/xlsx', async ({ request }) => handover(db, (await request.json()) as Schemas['HandoverInput'], false)),
     ...report(db, 'EXPIRING_DOCUMENTS', 'expiring-documents', (url) => expiringDocuments(db, url)),
     ...report(db, 'EOS_LIABILITY', 'eos-liability', (url) => eos(db, url)),
     ...report(db, 'LOANS', 'loans', (url) => loans(db, url)),

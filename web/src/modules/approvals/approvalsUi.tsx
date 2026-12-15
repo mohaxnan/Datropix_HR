@@ -7,7 +7,7 @@ import {
   type LucideIcon,
   Undo2Icon,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useRef } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
 import { SaveFailureMessage } from '@/components/states';
@@ -191,6 +191,7 @@ export function FormDialog({
   submitLabel,
   submitVariant = 'default',
   wide = false,
+  stickyActions = false,
   children,
 }: {
   title: string;
@@ -204,10 +205,20 @@ export function FormDialog({
   submitLabel?: string;
   submitVariant?: 'default' | 'destructive';
   wide?: boolean;
+  /** A long form: full height on a phone, with Save / Cancel always in view. */
+  stickyActions?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
   const formRef = useRef<HTMLFormElement>(null);
+  // Opened from state, not from a Radix trigger: the button that opened it gets the focus back here.
+  const [opener] = useState(() => document.activeElement);
+
+  function restoreFocus(event: Event) {
+    event.preventDefault();
+    const taken = document.activeElement !== null && document.activeElement !== document.body;
+    if (!taken && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -219,10 +230,14 @@ export function FormDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
-      <DialogContent closeLabel={t('common.close')} className={wide ? 'max-w-3xl' : undefined}>
+      <DialogContent
+        closeLabel={t('common.close')}
+        className={cn(wide && 'max-w-3xl', stickyActions && 'max-sm:min-h-full')}
+        onCloseAutoFocus={restoreFocus}
+      >
         <DialogTitle>{title}</DialogTitle>
         {description ? <DialogDescription>{description}</DialogDescription> : null}
-        <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className={cn('flex flex-col gap-4', stickyActions && 'grow')}>
           {hasErrors ? (
             <InlineMessage tone="danger" role="alert">
               {t('form.summary')}
@@ -231,14 +246,16 @@ export function FormDialog({
             <SaveFailureMessage failure={failure} />
           ) : null}
           {children}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" variant={submitVariant} disabled={saving}>
-              {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}
-            </Button>
-          </DialogFooter>
+          <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" variant={submitVariant} disabled={saving}>
+                {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}
+              </Button>
+            </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

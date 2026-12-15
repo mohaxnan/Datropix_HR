@@ -20,6 +20,7 @@ pub mod directory;
 pub mod documents;
 pub mod employees;
 pub mod events;
+pub mod heads;
 pub mod insights;
 pub mod letters;
 pub mod org_units;

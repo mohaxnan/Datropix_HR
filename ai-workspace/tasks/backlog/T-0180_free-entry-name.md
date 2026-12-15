@@ -24,6 +24,8 @@ In:
 - English name is optional; without it, the Arabic name is shown everywhere.
 - The note stays free text for HR and is not shown to the employee, as today. The dialog says so.
 - Two different names never merge into one line, in the payslip or in the month comparison.
+- Run page: the total columns can be opened into one column per named item that occurs in the run (allowances, additions,
+  deductions), so HR reads each deduction under its own name; the totals stay, and phone width shows the totals only.
 - Server refuses names and codes that belong to calculated lines (absence, lateness, loans, insurance): rows q398-1 and q398-2 of T-0116.
 
 Out (do NOT do here):
@@ -48,7 +50,8 @@ Out (do NOT do here):
 3. Open another employee and type the first letters: the name is offered.
 4. Add a second free name for the first employee: the payslip shows two lines, not one.
 5. Type "Absence": refused, with the reason.
-6. Export the payroll report: the names are there, not codes.
+6. Open the deductions column of the run: "Till shortage" has its own column, and the columns add up to the total.
+7. Export the payroll report: the names are there, not codes.
 
 ## States and error cases
 - Empty name, only symbols, or too long: refused under the field; what was typed stays.
@@ -73,3 +76,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-15 claude-orch: column per named item added to the run page (the Owner asked under which column a deduction appears).

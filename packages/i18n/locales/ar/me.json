@@ -48,7 +48,7 @@
     "colMonth": "الشهر",
     "colPeriod": "الفترة",
     "colGross": "الإجمالي",
-    "colDeductions": "الاستقطاعات",
+    "colDeductions": "الحسميات",
     "colNet": "الصافي",
     "colActions": "الإجراءات",
     "period": "من {{from}} إلى {{to}}"
