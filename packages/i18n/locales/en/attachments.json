@@ -68,7 +68,7 @@
     "INSECURE": "Files cannot be uploaded from this address. Open the system from an address that starts with https.",
     "DAMAGED": "The file did not arrive intact. Try again.",
     "NETWORK": "The connection was lost. Check your internet, then try again.",
-    "SERVICE_UNAVAILABLE": "The file service is not responding right now. Try again shortly.",
+    "SERVICE_UNAVAILABLE": "The file service is busy or not responding right now. Try again shortly.",
     "SESSION": "Your session has ended. Sign in, then try again.",
     "FORBIDDEN": "You do not have permission to attach a file here.",
     "RECORD_CLOSED": "The record is locked, so its files cannot be changed.",

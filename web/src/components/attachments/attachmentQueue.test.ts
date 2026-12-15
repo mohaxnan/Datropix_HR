@@ -135,6 +135,19 @@ describe('attachment queue: sending', () => {
     expect(records).toHaveLength(1);
   });
 
+  it('all transfer places are busy (503): the file stays, and retry sends it', async () => {
+    const { queue, api, item } = queueOn(server());
+    api.upload.mockResolvedValueOnce(no(failure('SERVICE_UNAVAILABLE')));
+    await queue.add([pdf('a.pdf'), pdf('b.pdf')]);
+    await vi.waitFor(() => expect(item(1)?.state).toBe('checking'));
+    expect(item(0)).toMatchObject({ state: 'not_uploaded', problem: 'SERVICE_UNAVAILABLE' });
+    // Attaching as a whole still works: only this file waits.
+    expect(queue.getSnapshot().load).toBe('ready');
+    queue.retry(item(0)?.key ?? '');
+    await vi.waitFor(() => expect(item(0)?.state).toBe('checking'));
+    expect(api.register).toHaveBeenCalledTimes(2);
+  });
+
   it('the bytes arrived but the answer was lost: retry asks first and sends nothing twice', async () => {
     const { queue, api, receive, item } = queueOn(server());
     api.upload.mockImplementationOnce(async (id) => {
@@ -245,6 +258,23 @@ describe('attachment queue: sending', () => {
     expect(item()).toMatchObject({ state: 'not_uploaded', problem: 'SERVICE_UNAVAILABLE' });
     queue.retryAll();
     await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+  });
+});
+
+describe('attachment queue: opening', () => {
+  it.each([
+    ['still being checked', failure('CONFLICT', 'BEING_CHECKED'), { state: 'checking', problem: null }],
+    ['found harmful meanwhile', failure('CONFLICT', 'HARMFUL'), { state: 'harmful', problem: null }],
+    ['all transfer places busy', failure('SERVICE_UNAVAILABLE'), { state: 'ready', problem: 'SERVICE_UNAVAILABLE' }],
+    ['the link ran out', failure('NOT_FOUND'), { state: 'ready', problem: 'NOT_OPENED' }],
+  ])('%s: nothing is saved, and the row says why', async (_name, refusal, shown) => {
+    const setup = server();
+    setup.register(declared()).status = 'CLEAN';
+    const { queue, api, item } = queueOn(setup);
+    await vi.waitFor(() => expect(item()?.state).toBe('ready'));
+    api.open.mockResolvedValueOnce(no(refusal));
+    await queue.open(item()?.key ?? '');
+    expect(item()).toMatchObject({ ...shown, busy: null, opened: false });
   });
 });
 

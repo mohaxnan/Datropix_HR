@@ -330,6 +330,9 @@ export class AttachmentQueue {
       this.settle(item, 'harmful');
     } else if (hasDetail(outcome.failure, 'CHECK_FAILED')) {
       this.settle(item, 'check_failed');
+    } else if (hasDetail(outcome.failure, 'BEING_CHECKED')) {
+      this.settle(item, 'checking');
+      this.resumePolling();
     } else {
       const reason = problemOf(outcome.failure);
       item.problem = reason === 'NETWORK' || reason === 'SERVICE_UNAVAILABLE' || reason === 'SESSION' ? reason : 'NOT_OPENED';
