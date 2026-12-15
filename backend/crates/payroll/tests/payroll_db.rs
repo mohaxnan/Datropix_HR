@@ -11,7 +11,7 @@ use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::requests::{Decision, DecisionInput};
 use audit::RequestMeta;
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use db::testing::TestDb;
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
@@ -796,6 +796,11 @@ async fn approved_leave(w: &World, employee: Uuid, code: &str, start: &str, end:
 }
 
 async fn punch(w: &World, employee: Uuid, day: u32, hour: u32, direction: &str) {
+    let at = Utc.with_ymd_and_hms(2026, 11, day, hour, 0, 0).unwrap();
+    punch_at(w, employee, at, direction).await;
+}
+
+async fn punch_at(w: &World, employee: Uuid, at: DateTime<Utc>, direction: &str) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
@@ -803,7 +808,7 @@ async fn punch(w: &World, employee: Uuid, day: u32, hour: u32, direction: &str) 
     )
     .bind(*w.tenant.tenant_id.as_uuid())
     .bind(employee)
-    .bind(Utc.with_ymd_and_hms(2026, 11, day, hour, 0, 0).unwrap())
+    .bind(at)
     .bind(direction)
     .execute(&mut *tx)
     .await
@@ -1585,5 +1590,167 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
     assert_eq!(names("BASIC"), ("الراتب الأساسي", "Basic salary"));
     assert_eq!(names("BONUS"), ("مكافأة", "Bonus"));
     assert_eq!(names("OLD_CODE"), ("OLD CODE", "OLD CODE"));
+    w.db.drop_database().await;
+}
+
+// --- T-0182: a month without any punch ------------------------------------------------------------
+
+const NO_ATTENDANCE: &str = "NO_ATTENDANCE_RECORDED";
+
+/// Nobody in the run punched in October (the Saudi's punches are all in November): attendance takes
+/// nothing from the salary, and every payslip with pay says so.
+#[tokio::test]
+async fn a_month_without_any_punch_pays_the_full_salary() {
+    let w = world().await;
+    let run = calculated(&w, "2026-10").await;
+    payroll::runs::add_entry(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        run,
+        &entry(w.saudi, EntryKind::Deduction, "ADVANCE", 20_000, 0),
+    )
+    .await
+    .unwrap();
+    recalculate(&w, run).await;
+
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "ABSENCE"), None);
+    assert_eq!(amount(&slip, "LATE"), None);
+    assert_eq!(slip.facts.absent_days, 0);
+    assert_eq!(slip.facts.attendance_computed_to, None);
+    // 1 300 000 less GOSI 121 875 and the entry.
+    assert_eq!(slip.net_amount.halalas(), 1_158_125);
+    assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
+    // No contract, no pay: attendance could not have changed anything.
+    let unpaid = payslip_of(&w, run, w.no_contract).await;
+    assert_eq!(unpaid.warnings, vec!["NO_CONTRACT".to_owned()]);
+    let run = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(run.warning_count, 2);
+
+    // A running month without a punch carries both warnings.
+    let december = calculated(&w, "2026-12").await;
+    let slip = payslip_of(&w, december, w.saudi).await;
+    assert_eq!(amount(&slip, "ABSENCE"), None);
+    assert_eq!(
+        slip.warnings,
+        vec!["ATTENDANCE_PARTIAL".to_owned(), NO_ATTENDANCE.to_owned()]
+    );
+    w.db.drop_database().await;
+}
+
+/// One punch by anyone in the run, on a Saudi day of the month, and attendance counts as before.
+#[tokio::test]
+async fn one_punch_in_the_month_brings_attendance_back() {
+    let w = world().await;
+    // 30 September 23:30 in Riyadh: still September.
+    let before = Utc.with_ymd_and_hms(2026, 9, 30, 20, 30, 0).unwrap();
+    punch_at(&w, w.no_contract, before, "IN").await;
+    let run = calculated(&w, "2026-10").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
+
+    // 1 October 00:30 in Riyadh (30 September in UTC), by somebody else in the run.
+    let inside = Utc.with_ymd_and_hms(2026, 9, 30, 21, 30, 0).unwrap();
+    punch_at(&w, w.no_contract, inside, "IN").await;
+    recalculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    // The 21 work days of October, Sunday to Thursday: 1 300 000 / 30 × 21.
+    assert_eq!(slip.facts.absent_days, 21);
+    assert_eq!(amount(&slip, "ABSENCE"), Some(910_000));
+    assert_eq!(slip.net_amount.halalas(), 268_125);
+    assert!(slip.warnings.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Leave is not attendance: unpaid leave and sick days below full pay are deducted all the same.
+#[tokio::test]
+async fn leave_is_still_deducted_in_a_month_without_punches() {
+    let w = world().await;
+    // 80 earlier sick days: 27–31 October fall in the 75 % tier.
+    approved_leave(&w, w.saudi, "sick", "2026-01-01", "2026-03-21").await;
+    approved_leave(&w, w.saudi, "sick", "2026-10-27", "2026-10-31").await;
+    approved_leave(&w, w.saudi, "unpaid", "2026-10-06", "2026-10-07").await;
+    let run = calculated(&w, "2026-10").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(sick_lines(&slip), vec![(Some(5), Some(2_500), 54_167)]);
+    assert_eq!(slip.facts.unpaid_leave_days, 2);
+    assert_eq!(amount(&slip, "UNPAID_LEAVE"), Some(86_667));
+    assert_eq!(amount(&slip, "ABSENCE"), None);
+    // 1 300 000 − 121 875 (GOSI) − 54 167 − 86 667.
+    assert_eq!(slip.net_amount.halalas(), 1_037_291);
+    assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
+    w.db.drop_database().await;
+}
+
+/// The rule looks at the employees of the run: a legal entity that records attendance does not
+/// switch it off for one that does not.
+#[tokio::test]
+async fn each_legal_entity_is_judged_by_its_own_punches() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let elsewhere: Uuid =
+        sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = 'OTH01'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    drop(tx);
+    let other = calculated_for(&w, w.other_entity, "2026-11").await;
+    let slip = payslip_of(&w, other, elsewhere).await;
+    assert_eq!(amount(&slip, "ABSENCE"), None);
+    // 900 000 less 9.75 %.
+    assert_eq!(slip.net_amount.halalas(), 812_250);
+    assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
+
+    let main = calculated_for(&w, w.entity, "2026-11").await;
+    let slip = payslip_of(&w, main, w.saudi).await;
+    assert_eq!(slip.facts.absent_days, 1);
+    assert_eq!(amount(&slip, "ABSENCE"), Some(43_333));
+    assert!(slip.warnings.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Punches of another company never count.
+#[tokio::test]
+async fn another_companys_punches_do_not_count() {
+    let w = world().await;
+    let stranger = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let t = *stranger.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&stranger).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Stranger') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'SAU01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+         VALUES ($1, $2, TIMESTAMPTZ '2026-10-06 05:00:00+00', 'IN', 'MANUAL')",
+    )
+    .bind(t)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let run = calculated(&w, "2026-10").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
+    assert_eq!(amount(&slip, "ABSENCE"), None);
     w.db.drop_database().await;
 }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -384,6 +384,29 @@ fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     let micros: i64 = micros.parse().map_err(|_| bad())?;
     let at = DateTime::from_timestamp_micros(micros).ok_or_else(bad)?;
     Ok((at, Uuid::try_parse(id).map_err(|_| bad())?))
+}
+
+/// Did anyone of `employees` punch, from any source, on a Saudi day of `from..=to`? Payroll asks
+/// before it uses attendance (T-0182).
+pub async fn any_punch(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<bool, AppError> {
+    let start = local_instant(from, NaiveTime::MIN);
+    let end = local_instant(to, NaiveTime::MIN) + Duration::days(1);
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_punches WHERE tenant_id = $1 AND employee_id = ANY($2) \
+         AND punched_at >= $3 AND punched_at < $4)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(start)
+    .bind(end)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check for punches"))
 }
 
 /// The punches of `employees` between two instants, per employee, oldest first.
