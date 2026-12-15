@@ -736,7 +736,9 @@ fn open_day(facts: &DayFacts<'_>, open: &OpenRule, whole: DayResult) -> DayResul
     let _ = facts;
     let mut result = whole;
     result.missing_punch = result.check_in.is_none() || result.check_out.is_none();
-    if open.mode == OpenMode::Daily {
+    // T-0149 F5: with one punch the worked time is unknown; the day waits for the missing time and is
+    // not short as well.
+    if open.mode == OpenMode::Daily && !result.missing_punch {
         result.short_minutes = (open.required_minutes - result.worked_minutes).max(0);
     }
     result
@@ -876,6 +878,15 @@ pub struct AttendanceTotals {
     pub early_leave_minutes: i64,
     pub worked_minutes: i64,
     pub missing_punch_days: i64,
+    /// Scheduled minutes not worked (T-0149). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub short_minutes: i64,
+    /// Overtime the work pattern accepts by itself (T-0149). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_minutes: i64,
+    /// Overtime waiting for a decision (T-0149). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub unapproved_overtime_minutes: i64,
 }
 
 impl AttendanceTotals {
@@ -907,6 +918,9 @@ impl AttendanceTotals {
             self.missing_punch_days += 1;
         }
         self.worked_minutes += day.worked_minutes;
+        self.short_minutes += day.short_minutes;
+        self.overtime_minutes += day.overtime_minutes;
+        self.unapproved_overtime_minutes += day.unapproved_overtime_minutes;
     }
 }
 
@@ -1147,6 +1161,23 @@ mod tests {
         assert_eq!(totals.absent_days, 1);
         assert_eq!((totals.late_days, totals.late_minutes), (1, 30));
         assert_eq!(totals.worked_minutes, 510);
+    }
+
+    /// T-0149 G3: short minutes and both kinds of overtime are in the totals.
+    #[test]
+    fn totals_hold_short_minutes_and_overtime() {
+        let mut totals = AttendanceTotals::default();
+        for (short, accepted, waiting) in [(30, 0, 60), (0, 45, 0), (10, 0, 5)] {
+            totals.add(&DayResult {
+                short_minutes: short,
+                overtime_minutes: accepted,
+                unapproved_overtime_minutes: waiting,
+                ..DayResult::empty(DayStatus::Present)
+            });
+        }
+        assert_eq!(totals.short_minutes, 40);
+        assert_eq!(totals.overtime_minutes, 45);
+        assert_eq!(totals.unapproved_overtime_minutes, 65);
     }
 
     // --- T-0144 table-driven checks (spec 07 §11) ----------------------------------------------

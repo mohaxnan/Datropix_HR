@@ -407,10 +407,38 @@ async fn punches_become_days_and_a_correction_runs_through_approvals() {
         employee_id: w.staff_employee,
         punched_at: at(11, 13, 7, 55),
         direction: PunchDirection::In,
+        note: Some("  Synthetic: the device was down  ".into()),
     };
-    attendance::punches::create(&w.module, &caller(&w.hr), &meta, &punch)
+    let stored = attendance::punches::create(&w.module, &caller(&w.hr), &meta, &punch)
         .await
         .unwrap();
+    // T-0149 G12: the note is stored trimmed, bounded, and never in the audit log.
+    assert_eq!(
+        stored.note.as_deref(),
+        Some("Synthetic: the device was down")
+    );
+    for note in ["ab".to_owned(), "x".repeat(301)] {
+        let bad = PunchInput {
+            punched_at: at(11, 13, 7, 56),
+            note: Some(note),
+            ..punch.clone()
+        };
+        let error = attendance::punches::create(&w.module, &caller(&w.hr), &meta, &bad)
+            .await
+            .unwrap_err();
+        assert_eq!(error.details[0].field, "note");
+        assert_eq!(error.details[0].code, "INVALID_LENGTH");
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.hr.tenant).await.unwrap();
+    let audited: String = sqlx::query_scalar(
+        "SELECT after_data::text FROM audit_events WHERE entity_id = $1 AND action = 'time.punch.create'",
+    )
+    .bind(stored.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!audited.contains("device was down"));
     let error = attendance::punches::create(&w.module, &caller(&w.hr), &meta, &punch)
         .await
         .unwrap_err();

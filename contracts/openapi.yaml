@@ -14104,7 +14104,7 @@ components:
           type: string
           format: uuid
         approval_request_id:
-          type: string
+          type: [string, "null"]
           format: uuid
         check_in_at:
           oneOf:
@@ -14123,7 +14123,7 @@ components:
           type: string
           format: uuid
         approval_request_id:
-          type: string
+          type: [string, "null"]
           format: uuid
         leave_type_code:
           type: string

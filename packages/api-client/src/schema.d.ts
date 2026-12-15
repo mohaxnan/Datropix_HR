@@ -9083,7 +9083,7 @@ export interface components {
         /** @description A correction request that waits for a decision. */
         SheetPendingCorrection: {
             /** Format: uuid */
-            approval_request_id: string;
+            approval_request_id: string | null;
             check_in_at: components["schemas"]["Timestamp"] | null;
             check_out_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
@@ -9092,7 +9092,7 @@ export interface components {
         /** @description A leave request that waits for approval and covers the day. */
         SheetPendingLeave: {
             /** Format: uuid */
-            approval_request_id: string;
+            approval_request_id: string | null;
             /** Format: uuid */
             leave_request_id: string;
             leave_type_code: string;
