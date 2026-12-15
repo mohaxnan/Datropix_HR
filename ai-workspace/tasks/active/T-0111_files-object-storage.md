@@ -93,3 +93,6 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   Open: real scanner (Owner), retention period (counsel), notice to the uploader for a harmful file (alerts), a scan job
   that dies leaves the file QUARANTINED (it can be removed), demo settings
   (`reports/issues/2026-12-16_0015_demo-files-settings.md`).
+- 2026-12-16 claude-qa: PR #408 review (fast lane) **APPROVE**, no blocker; merged to `main` locally. Findings q408-1…7 in
+  T-0116 (q408-1 worker keyring for aws-kms before files go on in staging). Report:
+  `reports/reviews/2026-12-16_claude-qa_PR408_T-0111-F1.md`.
