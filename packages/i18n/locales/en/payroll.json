@@ -75,8 +75,8 @@
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
     "openWarnings_one": "This run has 1 warning. Check the marked employee before sending it.",
     "openWarnings_other": "This run has {{count}} warnings. Check the marked employees before sending it.",
-    "keptWarnings_one": "This run has 1 warning. The employee is marked in the table.",
-    "keptWarnings_other": "This run has {{count}} warnings. The employees are marked in the table.",
+    "keptWarnings_one": "This run has 1 warning. The employee is marked in the run's table.",
+    "keptWarnings_other": "This run has {{count}} warnings. The employees are marked in the run's table.",
     "notPriced": "Attendance recorded but not deducted. Employees: {{employees}}. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before sending the run for approval.",
     "sections": "Run sections",
     "tab": {

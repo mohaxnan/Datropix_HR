@@ -386,7 +386,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
     locked.warning_count = 3;
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
-    expect(await screen.findByText('في المسير 3 تنبيهات، والموظفون معلَّمون في الجدول.')).toBeInTheDocument();
+    expect(await screen.findByText('في المسير 3 تنبيهات، والموظفون معلَّمون في جدول المسير.')).toBeInTheDocument();
     expect(screen.queryByText(/قبل الإرسال/)).toBeNull();
   });
 

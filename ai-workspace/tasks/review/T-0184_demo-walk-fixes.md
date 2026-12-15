@@ -1,0 +1,66 @@
+# T-0184 — What the Owner meets in the payroll demo (faults of the demo walk)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR in shadow mode |
+| Deliverable | spec 14 §8 walk, faults 1–11 |
+| Role | claude-web |
+| Owner | claude-web |
+| Status | REVIEW |
+| Priority | P1 |
+| Depends on | — (must merge cleanly with T-0180, PR #412) |
+| Reviewer | claude-qa |
+| Branch | task/T-0184-demo-walk-fixes |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+
+## Goal
+The faults of `reports/reviews/2026-12-16_claude-qa_demo-walk-payroll.md` that the Owner would meet are gone:
+first of all, a person who approves a payroll reads what he approves in words and riyals.
+
+## Scope
+- In: the nine points below (web + i18n only).
+- Out (do NOT do here): server code, contract, migrations, demo data, `/time/sheet`, `web/src/modules/time/**`.
+
+## Files / areas locked
+- web/src/modules/approvals/** · web/src/modules/payroll/** (small changes, shared with T-0180)
+- web/src/app/layout/NavLinks.tsx · web/src/modules/notifications/** · web/src/modules/leave/** · web/src/modules/me/**
+- web/src/mocks/** · packages/i18n/locales/**
+- web/src/lib/myPermissions.test.tsx · web/AREA.md
+
+## Acceptance criteria
+- [x] 1. Approval request page and inbox: the payroll run shows legal entity, month in words, employees, gross, deductions, net
+      in riyals and a link for those who may open it; role names; every built-in type has labelled, formatted facts; an unknown
+      fact is counted, never printed. One test per built-in type (`requestFacts.test.tsx`).
+- [x] 2. `NO_ATTENDANCE_RECORDED`, `ATTENDANCE_PARTIAL`, `NET_NEGATIVE` and the run page notice as in T-0180, with its contract test.
+- [x] 3. A refused "send for approval" is said under the buttons, takes the focus, and says what to do.
+- [x] 4. Sending asks first (entity, month, employees, net, open warnings; cannot be edited afterwards).
+- [x] 5. "This field is required" goes when the field changes: entry dialog, recurring allowance dialog, new run dialog.
+- [x] 6. An employee-only user sees «الموافقات» when his inbox has a request (`GET /v1/approvals/inbox?limit=1`).
+- [x] 7. Only an open run says "before sending"; «جديد هذا الشهر» only for who was hired in that month, «ليس في مسير الشهر
+      السابق» for the others, nothing when there was no run last month.
+- [x] 8. Phone: the net stands under the month (runs list) and under the employee (run table).
+- [ ] 9. Wording: done for «الكيان النظامي», «الحسميات», `Default`, `PHONE` / `TRANSPORT` column, «2 يوم», missing notification
+      sentences. Not done: «القسم» / «الإدارة» (decision below), and the server texts below.
+
+## Needs the server (not touched here)
+1. `payroll_run` request facts: add legal entity, gross and deductions. Today they come from the run, so an approver without
+   `payroll.run.read` sees only month, employees and net, and the inbox row cannot name the entity.
+2. "Return for changes" on a payroll run: the run stays REVIEWED and nobody can edit it. Either RETURNED puts the run back to
+   CALCULATED like REJECTED does, or the decision is refused for this type. Worth doing before real use.
+3. Texts: Excel / PDF files say «الكيان القانوني» (glossary: «الكيان النظامي»); the seeded path is named `Default`; handover
+   file names are the same for every entity of a month; the "waiting for your decision" notice of a run names the sender as if
+   it were his payroll.
+4. The violation in a penalty request is a code. The page reads the name from the case, only for `discipline.violation.read`.
+
+## Decision asked
+- «القسم» (server files, approvals) or «الإدارة» (people, reports, leave, attendance screens): the glossary has no entry.
+
+## Evidence
+- Trial merge with `origin/task/T-0180-free-entry-name` (dfc6a230): two conflicts, both "this side is empty": take the T-0180 side.
+  `PayrollRunPage.tsx` (two blocks: after `const noAttendance`, after its notice) and `payrollModel.test.ts` (one block after the
+  warning test). Resolved that way, `tsc` is clean and payroll + requestFacts tests pass (158), `freeNames` included.
+- `payroll.json` ar: `runs.subtitle` and one later line still say «المنشأة»: T-0180 changes the same lines.
+- Tests, build and the look in Edge: see the daily report `2026-12-16_0300_claude-web_T-0184-demo-walk-fixes.md`.
+
+## Log
+- 2026-12-16 claude-web: created, built, moved to review.

@@ -556,3 +556,14 @@
 - Lessons: a Radix dialog opened from state (no trigger) loses the focus on close → `FormDialog` in `approvalsUi` now
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
+
+## 30. 2026-12-16 — T-0184 faults of the demo walk (IN REVIEW, branch `task/T-0184-demo-walk-fixes`)
+- `approvals/requestFacts.ts` = THE list of facts per built-in request type (key, label, format). A module that sends a new fact
+  needs a line there and `fact.label.*`, else the page only counts it ("1 more detail"). `requestFactsUi` draws list and line.
+- `payroll/PayrollApprovalDetails` = card of a run on the request page. Run totals are used only while the run still belongs to
+  this request (`approval_request_id` and net equal); otherwise the submitted facts with a note.
+- `approvalsUi`: `useRoleName` / `useRoleNamesFor` (never a role code), `useChainName` (the seeded `Default`).
+- `payroll/useClearedErrors` clears the error of a changed field; deletes the key, because `hasErrors` counts keys.
+- Day counts: plural keys. `dayWords(n)` in `leaveModel` for values with a minus or a fraction («-2» must not become «يومان»).
+- Nav: an employee-only user gets «الموافقات» from one inbox row; before the session is known the full menu is drawn (tests wait).
+- Looking: headless Edge over CDP with node's own `WebSocket` + `vite --mode mock --port 5199`; no Playwright needed.
