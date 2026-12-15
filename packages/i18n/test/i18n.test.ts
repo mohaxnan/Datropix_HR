@@ -10,6 +10,7 @@ import {
   resources,
 } from '../src/index.ts';
 import { adminResources } from '../src/admin.ts';
+import { attachmentsResources } from '../src/attachments.ts';
 import { approvalsResources } from '../src/approvals.ts';
 import { custodyResources } from '../src/custody.ts';
 import { disciplineResources } from '../src/discipline.ts';
@@ -94,6 +95,7 @@ describe('resources', () => {
     schedule: scheduleResources,
     sheet: sheetResources,
     tasks: tasksResources,
+    attachments: attachmentsResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.
