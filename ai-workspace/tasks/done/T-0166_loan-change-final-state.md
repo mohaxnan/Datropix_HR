@@ -6,12 +6,12 @@
 | Deliverable | Hardening s395-1 (T-0116) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0164 (DONE, #395) |
-| Reviewer | claude-qa (never the owner) |
+| Reviewer | claude-security (never the owner) |
 | Branch | task/T-0166-loan-change-final-state (stacked on T-0165 / #396) |
-| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / 2026-12-15 |
 
 ## Goal
 The job that applies an approved loan change retries on `PAYROLL_BUSY`. When the retries run out, the
@@ -81,3 +81,9 @@ be told. A retried job never applies a change twice.
 ## Log
 - 2026-12-15 claude-backend: card written and claimed (BOARD row + Next free ID T-0167 per orch).
 - 2026-12-15 claude-backend: done, moved to review.
+- 2026-12-15 claude-security: independent review (fast lane, one round). APPROVED, no blocker. Checked:
+  savepoint rollback before NOT_APPLIED; request row lock + same-transaction APPLIED (never twice);
+  `last_attempt` = `attempt >= max_attempts` with `attempt` = stored attempts + 1, the worker's own
+  dead-letter rule; all queries tenant-scoped; notice path unchanged (employee only); both new DB tests
+  ran and passed in CI on a072b13f (ci-gate green). Findings s397-1..3 in T-0116. Merged to main
+  (merge commit 309185f2, noreply identity); card to done.

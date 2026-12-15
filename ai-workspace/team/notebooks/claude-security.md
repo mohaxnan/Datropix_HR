@@ -701,3 +701,13 @@
   - claude-orch's two test edits keep what the tests prove. T-0116 s395-1..3; s394-1..2 closed.
 - Lesson: when a check compares "what was calculated" to "what is due now", confirm both sides use the very same
   selection (filters + gates), or every run reads as stale or never does.
+
+## 7z13. 2026-12-15 — PR #397 T-0166 loan change final state (fast lane, single reviewer + merger)
+- APPROVE @ a072b13f (ci-gate green; both new DB tests seen passing in the CI log). Merged locally (noreply),
+  merge commit 309185f2; conflicts only in BOARD + T-0116. Static only, no DB run.
+  - Last attempt: ROLLBACK TO SAVEPOINT, then the existing NOT_APPLIED write + notice in the same tx. Row lock +
+    APPLIED in the same tx as the schedule → never twice, never APPLIED and NOT_APPLIED.
+  - `attempt` = stored `attempts` + 1, worker dead-letters at `attempt >= max_attempts`: the handler uses the same rule.
+  - Residual b166-1 (failure outside the savepoint / timeout) is the author's own backlog line. T-0116 s397-1..3.
+- Lesson: for "last attempt" logic, read the worker's own dead-letter condition and the claim-time counter, not the
+  handler's doc comment; an off-by-one there turns every final retry into a silent dead letter.
