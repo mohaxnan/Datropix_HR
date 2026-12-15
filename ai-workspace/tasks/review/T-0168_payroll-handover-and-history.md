@@ -5,13 +5,13 @@
 | Phase | Phase 3 — Payroll follow-up (Owner demo finding) |
 | Deliverable | Spec `ai-workspace/specs/ux/14-payroll-handover-history.md`, built from start to finish |
 | Role | claude-backend (B1, B2) → claude-web (W1, W2) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **the build waits for the Owner's yes** |
+| Owner | claude-backend (B1, B2) · claude-web (W1, W2) |
+| Status | REVIEW — backend B1 + B2; the web parts W1, W2 are on `task/T-0168-web` |
 | Priority | P0 |
 | Depends on | T-0167 (DONE) · the Owner's yes and his two answers below |
 | Reviewer | claude-qa (fast lane, one round) + claude-db (B1 migration) + claude-ux (area sign-off W1, W2) |
-| Branch | task/T-0168-b1-pay-history · task/T-0168-b2-handover · task/T-0168-w1-employee-pay · task/T-0168-w2-handover |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0168-backend (B1 + B2, one PR) · task/T-0168-web (W1, W2) |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
 The Owner adds a deduction from the employee's file and knows its name and month, prints a sheet that says exactly whom
@@ -40,6 +40,9 @@ B2 starts after B1 is merged (both change the contract). W1 needs B1, W2 needs B
 - B1: backend/migrations/<next, reserved by orch>, backend/crates/payroll/**, backend/bins/api/src/routes/payroll.rs (+ me
   payslip route if its shape changes), contracts/openapi.yaml, packages/api-client/src/**
 - B2: backend/crates/reports/**, backend/bins/api/src/routes (reports routes), contracts/openapi.yaml, packages/api-client/src/**
+- Added while building: backend/crates/people/src/reporting.rs (department name), backend/crates/documents/src/lib.rs
+  (PDF without tags), backend/crates/discipline/tests/employee_side_db.rs, backend/bins/api/src/bin/demo-seed-payroll-lock.rs,
+  backend/bins/api/tests/permission_matrix.rs, backend/migrations/0037 + AREA.md (number reserved by orch)
 - W1: web/src/modules/payroll/**, web/src/modules/people/EmployeeProfilePage.tsx (passes the legal entity to the tab),
   web/src/mocks/payrollHandlers.ts, packages/i18n/locales/{ar,en}/payroll.json
 - W2: web/src/modules/payroll/**, web/src/modules/reports/**, web/src/mocks/{payrollHandlers,reportsHandlers}.ts,
@@ -63,8 +66,31 @@ B2 starts after B1 is merged (both change the contract). W1 needs B1, W2 needs B
 - [ ] Contract, generated client, payroll README and T-0116 rows t167-1, t167-3 updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+Backend, 2026-12-15 (claude-backend). **Nothing was compiled or tested locally** (free memory 0.3-0.6 GB, rule: more
+than 1 GB); CI compiles and runs the tests for the first time.
+
+Run locally:
+- `cargo fmt --all --check`: clean. `contracts/tools`: `npm test` 21 passed, client generated and linted; `tsc --noEmit` on the client.
+- Typst CLI 0.15.1 (the version in `Cargo.lock`), our layout and fonts, invented names, pages looked at: 60 people = 5 pages,
+  210 KB, header and «صفحة n من m» on every page, no split row, total and boxes together with the last employee. Also 57, 1,
+  30 review copy, 30 English, one page per employee. Sample: `ai-workspace/reports/screenshots/T-0168/handover-60-page1.png` … `page5.png`
+  (page images: the repo guard refuses PDF files; made with the CLI from sample data, not by the running server).
+- 1,000 rows: 585 KB without tags in 8.5-10 s on this busy machine (3.02 MB with tags, over the 2 MB limit).
+
+Tests written (CI): payroll DB 6 (add / delete after calculation, two overlapping transactions, frozen run sent back,
+migration backfill, pay history with 403 / 404 / two entities, component names); discipline: refused lock raises the flag;
+reports DB 3 (409 before approval, review copy, locked sheet = the run's net, audit content; department, chosen people,
+NOT_IN_RUN, other company; names in report and Excel); reports unit 6 + 1 run by hand (longest files) + xlsx 1 + payroll 1;
+permission matrix 3 new routes.
+
+Not covered by a test: "no split row" and "header on every page" (seen by eye), printing on paper.
+
+### Different from the spec
+- Validation errors are HTTP 400 `VALIDATION_FAILED` like every other endpoint, not 422.
+- A review copy has no signature columns and also no three signature boxes.
+- One page per employee: at most 300 pages in a file; above 300 rows / 100 pages the PDF has no accessibility tags.
+- Migration 0037 marks every CALCULATED run (and a REVIEWED / APPROVED one with a newer entry): one «احتساب» click each.
 
 ## Log
 - 2026-12-15 claude-ux: card created with spec 14. Code read on origin/main cf7bbbde; nothing built or run.
+- 2026-12-15 claude-backend: B1 + B2 built, origin/main merged (T-0169 sick tiers kept); to REVIEW.

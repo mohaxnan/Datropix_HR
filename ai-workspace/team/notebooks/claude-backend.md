@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15 IN REVIEW: T-0168 backend (branch task/T-0168-backend, worktree `.claude/worktrees/be-t0168`). Migration 0037
+  `payroll_runs.needs_recalculation`: raised by entry add / delete and a refused lock under the run's row lock, cleared by
+  calculate, checked in `review` (409 `run: ENTRIES_CHANGED`) and by the status trigger. `payroll/src/history.rs` = pay
+  history. `reports/src/handover.rs` + `handover.typ` = PDF / Excel sheet (locked = sign, approved = review copy).
+  LESSONS: a tagged PDF costs ~3 KB a table row (1,000 rows > 2 MB), use `documents::render_pdf_untagged` for long
+  tables; an ISO date inside Arabic text needs U+2066 … U+2069 or it is shown reversed; a Typst table keeps its last rows
+  together with an unbreakable rowspan cell; the audit column is `after_data`. Open: b168-1..3.
 - 2026-12-15 IN REVIEW: T-0169 sick pay in payroll (branch task/T-0169-sick-pay-in-payroll, worktree
   `.claude/worktrees/be-t0169`). No migration. `leave::law::tier_days_in` gives each approved sick day one place in the
   tiers (365-day window of leave requests, holidays at full pay) → `leave::payroll::sick_reduced_days` → line
