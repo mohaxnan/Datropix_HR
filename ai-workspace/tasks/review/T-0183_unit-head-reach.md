@@ -54,7 +54,8 @@ Out: giving unit heads or team leads their own limited right to change units (T-
 - The tests do NOT fail on the code before this card, because the fault was not there. They fail when somebody replaces
   `require` with a check that accepts any grant (by reading; this was not run).
 - Local: `cargo fmt --all --check` clean. Nothing compiled locally (low memory); CI compiles and runs the DB tests.
-- CI: PENDING_CI
+- CI: run 49652548064 at 0095f82c, ci-gate green. `department_head_db` 7 passed, 0 ignored, with
+  `only_a_company_wide_grant_changes_units_and_their_heads`; `org_units_and_positions_need_a_company_wide_grant` passed.
 
 ## Log
 - 2026-12-16 claude-backend: card created, code read, finding not confirmed, tests and docs written.
