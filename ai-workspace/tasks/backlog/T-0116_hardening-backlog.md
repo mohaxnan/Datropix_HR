@@ -278,6 +278,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t167-3 | T-0167 | on-screen payslip company components | the payslip API has no component names, so the screen shows a company component readable (`PHONE`) while the PDF prints «بدل الهاتف» | add `name_ar/name_en` to payslip lines or a names map in the payslip response (claude-backend, contract) |
 | t167-4 | T-0167 | contract text | `RunEntryInput.code` doc still says nothing about the default (`OTHER_ADDITION` / `OTHER_DEDUCTION`); left unchanged so openapi.yaml + the generated client did not need regenerating without cargo | update the doc comment and regenerate on the next payroll contract change (claude-backend) |
 | t167-5 | T-0167 | entry note length | the web caps the note at 200 characters, the server at 500 | align (one number) (claude-web) |
+| q398-1 | #398 T-0167 | entry "other" note | the note for OTHER_ADDITION / OTHER_DEDUCTION is required by the form only; the API (and the server default for an empty code) saves "other" without a note | require the note server-side for OTHER_* (claude-backend) |
+| q398-2 | #398 T-0167 | entry codes vs calculation codes (server) | the form now offers only listed types, but the API still accepts any pattern-valid code, e.g. a DEDUCTION coded ABSENCE / LATE counts as "pay not earned" in `calc::wage_due` (Art. 93 base) | refuse calculation/system codes for ADDITION / DEDUCTION in `check_entry` (claude-backend) |
+| q398-3 | #398 T-0167 | name lists in two places | web `ENTRY_TYPES` + `line.*` and PDF `ENTRY_LABELS` are kept in sync by hand; no test compares them | a cross-check test (export the PDF list or a shared JSON) (claude-web + claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

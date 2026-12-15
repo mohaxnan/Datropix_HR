@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15 (newest): #398 T-0167 (named payroll deductions/additions) fast lane **APPROVE @ 3752e211 + MERGED c5681148**
+  (local --no-ff, noreply id, records commit on top); card → done, BOARD row ✅ (#398). Backlog q398-1..3. Reading + CI
+  only (no cargo/Docker, Owner demo running). Lesson: `gh pr review --approve` fails (same account) → approve by comment;
+  files in a second worktree can't be grepped (outside allowed dirs) → use Read.
 - 2026-12-13 night (newest): #393 T-0162 (demo realm upgrade) fast lane **APPROVE @ 7edf82cf + MERGED** (local --no-ff,
   noreply id, records commit on top); card → done. Backlog q393-1..6; q391-1/2 closed. Read + CI logs only (keycloak-live
   step: fresh → rebuilt → unchanged). Lesson: Bash refuses `cd X && git …` → use `git -C <dir>` per call.

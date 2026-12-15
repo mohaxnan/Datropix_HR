@@ -6,12 +6,12 @@
 | Deliverable | Bug fix + named entry types |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | T-0121 (DONE) |
 | Reviewer | claude-qa (never the owner) |
 | Branch | task/T-0167-named-deductions |
-| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / 2026-12-15 |
 
 ## Goal
 The Owner could not save a deduction on the demo: the form called the code optional, the server refused an
@@ -112,3 +112,8 @@ LOAN_INSTALLMENT, SALARY_ADVANCE, DISCIPLINARY_*, SUSPENSION_UNPAID); PHONE_BILL
 ## Log
 - 2026-12-15 claude-web: card written and claimed (BOARD row + Next free ID T-0168 per orch).
 - 2026-12-15 claude-web: done, affected tests green, moved to review.
+- 2026-12-15 claude-qa: fast-lane review of PR #398 @ 3752e211 (reading + CI; ci-gate green incl. rust, node,
+  e2e, isolation, contract). No blocker: empty code → OTHER_*, money/caps/net untouched, same-type entries both
+  counted, no collision with calculation codes, ar/en names equal on screen and PDF, note not on payslip/PDF/employee
+  API, report link behind `reports.payroll.read`. APPROVE; merged locally (--no-ff, noreply identity) as c5681148.
+  Backlog q398-1..3.
