@@ -14,6 +14,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::calendar::LeaveCalendar;
 use crate::{LEAVE_MANAGE, LEAVE_READ, Leave, ensure_setup, field_error, query_failed};
 
 pub const HOLIDAY_CREATE: Action = Action::new("leave.holiday.create");
@@ -139,6 +140,9 @@ pub async fn create(
         });
     };
     let created = to_holiday(&row).map_err(query_failed("read holiday"))?;
+    // A confirmed day that this changes becomes a difference (T-0149).
+    attendance::sheet::holiday_changed(&LeaveCalendar, &mut tx, created.holiday_date.as_naive())
+        .await?;
     record(&mut tx, caller, meta, HOLIDAY_CREATE, &created, false).await?;
     tx.commit().await?;
     Ok(created)
@@ -167,6 +171,8 @@ pub async fn delete(
     .map_err(query_failed("delete holiday"))?
     .ok_or_else(AppError::not_found)?;
     let deleted = to_holiday(&row).map_err(query_failed("read holiday"))?;
+    attendance::sheet::holiday_changed(&LeaveCalendar, &mut tx, deleted.holiday_date.as_naive())
+        .await?;
     record(&mut tx, caller, meta, HOLIDAY_DELETE, &deleted, true).await?;
     tx.commit().await?;
     Ok(())

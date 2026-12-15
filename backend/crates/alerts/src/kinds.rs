@@ -81,10 +81,18 @@ pub enum NotificationKind {
     /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
     /// REJECTED, T-0154).
     LoanChangeDecided,
+    /// The month ended and days of yours still need something (`period` = the attendance month;
+    /// daily scan, T-0149).
+    AttendanceOpenDays,
+    /// Your attendance month was confirmed (`period`, T-0149).
+    AttendanceConfirmed,
+    /// A day of yours that changed after the confirmation was added to a later salary (`period` =
+    /// the attendance month, T-0149).
+    AttendanceDifferenceAdded,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 33] = [
+    pub const ALL: [NotificationKind; 36] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -118,6 +126,9 @@ impl NotificationKind {
         NotificationKind::LoanCarried,
         NotificationKind::LoanCompleted,
         NotificationKind::LoanChangeDecided,
+        NotificationKind::AttendanceOpenDays,
+        NotificationKind::AttendanceConfirmed,
+        NotificationKind::AttendanceDifferenceAdded,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -155,6 +166,9 @@ impl NotificationKind {
             NotificationKind::LoanCarried => "LOAN_CARRIED",
             NotificationKind::LoanCompleted => "LOAN_COMPLETED",
             NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
+            NotificationKind::AttendanceOpenDays => "ATTENDANCE_OPEN_DAYS",
+            NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
+            NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
         }
     }
 
@@ -183,10 +197,12 @@ pub enum EntityType {
     Task,
     /// A loan or salary advance (T-0154).
     Loan,
+    /// A monthly attendance sheet; the employee opens his own month (`period`, T-0149).
+    AttendanceSheet,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 11] = [
+    pub const ALL: [EntityType; 12] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -198,6 +214,7 @@ impl EntityType {
         EntityType::Schedule,
         EntityType::Task,
         EntityType::Loan,
+        EntityType::AttendanceSheet,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -213,6 +230,7 @@ impl EntityType {
             EntityType::Schedule => "SCHEDULE",
             EntityType::Task => "TASK",
             EntityType::Loan => "LOAN",
+            EntityType::AttendanceSheet => "ATTENDANCE_SHEET",
         }
     }
 
@@ -245,7 +263,7 @@ pub struct NotificationParams {
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_days: Option<i32>,
-    /// PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`.
+    /// PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`; ATTENDANCE_*: the attendance month.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub period: Option<String>,
     /// PAYSLIP_AVAILABLE: the payroll run of the payslip.

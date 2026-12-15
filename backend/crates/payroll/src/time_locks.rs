@@ -1,6 +1,7 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
+use attendance::sheet::SheetPayRunState;
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -37,6 +38,55 @@ impl PayrollLocks for LockedMonths {
             .await
             .map_err(query_failed("read locked payroll months"))
         })
+    }
+
+    /// T-0149: a held run cannot move until the sheet's transaction ends, as for a loan change below.
+    fn run_state<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        legal_entity: Uuid,
+        month: NaiveDate,
+        hold: bool,
+    ) -> CalendarFuture<'a, SheetPayRunState> {
+        Box::pin(async move {
+            let statement = if hold {
+                "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+                 AND period_start <= $3 AND period_end >= $3 FOR SHARE NOWAIT"
+            } else {
+                "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+                 AND period_start <= $3 AND period_end >= $3"
+            };
+            let statuses: Vec<String> = sqlx::query_scalar(statement)
+                .bind(tx.tenant().tenant_id.as_uuid())
+                .bind(legal_entity)
+                .bind(month)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|error| {
+                    if is_lock_not_available(&error) {
+                        busy()
+                    } else {
+                        query_failed("read the payroll run of a month")(error)
+                    }
+                })?;
+            Ok(statuses
+                .iter()
+                .map(|status| sheet_state(status))
+                .max()
+                .unwrap_or_default())
+        })
+    }
+}
+
+/// A run as the attendance sheet sees it. REVIEWED = sent to the approver.
+fn sheet_state(status: &str) -> SheetPayRunState {
+    match status {
+        "DRAFT" => SheetPayRunState::Draft,
+        "CALCULATED" => SheetPayRunState::Calculated,
+        "REVIEWED" => SheetPayRunState::Sent,
+        "APPROVED" => SheetPayRunState::Approved,
+        // A status this code does not know never opens a sheet.
+        _ => SheetPayRunState::Locked,
     }
 }
 
@@ -104,6 +154,20 @@ fn busy() -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sheet_is_closed_once_the_run_was_sent() {
+        for (status, closed) in [
+            ("DRAFT", false),
+            ("CALCULATED", false),
+            ("REVIEWED", true),
+            ("APPROVED", true),
+            ("LOCKED", true),
+            ("SOMETHING_NEW", true),
+        ] {
+            assert_eq!(sheet_state(status).closed(), closed, "{status}");
+        }
+    }
 
     #[test]
     fn approved_and_locked_runs_close_the_month() {

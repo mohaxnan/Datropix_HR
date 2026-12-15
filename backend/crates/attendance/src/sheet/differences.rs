@@ -1,0 +1,650 @@
+//! The differences: listing them and settling each one once (T-0149 part 2b, spec ux/15 §7).
+//! [`super::reconcile`] writes them.
+//!
+//! Settling holds the legal entity's lock alone, so it never crosses a late fact, a confirmation or
+//! a reopening. ADD also holds the pay run of the month it goes to, so the run cannot be sent while
+//! the difference enters its sheet. The database refuses a sheet of another legal entity.
+
+use std::collections::{HashMap, HashSet};
+
+use access::{AccessDenied, Caller, Grants};
+use audit::{Action, RequestMeta};
+use chrono::{DateTime, Months, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, EmployeeRef, ErrorCode, PageInfo, PageRequest, Timestamp};
+use people::directory::EmployeeFacts;
+use serde_json::{Value, json};
+use sqlx::Row;
+use tenancy::settings::{SheetDifferenceRecovery, SheetPolicy};
+use uuid::Uuid;
+
+use super::days::check_text;
+use super::value::Effect;
+use super::write::{own_record, record};
+use super::{
+    Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction, SheetDifferenceCause,
+    SheetDifferenceCounts, SheetDifferenceInput, SheetDifferencePage, SheetDifferenceStatus,
+    covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, people_from,
+    read_grants, reconcile, refusal, unknown,
+};
+use crate::{Attendance, SHEET_MANAGE, invalid, query_failed};
+
+pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
+
+/// Which differences to list.
+#[derive(Debug, Clone)]
+pub struct DifferenceFilter {
+    pub legal_entity_id: Uuid,
+    pub status: SheetDifferenceStatus,
+    /// `YYYY-MM`, the month of the confirmed sheet.
+    pub month: Option<String>,
+}
+
+/// One stored difference.
+struct Stored {
+    id: Uuid,
+    employee: Uuid,
+    date: NaiveDate,
+    cause: SheetDifferenceCause,
+    status: SheetDifferenceStatus,
+    before: Option<SheetDayValue>,
+    after: SheetDayValue,
+    reason: Option<String>,
+    by: Option<Uuid>,
+    at: Option<DateTime<Utc>>,
+    created: DateTime<Utc>,
+    entity: Uuid,
+    sheet: Uuid,
+    month: NaiveDate,
+    /// The policy of the confirmed sheet.
+    policy: SheetPolicy,
+    added_to: Option<NaiveDate>,
+}
+
+impl Stored {
+    fn paid(&self) -> Effect {
+        self.before
+            .as_ref()
+            .map_or_else(Effect::default, |before| before.effect(&self.policy))
+    }
+
+    fn against(&self) -> bool {
+        self.after.effect(&self.policy).against(&self.paid())
+    }
+}
+
+/// What [`to_stored`] reads.
+macro_rules! select_differences {
+    () => {
+        "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
+         d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
+         v.policy, t.month AS added_to FROM time_sheet_differences d \
+         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
+         LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id "
+    };
+}
+
+fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
+    let read = || query_failed("decode attendance difference");
+    let cause: String = row.try_get("cause").map_err(read())?;
+    let status: String = row.try_get("status").map_err(read())?;
+    let before: Option<Value> = row.try_get("day_before").map_err(read())?;
+    let after: Value = row.try_get("day_after").map_err(read())?;
+    let policy: Value = row.try_get("policy").map_err(read())?;
+    let broken = |_: serde_json::Error| AppError::internal();
+    Ok(Stored {
+        id: row.try_get("id").map_err(read())?,
+        employee: row.try_get("employee_id").map_err(read())?,
+        date: row.try_get("work_date").map_err(read())?,
+        cause: SheetDifferenceCause::from_db(&cause).ok_or_else(AppError::internal)?,
+        status: SheetDifferenceStatus::from_db(&status).ok_or_else(AppError::internal)?,
+        before: before
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(broken)?,
+        after: serde_json::from_value(after).map_err(broken)?,
+        reason: row.try_get("reason").map_err(read())?,
+        by: row.try_get("decided_by_membership_id").map_err(read())?,
+        at: row.try_get("decided_at").map_err(read())?,
+        created: row.try_get("created_at").map_err(read())?,
+        entity: row.try_get("legal_entity_id").map_err(read())?,
+        sheet: row.try_get("sheet_id").map_err(read())?,
+        month: row.try_get("month").map_err(read())?,
+        policy: serde_json::from_value(policy).map_err(broken)?,
+        added_to: row.try_get("added_to").map_err(read())?,
+    })
+}
+
+// --- reading --------------------------------------------------------------------------------------
+
+/// How many differences stand beside the sheet of `scope`, about people in reach.
+pub(super) async fn counts(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    grants: &Grants,
+    scope: &Scope,
+) -> Result<SheetDifferenceCounts, AppError> {
+    let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
+        "SELECT d.employee_id, COUNT(*) FILTER (WHERE d.status = 'PENDING' AND s.month < $3), \
+         COUNT(*) FILTER (WHERE d.status = 'PENDING' AND s.month = $3), \
+         COUNT(*) FILTER (WHERE d.status = 'ADDED' AND t.month = $3) FROM time_sheet_differences d \
+         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
+         LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id \
+         WHERE d.tenant_id = $1 AND s.legal_entity_id = $2 \
+           AND (d.status = 'PENDING' OR (d.status = 'ADDED' AND t.month = $3)) GROUP BY d.employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(scope.entity)
+    .bind(scope.from)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count attendance differences"))?;
+    let people = persons(tx, caller, rows.iter().map(|row| row.0).collect()).await?;
+    let mut counts = SheetDifferenceCounts::default();
+    for (employee, earlier, since, added) in rows {
+        if people
+            .get(&employee)
+            .is_some_and(|person| covers(grants, caller, person))
+        {
+            counts.earlier += earlier;
+            counts.since_confirmed += since;
+            counts.added += added;
+        }
+    }
+    Ok(counts)
+}
+
+async fn persons(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employees: Vec<Uuid>,
+) -> Result<HashMap<Uuid, Person>, AppError> {
+    let ids: Vec<Uuid> = employees
+        .into_iter()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let facts = people::directory::employee_facts_of(tx, &ids).await?;
+    Ok(people_from(tx, caller, facts)
+        .await?
+        .into_iter()
+        .map(|person| (person.facts.id, person))
+        .collect())
+}
+
+/// The differences of one legal entity, oldest day first, for the people in reach.
+pub async fn differences(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    filter: &DifferenceFilter,
+    page: &PageRequest,
+) -> Result<SheetDifferencePage, AppError> {
+    let month = filter.month.as_deref().map(month_of).transpose()?;
+    let after = page.cursor.as_deref().map(parse_cursor).transpose()?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = read_grants(&mut tx, caller).await?;
+    let entity = filter.legal_entity_id;
+    let known = tenancy::legal_entities::names(&mut tx).await?;
+    if !known.iter().any(|(id, _, _)| *id == entity) {
+        return Err(AppError::not_found());
+    }
+    let rows = sqlx::query(concat!(
+        select_differences!(),
+        "WHERE d.tenant_id = $1 AND s.legal_entity_id = $2 AND d.status = $3 \
+           AND ($4::date IS NULL OR s.month = $4) ORDER BY d.work_date, d.id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .bind(filter.status.db_value())
+    .bind(month.map(|(first, _)| first))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list attendance differences"))?;
+    let mut rows = rows.iter().map(to_stored).collect::<Result<Vec<_>, _>>()?;
+    let people = persons(
+        &mut tx,
+        caller,
+        rows.iter().map(|row| row.employee).collect(),
+    )
+    .await?;
+    rows.retain(|row| {
+        people
+            .get(&row.employee)
+            .is_some_and(|person| covers(&grants, caller, person))
+    });
+    let total = super::read::count(rows.len());
+    if let Some(after) = after {
+        rows.retain(|row| (row.date, row.id) > after);
+    }
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    let page = match (more, rows.last()) {
+        (true, Some(last)) => PageInfo::more(format!("{}_{}", last.date, last.id))
+            .map_err(|_| AppError::internal())?,
+        _ => PageInfo::last(),
+    };
+    let items = wires(module, &mut tx, &rows, &people).await?;
+    tx.commit().await?;
+    Ok(SheetDifferencePage { items, total, page })
+}
+
+fn parse_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+    cursor
+        .split_once('_')
+        .and_then(|(date, id)| Some((date.parse().ok()?, Uuid::try_parse(id).ok()?)))
+        .ok_or_else(|| invalid("cursor", "INVALID_VALUE"))
+}
+
+/// The differences printed beside the sheet of `scope`: the days of this month that changed, and
+/// what earlier months added to it. `people` are in reach.
+pub(super) async fn of_sheet(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    grants: &Grants,
+    scope: &Scope,
+) -> Result<Vec<(SheetDifference, Person)>, AppError> {
+    let rows = sqlx::query(concat!(
+        select_differences!(),
+        "WHERE d.tenant_id = $1 AND s.legal_entity_id = $2 AND d.status <> 'VOID' \
+           AND (s.month = $3 OR t.month = $3) ORDER BY d.work_date, d.id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(scope.entity)
+    .bind(scope.from)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the differences of a sheet"))?;
+    let mut rows = rows.iter().map(to_stored).collect::<Result<Vec<_>, _>>()?;
+    let mut people = persons(tx, caller, rows.iter().map(|row| row.employee).collect()).await?;
+    people.retain(|_, person| covers(grants, caller, person));
+    rows.retain(|row| people.contains_key(&row.employee));
+    let wires = wires(module, tx, &rows, &people).await?;
+    Ok(wires
+        .into_iter()
+        .zip(&rows)
+        .filter_map(|(wire, row)| Some((wire, people.get(&row.employee)?.clone())))
+        .collect())
+}
+
+async fn wires(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    rows: &[Stored],
+    people: &HashMap<Uuid, Person>,
+) -> Result<Vec<SheetDifference>, AppError> {
+    let users: Vec<Uuid> = rows.iter().filter_map(|row| row.by).collect();
+    let names = names_of(tx, &users).await?;
+    // The salary an ADD would use depends only on the month the difference is from.
+    let mut targets: HashMap<(Uuid, NaiveDate), Option<NaiveDate>> = HashMap::new();
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(person) = people.get(&row.employee) else {
+            continue;
+        };
+        let mut target = None;
+        if row.status == SheetDifferenceStatus::Pending {
+            let key = (row.entity, row.month);
+            target = match targets.get(&key) {
+                Some(target) => *target,
+                None => {
+                    let found = target_of(module, tx, row.entity, row.month, false).await?;
+                    targets.insert(key, found);
+                    found
+                }
+            }
+            .filter(|month| on_sheet(&person.facts, row.entity, *month));
+        }
+        items.push(wire(row, person, &names, target));
+    }
+    Ok(items)
+}
+
+fn wire(
+    row: &Stored,
+    person: &Person,
+    names: &HashMap<Uuid, EmployeeRef>,
+    target: Option<NaiveDate>,
+) -> SheetDifference {
+    SheetDifference {
+        id: row.id,
+        legal_entity_id: row.entity,
+        month: month_text(row.month),
+        work_date: CivilDate::from_naive(row.date),
+        employee: person.name.clone(),
+        own_record: person.own,
+        cause: row.cause,
+        status: row.status,
+        before: row.before.clone(),
+        after: row.after.clone(),
+        against_employee: row.against(),
+        facts_key: row.after.key(),
+        target_month: target.map(month_text),
+        added_to_month: row.added_to.map(month_text),
+        reason: row.reason.clone(),
+        decided_by: row.by.and_then(|by| names.get(&by).cloned()),
+        decided_at: row.at.map(Timestamp::from_datetime),
+        created_at: Timestamp::from_datetime(row.created),
+    }
+}
+
+/// The first later month of the legal entity, at most the current one, whose sheet is open and whose
+/// pay run was not sent. `hold` keeps that run from moving (409 `PAYROLL_BUSY` while it does).
+async fn target_of(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    entity: Uuid,
+    month: NaiveDate,
+    hold: bool,
+) -> Result<Option<NaiveDate>, AppError> {
+    let confirmed: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT month FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month > $3 \
+         AND current_version_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find later confirmed sheets"))?;
+    let today = module.today();
+    let mut next = month.checked_add_months(Months::new(1));
+    while let Some(candidate) = next.filter(|candidate| *candidate <= today) {
+        if !confirmed.contains(&candidate) {
+            let run = module
+                .payroll_locks
+                .run_state(tx, entity, candidate, hold)
+                .await?;
+            if !run.closed() {
+                return Ok(Some(candidate));
+            }
+        }
+        next = candidate.checked_add_months(Months::new(1));
+    }
+    Ok(None)
+}
+
+/// He is employed in `entity` on some day of `month`, so its sheet holds him.
+fn on_sheet(person: &EmployeeFacts, entity: Uuid, month: NaiveDate) -> bool {
+    person.legal_entity_id == entity
+        && person.hire_date <= last_day(month)
+        && person.end_date.is_none_or(|end| end >= month)
+        && (person.active || person.end_date.is_some())
+}
+
+// --- settling -------------------------------------------------------------------------------------
+
+fn conflict(field: &str, detail: &str, message: &str) -> AppError {
+    refusal(ErrorCode::Conflict, field, detail, message)
+}
+
+/// The fields of a decision on a difference with `waiting` overtime minutes; the accepted minutes
+/// when there is something to accept.
+fn check_fields(
+    input: &SheetDifferenceInput,
+    waiting: i64,
+) -> Result<(Option<i64>, Option<&str>), AppError> {
+    let reason = check_text(input.reason.as_deref(), 3, 300)
+        .map_err(|()| invalid("reason", "INVALID_LENGTH"))?;
+    let accepts = input.action == SheetDifferenceAction::Add && waiting > 0;
+    let accepted = match input.accepted_minutes {
+        None if accepts => return Err(invalid("accepted_minutes", "REQUIRED")),
+        Some(minutes) if accepts && (0..=waiting).contains(&minutes) => Some(minutes),
+        None => None,
+        Some(_) => return Err(invalid("accepted_minutes", "INVALID_VALUE")),
+    };
+    let partly = accepted.is_some_and(|minutes| minutes < waiting);
+    if reason.is_none() && (partly || input.action != SheetDifferenceAction::Add) {
+        return Err(invalid("reason", "REQUIRED"));
+    }
+    Ok((accepted, reason))
+}
+
+/// Settles one difference, finally (`time.sheet.manage` covering the person; nobody his own).
+pub async fn decide_difference(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    difference: Uuid,
+    input: &SheetDifferenceInput,
+) -> Result<SheetDifference, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let missing = || unknown(&grants);
+    let entity = load(&mut tx, difference).await?.ok_or_else(missing)?.entity;
+    reconcile::lock_entity(&mut tx, entity, true).await?;
+    // Again, under the lock: it may have been settled or closed while this call waited.
+    let mut row = load(&mut tx, difference).await?.ok_or_else(missing)?;
+    let mut people = persons(&mut tx, caller, vec![row.employee]).await?;
+    let person = people
+        .remove(&row.employee)
+        .ok_or_else(AppError::internal)?;
+    if !covers(&grants, caller, &person) {
+        return Err(AccessDenied.into());
+    }
+    if person.own && !is_owner(&mut tx, caller).await? {
+        return Err(own_record("difference_id"));
+    }
+    if row.status != SheetDifferenceStatus::Pending {
+        return Err(conflict(
+            "difference_id",
+            "ALREADY_DECIDED",
+            "This difference is already settled.",
+        ));
+    }
+    if row.after.key() != input.facts_key {
+        return Err(conflict(
+            "facts_key",
+            "DAY_CHANGED",
+            "This day changed. Read it again before you decide.",
+        ));
+    }
+    let (accepted, reason) = check_fields(input, row.after.overtime_waiting_minutes)?;
+    row.status = match input.action {
+        SheetDifferenceAction::Add => SheetDifferenceStatus::Added,
+        SheetDifferenceAction::Ignore => SheetDifferenceStatus::Ignored,
+        SheetDifferenceAction::SettleOutside => SheetDifferenceStatus::SettledOutside,
+    };
+    let mut target = None;
+    if input.action == SheetDifferenceAction::Add {
+        let minutes = accepted.unwrap_or(0);
+        row.after.overtime_accepted_minutes += minutes;
+        row.after.overtime_refused_minutes += row.after.overtime_waiting_minutes - minutes;
+        row.after.overtime_waiting_minutes = 0;
+        let month = salary_month(module, &mut tx, &row, &person).await?;
+        row.added_to = Some(month);
+        target = Some(ensure_sheet(&mut tx, entity, month).await?);
+    }
+    let by = caller.principal.membership_id;
+    let after = serde_json::to_value(&row.after).map_err(|_| AppError::internal())?;
+    let at: DateTime<Utc> = sqlx::query_scalar(
+        "UPDATE time_sheet_differences SET status = $3, settled_sheet_id = $4, reason = $5, day_after = $6, \
+         decided_by_membership_id = $7, decided_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING decided_at",
+    )
+    .bind(tenant)
+    .bind(difference)
+    .bind(row.status.db_value())
+    .bind(target)
+    .bind(reason)
+    .bind(after)
+    .bind(by)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("settle attendance difference"))?;
+    row.reason = reason.map(str::to_owned);
+    row.by = Some(by);
+    row.at = Some(at);
+    record(
+        &mut tx,
+        caller,
+        meta,
+        DIFFERENCE_DECIDE,
+        ("time_sheet_difference", difference),
+        (
+            None,
+            Some(json!({
+                "sheet_id": row.sheet, "employee_id": row.employee, "work_date": row.date,
+                "status": row.status.db_value(), "accepted_minutes": accepted, "added_to_sheet_id": target,
+            })),
+        ),
+    )
+    .await?;
+    if row.status == SheetDifferenceStatus::Added
+        && let Some(member) = person.facts.membership_id
+    {
+        let notice = alerts::Notice::new(
+            alerts::NotificationKind::AttendanceDifferenceAdded,
+            alerts::EntityType::AttendanceSheet,
+            row.sheet,
+        )
+        .about(Some(row.employee))
+        .with(alerts::NotificationParams {
+            period: Some(month_text(row.month)),
+            ..Default::default()
+        })
+        .once_per(difference.simple().to_string());
+        alerts::notify(&mut tx, &notice, &[member]).await?;
+    }
+    let names = names_of(&mut tx, &[by]).await?;
+    tx.commit().await?;
+    Ok(wire(&row, &person, &names, None))
+}
+
+/// The month whose salary takes the difference, its pay run held; or the reason why there is none.
+async fn salary_month(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    row: &Stored,
+    person: &Person,
+) -> Result<NaiveDate, AppError> {
+    let recovery = tenancy::settings::sheet_policy(tx)
+        .await?
+        .difference_recovery;
+    if recovery == SheetDifferenceRecovery::Off && row.against() {
+        return Err(conflict(
+            "action",
+            "RECOVERY_OFF",
+            "Your company does not take back attendance differences.",
+        ));
+    }
+    let month = target_of(module, tx, row.entity, row.month, true)
+        .await
+        .map_err(|mut error| {
+            // PAYROLL_BUSY of the port names the month; here the caller chose an action.
+            for detail in &mut error.details {
+                detail.field = "action".to_owned();
+            }
+            error
+        })?
+        .ok_or_else(|| {
+            conflict(
+                "action",
+                "NO_OPEN_SHEET",
+                "No later month has an open attendance sheet.",
+            )
+        })?;
+    if !on_sheet(&person.facts, row.entity, month) {
+        return Err(conflict(
+            "action",
+            "NOT_ON_SHEET",
+            "This employee is not on the sheet of the next salary.",
+        ));
+    }
+    Ok(month)
+}
+
+async fn load(tx: &mut TenantTx, difference: Uuid) -> Result<Option<Stored>, AppError> {
+    let row = sqlx::query(concat!(
+        select_differences!(),
+        "WHERE d.tenant_id = $1 AND d.id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(difference)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read attendance difference"))?;
+    row.as_ref().map(to_stored).transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(
+        action: SheetDifferenceAction,
+        accepted_minutes: Option<i64>,
+        reason: Option<&str>,
+    ) -> SheetDifferenceInput {
+        SheetDifferenceInput {
+            action,
+            accepted_minutes,
+            reason: reason.map(str::to_owned),
+            facts_key: String::new(),
+        }
+    }
+
+    #[test]
+    fn minutes_and_reasons_follow_the_action() {
+        use SheetDifferenceAction::{Add, Ignore, SettleOutside};
+        let check = |action, minutes, reason, waiting| {
+            check_fields(&input(action, minutes, reason), waiting)
+                .map(|(accepted, _)| accepted)
+                .map_err(|error| {
+                    let detail = &error.details[0];
+                    format!("{} {}", detail.field, detail.code)
+                })
+        };
+        let refused = |text: &str| Err(text.to_owned());
+        assert_eq!(check(Add, None, None, 0), Ok(None));
+        assert_eq!(
+            check(Add, Some(5), None, 0),
+            refused("accepted_minutes INVALID_VALUE")
+        );
+        assert_eq!(
+            check(Add, None, None, 60),
+            refused("accepted_minutes REQUIRED")
+        );
+        assert_eq!(check(Add, Some(60), None, 60), Ok(Some(60)));
+        assert_eq!(check(Add, Some(0), None, 60), refused("reason REQUIRED"));
+        assert_eq!(check(Add, Some(0), Some("not asked"), 60), Ok(Some(0)));
+        assert_eq!(
+            check(Add, Some(61), None, 60),
+            refused("accepted_minutes INVALID_VALUE")
+        );
+        for action in [Ignore, SettleOutside] {
+            assert_eq!(check(action, None, None, 60), refused("reason REQUIRED"));
+            assert_eq!(check(action, None, Some("why"), 60), Ok(None));
+            assert_eq!(
+                check(action, Some(1), Some("why"), 60),
+                refused("accepted_minutes INVALID_VALUE")
+            );
+        }
+        assert_eq!(
+            check(Ignore, None, Some("ab"), 0),
+            refused("reason INVALID_LENGTH")
+        );
+    }
+
+    #[test]
+    fn the_cursor_is_a_day_and_an_id() {
+        let id = Uuid::from_u128(7);
+        let date = NaiveDate::from_ymd_opt(2026, 11, 8).unwrap();
+        assert_eq!(parse_cursor(&format!("{date}_{id}")).unwrap(), (date, id));
+        for broken in ["", "2026-11-08", "2026-11-08_x", "x_1"] {
+            assert!(parse_cursor(broken).is_err(), "{broken}");
+        }
+    }
+}

@@ -215,7 +215,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             attendance::decision::DECISION_JOB,
-            attendance::decision::DecisionHandler,
+            attendance::decision::DecisionHandler {
+                calendar: w.module.calendar.clone(),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();

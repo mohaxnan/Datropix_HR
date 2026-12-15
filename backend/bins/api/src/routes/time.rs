@@ -24,10 +24,12 @@ use attendance::roster::{
 };
 use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, EmployeeRuleList};
 use attendance::sheet::{
-    self, ItemFilter, PeopleFilter, SheetDecisionsInput, SheetDecisionsResult, SheetEmployeePage,
-    SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetItemGroup, SheetItemPage,
+    self, DifferenceFilter, ItemFilter, PeopleFilter, SheetChange, SheetConfirmInput,
+    SheetDecisionsInput, SheetDecisionsResult, SheetDifference, SheetDifferenceInput,
+    SheetDifferencePage, SheetDifferenceStatus, SheetEmployeePage, SheetEmployeeState,
+    SheetExclusion, SheetExclusionInput, SheetHistory, SheetItemGroup, SheetItemPage,
     SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
-    SheetOpinionInput, SheetTeamReviewResult, TimeSheet,
+    SheetOpinionInput, SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
 };
 use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
@@ -35,6 +37,7 @@ use attendance::shifts::{
 };
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Response;
 use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -44,6 +47,8 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::letters::PdfDocument;
+use crate::routes::reports::{XlsxWorkbook, attachment};
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -1148,7 +1153,13 @@ pub async fn get_time_sheet(
 ) -> Result<ApiJson<TimeSheet>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        sheet::sheet(&module(&state), &caller, path.legal_entity_id, &path.month).await?,
+        sheet::sheet(
+            &time_module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+        )
+        .await?,
     ))
 }
 
@@ -1178,7 +1189,7 @@ pub async fn list_time_sheet_employees(
     };
     Ok(ApiJson(
         sheet::employees(
-            &module(&state),
+            &time_module(&state),
             &caller,
             path.legal_entity_id,
             &path.month,
@@ -1220,7 +1231,7 @@ pub async fn list_time_sheet_items(
     };
     Ok(ApiJson(
         sheet::items(
-            &module(&state),
+            &time_module(&state),
             &caller,
             path.legal_entity_id,
             &path.month,
@@ -1253,7 +1264,7 @@ pub async fn decide_time_sheet_items(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::decide(
-            &module(&state),
+            &time_module(&state),
             &caller,
             &meta,
             path.legal_entity_id,
@@ -1283,7 +1294,7 @@ pub async fn undo_time_sheet_decision(
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     sheet::undo(
-        &module(&state),
+        &time_module(&state),
         &caller,
         &meta,
         path.legal_entity_id,
@@ -1316,7 +1327,7 @@ pub async fn exclude_from_time_sheet(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::exclude(
-            &module(&state),
+            &time_module(&state),
             &caller,
             &meta,
             path.legal_entity_id,
@@ -1347,7 +1358,7 @@ pub async fn include_in_time_sheet(
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     sheet::include(
-        &module(&state),
+        &time_module(&state),
         &caller,
         &meta,
         path.legal_entity_id,
@@ -1380,7 +1391,7 @@ pub async fn give_time_sheet_opinion(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::opinion(
-            &module(&state),
+            &time_module(&state),
             &caller,
             &meta,
             path.legal_entity_id,
@@ -1411,11 +1422,304 @@ pub async fn review_time_sheet_team(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::team_review(
-            &module(&state),
+            &time_module(&state),
             &caller,
             &meta,
             path.legal_entity_id,
             &path.month,
+        )
+        .await?,
+    ))
+}
+
+// --- the monthly sheet: list, confirm, reopen, history, files, differences (T-0149 part 2b) ----------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetMonthQuery {
+    /// `YYYY-MM`, at most the current month.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetFileQuery {
+    /// People of this org unit and the units below it.
+    pub org_unit_id: Option<Uuid>,
+    /// Employee code or name, 1–100 characters.
+    pub q: Option<String>,
+}
+
+impl From<SheetFileQuery> for PeopleFilter {
+    fn from(query: SheetFileQuery) -> Self {
+        PeopleFilter {
+            org_unit_id: query.org_unit_id,
+            state: None,
+            q: query.q,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetDifferenceQuery {
+    pub legal_entity_id: Uuid,
+    /// One status only (default PENDING).
+    #[param(inline)]
+    pub status: Option<SheetDifferenceStatus>,
+    /// Days of this month only (`YYYY-MM`).
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: Option<String>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SheetDifferencePath {
+    pub difference_id: Uuid,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets",
+    tag = "time",
+    operation_id = "listTimeSheets",
+    params(SheetMonthQuery),
+    responses(
+        (status = 200, description = "The sheets, by English name.", body = TimeSheetList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_time_sheets(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<SheetMonthQuery>,
+) -> Result<ApiJson<TimeSheetList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::sheets(&time_module(&state), &caller, &query.month).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/confirm",
+    tag = "time",
+    operation_id = "confirmTimeSheet",
+    params(SheetPath),
+    request_body = SheetConfirmInput,
+    responses(
+        (status = 200, description = "The confirmed version.", body = SheetChange),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn confirm_time_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetConfirmInput>,
+) -> Result<ApiJson<SheetChange>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::confirm(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/reopen",
+    tag = "time",
+    operation_id = "reopenTimeSheet",
+    params(SheetPath),
+    request_body = SheetReopenInput,
+    responses(
+        (status = 200, description = "The sheet is open again.", body = SheetChange),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reopen_time_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetReopenInput>,
+) -> Result<ApiJson<SheetChange>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::reopen(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/history",
+    tag = "time",
+    operation_id = "getTimeSheetHistory",
+    params(SheetPath),
+    responses(
+        (status = 200, description = "The history; empty before the first event.", body = SheetHistory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_time_sheet_history(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+) -> Result<ApiJson<SheetHistory>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::history(
+            &time_module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/pdf",
+    tag = "time",
+    operation_id = "downloadTimeSheetPdf",
+    params(SheetPath, SheetFileQuery),
+    responses(
+        (status = 200, description = "The sheet as an A4 PDF, landscape, in Arabic (attachment, not cached).", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_time_sheet_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetFileQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let file = reports::month_sheet::pdf(
+        &time_module(&state),
+        &caller,
+        &meta,
+        path.legal_entity_id,
+        &path.month,
+        &query.into(),
+    )
+    .await?;
+    attachment(file, "application/pdf")
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/xlsx",
+    tag = "time",
+    operation_id = "downloadTimeSheetXlsx",
+    params(SheetPath, SheetFileQuery),
+    responses(
+        (status = 200, description = "The sheet as an Excel workbook, in Arabic (attachment, not cached).", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_time_sheet_xlsx(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetFileQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let file = reports::month_sheet::xlsx(
+        &time_module(&state),
+        &caller,
+        &meta,
+        path.legal_entity_id,
+        &path.month,
+        &query.into(),
+    )
+    .await?;
+    attachment(file, reports::XLSX_CONTENT_TYPE)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheet-differences",
+    tag = "time",
+    operation_id = "listTimeSheetDifferences",
+    params(SheetDifferenceQuery),
+    responses(
+        (status = 200, description = "A page of differences.", body = SheetDifferencePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_time_sheet_differences(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<SheetDifferenceQuery>,
+) -> Result<ApiJson<SheetDifferencePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    let filter = DifferenceFilter {
+        legal_entity_id: query.legal_entity_id,
+        status: query.status.unwrap_or_default(),
+        month: query.month,
+    };
+    Ok(ApiJson(
+        sheet::differences(&time_module(&state), &caller, &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheet-differences/{difference_id}/decide",
+    tag = "time",
+    operation_id = "decideTimeSheetDifference",
+    params(SheetDifferencePath),
+    request_body = SheetDifferenceInput,
+    responses(
+        (status = 200, description = "The decided difference.", body = SheetDifference),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_time_sheet_difference(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetDifferencePath>,
+    ApiJson(input): ApiJson<SheetDifferenceInput>,
+) -> Result<ApiJson<SheetDifference>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::decide_difference(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.difference_id,
+            &input,
         )
         .await?,
     ))
