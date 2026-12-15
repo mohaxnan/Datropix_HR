@@ -3233,6 +3233,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets:
+    get:
+      tags: [time]
+      operationId: listTimeSheets
+      description: |-
+        Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
+        his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
+        reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+      parameters:
+        - name: month
+          in: query
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: The sheets, by English name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeSheetList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/sheets/{legal_entity_id}/{month}:
     get:
       tags: [time]
@@ -3451,8 +3480,9 @@ paths:
         Needs `time.sheet.manage` covering the person. 1–200 decisions (400 `decisions` REQUIRED / TOO_MANY). Each carries
         the `facts_key` of the row it was based on.
         One decision: 200, or the error itself: 409 DAY_CHANGED (read the row again), 409 ALREADY_DECIDED, 409
-        NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH, 404 for a
-        person who is not on the sheet, 400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
+        NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH (also
+        for an unknown person, unless the caller reaches the whole company), 404 for a person who is not on the sheet,
+        400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
         `details[0].code`, the field is `decisions[0].…`. Several decisions: always 200, with the result of each row; the
         good rows are saved. 409 SHEET_CONFIRMED on a confirmed sheet. Nothing here changes pay (part 2a). Audited.
       parameters:
@@ -13976,6 +14006,35 @@ components:
       type: string
       description: OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
       enum: [OPEN, CONFIRMED]
+    TimeSheetList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeSheetListItem"
+    TimeSheetListItem:
+      type: object
+      description: One sheet the caller may work on.
+      required: [legal_entity_id, name_ar, name_en, month, status, employees]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        employees:
+          type: integer
+          format: int64
+          description: People of this sheet in the caller's reach.
     TimeSheet:
       type: object
       description: The attendance sheet of one legal entity and month, for the people in the caller's reach.

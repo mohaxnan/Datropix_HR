@@ -3866,6 +3866,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
+         *     his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
+         *     reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+         */
+        get: operations["listTimeSheets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets/{legal_entity_id}/{month}": {
         parameters: {
             query?: never;
@@ -3927,8 +3948,9 @@ export interface paths {
          * @description Needs `time.sheet.manage` covering the person. 1–200 decisions (400 `decisions` REQUIRED / TOO_MANY). Each carries
          *     the `facts_key` of the row it was based on.
          *     One decision: 200, or the error itself: 409 DAY_CHANGED (read the row again), 409 ALREADY_DECIDED, 409
-         *     NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH, 404 for a
-         *     person who is not on the sheet, 400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
+         *     NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH (also
+         *     for an unknown person, unless the caller reaches the whole company), 404 for a person who is not on the sheet,
+         *     400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
          *     `details[0].code`, the field is `decisions[0].…`. Several decisions: always 200, with the result of each row; the
          *     good rows are saved. 409 SHEET_CONFIRMED on a confirmed sheet. Nothing here changes pay (part 2a). Audited.
          */
@@ -10373,6 +10395,24 @@ export interface components {
             version_no: number | null;
             /** @description Confirmed with no effect on pay. */
             without_effect: boolean;
+        };
+        TimeSheetList: {
+            items: components["schemas"]["TimeSheetListItem"][];
+        };
+        /** @description One sheet the caller may work on. */
+        TimeSheetListItem: {
+            /**
+             * Format: int64
+             * @description People of this sheet in the caller's reach.
+             */
+            employees: number;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            name_ar: string;
+            name_en: string;
+            status: components["schemas"]["SheetStatus"];
         };
         /**
          * Format: date-time
@@ -20045,6 +20085,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetDifference"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTimeSheets: {
+        parameters: {
+            query: {
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sheets, by English name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSheetList"];
                 };
             };
             /** @description Any error, in the standard error format. */
