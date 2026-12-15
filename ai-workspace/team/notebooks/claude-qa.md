@@ -1041,3 +1041,6 @@
 - 2026-12-15: fast lane #396 (T-0165 payroll/loan collision messages) → APPROVE, merged locally to main; card done,
   BOARD ✅ (#396); findings q396-1..5. Lesson: check whether a mapped error code can really come from that endpoint
   (LOCKED_MONTH is never sent by POST /v1/loans).
+- 2026-12-15 late: fast lane #402 (planning: roadmap 1.1, spec 15, T-0180..T-0182, issue F1–F9) → APPROVE, merged
+  locally to main. Findings q402-1..6. Lesson: for planning PRs verify "confirmed in code" claims with git grep at the
+  PR head (catalog.rs, runs.rs lock, punches.rs create) — fast and enough.
