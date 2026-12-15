@@ -211,10 +211,26 @@ split it (parallel jobs / matrix shards) before raising the timeout. Timeouts in
 | `changes`, `private-paths`, `touched-areas-comment`, `ci-gate` | 2 | seconds |
 | `repo-guards`, `secret-scan`, `commit-identity`, `touched-areas` | 3 | < 1 min |
 | `node`, `e2e`, `restore-drill`, `supply-chain` | 10 | — |
-| `rust`, `contract` | 15 | — |
+| `rust` | 25 | ~10–14 min (see below) |
+| `contract` | 15 | — |
 | `isolation` (fmt, clippy, build + 38 tests of `tests/isolation`, T-0106) | 20 | see T-0106 evidence |
 | `iac` (fmt, init/validate/`terraform test`, deploy script tests) | 10 | ~1–1.5 min |
 | `iac-guardrails (1)` … `(4)` (one shard each of `test-guardrails.sh`) | 10 | see T-0081 evidence |
+
+`rust` (2026-12-16): the limit was 15 minutes; a run on PR #406 was cancelled at 15:00 in the smoke test after all tests
+had passed. 25 minutes stops that cut but does **not** meet the 50 % rule on a slow runner: the job still has to be split
+or its tests run in parallel (options with measurements: T-0116, d409-1 … d409-5). Where the time goes:
+
+| Part of the job | Before (5 runs) | With `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (2 runs) |
+|---|---|---|
+| `cargo test`: compile + link, warm cache | 181–281 s | 116 s |
+| `cargo test`: compile + link, partly or fully cold | 263–287 s | 180 s |
+| `cargo test`: running the tests | 209–397 s | 189 s, 371 s (runner speed; both runs also had Postgres `fsync` off, since removed — d409-4) |
+| Saved cache / time to restore it | ~2250 MB / 64–89 s | 1118 MB / 20 s |
+| Smoke test (rebuilds the api **without** the `test-util` feature — on purpose, the only step that links it so) | 49–60 s (4 runs) | 54–63 s |
+
+`line-tables-only` keeps file and line in backtraces and changes neither debug assertions nor release builds. Changing any
+`CARGO_*` variable of the job changes its cache key: the next run on `main` and on each open PR starts cold once.
 
 `iac` history: until T-0081 one job ran Terraform **and** the guardrail tests: ~8 m 20 s of 10 min (guardrail tests
 alone ~7 m 20 s – 7 m 35 s, one run timed out). Now `test-guardrails.sh` runs as 4 parallel shards

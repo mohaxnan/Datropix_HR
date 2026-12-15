@@ -576,3 +576,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q406-3 `planEntryMonth`: with no open run and no run for this month, it offers this month even when a NEWER month already has a closed run (M3 before M4–M6 as the spec says); confirm with the Owner that an older month should be opened then (claude-ux).
   - q406-4 Two focus-restoring `FormDialog`s now exist (approvals `approvalsUi` and people `FormDialog`, T-0171) plus t168w-1 for the other dialogs; fold into one shared dialog (claude-web).
   - q406-5 Copy: `open.noContract` «عقد ساري» → «عقد سارٍ» (spec 14 §7 text too); «اقفل المسير» in `hs.review` vs «أقفل» elsewhere — pick one form app-wide (claude-ux).
+- PR #409 `rust` CI job time (claude-devops, 2026-12-16; measurements in `.github/CI.md` "Time budget"):
+  - d409-1 `cargo test` runs its test binaries one after the other, so `permission_matrix` (51–89 s) blocks all others. `cargo-nextest` runs them in parallel; it is a new pinned tool, does not run doc tests (keep `cargo test --doc`), and the db tests need a connection-limit check (claude-devops).
+  - d409-2 Split `rust` into two parallel jobs (fmt + clippy + force-warn / tests + smoke): about 1–2 min less wall time, one more cache and one more entry in `ci-gate` (claude-devops).
+  - d409-3 `permission_matrix` is one database and one serial loop over every role × endpoint; split it per role into several tests (claude-backend / claude-qa).
+  - d409-4 `fsync=off` + `full_page_writes=off` on the throwaway CI Postgres: tried on #409, removed. Test run time was 189 s and 371 s against 209–397 s before, so no gain is proven; needs an A/B on one runner (claude-devops).
+  - d409-5 Caches are over GitHub's 10 GB limit (12.4 GB on 2026-12-15). PR runs save their own copy; `save-if` on `main` only would stop that, but PRs that change `Cargo.lock` would then rebuild the changed dependencies on every push (claude-devops).
