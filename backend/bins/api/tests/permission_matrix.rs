@@ -3053,6 +3053,46 @@ async fn attendance_rule_keys_follow_the_shift_permission() {
     db.drop_database().await;
 }
 
+/// T-0183: org units (with their heads) and positions belong to the whole company: the role that may
+/// change them company-wide is refused when it is held for a team, a unit, a legal entity or oneself.
+/// The same role company-wide is allowed: that is its row in the table above.
+#[tokio::test]
+async fn org_units_and_positions_need_a_company_wide_grant() {
+    let db = TestDb::create().await;
+    let (tenant, fixture) = make_fixture(&db).await;
+    let cases: Vec<Case> = people_cases(&fixture)
+        .into_iter()
+        .filter(|case| {
+            case.template.starts_with("/v1/people/org-units")
+                || case.template.starts_with("/v1/people/positions")
+        })
+        .collect();
+    assert!(
+        cases
+            .iter()
+            .any(|case| case.template.ends_with("/{org_unit_id}/head"))
+    );
+    for scope in [
+        DataScope::Team,
+        DataScope::OwnSelf,
+        DataScope::OrgUnit(fixture.org_unit_id),
+        DataScope::LegalEntity(fixture.legal_entity_id),
+    ] {
+        let principal = member(
+            db.migrator(),
+            db.app_user(),
+            tenant,
+            &[("hr_officer", scope)],
+        )
+        .await;
+        for case in &cases {
+            let who = format!("hr_officer for {scope:?}");
+            check(db.app_user(), &who, principal, case, false).await;
+        }
+    }
+    db.drop_database().await;
+}
+
 /// T-0146: the settings hub and the per-group setting rights only look up existing codes (spec 08
 /// D2: no new codes).
 #[test]
