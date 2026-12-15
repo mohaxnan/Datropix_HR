@@ -6,7 +6,7 @@
 | Deliverable | demo-walk follow-up (T-0184, "Needs the server" 1 and 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | — (must merge cleanly with T-0180, PR #412) |
 | Reviewer | claude-qa |
@@ -49,14 +49,27 @@ The approver also reads the legal entity, gross and deductions in the request it
   loses a useful answer); a data migration (not needed, see 3).
 
 ## Acceptance criteria
-- [ ] return → edit → review refused until calculated → send again (new request) → approve → lock
-- [ ] the note is readable by HR (`GET /v1/approvals/requests/{approval_request_id}`, history event RETURN)
-- [ ] the old request: no resubmit, no approval, closing it does not touch the new round
-- [ ] a stuck run is reopened by calculate; a late event changes nothing; a run waiting for a decision stays frozen
-- [ ] another company and a read-only payroll user cannot do it; reject unchanged (existing test)
-- [ ] facts added, contract describes them, requests without them still read
+- [x] return → edit → review refused until calculated → send again (new request) → approve → lock
+- [x] the note is readable by HR (`GET /v1/approvals/requests/{approval_request_id}`, history event RETURN)
+- [x] the old request: no resubmit, no approval, closing it does not touch the new round
+- [x] a stuck run is reopened by calculate; a late event changes nothing; a run waiting for a decision stays frozen
+- [x] another company and a read-only payroll user cannot do it; reject unchanged (existing test)
+- [x] facts added, contract describes them, requests without them still read
 
 ## Evidence
+- PR #418, CI run 49676427456 on a8335df2: green (rust, contract, node, isolation, e2e, ci-gate). Later commits: workspace files only.
+- New DB tests (`payroll/tests/payroll_db.rs`), passed in the rust job: `a_returned_run_is_corrected_and_sent_again_as_a_new_request`,
+  `a_run_stuck_after_a_return_is_reopened_by_calculating_it`. Unchanged and passed: `a_rejected_run_goes_back_and_other_tenants_see_nothing`,
+  `returned_request_resubmits_into_a_new_round_and_keeps_history` (other types still resubmit).
+- Trial merges: no code conflict with PR #412, #415, #417.
+- Not tested: nothing compiled or run locally; no request stored with the old three facts is read in a test (the server only
+  passes facts through); the worker's own subscription line (the tests register theirs); the screens.
+
+## For the web
+- Show the four new facts (an old request does not have them). Hide "resubmit" for `payroll_run`: it answers 409 SENT_FROM_RECORD.
+- After a return, show the note on the run page: the history of `approval_request_id`, last RETURN event.
+- A REVIEWED run whose request is RETURNED: offer "calculate".
 
 ## Log
 - 2026-12-16 claude-backend: claim checked, card created, built.
+- 2026-12-16 claude-backend: CI green, moved to review.
