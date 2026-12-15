@@ -2,17 +2,17 @@
 //! architecture/module-boundaries.md): the UNPAID leave days of employees in a period, read in the
 //! caller's tenant transaction.
 //!
-//! v1 counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp = 0`, no sick
-//! tiers) that fall inside the period. Partly paid days (the 75 % / unpaid sick tiers) are not
-//! deducted yet (hardening backlog).
+//! [`unpaid_days`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp //! no sick tiers) that fall inside the period. [`sick_reduced_days`] gives the sick days paid below the
+//! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
+use crate::law::{DayCount, FULL_PAY_BP, PayTier, TieredLeave, tier_days_in};
 use crate::query_failed;
 
 /// Unpaid leave days per employee inside `from..=to` (employees without any are missing).
@@ -37,6 +37,92 @@ pub async fn unpaid_days(
     .await
     .map_err(query_failed("read unpaid leave days"))?;
     Ok(rows.into_iter().collect())
+}
+
+/// (employee, type code, start, end, counted days, day count, tiers) of one approved request.
+type SickRow = (
+    Uuid,
+    String,
+    NaiveDate,
+    NaiveDate,
+    i32,
+    String,
+    Option<serde_json::Value>,
+);
+
+/// Approved sick days paid below the full wage (Art. 117, card T-0169), per employee, inside each
+/// employee's own `(employee, first, last)` span: one [`PayTier`] per rate with the days of the
+/// span at that rate. Employees without any are missing.
+///
+/// The tiers are worked out again from the APPROVED requests ([`tier_days_in`], the window of leave
+/// requests), not read from the request's `pay_breakdown`: that one also counted requests that were
+/// still pending when it was submitted.
+pub async fn sick_reduced_days(
+    tx: &mut TenantTx,
+    spans: &[(Uuid, NaiveDate, NaiveDate)],
+) -> Result<HashMap<Uuid, Vec<PayTier>>, AppError> {
+    let Some(from) = spans.iter().map(|(_, first, _)| *first).min() else {
+        return Ok(HashMap::new());
+    };
+    let to = spans.iter().map(|(_, _, last)| *last).max().unwrap_or(from);
+    let ids: Vec<Uuid> = spans.iter().map(|(id, _, _)| *id).collect();
+    // A request spans at most 366 days (database check) and its window reaches 364 days further.
+    let since = from.checked_sub_days(Days::new(2 * 366)).unwrap_or(from);
+    let rows: Vec<SickRow> = sqlx::query_as(
+        "SELECT r.employee_id, r.leave_type_code, r.start_date, r.end_date, r.days, t.day_count, t.pay_tiers \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.tenant_id = $1 AND r.employee_id = ANY($2) AND r.status = 'APPROVED' \
+           AND r.start_date BETWEEN $3 AND $4 \
+           AND r.leave_type_code IN (SELECT code FROM leave_types WHERE tenant_id = $1 AND pay_tiers IS NOT NULL) \
+         ORDER BY r.employee_id, r.leave_type_code, r.start_date",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .bind(since)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read approved sick leave"))?;
+
+    let mut leaves: HashMap<Uuid, BTreeMap<String, Vec<TieredLeave>>> = HashMap::new();
+    for (employee, code, start, end, days, day_count, tiers) in rows {
+        let day_count = DayCount::from_db(&day_count).ok_or_else(AppError::internal)?;
+        let tiers: Vec<PayTier> = match tiers {
+            Some(value) => serde_json::from_value(value).map_err(|_| AppError::internal())?,
+            None => Vec::new(),
+        };
+        leaves
+            .entry(employee)
+            .or_default()
+            .entry(code)
+            .or_default()
+            .push(TieredLeave {
+                start,
+                end,
+                days: i64::from(days),
+                day_count,
+                tiers,
+            });
+    }
+    if leaves.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let weekend = tenancy::current_settings(tx).await?.weekend_days;
+    let holidays = crate::holidays::dates_between(tx, since, to).await?;
+    let mut out = HashMap::new();
+    for (employee, first, last) in spans {
+        let reduced: Vec<PayTier> = leaves
+            .get(employee)
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .flat_map(|of_type| tier_days_in(of_type, *first, *last, &weekend, &holidays))
+            .filter(|tier| tier.pay_bp < FULL_PAY_BP)
+            .collect();
+        if !reduced.is_empty() {
+            out.insert(*employee, reduced);
+        }
+    }
+    Ok(out)
 }
 
 /// The ANNUAL leave balance still available to an employee on `as_of` (hundredths of a day; may

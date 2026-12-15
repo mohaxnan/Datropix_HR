@@ -22,7 +22,9 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::calc::{EmployeeMonth, LateRule, calculate, deduction_budget, monthly_penalty_cap};
+use crate::calc::{
+    EmployeeMonth, LateRule, SickReduction, calculate, deduction_budget, monthly_penalty_cap,
+};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::{
@@ -742,13 +744,24 @@ pub async fn calculate_in(
     let days =
         attendance::report::compute(&module.attendance, tx, &facts, from, attendance_to).await?;
     let mut totals: HashMap<Uuid, AttendanceTotals> = HashMap::new();
+    let mut short_minutes: HashMap<Uuid, i64> = HashMap::new();
     for (employee, list) in &days {
         let sum = totals.entry(*employee).or_default();
         for day in list {
             sum.add(&day.result);
+            *short_minutes.entry(*employee).or_default() += day.result.short_minutes;
         }
     }
     let unpaid = leave::payroll::unpaid_days(tx, &ids, from, to).await?;
+    // Sick days below full pay (Art. 117, T-0169), only inside the employment of each employee.
+    let employed: Vec<(Uuid, NaiveDate, NaiveDate)> = employees
+        .iter()
+        .map(|e| {
+            let last = e.end_date.map_or(to, |end| end.min(to));
+            (e.id, e.hire_date.max(from), last)
+        })
+        .collect();
+    let sick = leave::payroll::sick_reduced_days(tx, &employed).await?;
     let last_days: Vec<(Uuid, NaiveDate)> = employees
         .iter()
         .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
@@ -796,6 +809,9 @@ pub async fn calculate_in(
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,
             unpaid_leave_days,
+            early_leave_minutes: attendance.early_leave_minutes,
+            short_minutes: short_minutes.get(&employee.id).copied().unwrap_or(0),
+            missing_punch_days: attendance.missing_punch_days,
             overtime_minutes,
             attendance_computed_to: (attendance_to >= from)
                 .then(|| CivilDate::from_naive(attendance_to)),
@@ -813,6 +829,15 @@ pub async fn calculate_in(
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,
             unpaid_leave_days,
+            sick_reduced: sick
+                .get(&employee.id)
+                .into_iter()
+                .flatten()
+                .map(|tier| SickReduction {
+                    days: i64::from(tier.days),
+                    deducted_bp: leave::law::FULL_PAY_BP - tier.pay_bp,
+                })
+                .collect(),
             overtime_minutes,
             additions,
             deductions: minus,
@@ -928,6 +953,10 @@ pub async fn calculate_in(
         };
         if attendance_to < to {
             warnings.push("ATTENDANCE_PARTIAL");
+        }
+        // T-0169: never hide attendance nobody is charged for; HR decides before approval.
+        if body.is_some() && facts.has_unpriced_attendance() {
+            warnings.push("ATTENDANCE_NOT_PRICED");
         }
         let (g, d, n, e) = body
             .as_ref()
