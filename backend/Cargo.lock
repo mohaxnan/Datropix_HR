@@ -3337,6 +3337,7 @@ dependencies = [
  "tenancy",
  "tokio",
  "tracing",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]

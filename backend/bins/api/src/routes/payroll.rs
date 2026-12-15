@@ -12,13 +12,15 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
+use payroll::columns::RunColumns;
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, RunComparison};
 use payroll::runs::{
-    PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList, RunFilter,
-    RunStatus,
+    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList,
+    RunFilter, RunStatus,
 };
 use payroll::wps::WpsFile;
 use serde::Deserialize;
@@ -111,6 +113,17 @@ pub struct PayHistoryQuery {
     /// Calendar year of the payroll months, 2000–2100; default the newest year with data, else this year (Saudi time).
     #[param(minimum = 2000, maximum = 2100)]
     pub year: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EntryNameQuery {
+    /// ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED).
+    #[param(inline)]
+    pub kind: EntryKind,
+    /// The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all.
+    pub q: Option<String>,
 }
 
 // --- pay components -------------------------------------------------------------------------------
@@ -465,6 +478,29 @@ pub async fn lock_payroll_run(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/entry-names",
+    tag = "payroll",
+    operation_id = "suggestPayrollEntryNames",
+    params(EntryNameQuery),
+    responses(
+        (status = 200, description = "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage.", body = EntryNameList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn suggest_payroll_entry_names(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<EntryNameQuery>,
+) -> Result<ApiJson<EntryNameList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::entry_names::suggest(&module(&state), &caller, query.kind, query.q.as_deref())
+            .await?,
+    ))
+}
+
 // --- outputs --------------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -542,6 +578,28 @@ pub async fn download_payslip_pdf(
     )
     .await?;
     crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/columns",
+    tag = "payroll",
+    operation_id = "getPayrollRunColumns",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "One column per item that occurs in the run's payslips, with its total. Needs payroll.run.read. 404 unknown run; no columns before the first calculation.", body = RunColumns),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_run_columns(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunColumns>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::columns::run_columns(&module(&state), &caller, path.run_id).await?,
+    ))
 }
 
 #[utoipa::path(

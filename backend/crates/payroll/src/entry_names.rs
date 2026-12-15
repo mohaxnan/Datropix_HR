@@ -1,0 +1,687 @@
+//! What a one-off addition or deduction is called (card T-0180): a listed type (T-0167) or a name HR
+//! typed, which the company remembers with its own line code (`NAME_…`, given by the database).
+//!
+//! - [`match_key`] decides when two spellings are the same name;
+//! - the codes and names of lines the calculation writes itself are refused, for entries and for
+//!   company components: a deduction coded ABSENCE would count as pay not earned and escape the
+//!   Art. 93 limit (`calc::wage_due`);
+//! - names are never logged: the audit row of an entry carries the code only.
+
+use access::Caller;
+use db::TenantTx;
+use kernel::{AppError, FieldError};
+use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
+use uuid::Uuid;
+
+use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
+use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
+use crate::{Payroll, RUN_MANAGE, field_error, invalid, is_code, query_failed};
+
+/// Longest name of an entry, in characters.
+pub const MAX_NAME: usize = 60;
+/// Most remembered names in one answer.
+const MAX_SUGGESTIONS: i64 = 50;
+/// The codes of remembered names; no other code may start like this.
+const REMEMBERED_PREFIX: &str = "NAME_";
+
+/// The listed types of each kind, in the order the web offers them.
+const LISTED_ADDITIONS: [&str; 5] = [
+    "BONUS",
+    "COMMISSION",
+    "ALLOWANCE_DIFFERENCE",
+    "PRIOR_UNDERPAYMENT",
+    OTHER_ADDITION,
+];
+/// `ADVANCE_RECOVERY` is the loans module's line code too: a manual one reads the same on the payslip
+/// and counts as a deduction like any other (it does not escape the Art. 93 limit).
+const LISTED_DEDUCTIONS: [&str; 6] = [
+    "ADVANCE_RECOVERY",
+    "DAMAGE_OR_LOSS",
+    "TRAFFIC_FINE",
+    "PHONE_BILL",
+    "PRIOR_OVERPAYMENT",
+    OTHER_DEDUCTION,
+];
+
+/// Everyday names of the calculation's lines, beside the printed ones ([`SYSTEM_LABELS`]).
+const RESERVED_ALIASES: [&str; 22] = [
+    "غياب",
+    "تأخير",
+    "تأخر",
+    "إجازة مرضية",
+    "إجازة غير مدفوعة",
+    "إجازة بدون أجر",
+    "سلفة",
+    "قرض",
+    "قسط قرض",
+    "تأمينات",
+    "تأمينات اجتماعية",
+    "إيقاف عن العمل",
+    "absent",
+    "late",
+    "lateness",
+    "sick leave",
+    "sick pay",
+    "loan",
+    "gosi",
+    "social insurance",
+    "insurance",
+    "suspension",
+];
+
+const fn listed(kind: EntryKind) -> &'static [&'static str] {
+    match kind {
+        EntryKind::Addition => &LISTED_ADDITIONS,
+        EntryKind::Deduction => &LISTED_DEDUCTIONS,
+        EntryKind::Overtime => &[],
+    }
+}
+
+/// The code of a name the company remembers.
+pub fn is_remembered(code: &str) -> bool {
+    code.starts_with(REMEMBERED_PREFIX)
+}
+
+/// A line code the contract or the calculation (with loans and discipline) writes itself. TRANSPORT
+/// has a printed name of ours but is an ordinary company component.
+pub fn is_reserved_code(code: &str) -> bool {
+    code != "TRANSPORT" && SYSTEM_LABELS.iter().any(|(c, _, _)| *c == code)
+}
+
+/// `name` is, in Arabic or English, the name of a line the calculation writes itself.
+pub fn is_reserved_name(name: &str) -> bool {
+    let name = plain_words(name);
+    !name.is_empty()
+        && SYSTEM_LABELS
+            .iter()
+            .filter(|(code, _, _)| is_reserved_code(code))
+            .flat_map(|(_, ar, en)| [*ar, *en])
+            .chain(RESERVED_ALIASES)
+            .any(|reserved| plain_words(reserved) == name)
+}
+
+/// Characters that are not seen and only change how the text around them is shown.
+const fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// Latin and Arabic marks above or below a letter, and the tatweel. Marks of other scripts carry
+/// sounds (Devanagari vowels) and stay.
+const fn is_diacritic(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}' | '\u{0610}'..='\u{061A}' | '\u{0640}' | '\u{064B}'..='\u{065F}'
+            | '\u{0670}' | '\u{06D6}'..='\u{06DC}' | '\u{06DF}'..='\u{06E4}' | '\u{06E7}' | '\u{06E8}'
+            | '\u{06EA}'..='\u{06ED}'
+    )
+}
+
+/// Arabic letters and digits that are written in more than one way. The hamza forms (أ إ آ ؤ ئ) are
+/// already split into letter + mark by the Unicode decomposition.
+fn fold_letter(c: char) -> char {
+    match c {
+        'ٱ' => 'ا',
+        'ة' => 'ه',
+        'ى' | 'ی' => 'ي',
+        'ک' => 'ك',
+        '٠'..='٩' => ascii_digit(c, '٠'),
+        '۰'..='۹' => ascii_digit(c, '۰'),
+        other => other,
+    }
+}
+
+fn ascii_digit(c: char, zero: char) -> char {
+    char::from_digit(u32::from(c) - u32::from(zero), 10).unwrap_or(c)
+}
+
+/// The name without spelling differences: spaces, letter case, diacritics, Arabic letter forms and
+/// digits. Two names are the same name exactly when their keys are equal. Punctuation counts.
+pub fn match_key(name: &str) -> String {
+    let folded: String = name
+        .nfkd()
+        .filter(|c| !is_invisible(*c) && !is_diacritic(*c))
+        .flat_map(char::to_lowercase)
+        .map(fold_letter)
+        .collect();
+    one_space(&folded)
+}
+
+/// [`match_key`] without punctuation, the Arabic article and the word "deduction": only to find the
+/// reserved names, never to merge two names.
+fn plain_words(name: &str) -> String {
+    match_key(name)
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|word| match word.strip_prefix("ال") {
+            Some(rest) if rest.chars().count() >= 3 => rest,
+            _ => word,
+        })
+        .filter(|word| !["", "حسم", "خصم", "deduction"].contains(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn one_space(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The name as it is saved and printed: one space between words, no control characters.
+fn clean(name: &str) -> String {
+    let visible: String = name
+        .nfc()
+        .filter(|c| c.is_whitespace() || !(c.is_control() || is_invisible(*c)))
+        .collect();
+    one_space(&visible)
+}
+
+/// What an entry is: a line code, or a name to remember.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum EntryItem {
+    Code(String),
+    Name {
+        name_ar: String,
+        name_en: Option<String>,
+    },
+}
+
+/// Reads `code` / `name_ar` / `name_en` of a new entry. The name of a listed type is that type.
+pub(crate) fn item_of(
+    kind: EntryKind,
+    code: Option<&str>,
+    name_ar: Option<&str>,
+    name_en: Option<&str>,
+) -> Result<EntryItem, Vec<FieldError>> {
+    let code = code.map(str::trim).filter(|c| !c.is_empty());
+    let name_en = name_en.map(clean).filter(|n| !n.is_empty());
+    let name_ar = name_ar.map(clean);
+    let typed = name_ar.as_deref().is_some_and(|n| !n.is_empty()) || name_en.is_some();
+    if kind == EntryKind::Overtime {
+        return if typed {
+            Err(vec![field_error("name_ar", "NOT_ALLOWED")])
+        } else {
+            Ok(EntryItem::Code("OVERTIME".to_owned()))
+        };
+    }
+    if let Some(code) = code {
+        if typed {
+            return Err(vec![field_error("name_ar", "NOT_ALLOWED")]);
+        }
+        if !is_code(code) {
+            return Err(vec![field_error("code", "INVALID_VALUE")]);
+        }
+        if is_reserved_code(code) && !listed(kind).contains(&code) {
+            return Err(vec![field_error("code", "RESERVED_CODE")]);
+        }
+        return Ok(EntryItem::Code(code.to_owned()));
+    }
+    let name_ar = match (name_ar, &name_en) {
+        (Some(name), _) => name,
+        (None, Some(_)) => String::new(),
+        // Neither a code nor a name: the "other" type of the kind (T-0167).
+        (None, None) => {
+            let other = if kind == EntryKind::Addition {
+                OTHER_ADDITION
+            } else {
+                OTHER_DEDUCTION
+            };
+            return Ok(EntryItem::Code(other.to_owned()));
+        }
+    };
+    if let Some(code) = listed_named(kind, &match_key(&name_ar)) {
+        return Ok(EntryItem::Code(code.to_owned()));
+    }
+    let mut problems: Vec<FieldError> = Vec::new();
+    problems.extend(name_problem("name_ar", &name_ar));
+    if let Some(name) = &name_en {
+        problems.extend(name_problem("name_en", name));
+    }
+    if problems.is_empty() {
+        Ok(EntryItem::Name { name_ar, name_en })
+    } else {
+        Err(problems)
+    }
+}
+
+fn name_problem(field: &str, name: &str) -> Option<FieldError> {
+    let code = if name.is_empty() {
+        "REQUIRED"
+    } else if name.chars().count() > MAX_NAME {
+        "TOO_LONG"
+    } else if !match_key(name).chars().any(char::is_alphanumeric) {
+        "INVALID_VALUE"
+    } else if is_reserved_name(name) {
+        "RESERVED_NAME"
+    } else {
+        return None;
+    };
+    Some(field_error(field, code))
+}
+
+/// (Arabic, English) printed name of a listed type.
+fn label(code: &str) -> Option<(&'static str, &'static str)> {
+    ENTRY_LABELS
+        .iter()
+        .chain(SYSTEM_LABELS)
+        .find(|(c, _, _)| *c == code)
+        .map(|(_, ar, en)| (*ar, *en))
+}
+
+/// The listed type of `kind` whose Arabic or English name has this key.
+fn listed_named(kind: EntryKind, key: &str) -> Option<&'static str> {
+    listed(kind).iter().copied().find(|code| {
+        label(code).is_some_and(|(ar, en)| match_key(ar) == key || match_key(en) == key)
+    })
+}
+
+/// A name an addition or a deduction can be saved with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EntryName {
+    /// Send it as `code` of the entry.
+    pub code: String,
+    pub kind: EntryKind,
+    pub name_ar: String,
+    /// Null: no English name, show the Arabic one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    /// true: a type every company has; false: a name this company remembers.
+    pub listed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EntryNameList {
+    /// Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+    /// names that start with the letters, then the newest).
+    pub items: Vec<EntryName>,
+    /// The typed name is a name of the OTHER kind (a deduction while an addition is entered, or the
+    /// reverse). Both can exist; they stay two names.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub other_kind: Option<EntryName>,
+}
+
+/// (code, Arabic name, English name) of a remembered name.
+pub(crate) type Remembered = (String, String, Option<String>);
+
+fn listed_entry(kind: EntryKind, code: &str) -> Option<EntryName> {
+    label(code).map(|(ar, en)| EntryName {
+        code: code.to_owned(),
+        kind,
+        name_ar: ar.to_owned(),
+        name_en: Some(en.to_owned()),
+        listed: true,
+    })
+}
+
+fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> EntryName {
+    EntryName {
+        code,
+        kind,
+        name_ar,
+        name_en,
+        listed: false,
+    }
+}
+
+/// Needs `payroll.run.manage`. The names offered while HR types: `q` = the letters so far.
+pub async fn suggest(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    kind: EntryKind,
+    q: Option<&str>,
+) -> Result<EntryNameList, AppError> {
+    let other_kind = match kind {
+        EntryKind::Addition => EntryKind::Deduction,
+        EntryKind::Deduction => EntryKind::Addition,
+        EntryKind::Overtime => return Err(invalid("kind", "NOT_ALLOWED")),
+    };
+    let q = clean(q.unwrap_or_default());
+    if q.chars().count() > MAX_NAME {
+        return Err(invalid("q", "TOO_LONG"));
+    }
+    let key = match_key(&q);
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let mut items: Vec<EntryName> = listed(kind)
+        .iter()
+        .filter_map(|code| listed_entry(kind, code))
+        .filter(|name| {
+            match_key(&name.name_ar).contains(&key)
+                || name
+                    .name_en
+                    .as_deref()
+                    .is_some_and(|en| match_key(en).contains(&key))
+        })
+        .collect();
+    let remembered: Vec<Remembered> = sqlx::query_as(
+        "SELECT code, name_ar, name_en FROM payroll_entry_names \
+         WHERE tenant_id = $1 AND kind = $2 \
+           AND ($3 = '' OR position($3 IN match_key) > 0 OR position($3 IN match_key_en) > 0) \
+         ORDER BY (match_key = $3 OR match_key_en = $3) DESC, \
+                  (starts_with(match_key, $3) OR starts_with(match_key_en, $3)) DESC, \
+                  created_at DESC, id LIMIT $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(&key)
+    .bind(MAX_SUGGESTIONS)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("suggest entry names"))?;
+    items.extend(remembered.into_iter().map(|r| remembered_entry(kind, r)));
+    let other = if key.is_empty() {
+        None
+    } else if let Some(code) = listed_named(other_kind, &key) {
+        listed_entry(other_kind, code)
+    } else {
+        sqlx::query_as(
+            "SELECT code, name_ar, name_en FROM payroll_entry_names \
+             WHERE tenant_id = $1 AND kind = $2 AND match_key = $3",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(other_kind.db_value())
+        .bind(&key)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_failed("find the name in the other kind"))?
+        .map(|r| remembered_entry(other_kind, r))
+    };
+    tx.commit().await?;
+    Ok(EntryNameList {
+        items,
+        other_kind: other,
+    })
+}
+
+/// The remembered name with this code, in the caller's transaction (its tenant only).
+pub(crate) async fn find(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    code: &str,
+) -> Result<Option<Remembered>, AppError> {
+    sqlx::query_as(
+        "SELECT code, name_ar, name_en FROM payroll_entry_names \
+         WHERE tenant_id = $1 AND kind = $2 AND code = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find entry name"))
+}
+
+/// The remembered name for a typed one: the row with the same key, else a new row. One statement on
+/// the unique key, so two people who type the same new name at once get the same code. The first
+/// spelling stays; only a missing English name is filled in.
+pub(crate) async fn remember(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    name_ar: &str,
+    name_en: Option<&str>,
+    membership_id: Uuid,
+) -> Result<Remembered, AppError> {
+    sqlx::query_as(
+        "INSERT INTO payroll_entry_names AS n (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
+         created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (tenant_id, kind, match_key) DO UPDATE SET \
+             name_en = COALESCE(n.name_en, EXCLUDED.name_en), \
+             match_key_en = CASE WHEN n.name_en IS NULL THEN EXCLUDED.match_key_en ELSE n.match_key_en END \
+         RETURNING n.code, n.name_ar, n.name_en",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(name_ar)
+    .bind(name_en)
+    .bind(match_key(name_ar))
+    .bind(name_en.map(match_key).unwrap_or_default())
+    .bind(membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("remember entry name"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs::EntryKind::{Addition, Deduction, Overtime};
+
+    #[test]
+    fn spelling_variants_have_one_key() {
+        for (a, b) in [
+            ("عجز الصندوق", "  عجز   الصندوق "),
+            ("عجز الصندوق", "عَجْزُ الصُّندوق"),
+            ("عجز الصندوق", "عجـــز الصندوق"),
+            ("مكافأة الأداء", "مكافاه الاداء"),
+            ("إيجار", "ايجار"),
+            ("آلة", "اله"),
+            ("مؤقت", "موقت"),
+            ("مستوى", "مستوي"),
+            ("کتاب", "كتاب"),
+            ("دفعة ١٢", "دفعة 12"),
+            ("دفعة ۱۲", "دفعة 12"),
+            ("Till shortage", "TILL\u{a0}Shortage\t"),
+            ("Café", "cafe"),
+            // Ligature and presentation forms, and characters nobody sees.
+            ("\u{FEFB}", "لا"),
+            ("عجز\u{200F} الصندوق\u{200B}", "عجز الصندوق"),
+        ] {
+            assert_eq!(match_key(a), match_key(b), "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn different_names_keep_different_keys() {
+        for (a, b) in [
+            ("عجز الصندوق", "عجز صندوق"),
+            ("عجزالصندوق", "عجز الصندوق"),
+            ("دفعة 1", "دفعة 11"),
+            ("عهدة 1/2", "عهدة 12"),
+            ("Fine +", "Fine -"),
+            ("سلف", "سلفة"),
+            ("قلم", "فلم"),
+            // Devanagari: the vowel signs are part of the word.
+            ("कि", "का"),
+        ] {
+            assert_ne!(match_key(a), match_key(b), "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn names_are_saved_clean() {
+        assert_eq!(clean("  عجز \n الصندوق\u{202E} "), "عجز الصندوق");
+        assert_eq!(clean("Till\u{0000} shortage"), "Till shortage");
+        assert_eq!(clean(" \t\u{200B}"), "");
+    }
+
+    /// q398-2, b169-8: every line the calculation writes, by code and by its everyday names.
+    #[test]
+    fn names_and_codes_of_calculated_lines_are_reserved() {
+        for code in [
+            "BASIC",
+            "HOUSING",
+            "OTHER",
+            "OVERTIME",
+            "ABSENCE",
+            "UNPAID_LEAVE",
+            "SICK_LEAVE_REDUCED",
+            "LATE",
+            "GOSI_EMPLOYEE",
+            "GOSI_EMPLOYER",
+            "LOAN_INSTALLMENT",
+            "ADVANCE_RECOVERY",
+            "SALARY_ADVANCE",
+            "DISCIPLINARY_DEDUCTION",
+            "SUSPENSION_UNPAID",
+            discipline::payroll::REFUND_LINE,
+        ] {
+            assert!(is_reserved_code(code), "{code}");
+        }
+        for code in ["TRANSPORT", "BONUS", "PHONE", "OTHER_DEDUCTION"] {
+            assert!(!is_reserved_code(code), "{code}");
+        }
+        for name in [
+            "Absence",
+            "absence deduction",
+            "ABSENCE",
+            "غياب",
+            "الغياب",
+            "حسم الغياب",
+            "خصم غِياب",
+            "التأخير",
+            "Lateness",
+            "حسم التأخير",
+            "سلفة",
+            "قسط سلفة",
+            "Loan",
+            "Loan installment",
+            "الإجازة المرضية",
+            "Unpaid-leave",
+            "التأمينات الاجتماعية",
+            "GOSI",
+            "الراتب الأساسي",
+            "جزاء تأديبي",
+        ] {
+            assert!(is_reserved_name(name), "{name}");
+        }
+        for name in [
+            "Till shortage",
+            "عجز الصندوق",
+            "غياب مستند",
+            "تأمين مركبة",
+            "حسم",
+            "مكافأة",
+            "Transport allowance",
+        ] {
+            assert!(!is_reserved_name(name), "{name}");
+        }
+    }
+
+    fn refused(kind: EntryKind, code: Option<&str>, ar: Option<&str>, en: Option<&str>) -> String {
+        item_of(kind, code, ar, en)
+            .unwrap_err()
+            .iter()
+            .map(|p| format!("{}:{}", p.field, p.code))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn an_entry_is_a_type_or_a_name() {
+        let code = |code: &str| EntryItem::Code(code.to_owned());
+        assert_eq!(
+            item_of(Deduction, None, Some(" Till  shortage "), Some(" ")),
+            Ok(EntryItem::Name {
+                name_ar: "Till shortage".into(),
+                name_en: None
+            })
+        );
+        // The name of a listed type, in any spelling or language, is that type.
+        for name in ["مخالفة مرورية", "مخالفه مروريه", "traffic fine"] {
+            assert_eq!(
+                item_of(Deduction, None, Some(name), None),
+                Ok(code("TRAFFIC_FINE"))
+            );
+        }
+        // A deduction's name typed for an addition is a name of its own.
+        assert!(matches!(
+            item_of(Addition, None, Some("Traffic fine"), None),
+            Ok(EntryItem::Name { .. })
+        ));
+        // An older client sends an empty name next to the code.
+        assert_eq!(
+            item_of(Addition, Some("BONUS"), Some(""), None),
+            Ok(code("BONUS"))
+        );
+        assert_eq!(
+            item_of(Deduction, Some("ADVANCE_RECOVERY"), None, None),
+            Ok(code("ADVANCE_RECOVERY"))
+        );
+        assert_eq!(
+            item_of(Deduction, None, None, None),
+            Ok(code(OTHER_DEDUCTION))
+        );
+        assert_eq!(
+            item_of(Overtime, Some("X"), None, None),
+            Ok(code("OVERTIME"))
+        );
+
+        let long = "ا".repeat(MAX_NAME + 1);
+        assert!(item_of(Deduction, None, Some(&"ا".repeat(MAX_NAME)), None).is_ok());
+        for (got, expected) in [
+            (
+                refused(Deduction, None, Some("  "), None),
+                "name_ar:REQUIRED",
+            ),
+            (
+                refused(Deduction, None, None, Some("Till")),
+                "name_ar:REQUIRED",
+            ),
+            (
+                refused(Deduction, None, Some("-- !"), None),
+                "name_ar:INVALID_VALUE",
+            ),
+            (
+                refused(Deduction, None, Some(&long), None),
+                "name_ar:TOO_LONG",
+            ),
+            (
+                refused(Deduction, None, Some("Absence"), None),
+                "name_ar:RESERVED_NAME",
+            ),
+            (
+                refused(Deduction, None, Some("عجز"), Some("Late")),
+                "name_en:RESERVED_NAME",
+            ),
+            (
+                refused(Deduction, Some("BONUS"), Some("عجز"), None),
+                "name_ar:NOT_ALLOWED",
+            ),
+            (
+                refused(Overtime, None, Some("عجز"), None),
+                "name_ar:NOT_ALLOWED",
+            ),
+            (
+                refused(Deduction, Some("ABSENCE"), None, None),
+                "code:RESERVED_CODE",
+            ),
+            (
+                refused(Deduction, Some("LATE"), None, None),
+                "code:RESERVED_CODE",
+            ),
+            (
+                refused(Addition, Some("ADVANCE_RECOVERY"), None, None),
+                "code:RESERVED_CODE",
+            ),
+            (
+                refused(Deduction, Some("bad"), None, None),
+                "code:INVALID_VALUE",
+            ),
+        ] {
+            assert_eq!(got, expected);
+        }
+    }
+
+    #[test]
+    fn every_listed_type_has_a_name_that_finds_it() {
+        for kind in [Addition, Deduction] {
+            for code in listed(kind) {
+                let (ar, en) = label(code).unwrap();
+                assert_eq!(listed_named(kind, &match_key(ar)), Some(*code));
+                assert_eq!(listed_named(kind, &match_key(en)), Some(*code));
+            }
+        }
+        // The types with a printed name are exactly the listed ones (the advance is a system line).
+        assert_eq!(
+            ENTRY_LABELS.len() + 1,
+            LISTED_ADDITIONS.len() + LISTED_DEDUCTIONS.len()
+        );
+    }
+}

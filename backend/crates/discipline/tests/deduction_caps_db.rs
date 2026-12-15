@@ -462,6 +462,8 @@ async fn deduction_entries_over_half_the_wage_are_flagged_and_leave_no_room() {
             employee_id: w.employee,
             kind: payroll::runs::EntryKind::Deduction,
             code: Some("DAMAGE_RECOVERY".to_owned()),
+            name_ar: None,
+            name_en: None,
             amount: Some(Money::from_halalas(1_600_000)),
             overtime_minutes: None,
             note: None,

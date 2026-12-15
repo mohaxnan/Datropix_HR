@@ -16,6 +16,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, is_code, query_failed};
 
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
@@ -65,21 +66,19 @@ pub struct EmployeePay {
     pub monthly_total: Money,
 }
 
-/// Codes a company component may not take: the contract components and the sick-pay line (T-0169).
-const RESERVED: [&str; 4] = ["BASIC", "HOUSING", "OTHER", crate::calc::SICK_LEAVE_REDUCED];
-
 /// A new recurring component.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PayComponentInput {
-    /// `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
-    /// SICK_LEAVE_REDUCED (the calculation writes it).
+    /// `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
+    /// writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
+    /// RESERVED_CODE.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: String,
-    /// 1–100 characters.
+    /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
     pub name_ar: String,
-    /// 1–100 characters.
+    /// As `name_ar`.
     pub name_en: String,
     /// Monthly amount in halalas, > 0.
     pub amount: Money,
@@ -156,12 +155,16 @@ pub async fn create(
     let name_ar = input.name_ar.trim();
     let name_en = input.name_en.trim();
     let mut problems = Vec::new();
-    if !is_code(&input.code) || RESERVED.contains(&input.code.as_str()) {
+    if !is_code(&input.code) {
         problems.push(field_error("code", "INVALID_VALUE"));
+    } else if is_reserved_code(&input.code) || is_remembered(&input.code) {
+        problems.push(field_error("code", "RESERVED_CODE"));
     }
     for (field, value) in [("name_ar", name_ar), ("name_en", name_en)] {
         if !(1..=100).contains(&value.chars().count()) {
             problems.push(field_error(field, "INVALID_VALUE"));
+        } else if is_reserved_name(value) {
+            problems.push(field_error(field, "RESERVED_NAME"));
         }
     }
     if !(1..=MAX_AMOUNT).contains(&input.amount.halalas()) {

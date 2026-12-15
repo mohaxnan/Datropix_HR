@@ -16,7 +16,9 @@ use db::testing::TestDb;
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
+use payroll::calc::LineKind;
 use payroll::components::PayComponentInput;
+use payroll::entry_names::EntryNameList;
 use payroll::payslips::{ComparisonChange, Payslip};
 use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::wps::SkipReason;
@@ -329,6 +331,8 @@ fn entry(
         employee_id,
         kind,
         code: Some(code.to_owned()),
+        name_ar: None,
+        name_en: None,
         amount: (amount > 0).then(|| Money::from_halalas(amount)),
         overtime_minutes: (minutes > 0).then_some(minutes),
         note: Some("synthetic".to_owned()),
@@ -1752,5 +1756,694 @@ async fn another_companys_punches_do_not_count() {
     let slip = payslip_of(&w, run, w.saudi).await;
     assert_eq!(slip.warnings, vec![NO_ATTENDANCE.to_owned()]);
     assert_eq!(amount(&slip, "ABSENCE"), None);
+    w.db.drop_database().await;
+}
+
+// --- T-0180: free entry names ---------------------------------------------------------------------
+
+const NOTE: &str = "seen by HR only";
+
+fn named(employee: Uuid, kind: EntryKind, name: &str, amount: i64) -> RunEntryInput {
+    RunEntryInput {
+        code: None,
+        name_ar: Some(name.to_owned()),
+        note: Some(NOTE.to_owned()),
+        ..entry(employee, kind, "", amount, 0)
+    }
+}
+
+async fn add(w: &World, run: Uuid, input: &RunEntryInput) -> payroll::runs::RunEntry {
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, input)
+        .await
+        .unwrap()
+}
+
+async fn refused_entry(w: &World, run: Uuid, input: &RunEntryInput) -> (String, String) {
+    let error = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    (
+        error.details[0].field.clone(),
+        error.details[0].code.clone(),
+    )
+}
+
+async fn suggested(w: &World, who: &Principal, kind: EntryKind, q: &str) -> EntryNameList {
+    payroll::entry_names::suggest(&w.module, &caller(who), kind, Some(q))
+        .await
+        .unwrap()
+}
+
+/// The Arabic names of the remembered (not listed) suggestions.
+fn remembered(list: &EntryNameList) -> Vec<&str> {
+    list.items
+        .iter()
+        .filter(|n| !n.listed)
+        .map(|n| n.name_ar.as_str())
+        .collect()
+}
+
+/// Rows of the company that hold `text` anywhere: the audit trail and the notifications.
+async fn traces_of(w: &World, text: &str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM audit_events a WHERE position($1 IN to_jsonb(a)::text) > 0) \
+              + (SELECT count(*) FROM notifications n WHERE position($1 IN to_jsonb(n)::text) > 0)",
+    )
+    .bind(text)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+/// Typed names reach the payslip, the PDF, the columns and the comparison, one line each; the
+/// columns add up to the run's totals; the note stays with HR.
+#[tokio::test]
+async fn free_names_are_lines_and_columns_of_their_own() {
+    let w = world().await;
+    let module = &w.module;
+    let hr = caller(&w.hr);
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let nails = add(
+        &w,
+        october,
+        &named(w.saudi, EntryKind::Deduction, "مسامير", 2_000),
+    )
+    .await;
+    calculate(&w, october).await;
+
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let till = add(
+        &w,
+        november,
+        &named(w.saudi, EntryKind::Deduction, "Till shortage", 3_000),
+    )
+    .await;
+    assert_eq!(till.name_ar.as_deref(), Some("Till shortage"));
+    assert_eq!(till.name_en, None);
+    let mut glass = named(w.saudi, EntryKind::Deduction, "كسر زجاج", 2_000);
+    glass.name_en = Some("Broken glass".into());
+    let glass = add(&w, november, &glass).await;
+    // A spelling variant is the same name, for another employee too.
+    for (employee, name, amount) in [
+        (w.saudi, "  TILL   shortage", 500),
+        (w.expat, "till shortage", 700),
+    ] {
+        let again = add(
+            &w,
+            november,
+            &named(employee, EntryKind::Deduction, name, amount),
+        )
+        .await;
+        assert_eq!((&again.code, &again.name_ar), (&till.code, &till.name_ar));
+    }
+    let field = add(
+        &w,
+        november,
+        &named(w.expat, EntryKind::Addition, "بدل ميداني", 10_000),
+    )
+    .await;
+    assert_eq!(
+        std::collections::BTreeSet::from([&till.code, &glass.code, &field.code, &nails.code]).len(),
+        4
+    );
+    calculate(&w, november).await;
+
+    let slip = payslip_of(&w, november, w.saudi).await;
+    let free: Vec<_> = slip
+        .lines
+        .iter()
+        .filter(|l| l.name_ar.is_some())
+        .map(|l| {
+            (
+                l.code.as_str(),
+                l.name_ar.as_deref().unwrap(),
+                l.name_en.as_deref(),
+                l.amount,
+            )
+        })
+        .collect();
+    assert_eq!(
+        free,
+        [
+            (till.code.as_str(), "Till shortage", None, 3_000),
+            (glass.code.as_str(), "كسر زجاج", Some("Broken glass"), 2_000),
+            (till.code.as_str(), "Till shortage", None, 500),
+        ]
+    );
+    let mut names: Vec<_> = slip
+        .component_names
+        .iter()
+        .map(|n| (n.name_ar.as_str(), n.name_en.as_str()))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            ("Till shortage", "Till shortage"),
+            ("كسر زجاج", "Broken glass")
+        ]
+    );
+    assert!(!serde_json::to_string(&slip).unwrap().contains(NOTE));
+    let pdf = payroll::payslips::pdf(
+        module,
+        &hr,
+        &meta(),
+        november,
+        w.saudi,
+        payroll::payslip_pdf::PayslipLanguage::Ar,
+    )
+    .await
+    .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+
+    // The columns: each kind adds up to the run's total, each column to the cells of the employees.
+    let run = payroll::runs::get(module, &hr, november).await.unwrap();
+    let columns = payroll::columns::run_columns(module, &hr, november)
+        .await
+        .unwrap()
+        .columns;
+    let total = |kind: LineKind| {
+        columns
+            .iter()
+            .filter(|c| c.kind == kind)
+            .map(|c| c.amount.halalas())
+            .sum::<i64>()
+    };
+    assert_eq!(total(LineKind::Earning), run.gross_total.halalas());
+    assert_eq!(total(LineKind::Deduction), run.deduction_total.halalas());
+    assert_eq!(
+        total(LineKind::Employer),
+        run.employer_contribution_total.halalas()
+    );
+    let slips = payroll::payslips::list(
+        module,
+        &hr,
+        november,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items;
+    for column in &columns {
+        let cells: Vec<i64> = slips
+            .iter()
+            .flat_map(|s| &s.lines)
+            .filter(|l| l.code == column.code && l.kind == column.kind)
+            .map(|l| l.amount)
+            .collect();
+        assert_eq!(cells.iter().sum::<i64>(), column.amount.halalas());
+        assert!(!column.name_ar.is_empty() && !column.name_en.is_empty());
+    }
+    let column = |code: &str| columns.iter().find(|c| c.code == code).unwrap();
+    assert_eq!(columns[0].code, "BASIC");
+    assert_eq!(column(&till.code).amount.halalas(), 4_200);
+    assert_eq!(column(&till.code).employee_count, 2);
+    assert_eq!(column(&till.code).name_en, "Till shortage");
+    assert_eq!(column(&glass.code).amount.halalas(), 2_000);
+    assert_eq!(column(&glass.code).name_en, "Broken glass");
+    assert_eq!(column(&field.code).kind, LineKind::Earning);
+
+    // The comparison: the same amount under two names is a change of both, and both are named.
+    let comparison = payroll::payslips::comparison(module, &hr, november)
+        .await
+        .unwrap();
+    let saudi = comparison
+        .items
+        .iter()
+        .find(|i| i.employee_id == w.saudi)
+        .unwrap();
+    for (code, name) in [(&nails.code, "مسامير"), (&glass.code, "كسر زجاج")] {
+        assert!(saudi.changed_codes.contains(code));
+        let label = comparison.names.iter().find(|n| n.code == *code).unwrap();
+        assert_eq!(label.name_ar, name);
+    }
+    let changed: std::collections::BTreeSet<&String> = comparison
+        .items
+        .iter()
+        .flat_map(|i| &i.changed_codes)
+        .collect();
+    assert_eq!(comparison.names.len(), changed.len());
+
+    // Names and notes stay out of the audit trail; the code is there.
+    for text in ["Till shortage", "كسر زجاج", NOTE] {
+        assert_eq!(traces_of(&w, text).await, 0, "{text}");
+    }
+    assert!(traces_of(&w, &till.code).await > 0);
+    w.db.drop_database().await;
+}
+
+/// A run without free names is stored and answered as before T-0180, and its columns carry the
+/// names the payslip prints.
+#[tokio::test]
+async fn a_run_without_free_names_is_unchanged() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    add(
+        &w,
+        run,
+        &entry(w.saudi, EntryKind::Deduction, "TRAFFIC_FINE", 15_000, 0),
+    )
+    .await;
+    calculate(&w, run).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT lines FROM payroll_payslips WHERE run_id = $1")
+            .bind(run)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    let lines: Vec<&serde_json::Value> =
+        stored.iter().flat_map(|s| s.as_array().unwrap()).collect();
+    assert!(lines.len() > 5);
+    for line in lines {
+        let keys: Vec<&String> = line.as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 6, "{keys:?}");
+        assert!(line.get("name_ar").is_none() && line.get("name_en").is_none());
+    }
+    assert!(
+        payslip_of(&w, run, w.saudi)
+            .await
+            .component_names
+            .is_empty()
+    );
+    let columns = payroll::columns::run_columns(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .columns;
+    let fine = columns.iter().find(|c| c.code == "TRAFFIC_FINE").unwrap();
+    assert_eq!(
+        (fine.name_ar.as_str(), fine.name_en.as_str()),
+        ("مخالفة مرورية", "Traffic fine")
+    );
+    w.db.drop_database().await;
+}
+
+/// The company remembers a name once, with its first spelling, per kind; the suggestions offer it.
+#[tokio::test]
+async fn names_are_remembered_and_suggested_per_kind() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let first = add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100),
+    )
+    .await;
+    let mut variant = named(w.expat, EntryKind::Deduction, "عَجز  الصندوق", 100);
+    variant.name_en = Some("Till shortage".into());
+    let second = add(&w, run, &variant).await;
+    assert_eq!(second.code, first.code);
+    assert_eq!(second.name_ar, first.name_ar, "the first spelling stays");
+    assert_eq!(
+        second.name_en.as_deref(),
+        Some("Till shortage"),
+        "filled in"
+    );
+    variant.name_en = Some("Another name".into());
+    let third = add(&w, run, &variant).await;
+    assert_eq!(third.name_en.as_deref(), Some("Till shortage"), "kept");
+    add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "كسر الزجاج", 100),
+    )
+    .await;
+
+    // By the first letters, in either language, in another spelling, inside the name.
+    for q in ["عجز", "عَجـز", "till", "SHORT", "صندوق", "عجز الصندوق"] {
+        let list = suggested(&w, &w.hr, EntryKind::Deduction, q).await;
+        assert_eq!(remembered(&list), ["عجز الصندوق"], "{q}");
+        assert_eq!(list.other_kind, None);
+    }
+    let all = suggested(&w, &w.hr, EntryKind::Deduction, "").await;
+    assert_eq!(
+        remembered(&all),
+        ["كسر الزجاج", "عجز الصندوق"],
+        "newest first"
+    );
+    assert_eq!(all.items.iter().filter(|n| n.listed).count(), 6);
+    assert_eq!(all.items[0].code, "ADVANCE_RECOVERY");
+    let fine = suggested(&w, &w.hr, EntryKind::Deduction, "مخالفه").await;
+    assert_eq!(fine.items.len(), 1);
+    assert_eq!(fine.items[0].code, "TRAFFIC_FINE");
+
+    // An addition of the same name is another name; the answer says where the first one belongs.
+    let list = suggested(&w, &w.hr, EntryKind::Addition, "Traffic fine").await;
+    assert_eq!(list.other_kind.unwrap().code, "TRAFFIC_FINE");
+    let list = suggested(&w, &w.hr, EntryKind::Addition, "عجز الصندوق").await;
+    assert_eq!(remembered(&list), Vec::<&str>::new());
+    let other = list.other_kind.unwrap();
+    assert_eq!(
+        (other.code.as_str(), other.kind),
+        (first.code.as_str(), EntryKind::Deduction)
+    );
+    let addition = add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Addition, "عجز الصندوق", 100),
+    )
+    .await;
+    assert_ne!(addition.code, first.code);
+
+    // Picked from the list: the code. Not for the other kind.
+    let picked = entry(w.expat, EntryKind::Deduction, &first.code, 100, 0);
+    let picked = add(&w, run, &picked).await;
+    assert_eq!(
+        (&picked.code, &picked.name_ar),
+        (&first.code, &first.name_ar)
+    );
+    let wrong_kind = entry(w.expat, EntryKind::Addition, &first.code, 100, 0);
+    assert_eq!(
+        refused_entry(&w, run, &wrong_kind).await,
+        ("code".to_owned(), "NOT_FOUND".to_owned())
+    );
+
+    // Only who may enter: the officer reads runs, he does not manage them.
+    let denied =
+        payroll::entry_names::suggest(&w.module, &caller(&w.officer), EntryKind::Deduction, None)
+            .await
+            .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    payroll::columns::run_columns(&w.module, &caller(&w.officer), run)
+        .await
+        .unwrap();
+    let denied = payroll::columns::run_columns(&w.module, &caller(&w.staff), run)
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+/// Two people type the same new name at the same moment, in two runs: both wait for the same key,
+/// then both get one code.
+#[tokio::test]
+async fn the_same_new_name_at_once_is_one_name() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = meta();
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let mut held = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) \
+         VALUES ($1, 'DEDUCTION', 'عجز الصندوق', $2)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::entry_names::match_key("عجز الصندوق"))
+    .execute(&mut *held)
+    .await
+    .unwrap();
+    let moment = std::time::Duration::from_millis(500);
+    let one = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let two = named(w.saudi, EntryKind::Deduction, "عجز الصُّندوق ", 200);
+    let mut first = Box::pin(payroll::runs::add_entry(
+        &w.module, &hr, &meta, october, &one,
+    ));
+    assert!(tokio::time::timeout(moment, &mut first).await.is_err());
+    let mut second = Box::pin(payroll::runs::add_entry(
+        &w.module, &hr, &meta, november, &two,
+    ));
+    assert!(tokio::time::timeout(moment, &mut second).await.is_err());
+    held.rollback().await.unwrap();
+    let (first, second) = tokio::join!(first, second);
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(
+        (&first.code, &first.name_ar),
+        (&second.code, &second.name_ar)
+    );
+    let list = suggested(&w, &w.hr, EntryKind::Deduction, "عجز").await;
+    assert_eq!(remembered(&list).len(), 1);
+    w.db.drop_database().await;
+}
+
+/// A name that changes later (the names page of T-0170) never changes a locked payslip.
+#[tokio::test]
+async fn a_locked_payslip_keeps_its_old_name() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let old = add(
+        &w,
+        october,
+        &named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000),
+    )
+    .await;
+    calculate(&w, october).await;
+    approve(&w, october).await;
+    lock(&w, october).await;
+    assert_eq!(
+        traces_of(&w, "عجز الصندوق").await,
+        0,
+        "not in the payslip notice"
+    );
+    let before = payslip_of(&w, october, w.saudi).await;
+
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let renamed = sqlx::query(
+        "UPDATE payroll_entry_names SET name_ar = 'فرق الصندوق', name_en = 'Till difference', \
+         match_key = 'فرق الصندوق', match_key_en = 'till difference' WHERE code = $1",
+    )
+    .bind(&old.code)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(renamed.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    assert_eq!(payslip_of(&w, october, w.saudi).await, before);
+    let own = payroll::payslips::get_own(&w.module, &caller(&w.staff), october)
+        .await
+        .unwrap();
+    assert_eq!(own, before);
+    assert_eq!(own.component_names[0].name_ar, "عجز الصندوق");
+    let columns = payroll::columns::run_columns(&w.module, &hr, october)
+        .await
+        .unwrap()
+        .columns;
+    let column = columns.iter().find(|c| c.code == old.code).unwrap();
+    assert_eq!(column.name_ar, "عجز الصندوق");
+    let history = payroll::history::pay_history(&w.module, &hr, w.saudi, Some(2026))
+        .await
+        .unwrap();
+    assert_eq!(
+        history.months[0].entries[0].name_ar.as_deref(),
+        Some("عجز الصندوق")
+    );
+
+    // The next month uses the same line code under the new name.
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let new = add(
+        &w,
+        november,
+        &named(w.saudi, EntryKind::Deduction, "فرق الصندوق", 5_000),
+    )
+    .await;
+    assert_eq!(new.code, old.code);
+    calculate(&w, november).await;
+    let slip = payslip_of(&w, november, w.saudi).await;
+    assert_eq!(slip.component_names[0].name_ar, "فرق الصندوق");
+    w.db.drop_database().await;
+}
+
+/// q398-1, q398-2, b169-8: the calculation's codes and names are refused; what is stored already
+/// stays readable and calculates as before.
+#[tokio::test]
+async fn calculated_lines_cannot_be_entered_by_hand() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-10").await;
+    for (input, field, code) in [
+        (
+            entry(w.saudi, EntryKind::Deduction, "ABSENCE", 100, 0),
+            "code",
+            "RESERVED_CODE",
+        ),
+        (
+            entry(w.saudi, EntryKind::Deduction, "LATE", 100, 0),
+            "code",
+            "RESERVED_CODE",
+        ),
+        (
+            entry(w.saudi, EntryKind::Deduction, "SICK_LEAVE_REDUCED", 100, 0),
+            "code",
+            "RESERVED_CODE",
+        ),
+        (
+            entry(
+                w.saudi,
+                EntryKind::Deduction,
+                "NAME_0000000000000000",
+                100,
+                0,
+            ),
+            "code",
+            "NOT_FOUND",
+        ),
+        (
+            named(w.saudi, EntryKind::Deduction, "Absence", 100),
+            "name_ar",
+            "RESERVED_NAME",
+        ),
+        (
+            named(w.saudi, EntryKind::Deduction, "حسم الغياب", 100),
+            "name_ar",
+            "RESERVED_NAME",
+        ),
+        (
+            named(w.saudi, EntryKind::Deduction, " ", 100),
+            "name_ar",
+            "REQUIRED",
+        ),
+        (
+            named(w.saudi, EntryKind::Deduction, "***", 100),
+            "name_ar",
+            "INVALID_VALUE",
+        ),
+        (
+            RunEntryInput {
+                note: None,
+                ..entry(w.saudi, EntryKind::Deduction, "OTHER_DEDUCTION", 100, 0)
+            },
+            "note",
+            "REQUIRED",
+        ),
+    ] {
+        assert_eq!(
+            refused_entry(&w, run, &input).await,
+            (field.to_owned(), code.to_owned())
+        );
+    }
+    for (code, name_ar, name_en, problem) in [
+        ("ABSENCE", "بدل", "Allowance", ("code", "RESERVED_CODE")),
+        (
+            "LOAN_INSTALLMENT",
+            "بدل",
+            "Allowance",
+            ("code", "RESERVED_CODE"),
+        ),
+        ("BASIC", "بدل", "Allowance", ("code", "RESERVED_CODE")),
+        (
+            "NAME_0000000000000000",
+            "بدل",
+            "Allowance",
+            ("code", "RESERVED_CODE"),
+        ),
+        (
+            "EXTRA",
+            "التأخير",
+            "Allowance",
+            ("name_ar", "RESERVED_NAME"),
+        ),
+        ("EXTRA", "بدل", "GOSI", ("name_en", "RESERVED_NAME")),
+    ] {
+        let error = payroll::components::create(
+            &w.module,
+            &hr,
+            &meta(),
+            w.saudi,
+            &PayComponentInput {
+                code: code.into(),
+                name_ar: name_ar.into(),
+                name_en: name_en.into(),
+                amount: Money::from_halalas(10_000),
+                effective_from: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+                effective_to: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            (
+                error.details[0].field.as_str(),
+                error.details[0].code.as_str()
+            ),
+            problem
+        );
+    }
+
+    // Saved before this rule, with a code of the calculation and one without a label.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (code, amount) in [("ABSENCE", 1_000i64), ("OLD_CODE", 2_000)] {
+        sqlx::query(
+            "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
+             VALUES ($1, $2, $3, 'DEDUCTION', $4, $5)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(run)
+        .bind(w.saudi)
+        .bind(code)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert!(
+        slip.lines
+            .iter()
+            .any(|l| l.code == "ABSENCE" && l.amount == 1_000)
+    );
+    assert_eq!(amount(&slip, "OLD_CODE"), Some(2_000));
+    let entries = payroll::runs::list_entries(&w.module, &hr, run)
+        .await
+        .unwrap();
+    assert_eq!(entries.items.len(), 2);
+    assert!(entries.items.iter().all(|e| e.name_ar.is_none()));
+    w.db.drop_database().await;
+}
+
+/// Another company sees neither the names nor the columns, and its codes mean nothing here.
+#[tokio::test]
+async fn another_company_sees_no_names() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let ours = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let saved = add(&w, run, &ours).await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let list = suggested(&w, &stranger, EntryKind::Deduction, "عجز").await;
+    assert!(list.items.is_empty());
+    let list = suggested(&w, &stranger, EntryKind::Addition, "عجز الصندوق").await;
+    assert_eq!(list.other_kind, None);
+    let columns = payroll::columns::run_columns(&w.module, &caller(&stranger), run)
+        .await
+        .unwrap_err();
+    assert_eq!(columns.code, ErrorCode::NotFound);
+    let entry = payroll::runs::add_entry(&w.module, &caller(&stranger), &meta(), run, &ours)
+        .await
+        .unwrap_err();
+    assert_eq!(entry.code, ErrorCode::NotFound);
+
+    // The same name in the other company is its own row with its own code.
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let theirs: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) \
+         VALUES ($1, 'DEDUCTION', 'عجز الصندوق', $2) RETURNING code",
+    )
+    .bind(other.tenant_id.as_uuid())
+    .bind(payroll::entry_names::match_key("عجز الصندوق"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_ne!(theirs, saved.code);
+    let foreign = entry(w.saudi, EntryKind::Deduction, &theirs, 100, 0);
+    assert_eq!(
+        refused_entry(&w, run, &foreign).await,
+        ("code".to_owned(), "NOT_FOUND".to_owned())
+    );
     w.db.drop_database().await;
 }

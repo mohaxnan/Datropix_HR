@@ -25,13 +25,15 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::{
-    EmployeeMonth, LateRule, SickReduction, calculate, deduction_budget, monthly_penalty_cap,
+    EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
+    monthly_penalty_cap,
 };
+use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
-    field_error, invalid, is_code, query_failed,
+    field_error, invalid, query_failed,
 };
 use discipline::payroll::CapReason;
 
@@ -51,6 +53,12 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at"
+    };
+}
+
+macro_rules! entry_columns {
+    () => {
+        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, note, created_at"
     };
 }
 
@@ -166,7 +174,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    const fn db_value(self) -> &'static str {
+    pub(crate) const fn db_value(self) -> &'static str {
         match self {
             EntryKind::Addition => "ADDITION",
             EntryKind::Deduction => "DEDUCTION",
@@ -193,6 +201,12 @@ pub struct RunEntry {
     pub employee_id: Uuid,
     pub kind: EntryKind,
     pub code: String,
+    /// The free name as saved with this entry. Not sent for a listed type or OVERTIME.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_ar: Option<String>,
+    /// The English name. Not sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_en: Option<String>,
     /// ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
@@ -219,15 +233,28 @@ pub struct RunEntryInput {
     /// An employee paid by this run (the run's legal entity, employed in its month).
     pub employee_id: Uuid,
     pub kind: EntryKind,
-    /// `^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME).
+    /// A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
+    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+    /// both the entry is the "other" type of its kind, which needs a note. A code that the calculation
+    /// writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: Option<String>,
+    /// A free name in any language instead of `code`: 1–60 characters with a letter or a digit. It is
+    /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
+    /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
+    /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
+    /// writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+    pub name_ar: Option<String>,
+    /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
+    /// shown everywhere. A name remembered with an English name keeps that one.
+    pub name_en: Option<String>,
     /// ADDITION / DEDUCTION: halalas, > 0.
     pub amount: Option<Money>,
     /// OVERTIME: 1–20000 minutes.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
-    /// Up to 500 characters.
+    /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
+    /// OTHER_DEDUCTION (`note` REQUIRED).
     pub note: Option<String>,
 }
 
@@ -469,7 +496,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
 // --- entries ------------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN; 400 for an employee the run does
-/// not pay. Audited (no note text in the audit row).
+/// not pay. A typed name is remembered in the same transaction. Audited (the code; no name and no note
+/// text in the audit row).
 pub async fn add_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -477,7 +505,7 @@ pub async fn add_entry(
     run_id: Uuid,
     input: &RunEntryInput,
 ) -> Result<RunEntry, AppError> {
-    let (code, amount, minutes) = check_entry(input)?;
+    let (item, amount, minutes) = check_entry(input)?;
     let note = input
         .note
         .as_deref()
@@ -503,11 +531,32 @@ pub async fn add_entry(
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
-    let row = sqlx::query(
+    let (code, name_ar, name_en) = match item {
+        EntryItem::Name { name_ar, name_en } => {
+            let (code, name_ar, name_en) = entry_names::remember(
+                &mut tx,
+                input.kind,
+                &name_ar,
+                name_en.as_deref(),
+                caller.principal.membership_id,
+            )
+            .await?;
+            (code, Some(name_ar), name_en)
+        }
+        EntryItem::Code(code) if entry_names::is_remembered(&code) => {
+            let (code, name_ar, name_en) = entry_names::find(&mut tx, input.kind, &code)
+                .await?
+                .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
+            (code, Some(name_ar), name_en)
+        }
+        EntryItem::Code(code) => (code, None, None),
+    };
+    let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
-         note, created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-         RETURNING id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at",
-    )
+         note, created_by_membership_id, name_ar, name_en) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
+        entry_columns!()
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(input.employee_id)
@@ -517,6 +566,8 @@ pub async fn add_entry(
     .bind(minutes)
     .bind(note)
     .bind(caller.principal.membership_id)
+    .bind(name_ar)
+    .bind(name_en)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert payroll entry"))?;
@@ -547,24 +598,16 @@ pub async fn add_entry(
 pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
 pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
-/// The entry's code: OVERTIME always; an empty ADDITION / DEDUCTION code becomes the "other" code.
-fn entry_code(kind: EntryKind, code: Option<&str>) -> String {
-    let given = code.map(str::trim).filter(|c| !c.is_empty());
-    match (kind, given) {
-        (EntryKind::Overtime, _) => "OVERTIME".to_owned(),
-        (_, Some(code)) => code.to_owned(),
-        (EntryKind::Addition, None) => OTHER_ADDITION.to_owned(),
-        (EntryKind::Deduction, None) => OTHER_DEDUCTION.to_owned(),
-    }
-}
-
-/// (code, amount, minutes) of a valid entry.
-fn check_entry(input: &RunEntryInput) -> Result<(String, Option<i64>, Option<i32>), AppError> {
+/// (what it is, amount, minutes) of a valid entry.
+fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<i32>), AppError> {
     let mut problems = Vec::new();
-    let code = entry_code(input.kind, input.code.as_deref());
-    if !is_code(&code) {
-        problems.push(field_error("code", "INVALID_VALUE"));
-    }
+    let item = entry_names::item_of(
+        input.kind,
+        input.code.as_deref(),
+        input.name_ar.as_deref(),
+        input.name_en.as_deref(),
+    )
+    .map_err(|found| problems.extend(found));
     let (amount, minutes) = match input.kind {
         EntryKind::Overtime => {
             if input.amount.is_some() {
@@ -594,10 +637,14 @@ fn check_entry(input: &RunEntryInput) -> Result<(String, Option<i64>, Option<i32
     {
         problems.push(field_error("note", "TOO_LONG"));
     }
-    if problems.is_empty() {
-        Ok((code, amount, minutes))
-    } else {
-        Err(AppError::validation(problems))
+    // "Other" says nothing by itself: the note is the only place that says what it was (q398-1).
+    let other = matches!(&item, Ok(EntryItem::Code(c)) if [OTHER_ADDITION, OTHER_DEDUCTION].contains(&c.as_str()));
+    if other && input.note.as_deref().is_none_or(|n| n.trim().is_empty()) {
+        problems.push(field_error("note", "REQUIRED"));
+    }
+    match item {
+        Ok(item) if problems.is_empty() => Ok((item, amount, minutes)),
+        _ => Err(AppError::validation(problems)),
     }
 }
 
@@ -637,10 +684,10 @@ pub async fn delete_entry(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    let row = sqlx::query(
-        "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 \
-         RETURNING id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at",
-    )
+    let row = sqlx::query(concat!(
+        "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 RETURNING ",
+        entry_columns!()
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(entry_id)
@@ -671,10 +718,11 @@ pub async fn delete_entry(
 }
 
 pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<RunEntry>, AppError> {
-    let rows = sqlx::query(
-        "SELECT id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at \
-         FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 ORDER BY created_at, id",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 ORDER BY created_at, id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .fetch_all(&mut **tx)
@@ -692,11 +740,12 @@ pub(crate) async fn entries_of_employee(
     run_ids: &[Uuid],
     employee_id: Uuid,
 ) -> Result<Vec<RunEntry>, AppError> {
-    let rows = sqlx::query(
-        "SELECT id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at \
-         FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = ANY($2) AND employee_id = $3 \
-         ORDER BY created_at, id",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = ANY($2) AND employee_id = $3 \
+         ORDER BY created_at, id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_ids)
     .bind(employee_id)
@@ -720,6 +769,8 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         kind: EntryKind::from_db(&kind)
             .ok_or_else(|| sqlx::Error::Decode("unknown entry kind".into()))?,
         code: row.try_get("code")?,
+        name_ar: row.try_get("name_ar")?,
+        name_en: row.try_get("name_en")?,
         amount: amount.map(Money::from_halalas),
         overtime_minutes: row.try_get("overtime_minutes")?,
         note: row.try_get("note")?,
@@ -834,6 +885,7 @@ pub async fn calculate_in(
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let entries = entries_of(tx, run_id).await?;
+    let free_names = free_names_of(&entries);
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
     // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
@@ -1014,7 +1066,9 @@ pub async fn calculate_in(
                 month.additions.extend(penalties.refunds);
                 let result = calculate(&month);
                 warnings.extend(result.warnings.iter().copied());
-                (result.lines.clone(), Some(result))
+                let mut lines = result.lines.clone();
+                name_lines(&mut lines, &free_names);
+                (lines, Some(result))
             }
         };
         if attendance_to < to {
@@ -1077,6 +1131,29 @@ pub async fn calculate_in(
     .await
     .map_err(query_failed("update run totals"))?;
     load(tx, run_id).await?.ok_or_else(AppError::internal)
+}
+
+/// The free names of a run's entries by line code (T-0180). One code has one name; an entry saved
+/// before the English name was known takes it from a later one.
+fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option<&str>)> {
+    let mut names: HashMap<&str, (&str, Option<&str>)> = HashMap::new();
+    for entry in entries {
+        if let Some(name_ar) = entry.name_ar.as_deref() {
+            let name = names.entry(&entry.code).or_insert((name_ar, None));
+            name.1 = name.1.or(entry.name_en.as_deref());
+        }
+    }
+    names
+}
+
+/// Freezes the free names on the payslip lines: a later change of a name never changes them.
+fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>) {
+    for line in lines {
+        if let Some((name_ar, name_en)) = names.get(line.code.as_str()) {
+            line.name_ar = Some((*name_ar).to_owned());
+            line.name_en = name_en.map(str::to_owned);
+        }
+    }
 }
 
 // --- review / lock ------------------------------------------------------------------------------
@@ -1444,10 +1521,16 @@ mod tests {
             employee_id: Uuid::nil(),
             kind,
             code: Some("BONUS".to_owned()),
+            name_ar: None,
+            name_en: None,
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
             note: None,
         }
+    }
+
+    fn code(code: &str) -> EntryItem {
+        EntryItem::Code(code.to_owned())
     }
 
     fn line(code: &str, amount: i64) -> (String, i64) {
@@ -1497,10 +1580,9 @@ mod tests {
         assert!(check_entry(&overtime).is_err());
         overtime.amount = None;
         overtime.overtime_minutes = Some(90);
-        let (code, amount, minutes) = check_entry(&overtime).unwrap();
         assert_eq!(
-            (code.as_str(), amount, minutes),
-            ("OVERTIME", None, Some(90))
+            check_entry(&overtime).unwrap(),
+            (code("OVERTIME"), None, Some(90))
         );
         let mut bad = entry(EntryKind::Deduction);
         bad.code = Some("advance".to_owned());
@@ -1517,26 +1599,87 @@ mod tests {
             (EntryKind::Addition, OTHER_ADDITION),
             (EntryKind::Deduction, OTHER_DEDUCTION),
         ] {
-            for code in [None, Some(String::new()), Some("   ".to_owned())] {
+            for empty in [None, Some(String::new()), Some("   ".to_owned())] {
                 let mut input = entry(kind);
-                input.code = code;
-                let (code, amount, _) = check_entry(&input).unwrap();
-                assert_eq!((code.as_str(), amount), (expected, Some(100)));
+                input.code = empty;
+                // q398-1: "other" without a note says nothing.
+                for note in [None, Some("  ".to_owned())] {
+                    input.note = note;
+                    let error = check_entry(&input).unwrap_err();
+                    assert_eq!(error.details.len(), 1);
+                    assert_eq!(error.details[0].field, "note");
+                    assert_eq!(error.details[0].code, "REQUIRED");
+                }
+                input.note = Some("Keys".to_owned());
+                let (item, amount, _) = check_entry(&input).unwrap();
+                assert_eq!((item, amount), (code(expected), Some(100)));
             }
             let mut named = entry(kind);
             named.code = Some("TRAFFIC_FINE".to_owned());
-            assert_eq!(check_entry(&named).unwrap().0, "TRAFFIC_FINE");
+            assert_eq!(check_entry(&named).unwrap().0, code("TRAFFIC_FINE"));
         }
         let mut overtime = entry(EntryKind::Overtime);
         overtime.code = None;
         overtime.amount = None;
         overtime.overtime_minutes = Some(60);
-        assert_eq!(check_entry(&overtime).unwrap().0, "OVERTIME");
+        assert_eq!(check_entry(&overtime).unwrap().0, code("OVERTIME"));
         // The defaults are valid codes and none is a code the calculation writes.
         for code in [OTHER_ADDITION, OTHER_DEDUCTION] {
             assert!(crate::is_code(code));
-            assert!(!["BASIC", "HOUSING", "OTHER", "OVERTIME"].contains(&code));
+            assert!(!entry_names::is_reserved_code(code));
         }
+    }
+
+    #[test]
+    fn every_problem_of_an_entry_is_reported_at_once() {
+        let mut input = entry(EntryKind::Deduction);
+        input.code = None;
+        input.name_ar = Some("غياب".to_owned());
+        input.amount = None;
+        let error = check_entry(&input).unwrap_err();
+        let found: Vec<_> = error
+            .details
+            .iter()
+            .map(|d| (d.field.as_str(), d.code.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [("name_ar", "RESERVED_NAME"), ("amount", "OUT_OF_RANGE")]
+        );
+    }
+
+    #[test]
+    fn lines_take_the_names_of_the_entries() {
+        let named = |code: &str, name: Option<(&str, Option<&str>)>| RunEntry {
+            id: Uuid::nil(),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::nil(),
+            kind: EntryKind::Deduction,
+            code: code.to_owned(),
+            name_ar: name.map(|(ar, _)| ar.to_owned()),
+            name_en: name.and_then(|(_, en)| en).map(str::to_owned),
+            amount: Some(Money::from_halalas(100)),
+            overtime_minutes: None,
+            note: None,
+            created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
+        };
+        let entries = [
+            named("NAME_1", Some(("عجز الصندوق", None))),
+            named("NAME_1", Some(("عجز الصندوق", Some("Till shortage")))),
+            named("TRAFFIC_FINE", None),
+        ];
+        let mut lines: Vec<PayLine> = serde_json::from_value(json!([
+            { "code": "NAME_1", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+            { "code": "TRAFFIC_FINE", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+        ]))
+        .unwrap();
+        let unnamed = serde_json::to_value(&lines[1]).unwrap();
+        name_lines(&mut lines, &free_names_of(&entries));
+        assert_eq!(lines[0].name_ar.as_deref(), Some("عجز الصندوق"));
+        assert_eq!(lines[0].name_en.as_deref(), Some("Till shortage"));
+        // A line without a free name is stored exactly as before T-0180.
+        assert_eq!(serde_json::to_value(&lines[1]).unwrap(), unnamed);
+        assert!(unnamed.get("name_ar").is_none());
     }
 
     #[test]

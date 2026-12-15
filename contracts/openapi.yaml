@@ -15608,7 +15608,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RunColumn"
-          description: Earnings, then deductions, then the employer's share; each in payslip order.
+          description: |-
+            Earnings, then deductions, then the employer's share; in each the system's own lines first, the
+            others in payslip order.
         run_id:
           type: string
           format: uuid
@@ -18794,8 +18796,8 @@ components:
         name_ar:
           type: string
           description: |-
-            The printed name of the code: system line, company component (newest name), entry type, else the
-            code made readable. Always sent. Two codes may carry the same name.
+            The printed name of the code: free name of an entry, system line, company component (newest
+            name), entry type, else the code made readable. Always sent. Two codes may carry the same name.
         name_en:
           type: string
           description: As `name_ar`, in English. Always sent.

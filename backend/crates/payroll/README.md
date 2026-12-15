@@ -21,6 +21,21 @@ that employee, newest first, in any status, with the totals of the LOCKED months
 again; calculated pay, never proof of payment. One payslip read (HR or own) carries `component_names`: the company's
 names of its component codes. `reporting::component_labels` gives a report one name per code (the newest).
 
+## Free names (src/entry_names.rs, T-0180, migration 0041)
+An addition or a deduction is a listed type or a name HR types (`name_ar`, optional `name_en`). The company remembers a name
+once per kind with its own line code `NAME_…`: `match_key` (Unicode NFKD, then spaces, case, diacritics, Arabic letter forms and
+digits) decides when two spellings are one name; the first spelling stays. Everything groups by CODE, never by name.
+- The name is copied to the entry and, by the calculation, to the payslip line: a later change never touches a payslip.
+- Codes and names of lines the calculation writes itself (`SYSTEM_LABELS` + everyday names such as "absence") are refused for
+  entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
+  `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
+- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.manage`) offers names; `other_kind` = the name exists in the other kind.
+- The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code).
+
+## One column per item (src/columns.rs, T-0180)
+`GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
+number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
+
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;
 - fixed components = contract basic + housing + other + recurring components valid on the last paid day; pro rata

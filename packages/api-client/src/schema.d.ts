@@ -4713,8 +4713,8 @@ export interface components {
             employee_count: number;
             kind: components["schemas"]["LineKind"];
             /**
-             * @description The printed name of the code: system line, company component (newest name), entry type, else the
-             *     code made readable. Always sent. Two codes may carry the same name.
+             * @description The printed name of the code: free name of an entry, system line, company component (newest
+             *     name), entry type, else the code made readable. Always sent. Two codes may carry the same name.
              */
             name_ar?: string;
             /** @description As `name_ar`, in English. Always sent. */
@@ -8251,7 +8251,10 @@ export interface components {
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
          */
         RunColumns: {
-            /** @description Earnings, then deductions, then the employer's share; each in payslip order. */
+            /**
+             * @description Earnings, then deductions, then the employer's share; in each the system's own lines first, the
+             *     others in payslip order.
+             */
             columns: components["schemas"]["RunColumn"][];
             /** Format: uuid */
             run_id: string;
