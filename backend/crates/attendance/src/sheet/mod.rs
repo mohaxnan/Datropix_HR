@@ -172,7 +172,8 @@ async fn stored_sheet(
     entity: Uuid,
     month: NaiveDate,
 ) -> Result<Option<Stored>, AppError> {
-    let row: Option<(Uuid, i32, Option<Uuid>, Option<DateTime<Utc>>)> = sqlx::query_as(
+    type Line = (Uuid, i32, Option<Uuid>, Option<DateTime<Utc>>);
+    let row: Option<Line> = sqlx::query_as(
         "SELECT s.id, s.version_count, v.confirmed_by_membership_id, v.confirmed_at FROM time_sheets s \
          LEFT JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3",
