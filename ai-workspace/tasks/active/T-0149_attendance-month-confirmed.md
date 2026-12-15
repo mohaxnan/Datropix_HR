@@ -133,3 +133,6 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   - W5 The side panel lists the days at every width instead of the calendar grid.
   - W6 A manager cannot find his legal entity: `reports/issues/2026-12-16_0200_manager-cannot-find-his-legal-entity.md`. Wanted in 2b.
   - W7 The settings say that payroll does not apply them yet, except the late rounding, which already counts (B6).
+- 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
+  new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
+  Card stays active for parts 2b, 3, 4a, 4b.
