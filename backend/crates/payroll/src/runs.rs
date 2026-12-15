@@ -6,7 +6,9 @@
 //! state machine and freezes the payslips and entries of a reviewed run (migration 0020 triggers).
 //!
 //! One-off entries (additions, deductions, overtime minutes) belong to the run and change only
-//! while it is DRAFT or CALCULATED.
+//! while it is DRAFT or CALCULATED. Changing one after the calculation raises
+//! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
+//! second layer: the status trigger of migration 0037).
 
 use std::collections::HashMap;
 
@@ -46,7 +48,8 @@ const MAX_AMOUNT: i64 = 100_000_000_000;
 macro_rules! run_columns {
     () => {
         "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
-         gross_total, deduction_total, net_total, employer_contribution_total, warning_count, calculated_at, \
+         gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
+         needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at"
     };
 }
@@ -113,6 +116,9 @@ pub struct PayrollRun {
     pub employer_contribution_total: Money,
     /// Payslips with at least one warning.
     pub warning_count: i32,
+    /// An entry was added or deleted after the calculation (or a lock was refused): the totals are
+    /// out of date and the run cannot be sent for approval until it is calculated again.
+    pub needs_recalculation: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub calculated_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -390,6 +396,32 @@ async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError
     load(tx, id).await?.ok_or_else(AppError::not_found)
 }
 
+/// T-0168: an entry of a calculated run changed, so its payslips no longer match its entries. Called
+/// under the run's row lock ([`lock_status`]), in the transaction that changes the entry: whoever
+/// waits for that lock (review, lock, calculate) then reads the flag together with the change.
+async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    if run.status != RunStatus::Calculated {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET needs_recalculation = true WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("mark run for recalculation"))?;
+    Ok(())
+}
+
+fn entries_changed() -> AppError {
+    conflict(
+        "The payroll run's entries changed after it was calculated; calculate it again first.",
+        "run",
+        "ENTRIES_CHANGED",
+    )
+}
+
 fn not_open() -> AppError {
     conflict(
         "The payroll run is no longer open for changes.",
@@ -425,6 +457,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         net_total: money("net_total")?,
         employer_contribution_total: money("employer_contribution_total")?,
         warning_count: row.try_get("warning_count")?,
+        needs_recalculation: row.try_get("needs_recalculation")?,
         calculated_at: at("calculated_at")?,
         reviewed_at: at("reviewed_at")?,
         approved_at: at("approved_at")?,
@@ -488,6 +521,7 @@ pub async fn add_entry(
     .await
     .map_err(query_failed("insert payroll entry"))?;
     let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    mark_stale(&mut tx, &run).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -615,6 +649,7 @@ pub async fn delete_entry(
     .map_err(query_failed("delete payroll entry"))?
     .ok_or_else(AppError::not_found)?;
     let deleted = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    mark_stale(&mut tx, &run).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -645,6 +680,29 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list payroll entries"))?;
+    rows.iter()
+        .map(to_entry)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payroll entry"))
+}
+
+/// The one-off entries of one employee in several runs, oldest first (T-0168).
+pub(crate) async fn entries_of_employee(
+    tx: &mut TenantTx,
+    run_ids: &[Uuid],
+    employee_id: Uuid,
+) -> Result<Vec<RunEntry>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at \
+         FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = ANY($2) AND employee_id = $3 \
+         ORDER BY created_at, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_ids)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list an employee's payroll entries"))?;
     rows.iter()
         .map(to_entry)
         .collect::<Result<Vec<_>, _>>()
@@ -994,7 +1052,7 @@ pub async fn calculate_in(
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
-         calculated_at = now() WHERE tenant_id = $1 AND id = $2",
+         needs_recalculation = false, calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -1012,7 +1070,8 @@ pub async fn calculate_in(
 
 // --- review / lock ------------------------------------------------------------------------------
 
-/// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED. Moves
+/// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED, and 409
+/// `run: ENTRIES_CHANGED` while an entry changed after the calculation (T-0168). Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited.
 pub async fn review(
@@ -1033,6 +1092,9 @@ pub async fn review(
             "status",
             "NOT_CALCULATED",
         ));
+    }
+    if run.needs_recalculation {
+        return Err(entries_changed());
     }
     ensure_setup(&mut tx).await?;
     let approval = approvals::requests::submit_in(
@@ -1108,9 +1170,15 @@ pub async fn lock(
     }
     // T-0164: checked under the run's row lock (taken above), which every loan change of this
     // month also meets (`time_locks::LockedMonths`): no change can slip in before the commit.
-    let penalty_refusal = penalties_changed(&mut tx, &run).await?;
-    let loan_refusal = loans_changed(&mut tx, &run).await?;
-    if let Some(refused) = either_refusal(penalty_refusal, loan_refusal) {
+    let refusal = if run.needs_recalculation {
+        // T-0168: only a run approved before migration 0037 can be in this state.
+        Some(entries_changed())
+    } else {
+        let penalty_refusal = penalties_changed(&mut tx, &run).await?;
+        let loan_refusal = loans_changed(&mut tx, &run).await?;
+        either_refusal(penalty_refusal, loan_refusal)
+    };
+    if let Some(refused) = refusal {
         // The run goes back to CALCULATED (as after a rejected approval) so it can be
         // recalculated and sent again; the refusal itself is committed and audited.
         let reason = refused
@@ -1124,8 +1192,8 @@ pub async fn lock(
             .filter(|d| d.field.starts_with("employee:"))
             .count();
         sqlx::query(
-            "UPDATE payroll_runs SET status = 'CALCULATED', approved_at = NULL \
-             WHERE tenant_id = $1 AND id = $2",
+            "UPDATE payroll_runs SET status = 'CALCULATED', approved_at = NULL, \
+             needs_recalculation = true WHERE tenant_id = $1 AND id = $2",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(run_id)

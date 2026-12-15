@@ -61,8 +61,8 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let current: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
+    let current: Option<(String, bool)> = sqlx::query_as(
+        "SELECT status, needs_recalculation FROM payroll_runs WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
          FOR UPDATE",
     )
     .bind(tenant)
@@ -71,9 +71,19 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
-    if current.as_deref() != Some(RunStatus::Reviewed.db_value()) {
+    let Some((status, needs_recalculation)) = current else {
+        return Ok(Applied::Ignored);
+    };
+    if status != RunStatus::Reviewed.db_value() {
         return Ok(Applied::Ignored);
     }
+    // T-0168: a run sent before migration 0037 with an entry its payslips do not hold is never
+    // approved; it goes back so HR calculates and sends it again.
+    let next = if needs_recalculation {
+        RunStatus::Calculated
+    } else {
+        next
+    };
     sqlx::query(
         "UPDATE payroll_runs SET status = $3, \
          approved_at = CASE WHEN $3 = 'APPROVED' THEN now() ELSE approved_at END \

@@ -12,11 +12,15 @@
 //! - is served as JSON and as an Excel workbook ([`xlsx`]); every export is audited
 //!   (`reports.report.export`: who, which report, the filters, the row count);
 //! - never carries identity numbers, IBAN, birth date or mobile.
+//!
+//! The salary handover sheet of a payroll run ([`handover`], T-0168) follows the same rules; it is a
+//! PDF to print or an Excel workbook, never JSON.
 
 pub mod attendance;
 pub mod discipline;
 pub mod documents;
 pub mod eos;
+pub mod handover;
 pub mod headcount;
 pub mod leave;
 pub mod loans;
@@ -316,6 +320,12 @@ pub struct Reports {
     pub clock: Arc<dyn Clock>,
 }
 
+/// A workbook to export: the information sheet, then the report's sheets.
+pub(crate) struct Book {
+    pub info: Sheet,
+    pub sheets: Vec<Sheet>,
+}
+
 /// What a report works with after the permission checks.
 pub(crate) struct Opened {
     pub tx: TenantTx,
@@ -370,9 +380,25 @@ impl Reports {
         filter: &ReportFilter,
         sheets: Vec<Sheet>,
     ) -> Result<ReportFile, AppError> {
+        let info = info_sheet(report, filter, id_rows(filter), opened.today);
+        self.export_book(opened, caller, meta, report, filter, Book { info, sheets })
+            .await
+    }
+
+    /// [`Self::export`] with the report's own information sheet (the payroll report names the
+    /// month, the entity and the department instead of printing their ids, T-0168).
+    pub(crate) async fn export_book(
+        &self,
+        opened: Opened,
+        caller: &Caller<'_>,
+        meta: &RequestMeta,
+        report: ReportCode,
+        filter: &ReportFilter,
+        Book { info, sheets }: Book,
+    ) -> Result<ReportFile, AppError> {
         let Opened { mut tx, today, .. } = opened;
         let row_count: usize = sheets.iter().map(|sheet| sheet.rows.len()).sum();
-        let mut all = vec![info_sheet(report, filter, today)];
+        let mut all = vec![info];
         all.extend(sheets);
         let bytes = xlsx::render(&all)?;
         audit::record(
@@ -435,8 +461,26 @@ pub async fn catalog(reports: &Reports, caller: &Caller<'_>) -> Result<ReportCat
     Ok(ReportCatalog { items })
 }
 
-/// The first sheet of every workbook: what the report is and how it was filtered.
-fn info_sheet(report: ReportCode, filter: &ReportFilter, today: NaiveDate) -> Sheet {
+/// The ids of the filter, for a report that does not read their names.
+fn id_rows(filter: &ReportFilter) -> Vec<Vec<Cell>> {
+    [
+        ("الكيان القانوني (المعرف)", filter.legal_entity_id),
+        ("القسم (المعرف)", filter.org_unit_id),
+        ("المسير (المعرف)", filter.run_id),
+    ]
+    .into_iter()
+    .filter_map(|(label, id)| Some(vec![Cell::text(label), Cell::text(id?.to_string())]))
+    .collect()
+}
+
+/// The first sheet of every workbook: what the report is and how it was filtered. `about` names the
+/// entity, department or run of the filter.
+pub(crate) fn info_sheet(
+    report: ReportCode,
+    filter: &ReportFilter,
+    about: Vec<Vec<Cell>>,
+    today: NaiveDate,
+) -> Sheet {
     let mut rows = vec![
         vec![Cell::text("التقرير"), Cell::text(report.title_ar())],
         vec![Cell::text("تاريخ الإعداد"), Cell::Date(today)],
@@ -449,14 +493,7 @@ fn info_sheet(report: ReportCode, filter: &ReportFilter, today: NaiveDate) -> Sh
     date("من تاريخ", filter.from);
     date("إلى تاريخ", filter.to);
     date("في تاريخ", filter.as_of);
-    let mut id = |label: &str, value: Option<Uuid>| {
-        if let Some(value) = value {
-            rows.push(vec![Cell::text(label), Cell::text(value.to_string())]);
-        }
-    };
-    id("الكيان القانوني (المعرف)", filter.legal_entity_id);
-    id("القسم (المعرف)", filter.org_unit_id);
-    id("المسير (المعرف)", filter.run_id);
+    rows.extend(about);
     if let Some(days) = filter.within_days {
         rows.push(vec![Cell::text("خلال (أيام)"), Cell::Int(i64::from(days))]);
     }

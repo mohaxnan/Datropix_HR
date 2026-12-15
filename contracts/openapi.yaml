@@ -2197,6 +2197,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units/without-head:
+    get:
+      tags:
+        - people
+      operationId: listOrgUnitsWithoutHead
+      description: |-
+        The org units whose own head cannot approve (T-0171): no head set, the head is no longer an active
+        employee, or he has no active user. `covered_by_org_unit_id` = the nearest unit above with a head who can.
+        Needs `people.employee.read`.
+      responses:
+        "200":
+          description: The units, by English name (empty = every unit has a head who can approve).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnitWithoutHeadList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units/{org_unit_id}/head:
+    put:
+      tags:
+        - people
+      operationId: setOrgUnitHead
+      description: |-
+        Sets or clears the head of an org unit (T-0171), audited. Needs `people.employee.write`. New
+        DEPARTMENT_HEAD approval steps use him from now on; requests already waiting keep their approver.
+        404 unknown unit; 400 `employee_id` NOT_FOUND / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE /
+        NOT_ALLOWED (a date without a head).
+      parameters:
+        - name: org_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgUnitHeadInput"
+        required: true
+      responses:
+        "200":
+          description: The org unit with its head.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/positions:
     get:
       tags:
@@ -4520,6 +4578,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/pay-history:
+    get:
+      tags:
+        - payroll
+      operationId: getEmployeePayHistory
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: year
+          in: query
+          description: Calendar year of the payroll months, 2000–2100; default the newest year with data, else this year (Saudi time).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 2100
+            minimum: 2000
+      responses:
+        "200":
+          description: "One employee's payroll months of a year: his one-off entries and his payslip totals, with the total of the LOCKED months. Needs payroll.run.read. 404 unknown employee. A former employee keeps his history; a year without data answers with no months."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayHistory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/gosi-rates:
     get:
       tags:
@@ -4964,7 +5056,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The run, REVIEWED and waiting in its approval chain (approval_request_id).
+          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first)."
           content:
             application/json:
               schema:
@@ -7317,6 +7409,54 @@ paths:
       responses:
         "200":
           description: The EOS liability report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/payroll/handover/pdf:
+    post:
+      tags:
+        - reports
+      operationId: createPayrollHandoverPdf
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandoverInput"
+        required: true
+      responses:
+        "200":
+          description: "The salary handover sheet of an APPROVED or LOCKED run as an A4 PDF (attachment, not cached). Locked = with signature and date; approved = a review copy without them. Never says a salary was paid; no identity number, IBAN or note. Needs reports.payroll.read AND payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_APPROVED; 400 see HandoverInput. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/payroll/handover/xlsx:
+    post:
+      tags:
+        - reports
+      operationId: createPayrollHandoverXlsx
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandoverInput"
+        required: true
+      responses:
+        "200":
+          description: "The same people, order and totals as the PDF list as an Excel workbook (attachment, not cached; always Arabic, always the list). Same permissions and refusals. Audited."
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema:
@@ -11162,6 +11302,11 @@ components:
             - "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        head:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrgUnitHead"
+          description: The head of the unit (T-0171); null = none. Always sent by the server.
         id:
           type: string
           format: uuid
@@ -11176,6 +11321,52 @@ components:
           format: uuid
         updated_at:
           $ref: "#/components/schemas/Timestamp"
+    OrgUnitHead:
+      type: object
+      description: The head of an org unit (T-0171).
+      required:
+        - employee
+        - since
+        - issue
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        since:
+          $ref: "#/components/schemas/CivilDate"
+        issue:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrgUnitHeadIssue"
+          description: Why he cannot approve now; null = he can.
+    OrgUnitHeadInput:
+      type: object
+      description: Set (or with a null `employee_id`, clear) the head of an org unit.
+      required:
+        - employee_id
+      properties:
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: An ACTIVE employee of this company; null clears the head.
+        since:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            Head since this day (not in the future, not before his hire date). Omitted = today, or the
+            recorded day when he is already the head.
+      additionalProperties: false
+    OrgUnitHeadIssue:
+      type: string
+      description: |-
+        Why a unit's own head cannot approve: no head set; he is not an active employee (a recorded leaving
+        date counts at once, also while it is ahead); he has no active user in this company.
+      enum:
+        - NO_HEAD
+        - INACTIVE
+        - NO_USER
     OrgUnitInput:
       type: object
       description: The writable fields of an org unit (create and full replace).
@@ -11211,6 +11402,52 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OrgUnit"
+    OrgUnitWithoutHead:
+      type: object
+      description: An org unit whose own head cannot approve.
+      required:
+        - org_unit_id
+        - code
+        - name_ar
+        - name_en
+        - issue
+        - active_employee_count
+        - covered_by_org_unit_id
+      properties:
+        org_unit_id:
+          type: string
+          format: uuid
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        issue:
+          $ref: "#/components/schemas/OrgUnitHeadIssue"
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Employees directly in this unit (ACTIVE only).
+        covered_by_org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            The nearest unit above whose head can approve: a DEPARTMENT_HEAD step goes to him. Null = nobody up the
+            tree, the step's "no approver" rule applies.
+    OrgUnitWithoutHeadList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgUnitWithoutHead"
     Position:
       type: object
       description: A position.
@@ -12359,7 +12596,7 @@ components:
           type:
             - "string"
             - "null"
-          description: "`no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin."
+          description: "`no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over."
         assignee:
           oneOf:
             - type: "null"
@@ -14890,6 +15127,20 @@ components:
           type: string
         name_en:
           type: string
+    PayComponentName:
+      type: object
+      description: The company's name of a pay component code.
+      required:
+        - code
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
     PayComponentInput:
       type: object
       description: A new recurring component.
@@ -14923,6 +15174,128 @@ components:
           type: string
           description: 1–100 characters.
       additionalProperties: false
+    PayHistory:
+      type: object
+      description: The payroll months of one employee in a calendar year (card T-0168).
+      required:
+        - employee_id
+        - year
+        - years
+        - months
+        - locked_totals
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        locked_totals:
+          $ref: "#/components/schemas/PayHistoryTotals"
+          description: The LOCKED months of `months` only.
+        months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayHistoryMonth"
+          description: "Newest first: every month with a payslip or an entry of this employee, in any status."
+        year:
+          type: integer
+          format: int32
+          description: The year answered.
+        years:
+          type: array
+          items:
+            type: integer
+            format: int32
+          description: The years that hold data of this employee, newest first.
+    PayHistoryMonth:
+      type: object
+      description: One payroll month of the employee. Two legal entities in one month are two items.
+      required:
+        - run_id
+        - legal_entity_id
+        - month
+        - period_start
+        - period_end
+        - status
+        - needs_recalculation
+        - locked_at
+        - payslip
+        - entries
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunEntry"
+          description: This employee's one-off entries of the run, oldest first.
+        legal_entity_id:
+          type: string
+          format: uuid
+        locked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        needs_recalculation:
+          type: boolean
+          description: As on the run.
+        payslip:
+          oneOf:
+            - $ref: "#/components/schemas/PayHistoryPayslip"
+              description: Null until the run is calculated with this employee in it.
+            - type: "null"
+        period_end:
+          $ref: "#/components/schemas/CivilDate"
+        period_start:
+          $ref: "#/components/schemas/CivilDate"
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+    PayHistoryPayslip:
+      type: object
+      description: The totals of a stored payslip.
+      required:
+        - payslip_id
+        - gross_amount
+        - deduction_amount
+        - net_amount
+        - warnings
+      properties:
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+          description: Every deduction, the GOSI employee share included.
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        net_amount:
+          $ref: "#/components/schemas/Money"
+        payslip_id:
+          type: string
+          format: uuid
+        warnings:
+          type: array
+          items:
+            type: string
+          description: The payslip's warning codes (see Payslip).
+    PayHistoryTotals:
+      type: object
+      description: The sum of the LOCKED months of the year.
+      required:
+        - months
+        - gross_amount
+        - deduction_amount
+        - net_amount
+      properties:
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        months:
+          type: integer
+          format: int64
+          description: Number of LOCKED payslips counted.
+        net_amount:
+          $ref: "#/components/schemas/Money"
     PayLine:
       type: object
       description: One self-describing payslip line (ADR-0005).
@@ -14981,6 +15354,7 @@ components:
         - net_total
         - employer_contribution_total
         - warning_count
+        - needs_recalculation
         - calculated_at
         - reviewed_at
         - approved_at
@@ -15026,6 +15400,12 @@ components:
         month:
           type: string
           description: "`YYYY-MM`."
+        needs_recalculation:
+          type: boolean
+          description: |-
+            True when an entry was added or deleted after the last calculation, or a refused lock reopened the
+            run: the payslips and totals are out of date and the run cannot be sent for approval (409 `run`
+            ENTRIES_CHANGED) until it is calculated again.
         net_total:
           $ref: "#/components/schemas/Money"
         period_end:
@@ -15087,7 +15467,15 @@ components:
         - lines
         - facts
         - warnings
+        - component_names
       properties:
+        component_names:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponentName"
+          description: |-
+            The company's names of the line codes that are this employee's own pay components (the names the
+            PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
         days_in_period:
           type: integer
           format: int32
@@ -15194,6 +15582,12 @@ components:
           type: integer
           format: int64
           description: Approved unpaid leave days in the month (leave).
+    PayslipLanguage:
+      type: string
+      description: The language of a payslip PDF (same codes as the letters).
+      enum:
+        - AR
+        - EN
     PayslipPage:
       type: object
       required:
@@ -18348,6 +18742,61 @@ components:
           description: Payslips with this line.
         kind:
           $ref: "#/components/schemas/LineKind"
+        name_ar:
+          type: string
+          description: |-
+            The printed name of the code: system line, company component (newest name), entry type, else the
+            code made readable. Always sent. Two codes may carry the same name.
+        name_en:
+          type: string
+          description: As `name_ar`, in English. Always sent.
+    HandoverInput:
+      type: object
+      description: |-
+        Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under
+        it, or chosen employees. 400 `employee_ids` NOT_WITH_ORG_UNIT (both given), OUT_OF_RANGE (not 1–500),
+        NOT_IN_RUN (somebody is not in the run or not in your reach); `org_unit_id` / `run_id` NO_EMPLOYEES
+        (nobody); TOO_MANY_ROWS (more than one file holds); `layout` NOTHING_TO_HAND_OVER (PER_EMPLOYEE and
+        nobody has an amount).
+      required:
+        - run_id
+      properties:
+        employee_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+            format: uuid
+          description: 1–500 employees of the run; not together with `org_unit_id`.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: PDF only (default AR); the workbook is always Arabic.
+            - type: "null"
+        layout:
+          oneOf:
+            - $ref: "#/components/schemas/HandoverLayout"
+              description: PDF only (default LIST); the workbook is always the list.
+            - type: "null"
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A department: the org unit and every unit below it."
+        run_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+    HandoverLayout:
+      type: string
+      description: |-
+        LIST: one table for everybody. PER_EMPLOYEE: one page for each person with an amount to hand over (the
+        others are left out), so nobody sees another salary.
+      enum:
+        - LIST
+        - PER_EMPLOYEE
     ContractRow:
       type: object
       required:

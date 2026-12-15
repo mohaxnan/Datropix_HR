@@ -1505,6 +1505,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO identity_documents (tenant_id, employee_id, document_type) VALUES ($2, $1::uuid, 'PASSPORT')",
     },
+    // T-0171: the head column is only UPDATE-able.
+    FkProbe {
+        constraint: "public.org_units.org_units_head_employee_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE org_units SET head_employee_id = $1::uuid, head_since = DATE '2026-01-01' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM org_units WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.org_units.org_units_tenant_id_parent_id_fkey",
         target: FkTarget::OrgUnit,

@@ -1991,6 +1991,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/pay-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeePayHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/gosi-rates": {
         parameters: {
             query?: never;
@@ -2407,6 +2423,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/org-units/{org_unit_id}/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Sets or clears the head of an org unit (T-0171), audited. Needs `people.employee.write`. New
+         *     DEPARTMENT_HEAD approval steps use him from now on; requests already waiting keep their approver.
+         *     404 unknown unit; 400 `employee_id` NOT_FOUND / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE /
+         *     NOT_ALLOWED (a date without a head).
+         */
+        put: operations["setOrgUnitHead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/org-units/without-head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The org units whose own head cannot approve (T-0171): no head set, the head is no longer an active
+         *     employee, or he has no active user. `covered_by_org_unit_id` = the nearest unit above with a head who can.
+         *     Needs `people.employee.read`.
+         */
+        get: operations["listOrgUnitsWithoutHead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/positions": {
         parameters: {
             query?: never;
@@ -2713,6 +2772,38 @@ export interface paths {
         get: operations["getPayrollReport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/payroll/handover/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollHandoverPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/payroll/handover/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollHandoverXlsx"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4632,6 +4723,13 @@ export interface components {
              */
             employee_count: number;
             kind: components["schemas"]["LineKind"];
+            /**
+             * @description The printed name of the code: system line, company component (newest name), entry type, else the
+             *     code made readable. Always sent. Two codes may carry the same name.
+             */
+            name_ar?: string;
+            /** @description As `name_ar`, in English. Always sent. */
+            name_en?: string;
         };
         /** @enum {string} */
         Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
@@ -4968,7 +5066,7 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
-            /** @description `no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin. */
+            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. */
             fallback_reason: string | null;
             /** Format: int32 */
             manager_level: number | null;
@@ -5613,6 +5711,32 @@ export interface components {
             name_ar: string | null;
             name_en: string | null;
         };
+        /**
+         * @description Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under
+         *     it, or chosen employees. 400 `employee_ids` NOT_WITH_ORG_UNIT (both given), OUT_OF_RANGE (not 1–500),
+         *     NOT_IN_RUN (somebody is not in the run or not in your reach); `org_unit_id` / `run_id` NO_EMPLOYEES
+         *     (nobody); TOO_MANY_ROWS (more than one file holds); `layout` NOTHING_TO_HAND_OVER (PER_EMPLOYEE and
+         *     nobody has an amount).
+         */
+        HandoverInput: {
+            /** @description 1–500 employees of the run; not together with `org_unit_id`. */
+            employee_ids?: string[] | null;
+            language?: components["schemas"]["PayslipLanguage"] | null;
+            layout?: components["schemas"]["HandoverLayout"] | null;
+            /**
+             * Format: uuid
+             * @description A department: the org unit and every unit below it.
+             */
+            org_unit_id?: string | null;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description LIST: one table for everybody. PER_EMPLOYEE: one page for each person with an amount to hand over (the
+         *     others are left out), so nobody sees another salary.
+         * @enum {string}
+         */
+        HandoverLayout: "LIST" | "PER_EMPLOYEE";
         /** @description ACTIVE employees in scope, largest groups first. */
         Headcount: {
             by_legal_entity: components["schemas"]["LegalEntityHeadcount"][];
@@ -6875,6 +6999,8 @@ export interface components {
             active_employee_count: number;
             code: string | null;
             created_at: components["schemas"]["Timestamp"];
+            /** @description The head of the unit (T-0171); null = none. Always sent by the server. */
+            head?: null | components["schemas"]["OrgUnitHead"];
             /** Format: uuid */
             id: string;
             name_ar: string;
@@ -6882,6 +7008,13 @@ export interface components {
             /** Format: uuid */
             parent_id: string | null;
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The head of an org unit (T-0171). */
+        OrgUnitHead: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Why he cannot approve now; null = he can. */
+            issue: null | components["schemas"]["OrgUnitHeadIssue"];
+            since: components["schemas"]["CivilDate"];
         };
         OrgUnitHeadcount: {
             /** Format: int64 */
@@ -6894,6 +7027,25 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description Set (or with a null `employee_id`, clear) the head of an org unit. */
+        OrgUnitHeadInput: {
+            /**
+             * Format: uuid
+             * @description An ACTIVE employee of this company; null clears the head.
+             */
+            employee_id: string | null;
+            /**
+             * @description Head since this day (not in the future, not before his hire date). Omitted = today, or the
+             *     recorded day when he is already the head.
+             */
+            since?: null | components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description Why a unit's own head cannot approve: no head set; he is not an active employee (a recorded leaving
+         *     date counts at once, also while it is ahead); he has no active user in this company.
+         * @enum {string}
+         */
+        OrgUnitHeadIssue: "NO_HEAD" | "INACTIVE" | "NO_USER";
         /** @description The writable fields of an org unit (create and full replace). */
         OrgUnitInput: {
             /** @description Optional short code, unique within the company: letters, digits, `_`, `-` (1–30). */
@@ -6911,6 +7063,29 @@ export interface components {
         /** @description Every org unit of the company (flat; build the tree from `parent_id`). */
         OrgUnitList: {
             items: components["schemas"]["OrgUnit"][];
+        };
+        /** @description An org unit whose own head cannot approve. */
+        OrgUnitWithoutHead: {
+            /**
+             * Format: int64
+             * @description Employees directly in this unit (ACTIVE only).
+             */
+            active_employee_count: number;
+            code: string | null;
+            /**
+             * Format: uuid
+             * @description The nearest unit above whose head can approve: a DEPARTMENT_HEAD step goes to him. Null = nobody up the
+             *     tree, the step's "no approver" rule applies.
+             */
+            covered_by_org_unit_id: string | null;
+            issue: components["schemas"]["OrgUnitHeadIssue"];
+            name_ar: string;
+            name_en: string;
+            /** Format: uuid */
+            org_unit_id: string;
+        };
+        OrgUnitWithoutHeadList: {
+            items: components["schemas"]["OrgUnitWithoutHead"][];
         };
         OtherActiveLoan: {
             /** Format: uuid */
@@ -7018,6 +7193,68 @@ export interface components {
             /** @description 1–100 characters. */
             name_en: string;
         };
+        /** @description The company's name of a pay component code. */
+        PayComponentName: {
+            code: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description The payroll months of one employee in a calendar year (card T-0168). */
+        PayHistory: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The LOCKED months of `months` only. */
+            locked_totals: components["schemas"]["PayHistoryTotals"];
+            /** @description Newest first: every month with a payslip or an entry of this employee, in any status. */
+            months: components["schemas"]["PayHistoryMonth"][];
+            /**
+             * Format: int32
+             * @description The year answered.
+             */
+            year: number;
+            /** @description The years that hold data of this employee, newest first. */
+            years: number[];
+        };
+        /** @description One payroll month of the employee. Two legal entities in one month are two items. */
+        PayHistoryMonth: {
+            /** @description This employee's one-off entries of the run, oldest first. */
+            entries: components["schemas"]["RunEntry"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            locked_at: components["schemas"]["Timestamp"] | null;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description As on the run. */
+            needs_recalculation: boolean;
+            payslip: components["schemas"]["PayHistoryPayslip"] | null;
+            period_end: components["schemas"]["CivilDate"];
+            period_start: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
+        /** @description The totals of a stored payslip. */
+        PayHistoryPayslip: {
+            /** @description Every deduction, the GOSI employee share included. */
+            deduction_amount: components["schemas"]["Money"];
+            gross_amount: components["schemas"]["Money"];
+            net_amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            payslip_id: string;
+            /** @description The payslip's warning codes (see Payslip). */
+            warnings: string[];
+        };
+        /** @description The sum of the LOCKED months of the year. */
+        PayHistoryTotals: {
+            deduction_amount: components["schemas"]["Money"];
+            gross_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Number of LOCKED payslips counted.
+             */
+            months: number;
+            net_amount: components["schemas"]["Money"];
+        };
         /** @description One self-describing payslip line (ADR-0005). */
         PayLine: {
             /**
@@ -7117,6 +7354,12 @@ export interface components {
             locked_at: components["schemas"]["Timestamp"] | null;
             /** @description `YYYY-MM`. */
             month: string;
+            /**
+             * @description True when an entry was added or deleted after the last calculation, or a refused lock reopened the
+             *     run: the payslips and totals are out of date and the run cannot be sent for approval (409 `run`
+             *     ENTRIES_CHANGED) until it is calculated again.
+             */
+            needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
@@ -7141,6 +7384,11 @@ export interface components {
         };
         /** @description One employee's payslip in a run. */
         Payslip: {
+            /**
+             * @description The company's names of the line codes that are this employee's own pay components (the names the
+             *     PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+             */
+            component_names: components["schemas"]["PayComponentName"][];
             /** Format: int32 */
             days_in_period: number;
             deduction_amount: components["schemas"]["Money"];
@@ -7222,6 +7470,11 @@ export interface components {
              */
             unpaid_leave_days: number;
         };
+        /**
+         * @description The language of a payslip PDF (same codes as the letters).
+         * @enum {string}
+         */
+        PayslipLanguage: "AR" | "EN";
         PayslipPage: {
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
@@ -14169,6 +14422,40 @@ export interface operations {
             };
         };
     };
+    getEmployeePayHistory: {
+        parameters: {
+            query?: {
+                /** @description Calendar year of the payroll months, 2000–2100; default the newest year with data, else this year (Saudi time). */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One employee's payroll months of a year: his one-off entries and his payslip totals, with the total of the LOCKED months. Needs payroll.run.read. 404 unknown employee. A former employee keeps his history; a year without data answers with no months. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listGosiRates: {
         parameters: {
             query?: never;
@@ -14663,7 +14950,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15377,6 +15664,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setOrgUnitHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgUnitHeadInput"];
+            };
+        };
+        responses: {
+            /** @description The org unit with its head. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgUnitsWithoutHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The units, by English name (empty = every unit has a head who can approve). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitWithoutHeadList"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -16135,6 +16486,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollHandoverPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoverInput"];
+            };
+        };
+        responses: {
+            /** @description The salary handover sheet of an APPROVED or LOCKED run as an A4 PDF (attachment, not cached). Locked = with signature and date; approved = a review copy without them. Never says a salary was paid; no identity number, IBAN or note. Needs reports.payroll.read AND payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_APPROVED; 400 see HandoverInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollHandoverXlsx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoverInput"];
+            };
+        };
+        responses: {
+            /** @description The same people, order and totals as the PDF list as an Excel workbook (attachment, not cached; always Arabic, always the list). Same permissions and refusals. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

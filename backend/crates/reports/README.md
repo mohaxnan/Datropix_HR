@@ -7,11 +7,19 @@ The standard HR reports for the people in the caller's scope, each as JSON and a
 | headcount (department, position, nationality group, gender, monthly hires / leavers, Saudi share) | `reports.headcount.read` | `people::reporting` |
 | attendance summary (late, absent, hours) | `reports.attendance.read` | `attendance::report::compute` |
 | leave balances + days taken | `reports.leave.read` | `leave::reporting` |
-| payroll summary of a run (components, GOSI, departments) | `reports.payroll.read` + `payroll.run.read` | `payroll::reporting` (stored payslips) |
+| payroll summary of a run (components by name, GOSI, departments) | `reports.payroll.read` + `payroll.run.read` | `payroll::reporting` (stored payslips) |
 | expiring documents + contract / probation ends | `reports.documents.read` | `people::insights` |
 | end-of-service liability on a date | `reports.eos.read` + `eos.settlement.read` | `eos::reporting` (the settlement calculation) |
 | outstanding loans | `reports.loans.read` + `loans.loan.read` | `loans::reporting` |
 | discipline summary | `reports.discipline.read` + `discipline.violation.read` | `discipline::reporting` |
+
+The salary handover sheet (`handover.rs` + `handover.typ`, T-0168) is a paper, not a report: PDF or Excel, never
+JSON. Same permissions and people as the payroll summary; amounts come from the stored payslips.
+- LOCKED run = signature and date columns; APPROVED = a review copy without them; anything else is 409.
+- It never says a salary was paid. `PER_EMPLOYEE` prints one page each, only for people with a positive net.
+- Limits: 1,000 rows, or 300 pages per employee. Above 300 rows / 100 pages the PDF has no accessibility tags
+  (they would pass the 2 MB limit). After a layout or limit change run by hand:
+  `cargo test -p reports --release the_longest_files -- --ignored`.
 
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).

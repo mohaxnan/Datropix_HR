@@ -470,11 +470,11 @@ impl OrgDirectory for PeopleDirectory {
 
     fn department_head<'a>(
         &'a self,
-        _tx: &'a mut TenantTx,
-        _subject_ref: Uuid,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+        excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>> {
-        // Org units have no head yet (T-0117): a DEPARTMENT_HEAD step falls back to HR_ADMIN.
-        Box::pin(async { Ok(None) })
+        Box::pin(crate::heads::approver_for(tx, subject_ref, excluded))
     }
 
     fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts> {

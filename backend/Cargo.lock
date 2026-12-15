@@ -3979,6 +3979,7 @@ dependencies = [
  "chrono",
  "db",
  "discipline",
+ "documents",
  "eos",
  "kernel",
  "leave",
