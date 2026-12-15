@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, PrintedSheet, Sheet, column, render_printed};
 use crate::{
-    Opened, REPORT_EXPORTED, ReportCode, ReportFile, ReportFilter, Reports, count, invalid, roster,
+    REPORT_EXPORTED, ReportCode, ReportFile, ReportFilter, Reports, count, invalid, roster,
 };
 
 /// The sheet layout (Typst source, part of the code).
