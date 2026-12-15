@@ -56,7 +56,7 @@ export interface PayslipColumns {
   /** Housing, other, recurring components and one-off additions. */
   allowances: number;
   overtime: number;
-  /** Absence, late, unpaid leave and one-off deductions (GOSI is its own column). */
+  /** Absence, late, unpaid leave, sick days below full pay and one-off deductions (GOSI is its own column). */
   deductions: number;
   gosi: number;
   /** Employer share — shown on the payslip, not paid to the employee. */
@@ -96,6 +96,7 @@ export const KNOWN_LINE_CODES = [
   'OVERTIME',
   'ABSENCE',
   'UNPAID_LEAVE',
+  'SICK_LEAVE_REDUCED',
   'LATE',
   'GOSI_EMPLOYEE',
   'GOSI_EMPLOYER',
@@ -169,6 +170,33 @@ export function carriedTotal(lines: readonly CarriedLine[]): number {
 export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
   const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP'];
   return order.filter((reason) => lines.some((line) => line.reason === reason));
+}
+
+/** What attendance counted for an employee but payroll does not deduct (T-0169). */
+export interface NotPriced {
+  early: number;
+  short: number;
+  missing: number;
+}
+
+/** The counts behind the ATTENDANCE_NOT_PRICED warning (0 on payslips calculated before T-0169). */
+export function notPricedOf(payslip: Pick<Payslip, 'facts'>): NotPriced {
+  const { early_leave_minutes: early = 0, short_minutes: short = 0, missing_punch_days: missing = 0 } = payslip.facts;
+  return { early, short, missing };
+}
+
+/** The run's totals over the payslips with that warning, or null when there is none. */
+export function notPricedInRun(payslips: ReadonlyArray<Pick<Payslip, 'facts' | 'warnings'>>): (NotPriced & { employees: number }) | null {
+  const flagged = payslips.filter((payslip) => payslip.warnings.includes('ATTENDANCE_NOT_PRICED'));
+  if (flagged.length === 0) return null;
+  const total = { employees: flagged.length, early: 0, short: 0, missing: 0 };
+  for (const payslip of flagged) {
+    const counts = notPricedOf(payslip);
+    total.early += counts.early;
+    total.short += counts.short;
+    total.missing += counts.missing;
+  }
+  return total;
 }
 
 export function linesOfKind(lines: readonly PayLine[], kind: PayLine['kind']): PayLine[] {
