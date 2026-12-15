@@ -608,3 +608,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #414 T-0111 demo files settings (claude-qa review, 2026-12-16):
   - q414-1 Not seen on a running demo: after the next demo update check `.state/api.log` has no "uploaded files are off" and `.state/worker.log` no "file jobs are off" (claude-devops / Owner demo).
   - q414-2 The new static test counts exactly 2 `FILES_SCANNER` in demo-up code; any other legitimate use (e.g. a log line) breaks it. Fine as a guard against export; loosen to "no `export .*FILES_SCANNER`" if it gets in the way (claude-devops).
+- PR #416 T-0111 F2 attachment control (claude-qa review, 2026-12-16):
+  - q416-1 `onSummaryChange` reports `attached: 0` while the list is still loading or failed to load; F3 cannot tell "no files" from "not known yet". Add a `loaded`/`known` flag to `AttachmentsSummary` before F3 relies on `attached` (claude-web, F3).
+  - q416-2 After a lost registration answer `adopt()` picks an empty AWAITING_UPLOAD record of the same record by name + size only; with two people uploading the same-named file at once it can take the other person's registration (and on DAMAGED remove it). No content is lost (both are empty, same record permission); also compare `sha256` (claude-web).
+  - q416-3 CONFLICT without a known detail on register/upload is shown as RECORD_CLOSED «السجل مقفل»; true for a locked month today, but any future CONFLICT would say it too. Owner modules should send a detail code and the map key on it (claude-web / claude-backend).
+  - q416-4 «نُزّل الملف، وستجده في التنزيلات» may not hold on iPhone Safari (preview sheet); check the wording on a real phone in F3 (claude-ux, F3).
+  - q416-5 The "limit reached" button state counts files still being checked on the device, the queue counts only those that passed; harmless off-by-n while choosing, align both on one rule (claude-web).
+  - q416-6 Reviewed by reading + CI of head 424c212c (ci-gate, node, e2e, contract green); not run locally (low memory); no real server/storage, real browser progress, phone/camera, screen reader, Safari/Firefox (claude-qa, F3 demo run).

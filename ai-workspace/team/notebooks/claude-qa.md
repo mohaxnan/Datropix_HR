@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #416 T-0111 F2 (web attachment control) fast lane **APPROVE @ 424c212c + MERGED** (local --no-ff,
+  noreply id, card conflict resolved keeping both entries, records on top); card stays active (F3). Backlog q416-1..6.
+  Reading + CI only. Lesson: `git -C <merge worktree>` works for merge/commit; `cd X && git` and `VAR=...;` chains need approval.
 - 2026-12-16 (newest): #414 T-0111 demo files settings fast lane **APPROVE @ 3135ff5c + MERGED** (local --no-ff,
   noreply id, merged inside my own worktree on a branch from fresh origin/main, records on top); card stays active.
   Backlog q414-1..2. Static suites run + 2 mutations caught. Lesson: mutate with Edit + rerun one test
