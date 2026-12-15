@@ -6,6 +6,8 @@
 # Listens on 127.0.0.1:55432 (not 5432, so it never collides with a Postgres already on the machine).
 # First start runs postgres/init/ : creates the four roles (backend/crates/db/bootstrap/roles.sql),
 # sets their local passwords and creates the `datropix` database owned by app_migrator.
+# File storage (T-0111 F0) is off until `bash infra/docker/storage/dev-keys.sh` ran once in this checkout; then the
+# same two commands start and wipe it together with the database (S3 on 127.0.0.1:58334, see storage/README.md).
 # Then apply migrations: `cargo run -p db --bin migrate` (inside backend/, DATABASE_MIGRATOR_URL set).
 
 name: datropix-local
@@ -40,5 +42,26 @@ services:
       timeout: 3s
       retries: 30
 
+  # Private S3-compatible file storage (image, flags, limits, healthcheck: storage/service.yml). Its keys have no
+  # default: without them the container refuses to start.
+  storage:
+    profiles: [files]
+    extends:
+      file: storage/service.yml
+      service: storage
+    environment:
+      AWS_ACCESS_KEY_ID: ${LOCAL_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${LOCAL_S3_SECRET_KEY:-}
+      S3_BUCKET: datropix-files
+    networks: [storage]
+    ports:
+      - "127.0.0.1:${LOCAL_S3_PORT:-58334}:8333"
+    volumes:
+      - datropix-storage:/data
+
+networks:
+  storage: {}
+
 volumes:
   datropix-pgdata:
+  datropix-storage:

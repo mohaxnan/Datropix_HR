@@ -1,0 +1,48 @@
+# Local S3-compatible file storage (T-0111 F0). LOCAL ONLY, synthetic files only. One definition, used through
+# `extends` by the demo (../demo/compose.yml) and the dev stack (../docker-compose.yml); each adds its own loopback
+# port, volume, network and keys. Not started on its own. Docs + licence: README.md.
+services:
+  storage:
+    # SeaweedFS, Apache-2.0 (T-0101; not MinIO). Pinned by tag + index digest; upgrade = change both here.
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    # Without keys SeaweedFS serves EVERYONE (its "mini" default), so a missing key stops the container instead.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -z "$$AWS_ACCESS_KEY_ID" ] || [ -z "$$AWS_SECRET_ACCESS_KEY" ] || [ -z "$$S3_BUCKET" ]; then
+          echo "storage: refusing to start without keys and a bucket name (see infra/docker/storage/README.md)" >&2
+          exit 1
+        fi
+        exec /entrypoint.sh mini "$$@"
+      - storage
+    command:
+      # One process, S3 only. Everything this project does not use is off (memory, and fewer open doors).
+      - -ip=127.0.0.1                 # the address its parts use for each other: stable when the container is recreated
+      - -ip.bind=0.0.0.0
+      - -s3.autoCreateBucket=false    # only the bucket created at start exists
+      - -master.telemetry=false       # on by default upstream: sends usage statistics to the vendor
+      - -webdav=false
+      - -admin.ui=false
+      - -mq.broker=false
+      - -vector=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    environment:
+      # S3_BUCKET is created at start (SeaweedFS's own option). The key pair is its only identity: no anonymous access.
+      # Soft limit for Go's garbage collector, below mem_limit, so it collects before the container is killed.
+      GOMEMLIMIT: 200MiB
+    user: "1000:1000"                 # the image's own `seaweed` user, owner of /data in a new volume
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    healthcheck:
+      # Ready = the S3 door answers AND the bucket exists (8888 = internal file index, never published).
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -m 3 -o /dev/null http://127.0.0.1:8333/healthz &&
+          curl -fsS -m 3 -o /dev/null "http://127.0.0.1:8888/buckets/$$S3_BUCKET/"
+      interval: 5s
+      timeout: 8s
+      retries: 36
