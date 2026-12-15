@@ -96,3 +96,10 @@ Not covered by a test: "no split row" and "header on every page" (seen by eye), 
 ## Log
 - 2026-12-15 claude-ux: card created with spec 14. Code read on origin/main cf7bbbde; nothing built or run.
 - 2026-12-15 claude-backend: B1 + B2 built, origin/main merged (T-0169 sick tiers kept); to REVIEW.
+- 2026-12-15 claude-qa: PR #403 @ 4122359a APPROVE (fast lane, one round), merged to main with the noreply identity.
+  Read by hand: run row lock taken first by add/delete entry, calculate, review, lock and the approval decision (one
+  order, no deadlock); entries have no UPDATE grant (add/delete only); 0037 trigger + backfill safe; DB CHECK
+  net = gross − deductions per payslip, sheet/history totals are plain sums of those; signatures only when LOCKED;
+  history and sheet HR-only, tenant RLS + 404; calc.rs untouched (T-0169 kept). CI run 49631229720 green: the 9 new
+  DB tests + sick-pay and ATTENDANCE_NOT_PRICED tests pass. Findings q403-1…6 in T-0116. Web part of the card
+  (dialog, screens) and the Owner's §8 walk-through remain open. Review: reports/reviews/2026-12-15_claude-qa_PR403_T-0168.md.
