@@ -1044,6 +1044,13 @@
 - 2026-12-15 late: fast lane #402 (planning: roadmap 1.1, spec 15, T-0180..T-0182, issue F1–F9) → APPROVE, merged
   locally to main. Findings q402-1..6. Lesson: for planning PRs verify "confirmed in code" claims with git grep at the
   PR head (catalog.rs, runs.rs lock, punches.rs create) — fast and enough.
+- 2026-12-16: fast lane #401 (T-0171 department head, 3 parts, migration 0038) → APPROVE, merged locally to main; card
+  done; findings q401-1..6. Lessons: `gh run view <run> --job <id> --log` + grep test names proves DB tests ran (not
+  ignored); default role grants live in each crate's `PermissionDef.roles` (people/src/lib.rs), not in migrations; Bash
+  `cd`/`sed -i`/`&&` chains need approval here → use `git -C` and Edit.
 - 2026-12-16: fast lane #405 (T-0182 backend, no-punch month) → APPROVE, merged locally to main; findings q405-1..6;
   card stays in review/ for the web part. Lesson: CI job logs (`gh api .../actions/jobs/<id>/logs`) are the quick way
   to prove new tests ran; grep test names, not only "test result".
+- 2026-12-16: fast lane #407 (T-0149 part 1, migration 0039) → APPROVE, merged locally; q407-1..7. Lesson: in a
+  "not found → let FK fail" trigger, check that the row being guarded is also locked (days trigger had no FOR SHARE);
+  `git -C <other worktree>` needs approval here → merge inside own worktree on a branch from origin/main.

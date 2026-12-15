@@ -238,7 +238,9 @@ describe('Org chart, positions, expiring documents', () => {
     expect(buildOrgTree(MOCK_ORG_UNITS).map((n) => n.unit.name_en)).toEqual(['Head Office']);
     const { client } = mockApi();
     const { user } = renderScreen(<OrgChartPage />, { client, locale: 'en' });
-    expect(await screen.findByText('Riyadh Branch')).toBeInTheDocument();
+    // The same unit names appear in the list of units without a head above the tree.
+    const tree = within(await screen.findByRole('list', { name: 'Department tree' }));
+    expect(tree.getByText('Riyadh Branch')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Show employees of Riyadh Branch' })).toHaveAttribute(
       'href',
       `/people/employees?org_unit_id=${MOCK_ORG_UNITS[4]!.id}`,
@@ -246,7 +248,7 @@ describe('Org chart, positions, expiring documents', () => {
     const operations = screen.getByRole('button', { name: 'Operations' });
     expect(operations).toHaveAttribute('aria-expanded', 'true');
     await user.click(operations);
-    expect(screen.queryByText('Riyadh Branch')).not.toBeInTheDocument();
+    expect(tree.queryByText('Riyadh Branch')).not.toBeInTheDocument();
   });
 
   it('lists positions with SSCO codes', async () => {

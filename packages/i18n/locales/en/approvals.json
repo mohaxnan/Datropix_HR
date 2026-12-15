@@ -138,7 +138,12 @@
     "resubmitDescription": "The request starts its approval path again from step 1. Its history is kept.",
     "resubmitted": "Your request was resubmitted.",
     "selfBlocked": "You can't decide on a request you submitted yourself.",
-    "conflict": "This request changed before your decision was saved (someone else may have decided). Refresh to see the latest."
+    "conflict": "This request changed before your decision was saved (someone else may have decided). Refresh to see the latest.",
+    "stepSkipped": "Skipped, not approved",
+    "role": {
+      "hr_admin": "HR admin",
+      "owner": "Company owner"
+    }
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -154,7 +159,19 @@
     "onBehalf": "on behalf of {{actor}}",
     "to": "to {{actor}}",
     "step": "Step {{n}}",
-    "round": "Round {{n}}"
+    "round": "Round {{n}}",
+    "noApprover": {
+      "SKIP": {
+        "no_actor": "Step skipped: nobody can approve it",
+        "no_department_head": "Step skipped: there is no department head who can approve it",
+        "self_actor": "Step skipped: its approver is the person the request is for"
+      },
+      "ESCALATE": {
+        "no_actor": "Step handed on: nobody can approve it",
+        "no_department_head": "Step handed on: there is no department head who can approve it",
+        "self_actor": "Step handed on: its approver is the person the request is for"
+      }
+    }
   },
   "decide": {
     "approve": "Approve",
@@ -384,7 +401,19 @@
       "SKIP": "Skip this step"
     },
     "moneyNote": "This is a money request (payroll, loan or end of service): a person always approves it; it is never approved automatically when overdue. That is why \"Approve automatically\" and skipping the last step are not offered.",
-    "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically."
+    "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically.",
+    "heads": {
+      "checking": "Checking the department heads…",
+      "denied": "You do not have permission to see which departments have no head. Ask HR before you use a “department head” step.",
+      "failed": "Could not check which departments have no head.",
+      "retry": "Try again",
+      "usedIn": "The “department head” step is used in: {{names}}",
+      "without": "Departments without a head who can approve: {{n}}",
+      "covered": "For {{n}} of them, requests go to the head of a department above.",
+      "uncovered": "{{n}} of them are covered by nobody: the “If no approver is found” rule applies.",
+      "open": "Show them on the organization chart",
+      "openNewTab": "Show them on the organization chart (new tab)"
+    }
   },
   "rd": {
     "new_type": "New request type",
@@ -711,7 +740,7 @@
       "fallback": "If no path matches: the request goes to the HR admin"
     },
     "step": {
-      "self_skip": "If the approver is the requester, the step is skipped automatically.",
+      "self_skip": "If the approver is the requester, the step goes to the HR admin.",
       "timeout_one": "After {{count}} day without a decision: {{action}}",
       "timeout_other": "After {{count}} days without a decision: {{action}}"
     },
@@ -743,7 +772,10 @@
       "fallback_path": "Fallback path (HR admin)",
       "fallback": {
         "no_actor": "No approver for this step (no manager set, or a deactivated user); it goes to the HR admin.",
-        "self_actor": "The approver is the requester; the step is skipped."
+        "self_actor": "The approver is the requester; the step goes to the HR admin.",
+        "no_department_head": "No department head can approve, in the employee’s department or above it; the step goes to the HR admin.",
+        "skipped": "No approver for this step; it will be skipped.",
+        "skipped_department_head": "No department head can approve, in the employee’s department or above it; the step will be skipped."
       },
       "answer_errors_one": "{{count}} answer a real submit would refuse",
       "answer_errors_other": "{{count}} answers a real submit would refuse",

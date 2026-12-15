@@ -22,11 +22,34 @@ pub struct TenantTable {
     pub insert: &'static str,
 }
 
+/// T-0149: `WITH s` = a new open attendance sheet of tenant `$1` (its first legal entity; the month derives from
+/// the user id, so the fixture can run once per runtime role in the same tenant).
+macro_rules! sheet_cte {
+    () => {
+        "WITH s AS (INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $1, id, (DATE '2030-01-01' + make_interval(months => \
+         ('x' || left(md5($2::text), 6))::bit(24)::int % 1200))::date \
+         FROM legal_entities LIMIT 1 RETURNING tenant_id, id, month)"
+    };
+}
+
+/// T-0149: [`sheet_cte`] plus `v` = its first version, not confirmed yet.
+macro_rules! sheet_version_cte {
+    () => {
+        concat!(
+            sheet_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id) SELECT tenant_id, id, 1, month + 27, '{}', $3 FROM s \
+             RETURNING tenant_id, id, closed_through)"
+        )
+    };
+}
+
 /// Every tenant-owned table. The catalog test fails when the set of tables with a `tenant_id`
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 71] = [
+pub const TENANT_TABLES: [TenantTable; 79] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -481,6 +504,69 @@ pub const TENANT_TABLES: [TenantTable; 71] = [
                  VALUES ($1, 'TSK-2004-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
                  'Fixture', 'MANUAL', $3, $3, 'SELF')",
     },
+    // T-0149 attendance month: the open sheet (and version) are created in the same statement. A difference needs a
+    // confirmed version, so it points at the seeded one, on a day without a seeded difference.
+    TenantTable {
+        name: "time_sheet_days",
+        insert: concat!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+             SELECT v.tenant_id, v.id, e.id, v.closed_through, 'PRESENT' FROM v, employees e LIMIT 1"
+        ),
+    },
+    TenantTable {
+        name: "time_sheet_decisions",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, \
+             decided_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, s.month, 'ABSENCE', 'CONFIRMED', '{}', $3 FROM s, employees e LIMIT 1"
+        ),
+    },
+    TenantTable {
+        name: "time_sheet_differences",
+        insert: "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+                 SELECT $1, s.current_version_id, e.id, s.month + 11, 'PUNCH', '{}' FROM time_sheets s, employees e \
+                 WHERE s.current_version_id IS NOT NULL LIMIT 1",
+    },
+    TenantTable {
+        name: "time_sheet_events",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, actor_membership_id) \
+             SELECT tenant_id, id, 'TEAM_REVIEWED', $3 FROM s"
+        ),
+    },
+    TenantTable {
+        name: "time_sheet_exclusions",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, 'Fixture', $3 FROM s, employees e LIMIT 1"
+        ),
+    },
+    TenantTable {
+        name: "time_sheet_opinions",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, \
+             given_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, s.month, 'ABSENCE', 'DID_NOT_ATTEND', $3 FROM s, employees e LIMIT 1"
+        ),
+    },
+    TenantTable {
+        name: "time_sheet_versions",
+        insert: concat!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id) SELECT tenant_id, id, 1, month + 27, '{}', $3 FROM s"
+        ),
+    },
+    TenantTable {
+        name: "time_sheets",
+        insert: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+                 SELECT $1, id, DATE '2030-01-01' FROM legal_entities LIMIT 1",
+    },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
     TenantTable {
@@ -831,6 +917,34 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'Seed comment' FROM tasks WHERE tenant_id = $1",
         "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM tasks WHERE tenant_id = $1",
+        // T-0149 attendance month: the March sheet with one decision, opinion and exclusion, confirmed as version 1
+        // with one day; then a late fact (an open difference) and the confirmation in the history.
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $1, id, DATE '2026-03-01' FROM legal_entities WHERE tenant_id = $1",
+        "INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, reason, \
+         decided_by_membership_id) \
+         SELECT $1, s.id, e.id, DATE '2026-03-04', 'ABSENCE', 'EXCUSED', '{}', 'Seed', $3 \
+         FROM time_sheets s JOIN employees e ON e.tenant_id = s.tenant_id WHERE s.tenant_id = $1",
+        "INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, \
+         given_by_membership_id) \
+         SELECT $1, s.id, e.id, DATE '2026-03-04', 'ABSENCE', 'WORKED_OR_EXCUSED', $3 \
+         FROM time_sheets s JOIN employees e ON e.tenant_id = s.tenant_id WHERE s.tenant_id = $1",
+        "INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+         SELECT $1, s.id, e.id, 'Seed', $3 \
+         FROM time_sheets s JOIN employees e ON e.tenant_id = s.tenant_id WHERE s.tenant_id = $1",
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) \
+         SELECT $1, id, 1, DATE '2026-03-31', '{}', $3 FROM time_sheets WHERE tenant_id = $1",
+        "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused) \
+         SELECT $1, v.id, e.id, DATE '2026-03-04', 'ABSENT', true \
+         FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        "UPDATE time_sheets SET current_version_id = \
+         (SELECT id FROM time_sheet_versions WHERE tenant_id = $1) WHERE tenant_id = $1",
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+         SELECT $1, v.id, e.id, DATE '2026-03-10', 'LEAVE', '{\"status\": \"ON_LEAVE\"}' \
+         FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id) \
+         SELECT $1, sheet_id, 'CONFIRMED', id, $3 FROM time_sheet_versions WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)

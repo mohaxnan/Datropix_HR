@@ -129,6 +129,24 @@ pub const LATE_DEDUCTION: &str = "payroll.late_deduction";
 pub const LATE_ALLOWANCE_MINUTES: &str = "payroll.late_allowance_minutes";
 /// 0 to 600 minutes a month.
 pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
+/// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
+/// or a day of the month; later days become differences of the next sheet. Owner question O1.
+pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
+pub const SHEET_CLOSE_DAYS: [&str; 10] = [
+    "MONTH_END",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "27",
+    "28",
+];
+/// Whether money may be taken back in a later salary for an attendance difference (T-0149):
+/// `ONE_BY_ONE` (default: HR decides each one) or `OFF`. Owner question O2.
+pub const ATTENDANCE_DIFFERENCE_RECOVERY: &str = "payroll.attendance_difference_recovery";
 /// Days before an expiry / contract end / probation end at which HR and the direct manager are
 /// alerted (card T-0130): 1–5 distinct values, each 1–365; default 60, 30, 7.
 pub const ALERT_LEAD_DAYS: &str = "alerts.lead_days";
@@ -219,7 +237,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 40] = [
+pub const SETTINGS: [SettingDef; 42] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -349,6 +367,20 @@ pub const SETTINGS: [SettingDef; 40] = [
             let (min, max) = LATE_ALLOWANCE_MINUTES_RANGE;
             int_in(v, min, max)
         },
+    },
+    SettingDef {
+        key: SHEET_CLOSE_DAY,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("MONTH_END"),
+        check: |v| one_of(v, &SHEET_CLOSE_DAYS),
+    },
+    SettingDef {
+        key: ATTENDANCE_DIFFERENCE_RECOVERY,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::String,
+        default: || json!("ONE_BY_ONE"),
+        check: |v| one_of(v, &["ONE_BY_ONE", "OFF"]),
     },
     SettingDef {
         key: ALERT_LEAD_DAYS,
@@ -829,9 +861,14 @@ pub const DISCIPLINE_SETTINGS_CHANGE: Permission = Permission::new("discipline.r
 /// Loan policy keys: the loans manager (card T-0154).
 pub const LOANS_SETTINGS_CHANGE: Permission = Permission::new("loans.loan.manage");
 
-/// Attendance-rule keys that change pay (late deduction): a module right changes them only with
-/// [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
-pub const PAY_AFFECTING_KEYS: [&str; 2] = [LATE_DEDUCTION, LATE_ALLOWANCE_MINUTES];
+/// Attendance-rule keys that change pay (late deduction, monthly sheet): a module right changes them
+/// only with [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
+pub const PAY_AFFECTING_KEYS: [&str; 4] = [
+    LATE_DEDUCTION,
+    LATE_ALLOWANCE_MINUTES,
+    SHEET_CLOSE_DAY,
+    ATTENDANCE_DIFFERENCE_RECOVERY,
+];
 
 /// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
 /// without one are changed with `platform.settings.update` only — SECURITY among them.
@@ -1539,7 +1576,17 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 27] = [
+        let cases: [(&str, Value, Result<(), &str>); 33] = [
+            (SHEET_CLOSE_DAY, json!("MONTH_END"), Ok(())),
+            (SHEET_CLOSE_DAY, json!("25"), Ok(())),
+            (SHEET_CLOSE_DAY, json!("29"), Err("INVALID_VALUE")),
+            (SHEET_CLOSE_DAY, json!(25), Err("INVALID_VALUE")),
+            (ATTENDANCE_DIFFERENCE_RECOVERY, json!("OFF"), Ok(())),
+            (
+                ATTENDANCE_DIFFERENCE_RECOVERY,
+                json!("ALWAYS"),
+                Err("INVALID_VALUE"),
+            ),
             (RAMADAN_RANGES, json!(["2027-02-08/2027-03-09"]), Ok(())),
             (
                 RAMADAN_RANGES,

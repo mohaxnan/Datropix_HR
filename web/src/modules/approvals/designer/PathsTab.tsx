@@ -8,6 +8,7 @@ import { Badge, TableRegion, tdClasses, thClasses, usePick, useStepActorLabel } 
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
+import { DepartmentHeadNotice } from './DepartmentHeadNotice';
 import { CONDITION_TYPES } from './formModel';
 import type { DesignerContext } from './RequestTypeDesigner';
 
@@ -60,6 +61,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const list = [...chains].sort((a, b) => b.priority - a.priority);
   // An active path without a condition catches every request; without one the engine's own fallback applies.
+  const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chain.name);
   const hasCatchAll = chains.some((chain) => chain.active && !chain.condition);
 
   const stepLine = (step: StepSpec) =>
@@ -84,6 +86,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           {t('chains.add')}
         </Button>
       </div>
+      {headPaths.length > 0 ? <DepartmentHeadNotice paths={headPaths} /> : null}
       {isMoneyType(type) ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
       {fields.length > 0 ? <p className="text-xs text-muted-foreground">{t('rd.paths.fields_hint')}</p> : null}
       <TableRegion label={t('chains.caption')}>

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0091 fix round 1)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-15 (T-0149 part 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,13 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
+  `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
+  `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run
+  is the first test. Gapless check red until 0037 (T-0168) and 0038 (T-0171) are merged.
+  Lessons: (1) a BEFORE INSERT trigger runs before RLS and the FK, so a lookup that finds no parent must RETURN NEW, or another
+  company's id gives another error than a random one; (2) a status kept in a pointer column needs no second flag to stay in step;
+  (3) the isolation suite runs `SET col = col` on seeded rows: a "closed" trigger must let an unchanged row pass.
 - 2026-12-12: **T-0135** (P1) → REVIEW: migration `0029_platform_permissions.sql` (8 `platform.*` codes that were in
   no migration → `sync_system_roles` failed on migrations-only DBs) + guard `bins/api/tests/permission_catalog.rs`
   (registry == migrated catalog both ways, full row; + sync test). 0028 = PR #334 → merge #334 first; gapless

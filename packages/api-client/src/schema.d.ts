@@ -2455,6 +2455,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/org-units/{org_unit_id}/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Sets or clears the head of an org unit (T-0171), audited. Needs `people.employee.write`. New
+         *     DEPARTMENT_HEAD approval steps use him from now on; requests already waiting keep their approver.
+         *     404 unknown unit; 400 `employee_id` NOT_FOUND / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE /
+         *     NOT_ALLOWED (a date without a head).
+         */
+        put: operations["setOrgUnitHead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/org-units/without-head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The org units whose own head cannot approve (T-0171): no head set, the head is no longer an active
+         *     employee, or he has no active user. `covered_by_org_unit_id` = the nearest unit above with a head who can.
+         *     Needs `people.employee.read`.
+         */
+        get: operations["listOrgUnitsWithoutHead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/positions": {
         parameters: {
             query?: never;
@@ -5055,7 +5098,7 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
-            /** @description `no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin. */
+            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. */
             fallback_reason: string | null;
             /** Format: int32 */
             manager_level: number | null;
@@ -7007,6 +7050,8 @@ export interface components {
             active_employee_count: number;
             code: string | null;
             created_at: components["schemas"]["Timestamp"];
+            /** @description The head of the unit (T-0171); null = none. Always sent by the server. */
+            head?: null | components["schemas"]["OrgUnitHead"];
             /** Format: uuid */
             id: string;
             name_ar: string;
@@ -7014,6 +7059,13 @@ export interface components {
             /** Format: uuid */
             parent_id: string | null;
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The head of an org unit (T-0171). */
+        OrgUnitHead: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Why he cannot approve now; null = he can. */
+            issue: null | components["schemas"]["OrgUnitHeadIssue"];
+            since: components["schemas"]["CivilDate"];
         };
         OrgUnitHeadcount: {
             /** Format: int64 */
@@ -7026,6 +7078,25 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description Set (or with a null `employee_id`, clear) the head of an org unit. */
+        OrgUnitHeadInput: {
+            /**
+             * Format: uuid
+             * @description An ACTIVE employee of this company; null clears the head.
+             */
+            employee_id: string | null;
+            /**
+             * @description Head since this day (not in the future, not before his hire date). Omitted = today, or the
+             *     recorded day when he is already the head.
+             */
+            since?: null | components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description Why a unit's own head cannot approve: no head set; he is not an active employee (a recorded leaving
+         *     date counts at once, also while it is ahead); he has no active user in this company.
+         * @enum {string}
+         */
+        OrgUnitHeadIssue: "NO_HEAD" | "INACTIVE" | "NO_USER";
         /** @description The writable fields of an org unit (create and full replace). */
         OrgUnitInput: {
             /** @description Optional short code, unique within the company: letters, digits, `_`, `-` (1–30). */
@@ -7043,6 +7114,29 @@ export interface components {
         /** @description Every org unit of the company (flat; build the tree from `parent_id`). */
         OrgUnitList: {
             items: components["schemas"]["OrgUnit"][];
+        };
+        /** @description An org unit whose own head cannot approve. */
+        OrgUnitWithoutHead: {
+            /**
+             * Format: int64
+             * @description Employees directly in this unit (ACTIVE only).
+             */
+            active_employee_count: number;
+            code: string | null;
+            /**
+             * Format: uuid
+             * @description The nearest unit above whose head can approve: a DEPARTMENT_HEAD step goes to him. Null = nobody up the
+             *     tree, the step's "no approver" rule applies.
+             */
+            covered_by_org_unit_id: string | null;
+            issue: components["schemas"]["OrgUnitHeadIssue"];
+            name_ar: string;
+            name_en: string;
+            /** Format: uuid */
+            org_unit_id: string;
+        };
+        OrgUnitWithoutHeadList: {
+            items: components["schemas"]["OrgUnitWithoutHead"][];
         };
         OtherActiveLoan: {
             /** Format: uuid */
@@ -15753,6 +15847,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setOrgUnitHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgUnitHeadInput"];
+            };
+        };
+        responses: {
+            /** @description The org unit with its head. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgUnitsWithoutHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The units, by English name (empty = every unit has a head who can approve). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitWithoutHeadList"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

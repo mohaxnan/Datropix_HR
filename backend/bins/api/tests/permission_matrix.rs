@@ -2093,6 +2093,18 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             Some(unit_body),
         ),
         case(
+            "GET",
+            "/v1/people/org-units/without-head",
+            "/v1/people/org-units/without-head".into(),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/org-units/{org_unit_id}/head",
+            format!("/v1/people/org-units/{unit}/head"),
+            Some(json!({"employee_id": null})),
+        ),
+        case(
             "DELETE",
             "/v1/people/org-units/{org_unit_id}",
             format!("/v1/people/org-units/{unit}"),

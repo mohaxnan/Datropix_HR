@@ -80,6 +80,39 @@ macro_rules! task_probe_cte {
     };
 }
 
+/// T-0149: `l`, `e` ([`employee_cte`]) and `s` = a new open attendance sheet of `l` (`tenant_id, id`).
+macro_rules! sheet_cte {
+    () => {
+        concat!(
+            employee_cte!(),
+            ", s AS (INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+                     SELECT tenant_id, id, DATE '2026-02-01' FROM l RETURNING tenant_id, id)"
+        )
+    };
+}
+
+/// T-0149: [`sheet_cte`] plus `v` = its first version, not confirmed yet (`tenant_id, id`).
+macro_rules! sheet_version_cte {
+    () => {
+        concat!(
+            sheet_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+                     confirmed_by_membership_id) \
+                     SELECT s.tenant_id, s.id, 1, DATE '2026-02-28', jsonb_build_object('marker', p.marker), \
+                     p.membership_id FROM s, p RETURNING tenant_id, id)"
+        )
+    };
+}
+
+/// T-0149: the start of a probe: `s` = a new open sheet of tenant `$2`, `e` = one of its employees.
+macro_rules! sheet_probe_cte {
+    () => {
+        "WITH s AS (INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $2, id, DATE '2031-01-01' FROM legal_entities WHERE tenant_id = $2 ORDER BY id LIMIT 1 RETURNING id), \
+         e AS (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1) "
+    };
+}
+
 /// A tenant-owned table (RLS on `tenant_id`) and one valid INSERT of a new row as a runtime role
 /// writes it (only granted columns, never `id`). The suite runs it:
 /// - as the owner, to seed tenants A and B (so every registered table has rows in both);
@@ -383,6 +416,80 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             " INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
              SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
+        ),
+    },
+    // T-0149 attendance month: the sheet, its version and the employee are created in the same statement. A
+    // difference needs a confirmed version: it points at the tenant's own one (seed_tenant).
+    TenantTable {
+        name: "public.time_sheet_days",
+        insert: with_params!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+             SELECT v.tenant_id, v.id, e.id, DATE '2026-02-01', 'PRESENT' FROM v, e"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_decisions",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, \
+             reason, decided_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, DATE '2026-02-01', 'ABSENCE', 'EXCUSED', '{}', p.marker, p.membership_id \
+             FROM s, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_differences",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+             SELECT e.tenant_id, \
+                    (SELECT current_version_id FROM time_sheets WHERE current_version_id IS NOT NULL LIMIT 1), \
+                    e.id, DATE '2026-02-01', 'PUNCH', jsonb_build_object('marker', p.marker) FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_events",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, actor_membership_id) \
+             SELECT s.tenant_id, s.id, 'TEAM_REVIEWED', p.membership_id FROM s, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_exclusions",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, p.marker, p.membership_id FROM s, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_opinions",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, note, \
+             given_by_membership_id) \
+             SELECT s.tenant_id, s.id, e.id, DATE '2026-02-01', 'ABSENCE', 'DID_NOT_ATTEND', p.marker, \
+             p.membership_id FROM s, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheet_versions",
+        insert: with_params!(
+            sheet_cte!(),
+            " INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id) \
+             SELECT s.tenant_id, s.id, 1, DATE '2026-02-28', jsonb_build_object('marker', p.marker), p.membership_id \
+             FROM s, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_sheets",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+             SELECT tenant_id, id, DATE '2026-02-01' FROM l"
         ),
     },
     TenantTable {
@@ -869,6 +976,9 @@ pub enum FkTarget {
     /// T-0154: a loan change request and a loan payment of B.
     LoanChangeRequest,
     LoanPayment,
+    /// T-0149: an attendance sheet of B and its confirmed version.
+    TimeSheet,
+    TimeSheetVersion,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1125,6 +1235,203 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, \
                     effective_from, reason_code) VALUES ($2, $1::uuid, true, false, DATE '2026-01-01', 'SENIOR')",
     },
+    // T-0149 attendance month. A probe that needs a valid own sheet next to the attacked FK creates it in the same
+    // statement; a difference needs a confirmed version: the one of seed_tenant.
+    FkProbe {
+        constraint: "public.time_sheets.time_sheets_legal_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+             VALUES ($2, $1::uuid, DATE '2031-01-01')",
+    },
+    FkProbe {
+        constraint: "public.time_sheets.time_sheets_current_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: "UPDATE time_sheets SET current_version_id = $1::uuid WHERE id = (SELECT id FROM time_sheets \
+             WHERE tenant_id = $2 AND current_version_id IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_versions.time_sheet_versions_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             VALUES ($2, $1::uuid, 1, DATE '2031-01-31', '{}', $3)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_versions.time_sheet_versions_confirmed_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $1::uuid FROM s"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_days.time_sheet_days_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+             SELECT $2, $1::uuid, e.id, DATE '2031-01-05', 'PRESENT' FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_days.time_sheet_days_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3 FROM s RETURNING id) ",
+            "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+             SELECT $2, v.id, $1::uuid, DATE '2031-01-05', 'PRESENT' FROM v"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_decisions.time_sheet_decisions_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, \
+             decided_by_membership_id) \
+             SELECT $2, $1::uuid, e.id, DATE '2031-01-05', 'ABSENCE', 'CONFIRMED', '{}', $3 FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_decisions.time_sheet_decisions_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, \
+             decided_by_membership_id) \
+             SELECT $2, s.id, $1::uuid, DATE '2031-01-05', 'ABSENCE', 'CONFIRMED', '{}', $3 FROM s"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_decisions.time_sheet_decisions_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_decisions (tenant_id, sheet_id, employee_id, work_date, item, decision, facts, \
+             decided_by_membership_id) \
+             SELECT $2, s.id, e.id, DATE '2031-01-05', 'ABSENCE', 'CONFIRMED', '{}', $1::uuid FROM s, e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_decisions.time_sheet_decisions_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_sheet_decisions SET ended_by_membership_id = $1::uuid, ended_at = now() \
+             WHERE id = (SELECT id FROM time_sheet_decisions WHERE tenant_id = $2 AND ended_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_opinions.time_sheet_opinions_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, \
+             given_by_membership_id) \
+             SELECT $2, $1::uuid, e.id, DATE '2031-01-05', 'ABSENCE', 'DID_NOT_ATTEND', $3 FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_opinions.time_sheet_opinions_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, \
+             given_by_membership_id) \
+             SELECT $2, s.id, $1::uuid, DATE '2031-01-05', 'ABSENCE', 'DID_NOT_ATTEND', $3 FROM s"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_opinions.time_sheet_opinions_given_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_opinions (tenant_id, sheet_id, employee_id, work_date, item, opinion, \
+             given_by_membership_id) \
+             SELECT $2, s.id, e.id, DATE '2031-01-05', 'ABSENCE', 'DID_NOT_ATTEND', $1::uuid FROM s, e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_exclusions.time_sheet_exclusions_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+             SELECT $2, $1::uuid, e.id, 'probe', $3 FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_exclusions.time_sheet_exclusions_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+             SELECT $2, s.id, $1::uuid, 'probe', $3 FROM s"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_exclusions.time_sheet_exclusions_excluded_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_exclusions (tenant_id, sheet_id, employee_id, reason, excluded_by_membership_id) \
+             SELECT $2, s.id, e.id, 'probe', $1::uuid FROM s, e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_exclusions.time_sheet_exclusions_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_sheet_exclusions SET ended_by_membership_id = $1::uuid, ended_at = now() \
+             WHERE id = (SELECT id FROM time_sheet_exclusions WHERE tenant_id = $2 AND ended_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_differences.time_sheet_differences_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+             SELECT $2, $1::uuid, id, DATE '2026-02-20', 'PUNCH', '{}' FROM employees WHERE tenant_id = $2 \
+             ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_differences.time_sheet_differences_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+             SELECT $2, current_version_id, $1::uuid, DATE '2026-02-20', 'PUNCH', '{}' FROM time_sheets \
+             WHERE tenant_id = $2 AND current_version_id IS NOT NULL LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_differences.time_sheet_differences_settled_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: "UPDATE time_sheet_differences SET status = 'ADDED', settled_sheet_id = $1::uuid, \
+             decided_by_membership_id = $3, decided_at = now() \
+             WHERE id = (SELECT id FROM time_sheet_differences WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_differences.time_sheet_differences_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE time_sheet_differences SET status = 'IGNORED', reason = 'probe', \
+             decided_by_membership_id = $1::uuid, decided_at = now() \
+             WHERE id = (SELECT id FROM time_sheet_differences WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_events.time_sheet_events_sheet_fk",
+        target: FkTarget::TimeSheet,
+        statement: "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, actor_membership_id) \
+             VALUES ($2, $1::uuid, 'TEAM_REVIEWED', $3)",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_events.time_sheet_events_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id) \
+             SELECT $2, id, 'CONFIRMED', $1::uuid, $3 FROM time_sheets WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_events.time_sheet_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, actor_membership_id) \
+             SELECT $2, s.id, 'TEAM_REVIEWED', $1::uuid FROM s"
+        ),
+    },
     // T-0121 payroll FKs (A's own seeded employee / legal entity / DRAFT run for the other FKs of the
     // row; the run columns that are only UPDATE-able are probed with an UPDATE of A's runs).
     FkProbe {
@@ -1211,6 +1518,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.identity_documents.identity_documents_tenant_id_employee_id_fkey",
         target: FkTarget::Employee,
         statement: "INSERT INTO identity_documents (tenant_id, employee_id, document_type) VALUES ($2, $1::uuid, 'PASSPORT')",
+    },
+    // T-0171: the head column is only UPDATE-able.
+    FkProbe {
+        constraint: "public.org_units.org_units_head_employee_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE org_units SET head_employee_id = $1::uuid, head_since = DATE '2026-01-01' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM org_units WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.org_units.org_units_tenant_id_parent_id_fkey",

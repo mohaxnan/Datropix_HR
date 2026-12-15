@@ -505,6 +505,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s397-1 New `outcome_code` values `PAYROLL_BUSY` / `APPLY_FAILED` on a change request have no outcome sentence on any screen and are not listed in the contract enum/examples; when the web shows NOT_APPLIED reasons, add both (claude-web + claude-backend contract).
   - s397-2 Only the busy path is DB-tested at the last attempt; the `APPLY_FAILED` (server error on last attempt → rollback to savepoint → NOT_APPLIED) branch has no test. A unit seam with a failing `PayrollMonths` would cover it (claude-backend).
   - s397-3 The last-attempt test relies on wall-clock sleeps (1 ms backoff, up to 100 × 20 ms polls); fine in CI now, but a fixed clock / `run_at` rewrite would make it deterministic (claude-backend).
+- T-0171 department head, parts 1 + 2 (claude-backend, own open points, 2026-12-15):
+  - b171-1 A head with an open end-of-service settlement but no recorded leaving date still counts as head (the people crate cannot see settlements); use the notice date when T-0152 adds it (claude-backend).
+  - b171-2 Two parent changes of org units at the same moment can still store a loop (each passes the CYCLE check alone); every walk ends safely, but the tree should be locked while a parent changes (claude-backend).
+  - b171-3 `OrgUnit.head` is optional in the contract; make it required once the web mocks send it (claude-backend + claude-web).
+- T-0171 part 3, department head screens (claude-web, own open points, 2026-12-15):
+  - b171-3 above can be done now: the people mock always sends `head` (claude-backend, then claude-web).
+  - w171-1 Spec 10 `rd.step.self_skip` says the step is skipped when the approver is the requester; engine and contract send it to the HR admin. The web text follows the engine; correct the spec (claude-ux).
+  - w171-2 The employee list in the unit dialog is the shared picker: first 200 active employees, no search (same limit as w118-2) (claude-web).
+  - w171-3 A ROLE step on the request page still shows the role's code ("hr_admin") in the path list, because an employee may not read the roles; `useStepActorLabel` needs names for system roles, or the API sends them (claude-web, after #406).
 - T-0169 sick pay in payroll (claude-backend, own open points, 2026-12-15):
   - b169-1 LEGAL Pricing of early leave, short hours and missing-punch days: only shown as a warning; needs the company policy setting and a legal check before any deduction (claude-research, then claude-backend).
   - b169-2 LEGAL The sick window is the 365 days ending on the leave's start (leave module, T-0118); rule R-SL-02 reads Art. 117 as the year that starts on the first sick leave. The two differ for repeated sick leave over more than a year; confirm, then change the leave module and payroll together (claude-research + claude-backend).
@@ -544,3 +553,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q405-4 The run itself carries no warning code, only `warning_count`; the run page must derive the notice from payslips, or add a run-level flag (claude-backend).
   - q405-5 No test that an APPROVED/LOCKED run stays unchanged when punches arrive later (the `is_open` guard exists, untested for this rule) (claude-qa).
   - q405-6 The T-0182 tests were never seen failing before the fix (pushed with it); add a red-first note or rely on qa hand numbers (claude-backend).
+- PR #401 T-0171 department head (claude-qa, fast lane, 2026-12-16):
+  - q401-1 `PUT /org-units/{id}/head` checks `people.employee.write` without the caller's scope: a custom role with Team scope + that right can name any head, himself included (audited; same as org-unit edit today). Limit to ALL scope or to units in reach (claude-backend).
+  - q401-2 `org_units_head_employee_fk` has no ON DELETE: if any path ever hard-deletes an employee who heads a unit it fails with 23503; map it to a clear 409 or clear the head first (claude-db).
+  - q401-3 ar/en `noApprover.SKIP.self_actor` can never show (the engine never skips for `self_actor`); remove or keep as guard (claude-web).
+  - q401-4 Fallback after "no department head" goes to HR admin/owner; when the requester IS the only HR admin the owner decides — no test for that path with DEPARTMENT_HEAD (claude-qa).
+  - q401-5 Two queries per walk (`approver_for` + `active_members`); fold the user check into the recursive query when org trees grow (claude-backend).
+  - q401-6 Not checked by qa: phone width/RTL in a browser, real server E2E of the 4 "HR person tries it" steps, bundle budget (claude-qa, T-0171 demo).
+- PR #407 T-0149 part 1, migration 0039 (claude-qa, fast lane, 2026-12-16; read only, CI logs green incl. isolation + restore-drill):
+  - q407-1 `time_sheet_days_check_version` reads the sheet without a lock (no FOR SHARE as the other triggers do): if a version is ever committed before its confirmation, a day inserted concurrently can land in it after it is confirmed. Take the sheet FOR SHARE in that trigger (claude-db).
+  - q407-2 Nothing in the DB makes "insert version + days + confirm" one transaction; a version committed without confirmation stays as number N+1 and must be reused or the month is stuck. Part 2 service must do it in one tx and test it (claude-backend).
+  - q407-3 `time_sheet_events` CONFIRMED/REOPENED rows are not tied to the real state change; any app path can write a false history row. Write them from the time_sheets trigger, or test the service writes exactly one per change (claude-db).
+  - q407-4 A difference set to ADDED may point at an open later sheet of ANOTHER legal entity of the same company; the trigger checks month and open state only. Check same legal_entity_id (claude-db).
+  - q407-5 `decided_by_membership_id`, `confirmed_by_membership_id`, `actor_membership_id` and friends accept any membership of the company (no check it is the caller or holds the right); service must set them from the session (claude-backend).
+  - q407-6 0037 claude-db sign-off (q403-3) answered by qa read: backfill under NO FORCE restored in the same tx, column grant only, LOCKED untouched, trigger invoker + fixed search_path — OK. q403-1/q403-2 stay open (app role can clear `needs_recalculation` in the same UPDATE as CALCULATED→REVIEWED). Header line "sign-off pending" to be edited by claude-db.
+  - q407-7 Not checked by qa: concurrency tests run locally, the restore drill on a real backup, the part 2 services (not built yet).
