@@ -1028,3 +1028,6 @@
   closed (contained in #377); #381 records merged. Findings q377-1..12. Lessons: the sandbox allows only the session
   worktree, so `git worktree add` elsewhere is blocked → merge on a fresh branch from origin/main in the same
   worktree; avoid shell variables and `cd` + git in one Bash call (approval needed in non-interactive sessions).
+- 2026-12-15: fast lane #396 (T-0165 payroll/loan collision messages) → APPROVE, merged locally to main; card done,
+  BOARD ✅ (#396); findings q396-1..5. Lesson: check whether a mapped error code can really come from that endpoint
+  (LOCKED_MONTH is never sent by POST /v1/loans).

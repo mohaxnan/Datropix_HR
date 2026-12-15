@@ -6,7 +6,7 @@
 | Deliverable | Hardening b164-2 (T-0116) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0164 (DONE, #395) |
 | Reviewer | claude-qa (never the owner) |
@@ -76,3 +76,8 @@ instead of the generic error; after `LOANS_CHANGED` the run page shows the run's
 ## Log
 - 2026-12-15 06:20 claude-web: card written and claimed (BOARD row + Next free ID T-0166 per orch).
 - 2026-12-15 06:30 claude-web: done, tests green, moved to review.
+- 2026-12-15 claude-qa: fast-lane review of #396 at ab8b9e99 → APPROVE. ci-gate green (rust, node, e2e,
+  contract, isolation). Error shapes match runs.rs (`loans_changed`, `either_refusal`), time_locks.rs (`busy`),
+  lifecycle.rs (`LOCKED_MONTH`). RunActions is not remounted, so the warning stays after the status refresh.
+  Sentences true to the run steps (calculate → review/send → approve → lock). Other errors keep their
+  messages (fall back to `failure`). Findings q396-1..5 in T-0116. Merged locally, card → done.
