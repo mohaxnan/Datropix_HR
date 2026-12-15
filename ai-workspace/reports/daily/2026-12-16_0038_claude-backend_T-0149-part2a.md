@@ -10,10 +10,12 @@ Short Title: Backend of the monthly attendance sheet (part 2a)
 - Contract first (`ee7d7e1d`), then the sheet: status, counts, people with totals, rows (paged).
 - Decisions (1-200, a result per row) with undo, people left out, the manager's answer, "my team is reviewed".
 - Six more settings of spec §8; a note on a punch entered by hand; totals with overtime and short minutes.
-- F4 (week across two months) and F5 (one punch on an hours-per-day pattern) fixed, each with a test written first.
+- F4 (week across two months) and F5 (one punch on an hours-per-day pattern) fixed, each with a test committed before the fix. No CI run saw those tests fail: the old
+  code was never built with them.
 - Nothing closes a month and nothing changes pay.
 
-CI: CI_RESULT
+CI: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
+  The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
 **Not run locally:** no build and no test.
 
 ## Files Changed

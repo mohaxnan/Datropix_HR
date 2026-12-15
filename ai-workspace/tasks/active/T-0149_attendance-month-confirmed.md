@@ -88,7 +88,8 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   isolation) and the node guards, green. **Not run:** no compile, no clippy, no test, the SQL never met a PostgreSQL (low memory; CI does it).
   `versions_are_a_gapless_sequence_from_one` stays red until 0037 (T-0168) and 0038 (T-0171) are merged.
 - Part 2a (claude-backend): contract commit `ee7d7e1d`; DB tests `attendance/tests/{sheet_db,week_across_months_db}.rs`, unit tests in
-  `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: CI_RESULT
+  `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
+  The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
   Not run locally: no build and no test (told not to).
 
 ## Log
