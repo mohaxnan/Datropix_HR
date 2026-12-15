@@ -144,6 +144,7 @@ fn registry(
         approvals::REQUEST_APPROVED,
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
+        approvals::REQUEST_RETURNED,
     ] {
         registry.subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
