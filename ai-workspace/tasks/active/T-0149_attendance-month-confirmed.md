@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1 and 2a built; next: 2b, and 4a on the contract) |
+| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -54,6 +54,7 @@ Order: 1 → 2a → 2b → 3. 4a may start on the contract of 2a with mocks. The
 - Parts 2a, 2b: backend/crates/attendance/**, backend/crates/{tenancy,settingshub}/** (keys of spec §8), backend/crates/leave/src (pending leave in the calendar port, late leave on closed days), backend/crates/alerts/** (three notices), backend/bins/**
 - Part 3: backend/crates/payroll/**
 - web/src/modules/time/**, web/src/modules/payroll/** (4b, after part 3), web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}, their mocks and i18n files
+- Part 4a also: web/src/modules/settings/**, web/src/modules/leave/RequestLeaveDialog.tsx (start date), web/src/lib/permissions.tsx, web/src/test/adminFixtures.ts
 
 ## How an HR person tries it
 Twelve steps with invented data and expected amounts: spec §19.
@@ -91,6 +92,13 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
   The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
   Not run locally: no build and no test (told not to).
+- Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
+  changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
+  `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
+  i18n 31: all passed. Typecheck, eslint on the touched files, build and bundle budget passed (sheet chunk 81.6 kB, start-up 512 of 545 kB).
+  Seen in headless Edge with mock data (port 5199, since stopped), Arabic only: the sheet, bulk selection, side panel and employee table
+  at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
+  suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -116,3 +124,12 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     exact minutes, so another step does not end it.
   - B7 F4 and F5 change the payslip fact `short_minutes` only. It prices nothing, so no net pay changes. F4 can add the warning
     `ATTENDANCE_NOT_PRICED` to a payslip, F5 can remove it.
+- 2026-12-16 claude-web: part 4a built on `task/T-0149-sheet-web`. Decisions:
+  - W1 Confirm, reopen, history, differences, print and Excel are not on the page. It says that confirming is not available yet and that
+    nothing here changes pay. They come after 2b.
+  - W2 Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
+  - W3 Bulk needs one exception type chosen first; at most 200 rows a call; refused rows stay ticked with their reason.
+  - W4 Left out, no call for it: «اعتبارهم حاضرين» on a day when the device may have been down, and the reminder to managers.
+  - W5 The side panel lists the days at every width instead of the calendar grid.
+  - W6 A manager cannot find his legal entity: `reports/issues/2026-12-16_0200_manager-cannot-find-his-legal-entity.md`. Wanted in 2b.
+  - W7 The settings say that payroll does not apply them yet, except the late rounding, which already counts (B6).

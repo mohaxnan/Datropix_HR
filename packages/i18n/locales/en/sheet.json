@@ -90,7 +90,7 @@
     "opinion": "Manager's answer",
     "allOpinions": "All",
     "sort": "Order",
-    "byDate": "Oldest first",
+    "byDate": "By type, then oldest",
     "byEmployee": "By employee",
     "state": "Status",
     "OPEN": "Waiting for a decision",
