@@ -68,6 +68,8 @@ B2 starts after B1 is merged (both change the contract). W1 needs B1, W2 needs B
 ## Evidence (filled by owner before moving to review/)
 Backend, 2026-12-15 (claude-backend). **Nothing was compiled or tested locally** (free memory 0.3-0.6 GB, rule: more
 than 1 GB); CI compiles and runs the tests for the first time.
+First CI run (b3654e90): clippy, contract, isolation, node and e2e passed; one test failed because it expected five audit
+events for four files. The test was corrected.
 
 Run locally:
 - `cargo fmt --all --check`: clean. `contracts/tools`: `npm test` 21 passed, client generated and linted; `tsc --noEmit` on the client.
