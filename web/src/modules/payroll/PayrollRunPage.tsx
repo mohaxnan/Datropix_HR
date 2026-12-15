@@ -58,7 +58,7 @@ export function PayrollRunPage({ runId }: { runId: string }) {
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
   const current = run.state.data;
 
-  function changed(next: PayrollRun, message: string, reloadTables: boolean) {
+  function changed(next: PayrollRun, message: string | null, reloadTables: boolean) {
     run.setData(next);
     setNotice(message);
     if (reloadTables) setVersion((n) => n + 1);
@@ -114,7 +114,7 @@ function RunActions({
   onChanged,
 }: {
   run: PayrollRun;
-  onChanged: (next: PayrollRun, message: string, reloadTables: boolean) => void;
+  onChanged: (next: PayrollRun, message: string | null, reloadTables: boolean) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -125,8 +125,11 @@ function RunActions({
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [wps, setWps] = useState<WpsFile | null>(null);
-  /** T-0140: the lock was refused because an objection changed after the calculation (employee codes). */
-  const [penaltiesChanged, setPenaltiesChanged] = useState<string[] | null>(null);
+  /**
+   * The lock was refused because the inputs changed after the calculation (employee codes):
+   * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
+   */
+  const [refusal, setRefusal] = useState<LockRefusal | null>(null);
 
   async function act(name: 'calculate' | 'review') {
     setBusy(name);
@@ -134,7 +137,7 @@ function RunActions({
     const outcome = await callApi(() => (name === 'calculate' ? payrollApi.calculate(client, run.id) : payrollApi.review(client, run.id)));
     setBusy(null);
     if (!outcome.ok) return setFailure(outcome.failure);
-    if (name === 'calculate') setPenaltiesChanged(null);
+    if (name === 'calculate') setRefusal(null);
     onChanged(outcome.data, t(name === 'calculate' ? 'run.done.calculated' : 'run.done.reviewed'), name === 'calculate');
   }
 
@@ -144,11 +147,14 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.lock(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
-      const changed = penaltiesChangedOf(outcome.failure);
-      if (changed) {
-        // The server put the run back to CALCULATED: close the dialog and say what to do next.
+      const refused = lockRefusalOf(outcome.failure);
+      if (refused) {
+        // The server put the run back to CALCULATED: close the dialog, say what to do next and
+        // show the run's real status (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        setPenaltiesChanged(changed);
+        setRefusal(refused);
+        const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+        if (fresh.ok) onChanged(fresh.data, null, false);
         return false;
       }
       setLockFailure(outcome.failure);
@@ -216,9 +222,10 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {failure ? <SaveFailureMessage failure={failure} /> : null}
-      {penaltiesChanged ? (
+      {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          <p>{t('lock.penaltiesChanged', { employees: penaltiesChanged.join('، ') || '—' })}</p>
+          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
+          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
           {mayManage ? (
             <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={() => void act('calculate')}>
               <CalculatorIcon aria-hidden="true" />
@@ -251,17 +258,27 @@ function RunActions({
   );
 }
 
-/**
- * A lock refused with PENALTIES_CHANGED (T-0140): the employee codes from the employee:CODE /
- * OBJECTION_CHANGED details; null for any other failure.
- */
-export function penaltiesChangedOf(failure: ApiFailure): string[] | null {
-  if (!failure.details.some((detail) => detail.field === 'run' && detail.code === 'PENALTIES_CHANGED')) return null;
+/** Why a lock was refused and the run went back to CALCULATED: employee codes per cause. */
+export interface LockRefusal {
+  /** PENALTIES_CHANGED (T-0140): employee:CODE / OBJECTION_CHANGED details. */
+  penalties: string[] | null;
+  /** LOANS_CHANGED (T-0164): employee:CODE / LOAN_CHANGED details. */
+  loans: string[] | null;
+}
+
+function changedCodes(failure: ApiFailure, runCode: string, employeeCode: string): string[] | null {
+  if (!failure.details.some((detail) => detail.field === 'run' && detail.code === runCode)) return null;
   return failure.details
-    .filter((detail) => detail.code === 'OBJECTION_CHANGED' && detail.field.startsWith('employee:'))
+    .filter((detail) => detail.code === employeeCode && detail.field.startsWith('employee:'))
     .map((detail) => detail.field.slice('employee:'.length));
 }
 
+/** A lock refused with PENALTIES_CHANGED and/or LOANS_CHANGED (one 409 may carry both); null for any other failure. */
+export function lockRefusalOf(failure: ApiFailure): LockRefusal | null {
+  const penalties = changedCodes(failure, 'PENALTIES_CHANGED', 'OBJECTION_CHANGED');
+  const loans = changedCodes(failure, 'LOANS_CHANGED', 'LOAN_CHANGED');
+  return penalties || loans ? { penalties, loans } : null;
+}
 /** What went into the downloaded bank file, and who was left out and why (by employee number only). */
 function WpsResult({ file }: { file: WpsFile }) {
   const { t } = usePayrollTranslation();

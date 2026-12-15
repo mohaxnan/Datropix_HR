@@ -1,3 +1,4 @@
+import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
@@ -94,4 +95,22 @@ export function canSettle(loan: { status: LoanStatus; installments: ReadonlyArra
 /** The regular installment (the first one; the last may differ by the remainder). */
 export function regularInstallment(loan: { installments: ReadonlyArray<{ amount: number }> }): number {
   return loan.installments[0]?.amount ?? 0;
+}
+
+/**
+ * A loan change refused by payroll (T-0164) → the loans i18n key of the sentence saying what
+ * happened and what to do: PAYROLL_BUSY (a run of that month is being processed right now, try
+ * again in a moment) and LOCKED_MONTH (the month's run is APPROVED or LOCKED). Null otherwise.
+ */
+export const PAYROLL_CONFLICT_KEYS: Readonly<Record<string, string>> = {
+  PAYROLL_BUSY: 'conflict.PAYROLL_BUSY',
+  LOCKED_MONTH: 'conflict.LOCKED_MONTH',
+};
+
+export function payrollConflictKey(failure: Pick<ApiFailure, 'details'>): string | null {
+  for (const detail of failure.details) {
+    const key = PAYROLL_CONFLICT_KEYS[detail.code];
+    if (key) return key;
+  }
+  return null;
 }
