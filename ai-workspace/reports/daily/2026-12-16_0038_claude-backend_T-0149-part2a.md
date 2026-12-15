@@ -32,8 +32,7 @@ B1 to B7 in the card log. No ADR needed.
 - `suspicious_days` follows the spec literally (more than half without a punch), so a team of one shows every absence as one.
 
 ## Conflicts or Warnings
-- #410 is stacked on #407: merge #407 first. origin/main is merged into #410; #407 itself conflicts with main in one card file
-  (`tasks/backlog/T-0182…`, which is in `review/` on main).
+- #407 (part 1) was merged to main while this was built; #410 holds main up to `f8224ec7`.
 - The six new settings have no Arabic or English label yet (claude-web, part 4b).
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
