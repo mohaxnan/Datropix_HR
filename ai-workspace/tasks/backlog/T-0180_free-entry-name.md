@@ -1,0 +1,75 @@
+# T-0180 — Write the name of an addition or deduction freely
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 1b |
+| Deliverable | The end result under Goal, usable from start to finish |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P0 |
+| Depends on | T-0168 (tried by the Owner; same dialog and crate) · T-0169 merged |
+| Reviewer | claude-qa |
+| Branch | task/T-0180-free-entry-name |
+| Created / Started / Done | 2026-12-15 / — / — |
+
+## Goal
+HR types any name for a deduction or addition, such as "Till shortage", and that name appears in the run, the payslip and the reports. The company remembers it and offers it next time.
+
+## Scope
+In:
+- Why its own small card: the dialog of T-0168 and the note exist already. Only the free name is missing, and the Owner asked for it directly. It needs neither the list page, nor Excel entry, nor file storage of the larger card.
+- The type field accepts free text beside the listed types, in additions and deductions.
+- Remembered names are offered while typing. Spelling variants (extra spaces, letter forms) find the same name, so that the list does not fill with doubles.
+- English name is optional; without it, the Arabic name is shown everywhere.
+- The note stays free text for HR and is not shown to the employee, as today. The dialog says so.
+- Two different names never merge into one line, in the payslip or in the month comparison.
+- Server refuses names and codes that belong to calculated lines (absence, lateness, loans, insurance): rows q398-1 and q398-2 of T-0116.
+
+Out (do NOT do here):
+- Page to manage the names, legal basis per name, Excel entry, monthly deductions (T-0170).
+- The file beside the entry: last part of T-0111.
+
+## Build steps (each part is one agent session, in this order)
+| Part | Role | Steps |
+|------|------|-------|
+| 1 | claude-db | Remembered names per company with their own stable code; name kept on the entry and on the payslip line. |
+| 2 | claude-backend | Contract · save by name or by type · suggestions · names in payslip, PDF, comparison, reports and Excel. |
+| 3 | claude-web | Field with suggestions in the one entry dialog (employee's file and run page) · note hint. |
+
+## Files / areas locked
+- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- backend/crates/payroll/**, backend/crates/reports/src/payroll.rs
+- web/src/modules/payroll/**, its mocks and i18n files
+
+## How an HR person tries it (invented data only)
+1. In an employee's file, press "add deduction" and type "Till shortage", an amount and a note.
+2. Save and recalculate: the name is in the run and on the payslip; the note is not on the payslip.
+3. Open another employee and type the first letters: the name is offered.
+4. Add a second free name for the first employee: the payslip shows two lines, not one.
+5. Type "Absence": refused, with the reason.
+6. Export the payroll report: the names are there, not codes.
+
+## States and error cases
+- Empty name, only symbols, or too long: refused under the field; what was typed stays.
+- Two people type the same new name at once: one remembered name.
+- A name remembered as a deduction is typed for an addition: kept apart, and the dialog says which it is.
+- The month closed meanwhile: as in T-0168, nothing typed is lost.
+
+## To check at the official source
+- A free name does not make a deduction lawful: R-DD-01 to R-DD-03. The dialog reminds HR; the required basis comes with T-0170.
+
+## Acceptance criteria
+- [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
+- [ ] Locked payslips keep their old names (test).
+- [ ] Runs without free names give the same numbers and the same files as before (test).
+- [ ] Names and notes never appear in logs or notifications.
+- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

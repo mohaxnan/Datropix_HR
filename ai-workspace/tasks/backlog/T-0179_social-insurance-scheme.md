@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P0 |
-| Depends on | T-0168 and T-0169 merged (same crate) · takes row b121-1 of T-0116 |
+| Depends on | T-0168, T-0169 and T-0180 merged (same crate) · takes row b121-1 of T-0116 |
 | Reviewer | claude-qa |
 | Branch | task/T-0179-social-insurance-scheme |
 | Created / Started / Done | 2026-12-15 / — / — |
