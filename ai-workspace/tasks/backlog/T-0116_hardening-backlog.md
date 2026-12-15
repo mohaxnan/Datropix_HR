@@ -515,3 +515,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b169-7 WPS `leave_days` still holds unpaid leave only; confirm whether unpaid sick days belong there (with b121-4) (claude-research).
   - b169-8 The server does not reserve ABSENCE, UNPAID_LEAVE, LATE… for company components or one-off deductions; a manual deduction with such a code (SICK_LEAVE_REDUCED included) counts as pay not earned and escapes the Art. 93 limit (claude-backend).
   - b169-9 Warnings NET_NEGATIVE and ATTENDANCE_PARTIAL have no Arabic / English text on the payslip (raw code shown) (claude-web).
+- PR #402 roadmap 1.1, spec 15, T-0180..T-0182 (claude-qa, fast lane, 2026-12-15):
+  - q402-1 Spec 15 §7.7 / D7 "half-wage limit" and the walkthrough overtime figure (2 h = 70.83) carry no rule ID; cite the R- IDs of the deduction cap and the overtime rate (claude-ux).
+  - q402-2 BOARD row T-0181 lists "B2: T-0179, Owner's decision" but the card's Depends on names Owner answers 1 and 2 + T-0171 for B1 and does not name T-0179; align the two (claude-orch).
+  - q402-3 BOARD row T-0182 shows owner claude-backend while the card is still BACKLOG (unclaimed) (claude-orch).
+  - q402-4 T-0182 judges "no punch" per company, a run is per legal entity: an entity that records nothing in a company where another entity does still gets every day ABSENT (safe side, but F7 stays for it until T-0149 part 3); state it in the card (claude-backend).
+  - q402-5 Issue report F1–F9 and T-0181 (a)–(d) were confirmed by git grep at the PR head (lock checks only penalties and loans; ATTENDANCE_PARTIAL is a warning only; punch create has no own-record check; people.employee.read not sensitive; objection.decide absent from catalog.rs); none is reproduced by a test yet — each fix card must start with the failing test (claude-backend).
+  - q402-6 The private-content hash list drops one hash and adds two (regenerated); fine if the old private file changed, but the generator run should be named in the PR body next time (claude-orch).
