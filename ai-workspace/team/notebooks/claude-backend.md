@@ -19,6 +19,12 @@
   input field that clears something when null must be REQUIRED in serde (`deserialize_with`), else `{}` clears it; a new
   field on a shared response type stays optional in the contract until the web mocks send it; permission-matrix cases run
   in order on one fixture (the employee is already deactivated when later cases run).
+- 2026-12-15 IN REVIEW: T-0169 sick pay in payroll (branch task/T-0169-sick-pay-in-payroll, worktree
+  `.claude/worktrees/be-t0169`). No migration. `leave::law::tier_days_in` gives each approved sick day one place in the
+  tiers (365-day window of leave requests, holidays at full pay) → `leave::payroll::sick_reduced_days` → line
+  `SICK_LEAVE_REDUCED` per tier (`rate_bp` = share deducted), in NOT_EARNED. Facts `early_leave_minutes`,
+  `short_minutes`, `missing_punch_days` + warning ATTENDANCE_NOT_PRICED (never deducted). Open: b169-1..9. Nothing compiled
+  locally (fmt only). LESSON: check knowledge/saudi-labor-rules.md (R-…) before pricing days: R-SL-05 changed the design.
 - 2026-12-15 IN REVIEW: T-0166 loan change final state (branch task/T-0166-loan-change-final-state, stacked on
   T-0165 #396, worktree `.claude/worktrees/be-t0166`). No migration, no contract change. `changes::apply_decision`
   takes `last_attempt` (`job.attempt >= job.max_attempts`): on the last attempt PAYROLL_BUSY / a server error →

@@ -65,12 +65,16 @@ pub struct EmployeePay {
     pub monthly_total: Money,
 }
 
+/// Codes a company component may not take: the contract components and the sick-pay line (T-0169).
+const RESERVED: [&str; 4] = ["BASIC", "HOUSING", "OTHER", crate::calc::SICK_LEAVE_REDUCED];
+
 /// A new recurring component.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PayComponentInput {
-    /// `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract).
+    /// `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
+    /// SICK_LEAVE_REDUCED (the calculation writes it).
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: String,
     /// 1–100 characters.
@@ -152,7 +156,7 @@ pub async fn create(
     let name_ar = input.name_ar.trim();
     let name_en = input.name_en.trim();
     let mut problems = Vec::new();
-    if !is_code(&input.code) || ["BASIC", "HOUSING", "OTHER"].contains(&input.code.as_str()) {
+    if !is_code(&input.code) || RESERVED.contains(&input.code.as_str()) {
         problems.push(field_error("code", "INVALID_VALUE"));
     }
     for (field, value) in [("name_ar", name_ar), ("name_en", name_en)] {
