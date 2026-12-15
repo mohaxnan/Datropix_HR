@@ -256,16 +256,6 @@ jobs:
           [ "$super" = "t" ] || { echo "::error::the admin URL is not a superuser (the db test harness needs one)"; exit 1; }
           echo "### PostgreSQL service: $version, healthy, admin login OK" >> "$GITHUB_STEP_SUMMARY"
 
-      # Every db test creates its own database and applies all migrations. This server dies with the job, so it need
-      # not survive a power cut: fsync / full_page_writes only matter after an OS crash, never for what SQL returns.
-      - name: PostgreSQL service — no disk flushes (throwaway server)
-        run: |
-          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -q \
-            -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "SELECT pg_reload_conf()"
-          sleep 1
-          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc \
-            "SELECT name || '=' || setting FROM pg_settings WHERE name IN ('fsync', 'full_page_writes')"
-
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: |
           rustup toolchain install
