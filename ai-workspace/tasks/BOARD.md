@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0169**
+Next free ID: **T-0180** (row T-0168 arrives with its own branch)
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -150,6 +150,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | claude-qa | 🔵 part 1 ✅ (#191), part 2 waits T-0091/T-0093 | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
 
 ## Phase 4 — Core HR features (whole-feature builds, fast lane)
+Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
@@ -193,10 +194,10 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0147w | Request designer screens (spec 10) | claude-web | claude-web | ✅ (#382) | P0 | T-0147 |
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
-| T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 + W2 wait for the full inventory | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
-| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 wait for the full inventory | claude-backend + claude-web | claude-backend | 🔵 (#392) | P0 | — |
+| T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 + W2 in the roadmap, area 7 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
-| T-0159 | Employee's own area (spec 12); waits for the full inventory | claude-web | — | ⬜ | P0 | — |
+| T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
 | T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |
 | T-0161 | Fast demo on main: prebuilt bundle, new modules seeded | claude-devops | claude-devops | ✅ (#391) | P1 | T-0155 |
 | T-0162 | Demo upgrade refreshes the sign-in settings | claude-devops | claude-devops | ✅ (#393) | P1 | T-0161 |
@@ -206,4 +207,20 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0166 | An approved loan change always ends in a visible state | claude-backend | claude-backend | ✅ (#397) | P1 | T-0164 |
 | T-0167 | A payroll deduction or addition can be saved, has an Arabic name, and shows that name everywhere | claude-web | claude-web | ✅ (#398) | P0 | T-0121 |
 | T-0168 | Payroll slice 1: deduction from the employee's file, handover sheet, previous salaries, names in Excel (spec 14); the build waits for the Owner's yes | claude-backend + claude-web | — | ⬜ | P0 | T-0167 |
+| T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
+| T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | — |
+| T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169 |
+| T-0150 | Payroll slice 2: pay the month and prove it | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, Owner answer |
+| T-0170 | Payroll slice 3: the company's own names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, Owner's list |
+| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0144; last part after T-0150 |
+| T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
+| T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
+| T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |
+| T-0152 | Exit path: notice, clearance, settlement paid, login closed | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0148 A3, T-0154 B3, T-0142b |
+| T-0176 | The company's own letter templates | claude-db + claude-backend + claude-web | — | ⬜ | P1 | — |
+| T-0172 | Employee groups | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0151 |
+| T-0173 | Notices by email without private data | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0151, Owner answer |
+| T-0174 | Compare with the official subscriber file | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0151, T-0179 |
+| T-0175 | Reports: own columns, saved, printed | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0168 |
+| T-0177 | Approved expense is paid with the salary | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0170, T-0111 for receipts |

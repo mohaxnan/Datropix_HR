@@ -15001,7 +15001,9 @@ components:
           description: Monthly amount in halalas, > 0.
         code:
           type: string
-          description: "`^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract)."
+          description: |-
+            `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
+            SICK_LEAVE_REDUCED (the calculation writes it).
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -15158,7 +15160,8 @@ components:
           type: string
           description: |-
             Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-            UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+            entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         kind:
           $ref: "#/components/schemas/LineKind"
         quantity:
@@ -15172,7 +15175,9 @@ components:
             - integer
             - "null"
           format: int32
-          description: The rate applied, in basis points (GOSI).
+          description: |-
+            The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
+            daily wage deducted (2500 = the day is paid at 75 %).
         unit:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"
@@ -15363,7 +15368,9 @@ components:
             NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
             DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
             MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-            wage leaves after the GOSI employee share; not cut — HR entered them).
+            wage leaves after the GOSI employee share; not cut — HR entered them),
+            ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
+            deducted for them; the counts are in `facts`, T-0169).
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -15390,14 +15397,32 @@ components:
           description: |-
             Loan installments and disciplinary penalties due this month but NOT deducted because of the
             legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
+        early_leave_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
+            calculated before.
         late_minutes:
           type: integer
           format: int64
           description: Late minutes of the month (attendance).
+        missing_punch_days:
+          type: integer
+          format: int64
+          description: |-
+            Days with only one of check-in / check-out (attendance). Counted, NOT deducted (T-0169); 0 for
+            payslips calculated before.
         overtime_minutes:
           type: integer
           format: int64
           description: Overtime minutes entered on the run.
+        short_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
+            Counted, NOT deducted (T-0169); 0 for payslips calculated before.
         unpaid_leave_days:
           type: integer
           format: int64

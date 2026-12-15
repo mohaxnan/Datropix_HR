@@ -160,6 +160,11 @@ const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("OVERTIME", "العمل الإضافي", "Overtime"),
     ("ABSENCE", "خصم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
+    (
+        "SICK_LEAVE_REDUCED",
+        "حسم الإجازة المرضية",
+        "Sick leave deduction",
+    ),
     ("LATE", "خصم التأخير", "Late arrival"),
     (
         "GOSI_EMPLOYEE",
@@ -199,18 +204,23 @@ const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
 
 fn detail(line: &PayLine, language: PayslipLanguage) -> String {
     let ar = language == PayslipLanguage::Ar;
+    let rate = line
+        .rate_bp
+        .map(|bp| format!("{}.{:02}%", bp / 100, bp % 100));
     if let (Some(quantity), Some(unit)) = (line.quantity, line.unit) {
-        return match (unit, ar) {
+        let counted = match (unit, ar) {
             (LineUnit::Days, true) => format!("{quantity} يوم"),
             (LineUnit::Days, false) => format!("{quantity} days"),
             (LineUnit::Minutes, true) => format!("{quantity} دقيقة"),
             (LineUnit::Minutes, false) => format!("{quantity} min"),
         };
+        // Counted at a rate (sick days, T-0169): the two tiers of one month stay apart.
+        return match rate {
+            Some(rate) => format!("{counted} × {rate}"),
+            None => counted,
+        };
     }
-    match line.rate_bp {
-        Some(bp) => format!("{}.{:02}%", bp / 100, bp % 100),
-        None => String::new(),
-    }
+    rate.unwrap_or_default()
 }
 
 /// The printed reference of a payslip: `PS-` + the first 8 hex digits of its id.
@@ -516,6 +526,9 @@ mod tests {
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
+                early_leave_minutes: 0,
+                short_minutes: 0,
+                missing_punch_days: 0,
                 overtime_minutes: 0,
                 attendance_computed_to: None,
                 carried_forward: vec![CarriedLine {
@@ -618,6 +631,20 @@ mod tests {
         let slip = payslip();
         assert_eq!(detail(&slip.lines[0], PayslipLanguage::En), "30 days");
         assert_eq!(detail(&slip.lines[3], PayslipLanguage::En), "9.75%");
+        // T-0169: sick days show the days and the share deducted.
+        let mut sick = line("SICK_LEAVE_REDUCED", LineKind::Deduction, 54_167);
+        sick.quantity = Some(5);
+        sick.unit = Some(LineUnit::Days);
+        sick.rate_bp = Some(2_500);
+        assert_eq!(detail(&sick, PayslipLanguage::En), "5 days × 25.00%");
+        assert_eq!(
+            line_label(&sick.code, PayslipLanguage::Ar),
+            "حسم الإجازة المرضية"
+        );
+        assert_eq!(
+            line_label(&sick.code, PayslipLanguage::En),
+            "Sick leave deduction"
+        );
         assert_eq!(detail(&slip.lines[1], PayslipLanguage::En), "");
         assert_eq!(reference(slip.id), "PS-ABCDEF12");
     }

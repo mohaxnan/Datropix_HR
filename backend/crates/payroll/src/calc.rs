@@ -6,6 +6,7 @@
 //!   for a full month and pro rata `employed days / days in the month` otherwise;
 //! - the daily wage is the full monthly wage / 30 (Saudi practice); absence days and unpaid leave
 //!   days are deducted at the daily wage;
+//! - sick days below full pay (Art. 117) lose the unpaid share of the same daily wage (T-0169);
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
 //!   when the company chose `MINUTE_RATE`;
@@ -45,7 +46,8 @@ pub enum LineUnit {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-    /// UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+    /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
@@ -55,7 +57,8 @@ pub struct PayLine {
     pub quantity: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<LineUnit>,
-    /// The rate applied, in basis points (GOSI).
+    /// The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
+    /// daily wage deducted (2500 = the day is paid at 75 %).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate_bp: Option<i32>,
 }
@@ -85,6 +88,9 @@ pub struct EmployeeMonth {
     pub absent_days: i64,
     pub late_minutes: i64,
     pub unpaid_leave_days: i64,
+    /// Sick days paid below the full wage (Art. 117), one entry per tier; never also in
+    /// `absent_days` or `unpaid_leave_days`.
+    pub sick_reduced: Vec<SickReduction>,
     pub overtime_minutes: i64,
     /// (code, amount) one-off additions.
     pub additions: Vec<(String, i64)>,
@@ -92,6 +98,14 @@ pub struct EmployeeMonth {
     pub deductions: Vec<(String, i64)>,
     pub gosi: Option<GosiTerms>,
     pub late_rule: LateRule,
+}
+
+/// Sick days of one pay tier and the share of the daily wage they lose (Art. 117, T-0169).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SickReduction {
+    pub days: i64,
+    /// Basis points of the daily wage not paid: 2500 for a day paid at 75 %, 10000 for an unpaid day.
+    pub deducted_bp: i32,
 }
 
 /// How late minutes are deducted (company settings `payroll.late_deduction` +
@@ -114,11 +128,16 @@ pub struct Calculated {
     pub warnings: Vec<&'static str>,
 }
 
-/// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due.
-const NOT_EARNED: [&str; 3] = ["ABSENCE", "UNPAID_LEAVE", "LATE"];
+/// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due. Sick
+/// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
+/// due and is not an Art. 92 deduction from a wage (T-0169).
+const NOT_EARNED: [&str; 4] = ["ABSENCE", "UNPAID_LEAVE", SICK_LEAVE_REDUCED, "LATE"];
+
+/// The line code of the unpaid share of sick days.
+pub const SICK_LEAVE_REDUCED: &str = "SICK_LEAVE_REDUCED";
 
 /// The wage due for the month (Labour Law Art. 93, T-0125): the earnings minus the pay not earned
-/// (absence, unpaid leave, late minutes). Never negative.
+/// (absence, unpaid leave, the unpaid share of sick days, late minutes). Never negative.
 pub fn wage_due(result: &Calculated) -> i64 {
     let not_earned: i64 = result
         .lines
@@ -276,7 +295,8 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         lines.push(line(code, LineKind::Earning, *amount));
     }
 
-    // Deductions: absence, unpaid leave, late, one-off deductions, GOSI employee share.
+    // Deductions: absence, unpaid leave, sick days below full pay, late, one-off deductions, GOSI
+    // employee share.
     if input.absent_days > 0 {
         let amount = mul_div(wage, i128::from(input.absent_days), DAYS_PER_MONTH_BASIS);
         lines.push(counted(
@@ -300,6 +320,26 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             input.unpaid_leave_days,
             LineUnit::Days,
         ));
+    }
+    for sick in &input.sick_reduced {
+        if sick.days <= 0 || sick.deducted_bp <= 0 {
+            continue;
+        }
+        let amount = mul_div(
+            wage,
+            i128::from(sick.days) * i128::from(sick.deducted_bp),
+            DAYS_PER_MONTH_BASIS * 10_000,
+        );
+        lines.push(PayLine {
+            rate_bp: Some(sick.deducted_bp),
+            ..counted(
+                SICK_LEAVE_REDUCED,
+                LineKind::Deduction,
+                amount,
+                sick.days,
+                LineUnit::Days,
+            )
+        });
     }
     let chargeable = (input.late_minutes - input.late_rule.allowance_minutes.max(0)).max(0);
     if input.late_rule.by_minute && chargeable > 0 {
@@ -377,6 +417,7 @@ mod tests {
             absent_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
+            sick_reduced: vec![],
             overtime_minutes: 0,
             additions: vec![],
             deductions: vec![],
@@ -459,6 +500,49 @@ mod tests {
         assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(130_000));
         assert_eq!(result.deductions, 216_667);
         assert_eq!(result.net, 1_300_000 - 216_667);
+    }
+
+    #[test]
+    fn sick_days_lose_the_unpaid_share_of_the_same_daily_wage() {
+        let mut input = month();
+        input.sick_reduced = vec![
+            SickReduction {
+                days: 5,
+                deducted_bp: 2_500,
+            },
+            SickReduction {
+                days: 3,
+                deducted_bp: 10_000,
+            },
+        ];
+        input.unpaid_leave_days = 3;
+        let result = calculate(&input);
+        let sick: Vec<_> = result
+            .lines
+            .iter()
+            .filter(|l| l.code == SICK_LEAVE_REDUCED)
+            .map(|l| (l.kind, l.quantity, l.unit, l.rate_bp, l.amount))
+            .collect();
+        let days = Some(LineUnit::Days);
+        assert_eq!(
+            sick,
+            vec![
+                // 1 300 000 / 30 × 5 × 25 % = 54 166.67 → 54 167
+                (LineKind::Deduction, Some(5), days, Some(2_500), 54_167),
+                (LineKind::Deduction, Some(3), days, Some(10_000), 130_000),
+            ]
+        );
+        // An unpaid sick day costs exactly what an unpaid leave day costs.
+        assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(130_000));
+        assert_eq!(result.net, 1_300_000 - 54_167 - 130_000 - 130_000);
+        // Art. 93: the share not paid was never due, so it lowers the wage the caps are measured on.
+        assert_eq!(wage_due(&result), result.net);
+        // Nothing to reduce: no line at all.
+        input.sick_reduced = vec![SickReduction {
+            days: 4,
+            deducted_bp: 0,
+        }];
+        assert_eq!(amount(&calculate(&input), SICK_LEAVE_REDUCED), None);
     }
 
     #[test]
