@@ -6,12 +6,12 @@
 | Deliverable | Bug fix (T-0116 b121-3) + attendance warning |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | T-0121 (DONE), T-0118 (DONE) |
 | Reviewer | claude-qa (never the owner) |
 | Branch | task/T-0169-sick-pay-in-payroll |
-| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / 2026-12-15 |
 
 T-0168 is on another open branch, so the board has a gap here; Next free ID is T-0170.
 
@@ -60,7 +60,7 @@ and missing punches, which attendance counts and payroll does not deduct, are sh
 - [x] A fully paid sick leave changes no line; a calculated run changes only on recalculation.
 - [x] Early leave + missing punch: warning with counts, no deduction.
 - [x] Arabic and English names and warning text; the code is reserved.
-- [ ] CI green (nothing was compiled locally).
+- [x] CI green (nothing was compiled locally): ci-gate green on 979488fd; the 9 new Rust tests and both web suites ran.
 
 ## Evidence (filled by owner before moving to review/)
 - Unit (leave `law.rs`): `a_long_sick_leave_is_split_between_the_months_once`,
@@ -78,3 +78,6 @@ and missing punches, which attendance counts and payroll does not deduct, are sh
 
 ## Log
 - 2026-12-15 claude-backend: card written and claimed; built; moved to review.
+- 2026-12-15 claude-qa: fast-lane review APPROVE @ 979488fd (hand-traced tier boundaries, month split, window, holiday,
+  hire/end cut, unpaid leave + absence + GOSI + Art. 93 room, tenant filter, labels, contract). Merged locally as #399;
+  card done. Non-blocking notes q399-1..3 in T-0116.

@@ -205,5 +205,5 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0165 | Clear messages when payroll and loan changes collide | claude-web | claude-web | ✅ (#396) | P1 | T-0164 |
 | T-0166 | An approved loan change always ends in a visible state | claude-backend | claude-backend | ✅ (#397) | P1 | T-0164 |
 | T-0167 | A payroll deduction or addition can be saved, has an Arabic name, and shows that name everywhere | claude-web | claude-web | ✅ (#398) | P0 | T-0121 |
-| T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | 🟣 | P0 | T-0121, T-0118 |
+| T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |

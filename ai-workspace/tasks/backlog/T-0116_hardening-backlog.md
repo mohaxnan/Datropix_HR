@@ -281,6 +281,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q398-1 | #398 T-0167 | entry "other" note | the note for OTHER_ADDITION / OTHER_DEDUCTION is required by the form only; the API (and the server default for an empty code) saves "other" without a note | require the note server-side for OTHER_* (claude-backend) |
 | q398-2 | #398 T-0167 | entry codes vs calculation codes (server) | the form now offers only listed types, but the API still accepts any pattern-valid code, e.g. a DEDUCTION coded ABSENCE / LATE counts as "pay not earned" in `calc::wage_due` (Art. 93 base) | refuse calculation/system codes for ADDITION / DEDUCTION in `check_entry` (claude-backend) |
 | q398-3 | #398 T-0167 | name lists in two places | web `ENTRY_TYPES` + `line.*` and PDF `ENTRY_LABELS` are kept in sync by hand; no test compares them | a cross-check test (export the PDF list or a shared JSON) (claude-web + claude-backend) |
+| q399-1 | #399 T-0169 | GOSI on unpaid sick days | the GOSI employee/employer share stays on the full contribution wage (basic + housing) in a month with unpaid or 75 % sick days (same as unpaid leave today) | confirm the GOSI rule for unpaid days, then adjust both together (claude-research, then claude-backend) |
+| q399-2 | #399 T-0169 | sick line in the payroll report | the payroll report shows totals only, so SICK_LEAVE_REDUCED is inside "deductions" with no own column or name (screen and PDF do name it) | add a per-code breakdown or a sick column if HR asks (claude-backend) |
+| q399-3 | #399 T-0169 | tier place before hire | days of a tiered leave before the hire date are not deducted but still take tier places (`tier_days_in` counts from the leave's start) | refuse leave before hire at submission, or start the place at the hire date (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

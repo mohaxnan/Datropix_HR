@@ -9,7 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-15 (newest): #398 T-0167 (named payroll deductions/additions) fast lane **APPROVE @ 3752e211 + MERGED c5681148**
+- 2026-12-15 (newest): #399 T-0169 (sick pay tiers in payroll + ATTENDANCE_NOT_PRICED) fast lane **APPROVE @ 979488fd +
+  MERGED** (local --no-ff, noreply id, records on top); card → done, BOARD row ✅ (#399). Backlog q399-1..3. Hand-traced
+  tiers 30/31, 90/91, 120, month split, 365-day window ±1 day, holiday, Art. 93 room; CI showed the 9 new Rust tests ran.
+- 2026-12-15: #398 T-0167 (named payroll deductions/additions) fast lane **APPROVE @ 3752e211 + MERGED c5681148**
   (local --no-ff, noreply id, records commit on top); card → done, BOARD row ✅ (#398). Backlog q398-1..3. Reading + CI
   only (no cargo/Docker, Owner demo running). Lesson: `gh pr review --approve` fails (same account) → approve by comment;
   files in a second worktree can't be grepped (outside allowed dirs) → use Read.
