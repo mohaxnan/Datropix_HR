@@ -1,6 +1,13 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-15 (T-0111 F0 local file storage)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-16 (rust CI job time, PR #409)
+
+- 2026-12-16: `rust` CI job time (orch ask, no card; PR #409, branch `task/ci-rust-time`, worktree `.claude/worktrees/do-ci`).
+  Limit 15 → 25 min; `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (compile+link 116 s warm, was 181–281; cache 2250 → 1118 MB).
+  Next steps = T-0116 d409-1…5 (nextest or job split first; the 50 % rule I16 is not met by `rust`).
+  Lessons: the same test binaries took 189 s on one runner and 371 s on the next → compare compile / run phases from the
+  log ("Finished … in"), never whole-job times, and never trust one run. The smoke step's rebuild is NOT waste: it is the
+  only link of the api without `test-util`. A new CARGO_* env changes the rust-cache key (one cold run per branch).
 
 - 2026-12-15: T-0111 F0 local file storage (worktree `.claude/worktrees/do-t0111`, branch `task/T-0111-f0-local-storage`,
   not pushed). `infra/docker/storage/service.yml` (SeaweedFS 4.57, `mini` mode) used by `extends` in demo + dev compose; dev is
