@@ -119,3 +119,8 @@ Not covered by a test: "no split row" and "header on every page" (seen by eye), 
   history and sheet HR-only, tenant RLS + 404; calc.rs untouched (T-0169 kept). CI run 49631229720 green: the 9 new
   DB tests + sick-pay and ATTENDANCE_NOT_PRICED tests pass. Findings q403-1…6 in T-0116. Web part of the card
   (dialog, screens) and the Owner's §8 walk-through remain open. Review: reports/reviews/2026-12-15_claude-qa_PR403_T-0168.md.
+- 2026-12-16 claude-qa: PR #406 (W1, W2) APPROVE (fast lane, one round) + one ar copy fix, merged to main with the
+  noreply identity after main was merged in and CI re-ran. Contract/codes match the handlers; month said = month
+  written; refusals keep the typed values; recalc notice; permissions; sheet totals = server. Findings q406-1…5 in
+  T-0116. All code is on main; left: claude-ux area sign-off and the Owner's §8 walk-through.
+  Review: reports/reviews/2026-12-16_claude-qa_PR406_T-0168-web.md.
