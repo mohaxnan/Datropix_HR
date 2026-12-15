@@ -24,6 +24,9 @@
 //! standing › org unit › default, drafts never count), [`roster`] (draft → publish, my schedule)
 //! and [`rules`] (special cases: punch exemption, Ramadan reduced hours). A locked payroll month
 //! comes in through the [`PayrollLocks`] port that `payroll` implements.
+//!
+//! Card T-0149 (spec ux/15): [`sheet`], the monthly attendance sheet of a legal entity: exceptions,
+//! decisions that keep the facts they were based on, exclusions and the manager's opinion.
 
 pub mod book;
 pub mod compute;
@@ -36,6 +39,7 @@ pub mod punches;
 pub mod report;
 pub mod roster;
 pub mod rules;
+pub mod sheet;
 pub mod shifts;
 
 use std::collections::BTreeSet;
@@ -211,6 +215,18 @@ pub struct LeaveSpan {
     pub leave_type_code: String,
 }
 
+/// A leave request that still waits for approval (inclusive civil dates). It excuses nothing: the
+/// monthly sheet shows it beside an absence (T-0149, spec ux/15 G11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingLeave {
+    pub id: Uuid,
+    pub approval_request_id: Option<Uuid>,
+    pub employee_id: Uuid,
+    pub start: NaiveDate,
+    pub end: NaiveDate,
+    pub leave_type_code: String,
+}
+
 /// Leave and public holidays as attendance sees them. Implemented by the `leave` module (which
 /// depends on `time`), read in the caller's tenant transaction.
 pub trait AbsenceCalendar: Send + Sync {
@@ -230,6 +246,18 @@ pub trait AbsenceCalendar: Send + Sync {
         from: NaiveDate,
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>>;
+
+    /// The leave requests of `employees` that wait for approval and overlap `from..=to` (none
+    /// unless the implementation knows them).
+    fn pending_leave<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> CalendarFuture<'a, Vec<PendingLeave>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// No holidays and no leave (tests, and a deployment without the leave module).

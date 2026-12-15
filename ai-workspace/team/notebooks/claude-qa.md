@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #410 T-0149 part 2a (sheet backend) fast lane **APPROVE @ ab6dce6b + MERGED** (local --no-ff,
+  noreply id, records on top); card stays active (2b/3/4a/4b). Backlog q410-1..6. Reading + CI log only (run 49661511968).
+  Lesson: save `gh run view --log` to the scratchpad and Grep it, instead of piping long sed/grep chains.
 - 2026-12-15 late (newest): #400 core HR roadmap + 15 cards (planning only) fast lane **APPROVE @ dad22892 + MERGED
   fe1b2b95** (local --no-ff, noreply id; BOARD next-ID conflict → T-0180; records 7fc3aca0). 5 code claims confirmed;
   backlog q400-1..6. Lesson: Bash blocks `cd X && git` and `git -C` grep outside allowed dirs → Grep/Read the merge worktree.

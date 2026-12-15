@@ -3480,7 +3480,11 @@ export interface paths {
          *     `general.default_language` `ar` | `en` · `display.calendar` `HIJRI_FIRST` | `GREGORIAN_FIRST` |
          *     `BOTH` · `display.digits` `WESTERN` | `ARABIC_INDIC` · `work.week_start` ISO weekday 1 (Monday)–7
          *     (Sunday, default) · `work.weekend_days` 0–6 distinct ISO weekdays (default [5, 6]) ·
-         *     `work.weekly_hours` 1–48 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
+         *     `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
+         *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
+         *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
+         *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -3821,6 +3825,177 @@ export interface paths {
         put?: never;
         /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. */
         post: operations["unpublishRoster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The monthly attendance sheet of one legal entity (T-0149, spec ux/15): status, counts, policy, reviewed teams.
+         *     Needs `time.attendance.read` beyond one's own record (403 for a caller who reaches only himself). Counts cover
+         *     only the people in reach. Days are computed live up to yesterday or the closing day, whichever is earlier. 404
+         *     for an unknown legal entity; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+         */
+        get: operations["getTimeSheet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.manage` covering the person. 1–200 decisions (400 `decisions` REQUIRED / TOO_MANY). Each carries
+         *     the `facts_key` of the row it was based on.
+         *     One decision: 200, or the error itself: 409 DAY_CHANGED (read the row again), 409 ALREADY_DECIDED, 409
+         *     NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH, 404 for a
+         *     person who is not on the sheet, 400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
+         *     `details[0].code`, the field is `decisions[0].…`. Several decisions: always 200, with the result of each row; the
+         *     good rows are saved. 409 SHEET_CONFIRMED on a confirmed sheet. Nothing here changes pay (part 2a). Audited.
+         */
+        post: operations["decideTimeSheetItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Needs `time.sheet.manage` covering the person. Ends the decision; the row is open again. 404 unknown, 409
+         *     ALREADY_UNDONE, 409 SHEET_CONFIRMED, 403 OWN_RECORD. Audited.
+         */
+        delete: operations["undoTimeSheetDecision"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The people of the sheet in reach, by employee code, with their totals and state. Same access as `getTimeSheet`. */
+        get: operations["listTimeSheetEmployees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Needs `time.sheet.manage` covering the person. Leaves him out of the sheet with a reason (again: the new reason
+         *     replaces the old one). 404 when he is not on the sheet, 409 SHEET_CONFIRMED, 403 OWN_RECORD. Audited.
+         */
+        put: operations["excludeFromTimeSheet"];
+        post?: never;
+        /**
+         * @description Needs `time.sheet.manage` covering the person. Takes him back into the sheet. 404 when he is not left out, 409
+         *     SHEET_CONFIRMED, 403 OWN_RECORD. Audited.
+         */
+        delete: operations["includeInTimeSheet"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The exceptions of the sheet (group DECIDE) and the days settled by company policy (group POLICY). Without
+         *     `state`: the OPEN rows of group DECIDE, and every row of group POLICY. People left out of the sheet have no rows.
+         *     Same access as `getTimeSheet`. Differences of earlier months get their own operations (part 2b).
+         */
+        get: operations["listTimeSheetItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/opinions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.review` covering the person. The manager's answer on an absence (DID_NOT_ATTEND,
+         *     WORKED_OR_EXCUSED) or on overtime (ASSIGNED, NOT_ASSIGNED) of one day; a second answer replaces the first. It is
+         *     evidence for HR and decides nothing. 409 NOT_APPLICABLE when the day has no such row, 409 SHEET_CONFIRMED, 403
+         *     OWN_RECORD, 404 when the person is not on the sheet. Audited.
+         */
+        post: operations["giveTimeSheetOpinion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/team-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.review`. The caller says that he reviewed his team; HR sees the time. It never blocks HR and may
+         *     be repeated (the last time counts). 403 when the caller reaches nobody on the sheet, 409 SHEET_CONFIRMED. Audited.
+         */
+        post: operations["reviewTimeSheetTeam"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4446,6 +4621,11 @@ export interface components {
             missing_punch_days: number;
             /** Format: int64 */
             not_scheduled_days: number;
+            /**
+             * Format: int64
+             * @description Overtime the work pattern accepts by itself (T-0149). Always sent.
+             */
+            overtime_minutes?: number;
             /** Format: int64 */
             present_days: number;
             /**
@@ -4453,6 +4633,16 @@ export interface components {
              * @description Scheduled work days (present + absent).
              */
             scheduled_days: number;
+            /**
+             * Format: int64
+             * @description Scheduled minutes not worked (T-0149). Always sent.
+             */
+            short_minutes?: number;
+            /**
+             * Format: int64
+             * @description Overtime waiting for a decision (T-0149). Always sent.
+             */
+            unapproved_overtime_minutes?: number;
             /** Format: int64 */
             weekend_days: number;
             /** Format: int64 */
@@ -7774,6 +7964,8 @@ export interface components {
             direction: components["schemas"]["PunchDirection"];
             /** Format: uuid */
             employee_id: string;
+            /** @description Why it was entered by hand, 3–300 characters (T-0149). Never written to the audit log. */
+            note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
         };
         PunchPage: {
@@ -7787,6 +7979,8 @@ export interface components {
             employee_id: string;
             /** Format: uuid */
             id: string;
+            /** @description The note of a punch entered by hand (T-0149). Always sent. */
+            note?: string | null;
             punched_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             recorded_by_membership_id: string | null;
@@ -8727,6 +8921,416 @@ export interface components {
             section: components["schemas"]["SettingsSection"];
             step: components["schemas"]["SetupStep"];
         };
+        /**
+         * @description Where payroll takes attendance from (payroll follows it from T-0149 part 3 on).
+         * @enum {string}
+         */
+        SheetAttendanceSource: "CONFIRMED_SHEET" | "LIVE" | "NONE";
+        /** @description Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`. */
+        SheetCounts: {
+            /**
+             * Format: int64
+             * @description Open rows of this type; the same for the next five.
+             */
+            absence: number;
+            /** Format: int64 */
+            clear: number;
+            /** Format: int64 */
+            correction_pending: number;
+            /**
+             * Format: int64
+             * @description Open rows whose earlier decision ended because the day changed.
+             */
+            day_changed_items: number;
+            /** Format: int64 */
+            employees: number;
+            /** Format: int64 */
+            excluded: number;
+            /** Format: int64 */
+            leave_pending: number;
+            /** Format: int64 */
+            missing_punch: number;
+            /**
+             * Format: int64
+             * @description Open rows that must be decided before confirming.
+             */
+            must_items: number;
+            /**
+             * Format: int64
+             * @description People with at least one open row.
+             */
+            needs_decision: number;
+            /** Format: int64 */
+            no_pattern: number;
+            /**
+             * Format: int64
+             * @description Open rows of group DECIDE.
+             */
+            open_items: number;
+            /** Format: int64 */
+            overtime: number;
+            /**
+             * Format: int64
+             * @description Every row of group POLICY, waived or not.
+             */
+            policy: number;
+        };
+        /** @description A decision in force. */
+        SheetDecision: {
+            /**
+             * Format: int64
+             * @description ACCEPTED only.
+             */
+            accepted_minutes: number | null;
+            decided_at: components["schemas"]["Timestamp"];
+            /** @description Null when the user has no employee record. */
+            decided_by: components["schemas"]["EmployeeRef"] | null;
+            decision: components["schemas"]["SheetDecisionCode"];
+            /** Format: uuid */
+            id: string;
+            reason: string | null;
+        };
+        /**
+         * @description ABSENCE and LEAVE_PENDING rows take CONFIRMED or EXCUSED; MISSING_PUNCH takes KEPT; OVERTIME takes ACCEPTED or REFUSED; NO_PATTERN takes NOT_A_WORK_DAY; POLICY takes WAIVED. CORRECTION_PENDING is decided in its approval request.
+         * @enum {string}
+         */
+        SheetDecisionCode: "CONFIRMED" | "EXCUSED" | "KEPT" | "ACCEPTED" | "REFUSED" | "NOT_A_WORK_DAY" | "WAIVED";
+        /** @description One decision. */
+        SheetDecisionInput: {
+            /**
+             * Format: int64
+             * @description Required with ACCEPTED (1 to the computed minutes); not allowed with any other decision.
+             */
+            accepted_minutes?: number | null;
+            decision: components["schemas"]["SheetDecisionCode"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The `facts_key` of the row. */
+            facts_key: string;
+            /** @description 3–300 characters; required with EXCUSED, REFUSED, NOT_A_WORK_DAY, WAIVED and when only a part of the overtime is accepted. The employee sees it. */
+            reason?: string | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description Whether the decision was stored.
+         * @enum {string}
+         */
+        SheetDecisionOutcome: "SAVED" | "REFUSED";
+        /** @description The result of one decision. */
+        SheetDecisionResult: {
+            /** @description REFUSED only. */
+            code: components["schemas"]["SheetRefusalCode"] | null;
+            decision: components["schemas"]["SheetDecisionCode"];
+            /**
+             * Format: uuid
+             * @description SAVED only; use it to undo.
+             */
+            decision_id: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            outcome: components["schemas"]["SheetDecisionOutcome"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description Decisions to save. */
+        SheetDecisionsInput: {
+            /** @description 1–200. */
+            decisions: components["schemas"]["SheetDecisionInput"][];
+        };
+        /** @description The result of each decision, in the order sent. */
+        SheetDecisionsResult: {
+            /** Format: int64 */
+            refused: number;
+            results: components["schemas"]["SheetDecisionResult"][];
+            /** Format: int64 */
+            saved: number;
+        };
+        /**
+         * @description UNSET = the company has not chosen (deducts nothing); NONE = no deduction; MINUTE_RATE = the wage of the minutes.
+         * @enum {string}
+         */
+        SheetDeductionRule: "UNSET" | "NONE" | "MINUTE_RATE";
+        /**
+         * @description ONE_BY_ONE = a difference against the employee is decided one at a time; OFF = never taken back through pay.
+         * @enum {string}
+         */
+        SheetDifferenceRecovery: "ONE_BY_ONE" | "OFF";
+        /** @description One person on the sheet. */
+        SheetEmployee: {
+            /** @description Set when he joined inside the month. */
+            employed_from: components["schemas"]["CivilDate"] | null;
+            /** @description Set when he left inside the month. */
+            employed_to: components["schemas"]["CivilDate"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            exclusion: components["schemas"]["SheetExclusion"] | null;
+            /** Format: int64 */
+            open_items: number;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            /** @description The caller himself. */
+            own_record: boolean;
+            state: components["schemas"]["SheetEmployeeState"];
+            totals: components["schemas"]["SheetTotals"];
+        };
+        /** @description A page of people. */
+        SheetEmployeePage: {
+            items: components["schemas"]["SheetEmployee"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description NEEDS_DECISION = at least one open row; CLEAR = none; EXCLUDED = left out of the sheet.
+         * @enum {string}
+         */
+        SheetEmployeeState: "NEEDS_DECISION" | "CLEAR" | "EXCLUDED";
+        /** @description Why a person is left out. */
+        SheetExclusion: {
+            excluded_at: components["schemas"]["Timestamp"];
+            /** @description Null when the user has no employee record. */
+            excluded_by: components["schemas"]["EmployeeRef"] | null;
+            reason: string;
+        };
+        /** @description Leave a person out of the sheet. */
+        SheetExclusionInput: {
+            /** @description 3–300 characters; the employee sees it. */
+            reason: string;
+        };
+        /** @description One day of one person that needs a look. */
+        SheetItem: {
+            /** @description On an ABSENCE row: a punch outside the allowed time. */
+            check_in: components["schemas"]["Timestamp"] | null;
+            check_out: components["schemas"]["Timestamp"] | null;
+            correction: components["schemas"]["SheetPendingCorrection"] | null;
+            /** @description An earlier decision on this row ended because the day changed after it. */
+            day_changed: boolean;
+            /** @description WEEKEND or HOLIDAY on an overtime row = worked on a rest day or public holiday. */
+            day_status: components["schemas"]["DayStatus"];
+            /** @description The decision in force. */
+            decision: components["schemas"]["SheetDecision"] | null;
+            /**
+             * Format: int64
+             * @description Minutes company policy deducts for this day, before the monthly late allowance; 0 when nothing is deducted or the day is waived.
+             */
+            deducted_minutes: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description The facts the row shows; send it back with the decision. Opaque. */
+            facts_key: string;
+            group: components["schemas"]["SheetItemGroup"];
+            /** Format: int64 */
+            late_minutes: number;
+            leave: components["schemas"]["SheetPendingLeave"] | null;
+            /** @description The sheet cannot be confirmed while the row is open. */
+            must_decide: boolean;
+            /** @description The manager's answer; null on the caller's own row. */
+            opinion: components["schemas"]["SheetOpinion"] | null;
+            overtime: components["schemas"]["SheetOvertime"] | null;
+            /** @description The caller's own day: he cannot decide it (the account owner may). */
+            own_record: boolean;
+            /** Format: uuid */
+            shift_id: string | null;
+            /** Format: int64 */
+            short_minutes: number;
+            state: components["schemas"]["SheetItemState"];
+            type: components["schemas"]["SheetItemType"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description DECIDE = needs a decision; POLICY = settled by company policy (may be waived).
+         * @enum {string}
+         */
+        SheetItemGroup: "DECIDE" | "POLICY";
+        /** @description A page of rows. */
+        SheetItemPage: {
+            items: components["schemas"]["SheetItem"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Rows that match the filter, on every page.
+             */
+            total: number;
+        };
+        /**
+         * @description OPEN = waits; DECIDED = a decision in force; SETTLED = settled without one.
+         * @enum {string}
+         */
+        SheetItemState: "OPEN" | "DECIDED" | "SETTLED";
+        /**
+         * @description LEAVE_PENDING = an absent day that a leave request waiting for approval covers; POLICY = late, early leave or short hours.
+         * @enum {string}
+         */
+        SheetItemType: "ABSENCE" | "LEAVE_PENDING" | "MISSING_PUNCH" | "OVERTIME" | "CORRECTION_PENDING" | "NO_PATTERN" | "POLICY";
+        /**
+         * @description WARN = confirming is allowed with a warning; STOP = it is refused.
+         * @enum {string}
+         */
+        SheetOpenExceptionsRule: "WARN" | "STOP";
+        /** @description The manager's answer. */
+        SheetOpinion: {
+            given_at: components["schemas"]["Timestamp"];
+            /** @description Null when the user has no employee record. */
+            given_by: components["schemas"]["EmployeeRef"] | null;
+            note: string | null;
+            opinion: components["schemas"]["SheetOpinionCode"];
+        };
+        /**
+         * @description Absence = DID_NOT_ATTEND or WORKED_OR_EXCUSED; overtime = ASSIGNED or NOT_ASSIGNED.
+         * @enum {string}
+         */
+        SheetOpinionCode: "DID_NOT_ATTEND" | "WORKED_OR_EXCUSED" | "ASSIGNED" | "NOT_ASSIGNED";
+        /** @description The manager's answer on one day. */
+        SheetOpinionInput: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description 1–300 characters; never shown to the employee. */
+            note?: string | null;
+            opinion: components["schemas"]["SheetOpinionCode"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The overtime of a day. */
+        SheetOvertime: {
+            /** @description The work pattern accepts them without a decision; they can be refused. */
+            accepted_by_pattern: boolean;
+            /**
+             * Format: int64
+             * @description Minutes of this person accepted by decisions in the calendar year of the sheet.
+             */
+            accepted_this_year_minutes: number;
+            /**
+             * Format: int64
+             * @description Computed minutes.
+             */
+            minutes: number;
+            /**
+             * Format: int64
+             * @description Work above the daily cap of the pattern.
+             */
+            over_cap_minutes: number;
+        };
+        /** @description A correction request that waits for a decision. */
+        SheetPendingCorrection: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            check_in_at: components["schemas"]["Timestamp"] | null;
+            check_out_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description A leave request that waits for approval and covers the day. */
+        SheetPendingLeave: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+        };
+        /** @description The company settings the sheet follows (spec ux/15 §8). Change them with `updateCompanySettings`. */
+        SheetPolicy: {
+            attendance_source: components["schemas"]["SheetAttendanceSource"];
+            /**
+             * Format: int32
+             * @description 20–28; null = the end of the month.
+             */
+            close_day: number | null;
+            difference_recovery: components["schemas"]["SheetDifferenceRecovery"];
+            early_leave_deduction: components["schemas"]["SheetDeductionRule"];
+            /**
+             * Format: int64
+             * @description Late minutes a month that are never deducted.
+             */
+            late_allowance_minutes: number;
+            /** @description Never UNSET. */
+            late_deduction: components["schemas"]["SheetDeductionRule"];
+            /**
+             * Format: int64
+             * @description Late minutes of a day are rounded down to this step; 0 = not rounded.
+             */
+            late_rounding_minutes: number;
+            /** @description UNSET or NONE. */
+            missing_punch_deduction: components["schemas"]["SheetDeductionRule"];
+            open_exceptions: components["schemas"]["SheetOpenExceptionsRule"];
+            short_hours_deduction: components["schemas"]["SheetDeductionRule"];
+        };
+        /**
+         * @description NOT_FOUND = not on this sheet; NOT_APPLICABLE = the day has no such row; DUPLICATE = the same row twice in one call.
+         * @enum {string}
+         */
+        SheetRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DAY_CHANGED" | "ALREADY_DECIDED" | "NOT_APPLICABLE" | "REASON_REQUIRED" | "INVALID_REASON" | "INVALID_MINUTES" | "DUPLICATE";
+        /**
+         * @description OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
+         * @enum {string}
+         */
+        SheetStatus: "OPEN" | "CONFIRMED";
+        /** @description A day on which the device may have been down. */
+        SheetSuspiciousDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description People with a work day.
+             */
+            scheduled: number;
+            /** Format: int64 */
+            without_punch: number;
+        };
+        /** @description Whether a manager reviewed his team. */
+        SheetTeamReview: {
+            /**
+             * Format: int64
+             * @description His direct reports on the sheet.
+             */
+            employee_count: number;
+            manager: components["schemas"]["EmployeeRef"];
+            reviewed_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description The recorded review. */
+        SheetTeamReviewResult: {
+            /**
+             * Format: int64
+             * @description People on the sheet the caller reaches as a reviewer, without himself.
+             */
+            employee_count: number;
+            reviewed_at: components["schemas"]["Timestamp"];
+        };
+        /** @description One person's judged days. A minute is counted once: an absent day has only the absence, a day with a missing punch has no early leave and no short hours. */
+        SheetTotals: {
+            /**
+             * Format: int64
+             * @description Without the excused days.
+             */
+            absent_days: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Absent days decided EXCUSED.
+             */
+            excused_days: number;
+            /**
+             * Format: int64
+             * @description Without the waived days; the same for early leave and short hours.
+             */
+            late_minutes: number;
+            /** Format: int64 */
+            leave_days: number;
+            /** Format: int64 */
+            missing_punch_days: number;
+            /**
+             * Format: int64
+             * @description Accepted by a decision or by the work pattern.
+             */
+            overtime_accepted_minutes: number;
+            /** Format: int64 */
+            overtime_refused_minutes: number;
+            /** Format: int64 */
+            overtime_waiting_minutes: number;
+            /** Format: int64 */
+            present_days: number;
+            /** Format: int64 */
+            scheduled_days: number;
+            /** Format: int64 */
+            short_minutes: number;
+            /** Format: int64 */
+            waived_minutes: number;
+        };
         Shift: {
             active: boolean;
             code: string;
@@ -9463,6 +10067,41 @@ export interface components {
          * @enum {string}
          */
         TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE";
+        /** @description The attendance sheet of one legal entity and month, for the people in the caller's reach. */
+        TimeSheet: {
+            /** @description The last day this sheet judges (setting `time.sheet_close_day`; default the end of the month). */
+            closes_on: components["schemas"]["CivilDate"];
+            /** @description The last judged day (at most yesterday and `closes_on`); null when no day is over. */
+            computed_to: components["schemas"]["CivilDate"] | null;
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            /** @description Null when it is not confirmed, or when the user has no employee record. */
+            confirmed_by: components["schemas"]["EmployeeRef"] | null;
+            counts: components["schemas"]["SheetCounts"];
+            from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description Days that this sheet judges are not over yet. */
+            month_running: boolean;
+            /** @description Nobody in reach has a punch or an approved correction in the judged days. */
+            no_punches: boolean;
+            policy: components["schemas"]["SheetPolicy"];
+            /** @description Open again after a confirmation. */
+            reopened: boolean;
+            status: components["schemas"]["SheetStatus"];
+            /** @description Days on which more than half of the scheduled people have no punch. */
+            suspicious_days: components["schemas"]["SheetSuspiciousDay"][];
+            /** @description One entry per direct manager of the people in reach. A caller who may only review sees his own. */
+            team_reviews: components["schemas"]["SheetTeamReview"][];
+            /** @description Last day of the month. */
+            to: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description The last confirmed version; null before the first.
+             */
+            version_no: number | null;
+        };
         /**
          * Format: date-time
          * @description Instant in UTC, RFC 3339 with milliseconds and Z.
@@ -19093,6 +19732,346 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RosterUnpublishResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTimeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sheet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSheet"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideTimeSheetItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetDecisionsInput"];
+            };
+        };
+        responses: {
+            /** @description The result of each decision, in the order sent. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDecisionsResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undoTimeSheetDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Undone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTimeSheetEmployees: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description People of this org unit and the units below it. */
+                org_unit_id?: string;
+                /** @description Employee code or name, 1–100 characters. */
+                q?: string;
+                /** @description One state only. */
+                state?: "NEEDS_DECISION" | "CLEAR" | "EXCLUDED";
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the people on the sheet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetEmployeePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    excludeFromTimeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetExclusionInput"];
+            };
+        };
+        responses: {
+            /** @description The exclusion in force. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetExclusion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    includeInTimeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back on the sheet. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTimeSheetItems: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One person. */
+                employee_id?: string;
+                /** @description DECIDE (default) or POLICY. Ignored when `type` is given. */
+                group?: "DECIDE" | "POLICY";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Rows with this answer of the manager. */
+                opinion?: "DID_NOT_ATTEND" | "WORKED_OR_EXCUSED" | "ASSIGNED" | "NOT_ASSIGNED";
+                /** @description People of this org unit and the units below it. */
+                org_unit_id?: string;
+                /** @description Employee code or name, 1–100 characters. */
+                q?: string;
+                /** @description DATE (default) = by type, then oldest day first; EMPLOYEE = all rows of one person together. */
+                sort?: "DATE" | "EMPLOYEE";
+                /** @description OPEN = waits for a decision; DECIDED = a decision in force; SETTLED = settled without one (company policy or the work pattern). */
+                state?: "OPEN" | "DECIDED" | "SETTLED";
+                /** @description One type only. */
+                type?: "ABSENCE" | "LEAVE_PENDING" | "MISSING_PUNCH" | "OVERTIME" | "CORRECTION_PENDING" | "NO_PATTERN" | "POLICY";
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rows and the number of rows that match. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetItemPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    giveTimeSheetOpinion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetOpinionInput"];
+            };
+        };
+        responses: {
+            /** @description The answer as stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetOpinion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reviewTimeSheetTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetTeamReviewResult"];
                 };
             };
             /** @description Any error, in the standard error format. */

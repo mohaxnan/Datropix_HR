@@ -1,11 +1,12 @@
 //! The leave module as attendance sees it (card T-0120): `leave` depends on `time`
 //! (architecture/module-boundaries.md), so attendance defines the port
 //! [`attendance::AbsenceCalendar`] and this crate implements it — public holidays and APPROVED
-//! leave, read in the caller's tenant transaction. The binaries wire it in.
+//! leave, read in the caller's tenant transaction. The binaries wire it in. The monthly attendance
+//! sheet also sees the requests that wait for approval (T-0149).
 
 use std::collections::BTreeSet;
 
-use attendance::{AbsenceCalendar, CalendarFuture, LeaveSpan};
+use attendance::{AbsenceCalendar, CalendarFuture, LeaveSpan, PendingLeave};
 use chrono::NaiveDate;
 use db::TenantTx;
 use uuid::Uuid;
@@ -58,6 +59,45 @@ impl AbsenceCalendar for LeaveCalendar {
                     end,
                     leave_type_code,
                 })
+                .collect())
+        })
+    }
+
+    fn pending_leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, Vec<PendingLeave>> {
+        type Row = (Uuid, Option<Uuid>, Uuid, NaiveDate, NaiveDate, String);
+        Box::pin(async move {
+            let rows: Vec<Row> = sqlx::query_as(
+                "SELECT id, approval_request_id, employee_id, start_date, end_date, leave_type_code \
+                 FROM leave_requests WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'PENDING' \
+                   AND start_date <= $4 AND end_date >= $3 ORDER BY employee_id, start_date, id",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read leave waiting for approval"))?;
+            Ok(rows
+                .into_iter()
+                .map(
+                    |(id, approval_request_id, employee_id, start, end, leave_type_code)| {
+                        PendingLeave {
+                            id,
+                            approval_request_id,
+                            employee_id,
+                            start,
+                            end,
+                            leave_type_code,
+                        }
+                    },
+                )
                 .collect())
         })
     }

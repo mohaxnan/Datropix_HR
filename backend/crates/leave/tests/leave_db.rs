@@ -868,6 +868,32 @@ async fn the_attendance_calendar_sees_holidays_and_approved_leave_only() {
         )
         .await
         .unwrap();
+    // T-0149: the request that waits is a separate answer, and only inside the range.
+    let pending = calendar
+        .pending_leave(
+            &mut tx,
+            &[w.staff_employee, w.newbie_employee],
+            ymd(2026, 11, 11),
+            ymd(2026, 11, 30),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(
+        (pending[0].employee_id, pending[0].start, pending[0].end),
+        (w.staff_employee, ymd(2026, 11, 10), ymd(2026, 11, 11))
+    );
+    assert_eq!(pending[0].leave_type_code, "annual");
+    let later = calendar
+        .pending_leave(
+            &mut tx,
+            &[w.staff_employee],
+            ymd(2026, 11, 12),
+            ymd(2026, 12, 31),
+        )
+        .await
+        .unwrap();
+    assert_eq!(later, vec![]);
     tx.commit().await.unwrap();
     assert_eq!(spans.len(), 1);
     assert_eq!(

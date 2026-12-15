@@ -236,6 +236,8 @@ pub struct ComputedDay {
     pub date: NaiveDate,
     pub shift_id: Option<Uuid>,
     pub leave_type_code: Option<String>,
+    /// The late minutes before the company's rounding; `result` has them rounded.
+    pub exact_late_minutes: i64,
     pub result: crate::compute::DayResult,
 }
 
@@ -265,8 +267,24 @@ impl ComputedDay {
     }
 }
 
+/// One week of an hours-per-week pattern while its days are read.
+#[derive(Debug, Clone, Copy)]
+struct OpenWeek {
+    /// Its Sunday.
+    start: NaiveDate,
+    required: i64,
+    worked: i64,
+    /// The last day seen on the pattern (index in the days read).
+    last: usize,
+    /// A day with one punch: its worked time is unknown.
+    incomplete: bool,
+}
+
 /// The days `from..=to` of every employee (empty when `to < from`). Reads shifts, punches,
 /// corrections, and leave + holidays through the calendar port, in the caller's transaction.
+///
+/// An hours-per-week pattern is judged in the range in which its week ENDS (T-0149 F4), so the days
+/// of the week before `from` are read too and left out of the result.
 pub async fn compute(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -278,24 +296,34 @@ pub async fn compute(
     if to < from || employees.is_empty() {
         return Ok(out);
     }
+    let read_from = week_start(from);
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let rounding = tenancy::settings::sheet_policy(tx)
+        .await?
+        .late_rounding_minutes;
     let book = load_book(tx).await?;
-    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(tx, from, to).await?;
-    let leaves = module.calendar.approved_leave(tx, &ids, from, to).await?;
+    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(tx, read_from, to).await?;
+    let leaves = module
+        .calendar
+        .approved_leave(tx, &ids, read_from, to)
+        .await?;
     let units = unit_chains(tx, employees).await?;
     // Windows reach from 12 hours before the first day to 20 hours after the last day's start.
-    let start = local_instant(from, chrono::NaiveTime::MIN) - Duration::days(1);
+    let start = local_instant(read_from, chrono::NaiveTime::MIN) - Duration::days(1);
     let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(2);
     let punches = punches_between(tx, &ids, start, end).await?;
-    let corrections = approved_corrections(tx, &ids, from, to).await?;
+    let corrections = approved_corrections(tx, &ids, read_from, to).await?;
     let no_units = Vec::new();
     for employee in employees {
         let chain = units.get(&employee.id).unwrap_or(&no_units);
         let own = punches.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let mut days = Vec::new();
-        // OPEN weekly patterns: (week start, required, worked, index of the last day seen).
-        let mut weeks: Vec<(NaiveDate, i64, i64, usize)> = Vec::new();
-        let mut date = from;
+        let mut weeks: Vec<OpenWeek> = Vec::new();
+        // All seven days of the first week were his and on an hours-per-week pattern; otherwise a
+        // week that began before the range is not judged (it never was).
+        let first_week_ends = read_from + Duration::days(6);
+        let mut first_week_whole = true;
+        let mut date = read_from;
         while date <= to {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
@@ -317,46 +345,75 @@ pub async fn compute(
                 punches: &own[first..last.max(first)],
                 correction: corrections.get(&(employee.id, date)).copied(),
             };
-            let result = compute_day(&facts);
-            if let Some(PlanKind::Open(open)) = plan.as_ref().map(|p| &p.kind)
-                && open.mode == OpenMode::Weekly
+            let mut result = compute_day(&facts);
+            let exact_late_minutes = result.late_minutes;
+            result.late_minutes = rounded_down(exact_late_minutes, rounding);
+            let weekly = match plan.as_ref().map(|p| &p.kind) {
+                Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly => Some(open),
+                _ => None,
+            };
+            if date <= first_week_ends && (!employed || weekly.is_none()) {
+                first_week_whole = false;
+            }
+            if let Some(open) = weekly
                 && matches!(result.status, DayStatus::Present | DayStatus::NotScheduled)
                 && !result.exempt
             {
-                let week = week_start(date);
+                let start = week_start(date);
                 match weeks.last_mut() {
-                    Some(entry) if entry.0 == week => {
-                        entry.2 += result.worked_minutes;
-                        entry.3 = days.len();
+                    Some(week) if week.start == start => {
+                        week.worked += result.worked_minutes;
+                        week.last = days.len();
+                        week.incomplete |= result.missing_punch;
                     }
-                    _ => weeks.push((
-                        week,
-                        open.required_minutes,
-                        result.worked_minutes,
-                        days.len(),
-                    )),
+                    _ => weeks.push(OpenWeek {
+                        start,
+                        required: open.required_minutes,
+                        worked: result.worked_minutes,
+                        last: days.len(),
+                        incomplete: result.missing_punch,
+                    }),
                 }
             }
             days.push(ComputedDay {
                 date,
                 shift_id: resolved.shift_id,
                 leave_type_code: leave.map(|l| l.leave_type_code.clone()),
+                exact_late_minutes,
                 result,
             });
             let Some(next) = date.succ_opt() else { break };
             date = next;
         }
-        // A whole week inside the range is judged on its total (spec 07 §2.2 OPEN weekly); a week
-        // cut by the range is not judged.
-        for (week, required, worked, index) in weeks {
-            let complete = week >= from && week + Duration::days(6) <= to;
-            if complete && let Some(day) = days.get_mut(index) {
-                day.result.short_minutes = (required - worked).max(0);
+        // A week is judged on its total when it ends inside the range (spec 07 §2.2 OPEN weekly). A
+        // week with a missing punch waits for the time, like a day (F5).
+        let before = usize::try_from((from - read_from).num_days()).unwrap_or(0);
+        for week in weeks {
+            let ends = week.start + Duration::days(6);
+            let judged = ends <= to && !week.incomplete && (week.start >= from || first_week_whole);
+            // Seen only before the range: the minutes belong to the week's last day.
+            let index = if week.last >= before {
+                week.last
+            } else {
+                before + usize::try_from((ends - from).num_days()).unwrap_or(0)
+            };
+            if judged && let Some(day) = days.get_mut(index) {
+                day.result.short_minutes = (week.required - week.worked).max(0);
             }
         }
+        days.drain(..before.min(days.len()));
         out.insert(employee.id, days);
     }
     Ok(out)
+}
+
+/// `minutes` rounded down to the company's step (`time.late_rounding_minutes`, 0 = not rounded).
+fn rounded_down(minutes: i64, step: i64) -> i64 {
+    if step > 0 {
+        minutes - minutes % step
+    } else {
+        minutes
+    }
 }
 
 /// The Saudi week (Sunday first) that holds `date`.
@@ -402,6 +459,15 @@ async fn approved_corrections(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_minutes_are_rounded_down_only() {
+        assert_eq!(rounded_down(17, 0), 17);
+        assert_eq!(rounded_down(17, 5), 15);
+        assert_eq!(rounded_down(15, 15), 15);
+        assert_eq!(rounded_down(14, 15), 0);
+        assert_eq!(rounded_down(0, 10), 0);
+    }
 
     #[test]
     fn months() {

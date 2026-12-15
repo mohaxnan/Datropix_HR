@@ -221,6 +221,7 @@ what changed, ask again) · already confirmed (`ALREADY_CONFIRMED`: name and tim
 | `time.sheet_open_exceptions` | عند بقاء استثناءات دون قرار | **WARN** تنبيه · STOP منع التأكيد | — |
 | `time.sheet_close_day` | يوم إقفال الكشف | **MONTH_END** آخر الشهر · 20–28 | Owner decision O1 |
 | `time.late_rounding_minutes` (T-0157) | تقريب دقائق التأخير إلى الأقل | **0** · 5 · 10 · 15, per day, only downwards | — |
+| `payroll.attendance_difference_recovery` | هل يُسترد فرق الحضور من راتب لاحق؟ | **ONE_BY_ONE** نعم، بقرار لكل فرق على حدة · OFF لا، الفرق على الموظف لا يُحسم | Owner decision O2 |
 - **UNSET deducts nothing** and is not the same as NONE: while one of the three is UNSET the sheet shows one line
   `policy.unset` to whoever may change it, and payroll keeps its warning. Choosing NONE ends the warning.
 - Choosing a deducting value opens a confirmation: «سيُحسم أجر الدقائق ابتداءً من كشف {month}. لا تتغير الكشوف المؤكدة.»
@@ -411,6 +412,9 @@ when a difference is against the employee? Recommended: yes, one by one, after t
 | `GET /v1/time/sheet-differences?legal_entity_id&status` · `POST …/decide` | §7 |
 | `GET …/pdf` · `GET …/xlsx` | §12 |
 | `GET /v1/me/attendance-months/{month}` | §11, no employee id in the address |
+- **Built in part 2a** (contract `ee7d7e1d`): sheet, employees, items, decisions, exclusions, opinions, team review. Refinements: each row carries
+  its own `facts_key`; one decision in a call answers with its error, several answer row by row with 200. The sheet's `facts_key` and the
+  pay-run state come with part 2b, because only confirming uses them.
 - Codes: `NOT_OVER`, `ITEMS_OPEN`, `SHEET_CHANGED`, `ALREADY_CONFIRMED`, `SHEET_CONFIRMED`, `PAYROLL_SENT`, `OWN_RECORD`.
 - Attendance must know the pay-run state: extend the port `PayrollLocks` (today: LOCKED or not) to
   none / open / sent / approved / locked. Payroll reads the sheet through the attendance crate.
