@@ -9,6 +9,7 @@ use access::Caller;
 use audit::RequestMeta;
 use kernel::{AppError, Money};
 use payroll::calc::{LineKind, PayLine};
+use payroll::payslip_pdf::{PayslipLanguage, month_name};
 use payroll::payslips::Payslip;
 use payroll::runs::RunStatus;
 use serde::Serialize;
@@ -16,7 +17,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, invalid, roster,
+    Book, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, info_sheet,
+    invalid, roster,
 };
 
 pub const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -40,6 +42,13 @@ pub struct PayrollAmounts {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ComponentTotal {
     pub code: String,
+    /// The printed name of the code: system line, company component (newest name), entry type, else the
+    /// code made readable. Always sent. Two codes may carry the same name.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub name_ar: String,
+    /// As `name_ar`, in English. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub name_en: String,
     pub kind: LineKind,
     pub amount: Money,
     /// Payslips with this line.
@@ -111,10 +120,45 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Payroll).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let info = info_sheet(
+        ReportCode::Payroll,
+        filter,
+        about(&mut opened, filter, &report).await?,
+        opened.today,
+    );
+    let book = Book {
+        info,
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Payroll, filter, sheets)
+        .export_book(opened, caller, meta, ReportCode::Payroll, filter, book)
         .await
+}
+
+/// What the report is about, by name (T-0168): month, legal entity, department.
+async fn about(
+    opened: &mut Opened,
+    filter: &ReportFilter,
+    report: &PayrollReport,
+) -> Result<Vec<Vec<Cell>>, AppError> {
+    let mut rows = vec![
+        vec![
+            Cell::text("الشهر"),
+            Cell::text(month_name(&report.month, PayslipLanguage::Ar)),
+        ],
+        vec![
+            Cell::text("الكيان القانوني"),
+            Cell::text(&report.legal_entity_name_ar),
+        ],
+    ];
+    if let Some(unit) = filter.org_unit_id {
+        let name = people::reporting::org_unit_name(&mut opened.tx, unit).await?;
+        rows.push(vec![
+            Cell::text("القسم والأقسام التابعة له"),
+            Cell::opt_text(name.as_ref().map(|(ar, _)| ar.as_str())),
+        ]);
+    }
+    Ok(rows)
 }
 
 async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollReport, AppError> {
@@ -147,6 +191,16 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
         .iter()
         .filter_map(|p| people.get(&p.employee_id).map(|e| (e, p)))
         .collect();
+    let mut by_component = components(counted.iter().map(|(_, p)| *p));
+    let codes: BTreeSet<&str> = by_component.iter().map(|c| c.code.as_str()).collect();
+    let codes: Vec<String> = codes.into_iter().map(str::to_owned).collect();
+    let labels = payroll::reporting::component_labels(&mut opened.tx, &codes).await?;
+    for component in &mut by_component {
+        if let Some(label) = labels.get(&component.code) {
+            component.name_ar.clone_from(&label.name_ar);
+            component.name_en.clone_from(&label.name_en);
+        }
+    }
     Ok(PayrollReport {
         run_id: run.id,
         month: run.month,
@@ -155,7 +209,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
         legal_entity_name_ar: name_ar,
         legal_entity_name_en: name_en,
         totals: amounts(counted.iter().map(|(_, p)| *p)),
-        by_component: components(counted.iter().map(|(_, p)| *p)),
+        by_component,
         by_org_unit: departments(&counted),
         items: counted
             .iter()
@@ -220,6 +274,9 @@ pub(crate) fn components<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> Vec
         .into_iter()
         .map(|((code, _), (kind, amount, employees))| ComponentTotal {
             code,
+            // Named by the caller (`build`): the names are read from the database.
+            name_ar: String::new(),
+            name_en: String::new(),
             kind,
             amount: Money::from_halalas(amount),
             employee_count: count(employees.len()),
@@ -284,12 +341,25 @@ fn amount_cells(a: &PayrollAmounts) -> [Cell; 6] {
     ]
 }
 
+/// The Arabic name of a component row. Two codes with the same name stay two rows, told apart by
+/// the code in brackets.
+fn component_label(component: &ComponentTotal, all: &[ComponentTotal]) -> String {
+    let shared = all
+        .iter()
+        .any(|other| other.code != component.code && other.name_ar == component.name_ar);
+    if shared {
+        format!("{} ({})", component.name_ar, component.code)
+    } else {
+        component.name_ar.clone()
+    }
+}
+
 fn sheets(report: &PayrollReport) -> Vec<Sheet> {
     let amount_columns = || {
         vec![
             column("عدد الموظفين", 10.0),
             column("الإجمالي", 14.0),
-            column("الاستقطاعات", 14.0),
+            column("الحسميات", 14.0),
             column("الصافي", 14.0),
             column("التأمينات (حصة الموظف)", 14.0),
             column("التأمينات (حصة المنشأة)", 14.0),
@@ -307,10 +377,10 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
         .iter()
         .map(|c| {
             vec![
-                Cell::text(&c.code),
+                Cell::text(component_label(c, &report.by_component)),
                 Cell::text(match c.kind {
                     LineKind::Earning => "استحقاق",
-                    LineKind::Deduction => "استقطاع",
+                    LineKind::Deduction => "حسم",
                     LineKind::Employer => "على المنشأة",
                 }),
                 Cell::Money(c.amount.halalas()),
@@ -353,7 +423,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
         Sheet {
             name: "حسب المكون",
             columns: vec![
-                column("رمز المكون", 22.0),
+                column("البند", 34.0),
                 column("النوع", 12.0),
                 column("المبلغ", 14.0),
                 column("عدد الموظفين", 10.0),
@@ -372,7 +442,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
                 column("الاسم", 30.0),
                 column("القسم", 20.0),
                 column("الإجمالي", 14.0),
-                column("الاستقطاعات", 14.0),
+                column("الحسميات", 14.0),
                 column("الصافي", 14.0),
                 column("التأمينات (حصة الموظف)", 14.0),
                 column("التأمينات (حصة المنشأة)", 14.0),
@@ -430,7 +500,37 @@ mod tests {
                 carried_forward: vec![],
             },
             warnings: vec![],
+            component_names: vec![],
         }
+    }
+
+    /// T-0168: names instead of codes; the code only where two codes share a name.
+    #[test]
+    fn components_are_named_and_the_same_name_twice_shows_the_code() {
+        let total = |code: &str, name_ar: &str, kind| ComponentTotal {
+            code: code.into(),
+            name_ar: name_ar.into(),
+            name_en: code.to_lowercase(),
+            kind,
+            amount: Money::from_halalas(100),
+            employee_count: 1,
+        };
+        let all = [
+            total("PHONE", "بدل الهاتف", LineKind::Earning),
+            total("PHONE_2", "بدل الهاتف", LineKind::Earning),
+            total("BONUS", "مكافأة", LineKind::Earning),
+            total("BONUS", "مكافأة", LineKind::Deduction),
+        ];
+        let labels: Vec<String> = all.iter().map(|c| component_label(c, &all)).collect();
+        assert_eq!(
+            labels,
+            [
+                "بدل الهاتف (PHONE)",
+                "بدل الهاتف (PHONE_2)",
+                "مكافأة",
+                "مكافأة"
+            ]
+        );
     }
 
     #[test]

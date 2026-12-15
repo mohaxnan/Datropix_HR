@@ -24,6 +24,7 @@
 | [11-tasks.md](11-tasks.md) | Tasks list (mine / assigned by me / all) · Board · Task page with proof · New task · Reminders · Templates · Automatic tasks and plans (onboarding, exit clearance) · Report (T-0148) |
 | [12-employee-self-service.md](12-employee-self-service.md) | «مساحتي»: home with "needs your action" · menu + phone bar · My profile + change requests · My documents · Leave breakdown · All my requests · Payslip page · Notifications · My account preferences (T-0159) |
 | [13-loans-custody-lifecycle.md](13-loans-custody-lifecycle.md) | Loans: request with eligibility + preview · approver panel · payment record · loan page · postpone / reschedule / early settlement · close + EOS · HR list with totals · policy. Custody: types · asset page · requests · hand-over + employee receipt / dispute · transfer · return · damage case · exit clearance · my items (T-0154) |
+| [14-payroll-handover-history.md](14-payroll-handover-history.md) | Payroll slice 1: deduction / addition from the employee's file (which month, recalculation guard) · Salary handover sheet (page, A4 PDF, Excel) · Previous salaries in the employee's file · Names in the payroll report Excel (T-0168) |
 | [15-attendance-month-sheet.md](15-attendance-month-sheet.md) | Monthly attendance sheet: exceptions with one action each · bulk decisions · confirm, reopen · differences after confirmation · manager and employee views · print and Excel · payroll gate · deduction settings (T-0149) |
 
 ---
@@ -195,6 +196,7 @@ admins get no reset-MFA/password/email action (02 §2); sessions list + "sign ou
 (03 §4, AC-S7); no geo-IP city in sessions (03 §4, TM-24); Arabic month names in the Arabic UI (§4 rule 7).
 
 ## 8. Changelog
+- 2026-12-15 — spec 14 (card T-0168), payroll slice 1; spec only, the build waits for the Owner's yes.
 - 2026-12-15 — spec 15, monthly attendance sheet (T-0149). Number 14 (T-0168) is on its own branch.
 - 2026-12-12 — wave-1 parity specs 06–10 (cards T-0143…T-0147, build-ready): roles & permissions editor (replaces
   02 §3), shifts & roster, settings hub (extends 02 §4), violations employee + HR side, request designer (extends 05).

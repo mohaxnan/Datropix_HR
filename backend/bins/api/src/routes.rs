@@ -251,6 +251,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
             payroll::get_employee_pay,
             payroll::create_pay_component
         ))
+        .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(
@@ -375,6 +376,8 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::export_leave_report))
         .routes(routes!(reports::get_payroll_report))
         .routes(routes!(reports::export_payroll_report))
+        .routes(routes!(reports::create_payroll_handover_pdf))
+        .routes(routes!(reports::create_payroll_handover_xlsx))
         .routes(routes!(reports::get_expiring_documents_report))
         .routes(routes!(reports::export_expiring_documents_report))
         .routes(routes!(reports::get_eos_liability_report))

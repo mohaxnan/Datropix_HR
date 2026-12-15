@@ -138,6 +138,12 @@
   Tip: three Explore agents in parallel (one per area) gave the "exists vs missing" inventory in ~3 min.
   Tip: Grep for dialect «تبي» false-hits «طلباتي/رواتبي» — read the hit before "fixing".
 
+- 2026-12-15 T-0168: spec `specs/ux/14-payroll-handover-history.md` + card (B1, B2, W1, W2). Spec only; the build waits for
+  the Owner's yes and two answers (sign only after lock; one paper per employee). Local commit on
+  `task/T-0168-pay-handover-history`, not pushed. Found by reading: an entry added after the calculation can be approved
+  without being in a payslip (gap G2).
+  Tip: one run per legal entity; a refused lock sends APPROVED back to CALCULATED; `deduction_amount` includes GOSI.
+  Tip: Python that prints Arabic here needs `python -X utf8`; long heredocs fail in Bash → use Write.
 - 2026-12-15 T-0149: spec `specs/ux/15-attendance-month-sheet.md`, card split into 7 parts, issue file F1–F9. Local commit on
   `task/T-0149-attendance-month-spec`, not pushed. Waits for O1 (paid before month end?) and O2 (take money back later?).
   Core idea: what moves money without a policy must be decided; a closed day never changes, a late fact is a difference.
