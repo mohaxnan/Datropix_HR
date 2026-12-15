@@ -15,6 +15,7 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod files;
 pub mod health;
 pub mod leave;
 pub mod letters;
@@ -309,6 +310,11 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(letters::get_letter))
         .routes(routes!(letters::download_letter_pdf))
         .routes(routes!(letters::revoke_letter))
+        .routes(routes!(files::list_files, files::register_file))
+        .routes(routes!(files::get_file, files::remove_file))
+        .routes(routes!(files::upload_file_content))
+        .routes(routes!(files::create_file_link))
+        .routes(routes!(files::open_file_link))
         .routes(routes!(
             custody::list_custody_assets,
             custody::create_custody_asset

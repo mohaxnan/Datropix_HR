@@ -28,6 +28,8 @@ db = { workspace = true }
 # Per-source rate limit of the sign-in routes (GCRA, keyed). MIT/Apache-2.0; the engine under
 # tower_governor, used directly because only two routes are limited (src/throttle.rs).
 governor = "0.10.4"
+# Tells "the upload is longer than declared" (413) from a broken connection (src/routes/files.rs).
+http-body-util = { workspace = true }
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 leave = { workspace = true, features = ["openapi"] }
@@ -66,7 +68,6 @@ identity = { path = "../../crates/identity", features = ["openapi", "test-util"]
 access = { workspace = true, features = ["openapi", "test-util"] }
 db ={ workspace = true, features = ["test-util"] }
 files = { workspace = true, features = ["openapi", "test-util"] }
-http-body-util = { workspace = true }
 kernel = { workspace = true, features = ["openapi", "test-util"] }
 runtime = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }

@@ -58,7 +58,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "alerts", description = "Notifications and proactive alerts (T-0130): your own in-app notifications (events such as an approval waiting for you, a decided request, a ready letter or payslip, custody, violations, bank-account changes) and the daily scan (expiring documents, contract / probation ends, unacknowledged custody, approvals pending too long) at the company's lead days. In-app only."),
         (name = "me", description = "Employee self-service: the employee home summary, own payslips of locked runs (JSON + PDF) and own violations. Only ever the caller's own employee record."),
         (name = "reports", description = "Reports for the people in your scope, each as JSON and as an Excel workbook (Arabic, right-to-left, audited export): headcount, attendance summary, leave balances and usage, payroll summary per run, expiring documents and contracts, end-of-service liability, outstanding loans, discipline summary. Never identity numbers or IBAN."),
-        (name = "tasks", description = "Tasks (T-0148): manual and automatic follow-up tasks, record-proven close (Rule P), role pools, checklists, comments, timeline, repeating tasks, templates, rules and the tasks report.")
+        (name = "tasks", description = "Tasks (T-0148): manual and automatic follow-up tasks, record-proven close (Rule P), role pools, checklists, comments, timeline, repeating tasks, templates, rules and the tasks report."),
+        (name = "files", description = "Uploaded files (T-0111): declare, send the bytes, safety check, open through a short link. The module that owns the record decides who may attach, open and remove.")
     ),
     modifiers(&SecuritySchemes)
 )]

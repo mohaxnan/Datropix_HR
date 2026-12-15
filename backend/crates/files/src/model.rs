@@ -107,7 +107,7 @@ pub struct FileList {
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FileLink {
-    /// Path on this API, `/v1/files/links/{token}`. Open it with the same session.
+    /// Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it.
     pub url: String,
     pub expires_at: Timestamp,
 }
