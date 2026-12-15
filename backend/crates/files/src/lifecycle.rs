@@ -62,7 +62,7 @@ pub async fn set_retention(
         .bind(retain_until)
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("set retention"))?;
+        .map_err(query_failed("write retention"))?;
     record_keeping(tx, actor, meta, &row, retain_until, row.legal_hold).await
 }
 
@@ -82,7 +82,7 @@ pub async fn set_legal_hold(
         .bind(hold)
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("set legal hold"))?;
+        .map_err(query_failed("write legal hold"))?;
     record_keeping(tx, actor, meta, &row, row.retain_until, hold).await
 }
 

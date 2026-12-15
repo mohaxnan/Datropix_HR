@@ -51,6 +51,11 @@ impl Storage {
     pub fn s3(settings: &S3Settings) -> Result<Self, SettingError> {
         // The HTTP client needs a process-wide TLS provider (its own default, aws-lc-rs, is not
         // built in). An error only means that one is installed already.
+        #[expect(
+            deprecated,
+            reason = "deprecated for its missing post-quantum key exchange; the successor is a \
+                      second crypto library with a C toolchain (README, open points)"
+        )]
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let client = ClientOptions::new()

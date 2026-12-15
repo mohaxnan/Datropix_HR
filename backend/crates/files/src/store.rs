@@ -23,17 +23,21 @@ pub(crate) const PURGE: Action = Action::new("files.file.purge");
 /// Tries of one job; the last one has its own answer (see [`crate::jobs`]).
 const ATTEMPTS: u8 = 5;
 
-/// `SELECT` of a whole row; the argument starts after `WHERE tenant_id = $1`.
+/// The columns of a [`FileRow`]; every statement adds its own condition.
 macro_rules! select_file {
-    ($rest:literal) => {
-        concat!(
-            "SELECT id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, status, \
-             uploaded_by_membership_id, uploaded_at, retain_until, legal_hold, purge_started_at, purged_at, \
-             created_at FROM files WHERE tenant_id = $1 ",
-            $rest
-        )
+    () => {
+        "SELECT id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, status, \
+         uploaded_by_membership_id, uploaded_at, retain_until, legal_hold, purge_started_at, purged_at, \
+         created_at FROM files WHERE tenant_id = $1 "
     };
 }
+
+const LOCK_FILE: &str = concat!(select_file!(), "AND id = $2 FOR UPDATE");
+const FIND_FILE: &str = concat!(select_file!(), "AND id = $2 AND status <> 'REMOVED'");
+const FILES_OF_RECORD: &str = concat!(
+    select_file!(),
+    "AND owner_type = $2 AND owner_id = $3 AND status <> 'REMOVED' ORDER BY created_at, id"
+);
 
 #[derive(Clone, sqlx::FromRow)]
 pub(crate) struct FileRow {
@@ -94,7 +98,7 @@ pub(crate) fn tenant_of(tx: &TenantTx) -> Uuid {
 /// One file, whatever its status; the row stays locked until the transaction ends.
 pub(crate) async fn lock(tx: &mut TenantTx, file_id: Uuid) -> Result<Option<FileRow>, AppError> {
     let tenant = tenant_of(tx);
-    sqlx::query_as(select_file!("AND id = $2 FOR UPDATE"))
+    sqlx::query_as(LOCK_FILE)
         .bind(tenant)
         .bind(file_id)
         .fetch_optional(&mut **tx)
@@ -105,7 +109,7 @@ pub(crate) async fn lock(tx: &mut TenantTx, file_id: Uuid) -> Result<Option<File
 /// One file that was not removed.
 pub(crate) async fn find(tx: &mut TenantTx, file_id: Uuid) -> Result<FileRow, AppError> {
     let tenant = tenant_of(tx);
-    let row: Option<FileRow> = sqlx::query_as(select_file!("AND id = $2 AND status <> 'REMOVED'"))
+    let row: Option<FileRow> = sqlx::query_as(FIND_FILE)
         .bind(tenant)
         .bind(file_id)
         .fetch_optional(&mut **tx)
@@ -121,15 +125,13 @@ pub(crate) async fn of_record(
     owner_id: Uuid,
 ) -> Result<Vec<FileRow>, AppError> {
     let tenant = tenant_of(tx);
-    sqlx::query_as(select_file!(
-        "AND owner_type = $2 AND owner_id = $3 AND status <> 'REMOVED' ORDER BY created_at, id"
-    ))
-    .bind(tenant)
-    .bind(owner_type)
-    .bind(owner_id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("list files"))
+    sqlx::query_as(FILES_OF_RECORD)
+        .bind(tenant)
+        .bind(owner_type)
+        .bind(owner_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("list files"))
 }
 
 /// Marks a locked file removed and ends its links. The bytes go later (sweep job).

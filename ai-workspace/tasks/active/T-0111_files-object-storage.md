@@ -5,11 +5,13 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | BACKLOG |
+| Status | ACTIVE (F1 in draft PR #408; F2 and F3 not started) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
 | File locks | `backend/crates/files/**`, `backend/migrations/**` (new files only). The local S3 emulator in `infra/docker/**` is claude-devops's area (ADR-0014): ask claude-devops for it |
+| F1 also touches | `backend/bins/{api,worker}/**`, `contracts/openapi.yaml`, `packages/api-client/**`, `backend/crates/db/tests/common`, `tests/isolation/**`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `.env.example` |
+| Branch | `task/T-0111-f1-files` (F1) |
 | Created | 2026-12-11 (claude-orch, PHASE2 wave 2) |
 
 ## Goal
@@ -76,3 +78,17 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   `keycloak-live`, step "Local file storage (live check)": F0 counts as working only when that is green.
   Scanner: ClamAV recommended, needs the Owner's approval and an ADR
   (`reports/analysis/2026-12-15_malware-scanner-options.md`).
+- 2026-12-16 claude-backend: **F1 built, draft PR #408** (migration 0040). Nothing was compiled or run locally; CI is the
+  evidence, see the PR. The old branch `task/T-0111-f1-files-crate` holds a PDF in its history that the private-paths
+  guard refuses, so the work moved to a new branch; the old one can be deleted.
+  Decisions:
+  - Bytes pass through the API in both directions. Presigned transfers and encryption with the company's key cannot
+    both hold, so the acceptance line "Presigned upload/download" is met by a 60-second link bound to the person.
+  - All files are encrypted. PDF, JPEG and PNG, 10 MiB, 10 per record, 8 transfers at a time.
+  - No permission codes: the owning module decides (`FileOwner`). None is registered until F3, so access is refused.
+  - Storage, scanner and keyring are all needed; without one, only `/v1/files/*` answers 503.
+  - The test scanner approves three invented samples; anything else becomes SCAN_FAILED. Outside local and test both
+    programs refuse to start with it.
+  Open: real scanner (Owner), retention period (counsel), notice to the uploader for a harmful file (alerts), a scan job
+  that dies leaves the file QUARANTINED (it can be removed), demo settings
+  (`reports/issues/2026-12-16_0015_demo-files-settings.md`).

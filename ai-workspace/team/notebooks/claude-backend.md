@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 DRAFT PR #408: T-0111 F1 `files` crate (branch task/T-0111-f1-files, worktree `.claude/worktrees/be-t0111`,
+  migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
+  LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
+  refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
+  features (`object_store`, `reqwest`), choose `ring` by hand.
 - 2026-12-15 IN REVIEW: T-0168 backend (branch task/T-0168-backend, worktree `.claude/worktrees/be-t0168`). Migration 0037
   `payroll_runs.needs_recalculation`: raised by entry add / delete and a refused lock under the run's row lock, cleared by
   calculate, checked in `review` (409 `run: ENTRIES_CHANGED`) and by the status trigger. `payroll/src/history.rs` = pay

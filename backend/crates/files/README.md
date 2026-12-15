@@ -52,3 +52,10 @@ start with it outside `APP_ENV` local or test. The real scanner is the Owner's d
 
 Tests: `cargo test -p files` (unit tests need nothing; `tests/files_db.rs` needs the dev PostgreSQL). Storage in tests is
 in memory; nothing needs a cloud account.
+
+## Open points
+
+- TLS to the storage uses `rustls` on `ring`, as the rest of the backend does. `rustls` 0.23.48 marks that provider as
+  deprecated because it has no post-quantum key exchange. The successor, `aws-lc-rs`, is a second crypto library with a C
+  toolchain: a decision for the whole backend, not for this crate.
+- A scan job that dies in the middle leaves the file `QUARANTINED`; it can be removed and sent again.
