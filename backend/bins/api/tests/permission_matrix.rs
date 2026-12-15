@@ -110,6 +110,19 @@ const TASK_OWNED: [(&str, &str); 23] = [
     ("PUT", "/v1/task-rules/{rule_id}"),
 ];
 
+/// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
+/// there is no permission code to put in a row. Tested per relation, for another person and for
+/// another company in crates/files tests/files_db.rs.
+const FILE_OWNED: [(&str, &str); 7] = [
+    ("GET", "/v1/files"),
+    ("POST", "/v1/files"),
+    ("GET", "/v1/files/{file_id}"),
+    ("DELETE", "/v1/files/{file_id}"),
+    ("PUT", "/v1/files/{file_id}/content"),
+    ("POST", "/v1/files/{file_id}/links"),
+    ("GET", "/v1/files/links/{token}"),
+];
+
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
 /// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
 /// (every default role), so a member without a role is refused everywhere.
@@ -3213,6 +3226,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
+        .chain(FILE_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

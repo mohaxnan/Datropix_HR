@@ -15,6 +15,7 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod files;
 pub mod health;
 pub mod leave;
 pub mod letters;
@@ -69,6 +70,9 @@ pub struct AppState {
     /// The tenant keyring (field encryption, ADR-0013). `None` = not configured: requests that
     /// read or write encrypted fields answer 500.
     pub keyring: Option<Arc<Keyring>>,
+    /// Uploaded files (T-0111). Without storage, scanner and keyring it answers 503 on its own
+    /// endpoints only.
+    pub files: ::files::Files,
 }
 
 /// The permission declarations of every module the api serves. A new module adds its
@@ -327,6 +331,11 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(letters::get_letter))
         .routes(routes!(letters::download_letter_pdf))
         .routes(routes!(letters::revoke_letter))
+        .routes(routes!(files::list_files, files::register_file))
+        .routes(routes!(files::get_file, files::remove_file))
+        .routes(routes!(files::upload_file_content))
+        .routes(routes!(files::create_file_link))
+        .routes(routes!(files::open_file_link))
         .routes(routes!(
             custody::list_custody_assets,
             custody::create_custody_asset
@@ -500,7 +509,6 @@ pub fn finish_with(
 }
 
 /// [`finish_with`] with the tenant keyring (field encryption) configured or not.
-#[allow(clippy::disallowed_methods)]
 pub fn finish_full(
     routes: OpenApiRouter<AppState>,
     database: Database,
@@ -508,6 +516,30 @@ pub fn finish_full(
     identity: Option<Arc<Identity>>,
     sign_in_throttle: SignInThrottle,
     keyring: Option<Arc<Keyring>>,
+) -> Router {
+    let files = ::files::Files::new(database.clone(), ::files::Owners::none(), None);
+    finish_with_files(
+        routes,
+        database,
+        access,
+        identity,
+        sign_in_throttle,
+        keyring,
+        files,
+    )
+}
+
+/// [`finish_full`] with the file service. Every `finish*` ends here: the one place that sets the
+/// standard 404 / 405 answers.
+#[allow(clippy::disallowed_methods)]
+pub fn finish_with_files(
+    routes: OpenApiRouter<AppState>,
+    database: Database,
+    access: Arc<dyn AccessControl>,
+    identity: Option<Arc<Identity>>,
+    sign_in_throttle: SignInThrottle,
+    keyring: Option<Arc<Keyring>>,
+    files: ::files::Files,
 ) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
@@ -519,6 +551,7 @@ pub fn finish_full(
         identity,
         sign_in_throttle,
         keyring,
+        files,
     };
     router
         // Innermost (T-0156): every handler runs with its own, empty grant cache that ends with

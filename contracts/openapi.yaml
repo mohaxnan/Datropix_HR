@@ -148,6 +148,11 @@ tags:
       templates, rules and the tasks report. Four people are kept apart: subject, requester, creator, assignee.
       Comments and details never enter logs, audit values, notifications or exports. No task action ever changes
       payroll, loans or end of service.
+  - name: files
+    description: >-
+      Uploaded files (T-0111): declare a file for a record, send its bytes, wait for the safety check, open it through a
+      short link. PDF, JPEG and PNG up to 10 MiB, encrypted per company. The module that owns the record decides who may
+      attach, open and remove its files.
 paths:
   /health:
     get:
@@ -9761,6 +9766,204 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskRule"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- files (T-0111) ------------------------------------------------------------------------
+  /v1/files:
+    get:
+      tags: [files]
+      operationId: listFiles
+      description: >-
+        The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns
+        the record does not let the caller see its files, or no module answers for `owner_type`.
+      parameters:
+        - name: owner_type
+          in: query
+          description: Code of the kind of record.
+          required: true
+          schema:
+            type: string
+        - name: owner_id
+          in: query
+          description: Id of the record.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The files of the record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [files]
+      operationId: registerFile
+      description: >-
+        Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG);
+        413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME /
+        EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the
+        module that owns the record refuses; 503 when file storage is not set up. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewFileInput"
+        required: true
+      responses:
+        "201":
+          description: AWAITING_UPLOAD; send the bytes with uploadFileContent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRecord"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/files/{file_id}:
+    get:
+      tags: [files]
+      operationId: getFile
+      description: One file. Ask again while it is QUARANTINED. 404 for a file the caller may not see.
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The file's details, never its content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRecord"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [files]
+      operationId: removeFile
+      description: >-
+        Removes the file; its bytes are deleted from storage afterwards. 409 `file` LEGAL_HOLD while it is under a
+        legal hold; 404 for a file the caller may not see. Audited.
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Removed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/files/{file_id}/content:
+    put:
+      tags: [files]
+      operationId: uploadFileContent
+      description: >-
+        Step 2 of 2: the raw bytes, exactly `size_bytes` of them, sent by the person who registered the file. 413
+        FILE_TOO_LARGE when more arrive; 400 `content` SIZE_MISMATCH / CHECKSUM_MISMATCH; 415 `content`
+        CONTENT_TYPE_MISMATCH when the bytes are not of the declared type; 409 `status` ALREADY_UPLOADED; 503 when
+        storage does not answer or too many transfers run (retry). After a refusal the file stays AWAITING_UPLOAD.
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: Received and QUARANTINED until it is checked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRecord"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/files/{file_id}/links:
+    post:
+      tags: [files]
+      operationId: createFileLink
+      description: >-
+        A download link that works for 60 seconds and only for the signed-in person who asked for it. 409 `status`
+        NOT_UPLOADED / BEING_CHECKED / HARMFUL / CHECK_FAILED when the file is not CLEAN.
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLink"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/files/links/{token}:
+    get:
+      tags: [files]
+      operationId: openFileLink
+      description: >-
+        The file behind a link, as an attachment that is not cached; `Content-Type` is the file's own type. 404 for an
+        expired link, another person and another company. Audited.
+      parameters:
+        - name: token
+          in: path
+          description: The last part of the link's `url`.
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The bytes of the file.
+          content:
+            application/octet-stream:
+              schema:
+                $ref: "#/components/schemas/FileContent"
         default:
           description: Any error, in the standard error format.
           content:
@@ -22588,3 +22791,87 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskUnprovenRow"
+    # --- files (T-0111) ----------------------------------------------------------------------
+    FileStatus:
+      type: string
+      description: >-
+        AWAITING_UPLOAD: registered, the bytes have not arrived. QUARANTINED: being checked. CLEAN: can be opened.
+        INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, remove it and send another. REMOVED: never
+        returned.
+      enum: [AWAITING_UPLOAD, QUARANTINED, CLEAN, INFECTED, SCAN_FAILED, REMOVED]
+    NewFileInput:
+      type: object
+      required: [owner_type, owner_id, file_name, content_type, size_bytes, sha256]
+      properties:
+        owner_type:
+          type: string
+          description: Code of the kind of record the file belongs to.
+        owner_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+          description: 1–200 characters, with the extension of `content_type`.
+        content_type:
+          type: string
+          description: "`application/pdf`, `image/jpeg` or `image/png`."
+        size_bytes:
+          type: integer
+          format: int64
+          description: 1 to 10485760 (10 MiB).
+        sha256:
+          type: string
+          description: SHA-256 of the bytes, 64 lower-case hex characters.
+    FileRecord:
+      type: object
+      description: One file of a record (never its content or its hash).
+      required: [id, owner_type, owner_id, file_name, content_type, size_bytes, status, uploaded_by_membership_id, uploaded_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_type:
+          type: string
+        owner_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/FileStatus"
+        uploaded_by_membership_id:
+          type: string
+          format: uuid
+        uploaded_at:
+          description: When the bytes arrived; null while they have not.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    FileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileRecord"
+    FileLink:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          description: "Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it."
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+    FileContent:
+      type: string
+      format: binary
+      description: The bytes of a file.
