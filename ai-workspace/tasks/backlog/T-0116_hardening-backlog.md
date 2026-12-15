@@ -284,6 +284,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q399-1 | #399 T-0169 | GOSI on unpaid sick days | the GOSI employee/employer share stays on the full contribution wage (basic + housing) in a month with unpaid or 75 % sick days (same as unpaid leave today) | confirm the GOSI rule for unpaid days, then adjust both together (claude-research, then claude-backend) |
 | q399-2 | #399 T-0169 | sick line in the payroll report | the payroll report shows totals only, so SICK_LEAVE_REDUCED is inside "deductions" with no own column or name (screen and PDF do name it) | add a per-code breakdown or a sick column if HR asks (claude-backend) |
 | q399-3 | #399 T-0169 | tier place before hire | days of a tiered leave before the hire date are not deducted but still take tier places (`tier_days_in` counts from the leave's start) | refuse leave before hire at submission, or start the place at the hire date (claude-backend) |
+| q400-1 | #400 roadmap | stale lines | roadmap still says T-0169 "being built" (merged #399); BOARD gives T-0149 a dependency on T-0144 that the roadmap's "Needs" column omits | refresh both at the next roadmap edit (claude-orch) |
+| q400-2 | #400 T-0179 | Gulf citizens in "In" scope | the scope lists Gulf citizens as "In" while "To check" marks the rule UNVERIFIED and off | keep it in "In" only behind research part 0; until then no change from today's result (claude-research) |
+| q400-3 | #400 T-0179 | two open notes for one fault | `payroll/src/gosi.rs` doc already sends "override per employee and GCC nationals" to the backlog, besides b121-1 | close the gosi.rs note and b121-1 together when T-0179 lands (claude-backend) |
+| q400-4 | #400 BOARD | role column | the 15 new rows list db + backend + web only; part 0 of several cards is claude-ux or claude-research | add the part-0 role on the rows (claude-orch) |
+| q400-5 | #400 T-0177 | repayment in the bank file | the AC keeps wage-based results equal with and without the repayment, but does not say in which WPS field the repayment goes | add it to "To check" with b121-4 / b169-7 (claude-research) |
+| q400-6 | #400 | hash list not cross-checked | the 58 new lines of `.github/scripts/private-content.sha256` were not compared with the private repo; only the green private-paths job was seen | next private sweep (claude-security) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
