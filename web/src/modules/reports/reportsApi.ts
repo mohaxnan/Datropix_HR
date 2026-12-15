@@ -11,6 +11,8 @@ export type DisciplineReport = Schemas['DisciplineReport'];
 export type GroupCount = Schemas['GroupCount'];
 export type ReportEmployee = Schemas['ReportEmployee'];
 export type PayrollRun = Schemas['PayrollRun'];
+/** Who is on the salary handover sheet (T-0168): the whole run, one department, or chosen people. */
+export type HandoverInput = Schemas['HandoverInput'];
 
 /**
  * The filters a report page keeps in its URL (decision R3). Each call sends only the ones its
@@ -57,6 +59,12 @@ export const reportsApi = {
     client.GET('/v1/reports/payroll', { params: { query: { run_id: f.run_id, org_unit_id: f.org_unit_id } } }),
   payrollXlsx: (client: ApiClient, f: ReportFilters & { run_id: string }) =>
     client.GET('/v1/reports/payroll/xlsx', { params: { query: { run_id: f.run_id, org_unit_id: f.org_unit_id } }, ...xlsx }),
+
+  /** The salary handover sheet (POST: a list of people does not fit a URL). */
+  handoverPdf: (client: ApiClient, body: HandoverInput) =>
+    client.POST('/v1/reports/payroll/handover/pdf', { body, parseAs: 'blob' }),
+  handoverXlsx: (client: ApiClient, body: HandoverInput) =>
+    client.POST('/v1/reports/payroll/handover/xlsx', { body, parseAs: 'blob' }),
 
   expiringDocuments: (client: ApiClient, f: ReportFilters) =>
     client.GET('/v1/reports/expiring-documents', { params: { query: { ...scope(f), within_days: f.within_days } } }),

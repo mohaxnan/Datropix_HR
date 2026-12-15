@@ -158,7 +158,7 @@
     "provisional": "هذا المسير لم يُعتمد بعد، والأرقام قد تتغير.",
     "employees": "الموظفون",
     "gross": "الإجمالي",
-    "deductions": "المستقطعات",
+    "deductions": "الحسميات",
     "net": "الصافي",
     "gosiEmployee": "التأمينات (حصة الموظف)",
     "gosiEmployer": "التأمينات (حصة الشركة)",
@@ -170,7 +170,7 @@
     "table": "الرواتب لكل موظف",
     "kindName": {
       "EARNING": "استحقاق",
-      "DEDUCTION": "استقطاع",
+      "DEDUCTION": "حسم",
       "EMPLOYER": "على الشركة"
     },
     "status": {

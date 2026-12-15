@@ -3,6 +3,8 @@ export const PEOPLE_PATHS = {
   employees: '/people/employees',
   newEmployee: '/people/employees/new',
   employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
+  /** The employee's file opened on the pay tab (links from the payslip). */
+  employeePay: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=pay`,
   editEmployee: (id: string) => `/people/employees/${encodeURIComponent(id)}/edit`,
   org: '/people/org',
   positions: '/people/positions',
