@@ -16,6 +16,7 @@ use db::testing::TestDb;
 use kernel::{CivilDate, ErrorCode, SystemClock, TenantContext};
 use payroll::Payroll;
 use payroll::runs::PayrollRunInput;
+use reports::handover::{HandoverInput, HandoverLayout};
 use reports::{ReportCode, ReportFile, ReportFilter, Reports};
 use uuid::Uuid;
 
@@ -687,4 +688,247 @@ async fn the_demo_company_exports_without_identity_numbers_or_iban() {
     // 3 in 4 demo employees are Saudi.
     assert_eq!(headcount.saudi_count, 30);
     assert_eq!(headcount.saudi_share_bp, 7_500);
+}
+
+// --- T-0168: the salary handover sheet ---------------------------------------------------------
+
+/// Sends the company's calculated run for approval and approves it, as the decision job would.
+async fn approve(db: &TestDb, company: &Company) -> Payroll {
+    // The approver of a payroll run.
+    member_with_role(
+        db.migrator(),
+        db.app_user(),
+        company.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
+    let payroll = Payroll::new(
+        db.app_user().clone(),
+        Arc::new(SystemClock),
+        Arc::new(attendance::NoAbsences),
+        None,
+    );
+    payroll::runs::review(&payroll, &caller(&company.hr), &meta(), company.run)
+        .await
+        .unwrap();
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(company.run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    payroll
+}
+
+fn everyone(run: Uuid) -> HandoverInput {
+    HandoverInput {
+        run_id: run,
+        org_unit_id: None,
+        employee_ids: None,
+        language: None,
+        layout: None,
+    }
+}
+
+/// (field, code) of the first detail.
+fn refusal(result: Result<ReportFile, kernel::AppError>) -> (ErrorCode, String, String) {
+    let error = result.unwrap_err();
+    let detail = error.details.first().cloned();
+    let (field, code) = detail.map_or_else(Default::default, |d| (d.field, d.code));
+    (error.code, field, code)
+}
+
+#[tokio::test]
+async fn the_handover_sheet_follows_the_run() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let all = everyone(c.run);
+
+    // Calculated only: no sheet at all.
+    for result in [
+        reports::handover::pdf(&module, &hr, &meta(), &all).await,
+        reports::handover::xlsx(&module, &hr, &meta(), &all).await,
+    ] {
+        let (kind, field, code) = refusal(result);
+        assert_eq!(kind, ErrorCode::Conflict);
+        assert_eq!(
+            (field.as_str(), code.as_str()),
+            ("status", "RUN_NOT_APPROVED")
+        );
+    }
+    assert_eq!(export_count(&db, &c.tenant).await, 0);
+
+    // Approved: a review copy without a place to sign.
+    let payroll = approve(&db, &c).await;
+    let pdf = reports::handover::pdf(&module, &hr, &meta(), &all)
+        .await
+        .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+    assert!(pdf.file_name.starts_with("salary-handover-2026-11-PR-"));
+    assert!(pdf.file_name.ends_with("-review.pdf"));
+    let review = reports::handover::xlsx(&module, &hr, &meta(), &all)
+        .await
+        .unwrap();
+    let text = workbook_text(&review);
+    assert!(text.contains("نسخة للمراجعة"));
+    assert!(!text.contains(">التوقيع<"));
+
+    // Locked: the sheet to sign, with the same people and the run's own net.
+    payroll::runs::lock(&payroll, &hr, &meta(), c.run)
+        .await
+        .unwrap();
+    let sheet = reports::handover::xlsx(&module, &hr, &meta(), &all)
+        .await
+        .unwrap();
+    let text = workbook_text(&sheet);
+    assert!(text.contains(">التوقيع<"));
+    assert!(!text.contains("نسخة للمراجعة"));
+    assert!(!sheet.file_name.contains("review"));
+    assert!(text.contains("منشأة تجريبية") && text.contains("موظف تجريبي"));
+    // A department that starts with '=' stays text: no formula in the file.
+    assert!(text.contains("=المبيعات") && !text.contains("<f>"));
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let (net, payslips): (i64, i64) = sqlx::query_as(
+        "SELECT r.net_total, (SELECT count(*) FROM payroll_payslips p WHERE p.run_id = r.id) \
+         FROM payroll_runs r WHERE r.id = $1",
+    )
+    .bind(c.run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!(i64::try_from(sheet.row_count).unwrap(), payslips);
+    let riyals = f64::from(i32::try_from(net).unwrap()) / 100.0;
+    assert!(
+        text.contains(&format!("<v>{riyals}</v>")),
+        "the total is the run's net"
+    );
+
+    // One page for each person with an amount; FORMER has no contract, so nothing to hand over.
+    let private = HandoverInput {
+        layout: Some(HandoverLayout::PerEmployee),
+        ..all.clone()
+    };
+    let papers = reports::handover::pdf(&module, &hr, &meta(), &private)
+        .await
+        .unwrap();
+    assert!(papers.row_count >= 1 && papers.row_count < sheet.row_count);
+
+    // Four files, four events: who, which run and how many; no name and no amount.
+    assert_eq!(export_count(&db, &c.tenant).await, 4);
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let events: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT entity_type, entity_id, after_data::text FROM audit_events \
+         WHERE tenant_id = $1 AND action = 'reports.report.export'",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    for (entity_type, entity_id, after) in events {
+        assert_eq!(entity_type, "payroll_run");
+        assert_eq!(entity_id, Some(c.run));
+        assert!(after.contains("PAYROLL_HANDOVER") && after.contains("row_count"));
+        assert!(!after.contains("موظف") && !after.contains(&net.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn the_handover_sheet_takes_a_department_or_chosen_people() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let other = company(&db).await;
+    approve(&db, &c).await;
+    approve(&db, &other).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let m = meta();
+    let chosen = |ids: Vec<Uuid>| HandoverInput {
+        employee_ids: Some(ids),
+        ..everyone(c.run)
+    };
+
+    let one = reports::handover::xlsx(&module, &hr, &m, &chosen(vec![c.staff, c.staff]))
+        .await
+        .unwrap();
+    assert_eq!(one.row_count, 1, "the same person twice is one row");
+    let everybody = reports::handover::xlsx(&module, &hr, &m, &everyone(c.run))
+        .await
+        .unwrap();
+    let in_unit = |unit: Uuid| HandoverInput {
+        org_unit_id: Some(unit),
+        ..everyone(c.run)
+    };
+    // HQ holds SALES: everybody. SALES: without MGR.
+    let hq = reports::handover::xlsx(&module, &hr, &m, &in_unit(c.hq))
+        .await
+        .unwrap();
+    assert_eq!(hq.row_count, everybody.row_count);
+    let sales = reports::handover::xlsx(&module, &hr, &m, &in_unit(c.sales))
+        .await
+        .unwrap();
+    assert_eq!(sales.row_count, everybody.row_count - 1);
+
+    for (input, field, code) in [
+        (
+            HandoverInput {
+                org_unit_id: Some(c.hq),
+                ..chosen(vec![c.staff])
+            },
+            "employee_ids",
+            "NOT_WITH_ORG_UNIT",
+        ),
+        (chosen(Vec::new()), "employee_ids", "OUT_OF_RANGE"),
+        // Somebody of another company, and nobody at all: one answer.
+        (
+            chosen(vec![c.staff, other.staff]),
+            "employee_ids",
+            "NOT_IN_RUN",
+        ),
+        (
+            chosen(vec![c.staff, Uuid::now_v7()]),
+            "employee_ids",
+            "NOT_IN_RUN",
+        ),
+        (in_unit(other.hq), "org_unit_id", "NO_EMPLOYEES"),
+    ] {
+        let (kind, f, c) = refusal(reports::handover::pdf(&module, &hr, &m, &input).await);
+        assert_eq!(kind, ErrorCode::ValidationFailed, "{code}");
+        assert_eq!((f.as_str(), c.as_str()), (field, code));
+    }
+
+    // Another company's run does not exist here; a manager and an employee may not ask.
+    let (kind, ..) = refusal(reports::handover::pdf(&module, &hr, &m, &everyone(other.run)).await);
+    assert_eq!(kind, ErrorCode::NotFound);
+    for who in [&c.manager, &c.staff_member] {
+        let who = caller(who);
+        let (kind, ..) = refusal(reports::handover::pdf(&module, &who, &m, &everyone(c.run)).await);
+        assert_eq!(kind, ErrorCode::Forbidden);
+    }
+    assert_eq!(export_count(&db, &other.tenant).await, 0);
+}
+
+#[tokio::test]
+async fn the_payroll_report_names_its_components() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let filter = filter_for(ReportCode::Payroll, &c);
+    let report = reports::payroll::get(&module, &hr, &filter).await.unwrap();
+    for total in &report.by_component {
+        assert!(!total.name_ar.is_empty() && !total.name_en.is_empty());
+        assert_ne!(total.name_ar, total.code, "{}", total.code);
+    }
+    let file = export(&module, &hr, ReportCode::Payroll, &filter)
+        .await
+        .unwrap();
+    let text = workbook_text(&file);
+    assert!(text.contains("منشأة تجريبية") && text.contains("الحسميات"));
+    for code in [">BASIC<", ">HOUSING<", ">GOSI_EMPLOYEE<", ">DEDUCTION<"] {
+        assert!(!text.contains(code), "{code} is a raw code");
+    }
 }

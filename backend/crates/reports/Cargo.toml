@@ -28,6 +28,8 @@ audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
 discipline = { workspace = true }
+# The salary handover sheet as a PDF (Typst, bundled OFL fonts) — T-0168.
+documents = { workspace = true }
 eos = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
@@ -39,6 +41,8 @@ rust_xlsxwriter = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tenancy = { workspace = true }
+# The PDF compile runs on a blocking thread.
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -50,7 +54,6 @@ db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
 sqlx = { workspace = true }
-tokio = { workspace = true }
 # Reads the generated workbook back in tests (already in the graph through rust_xlsxwriter).
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 

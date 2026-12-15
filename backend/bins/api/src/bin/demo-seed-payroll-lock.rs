@@ -109,6 +109,10 @@ async fn lock_run(
         let run = runs::get(module, officer, run_id).await?;
         match run.status {
             RunStatus::Locked => return Ok(()),
+            // T-0168: an entry changed after the calculation (or the run is older than that rule).
+            RunStatus::Calculated if run.needs_recalculation => {
+                runs::calculate_run(module, officer, &meta, run_id).await?;
+            }
             RunStatus::Draft => {
                 runs::calculate_run(module, officer, &meta, run_id).await?;
             }

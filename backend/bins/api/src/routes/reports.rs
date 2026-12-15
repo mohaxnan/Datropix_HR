@@ -15,6 +15,7 @@ use reports::attendance::AttendanceReport;
 use reports::discipline::DisciplineReport;
 use reports::documents::ExpiringDocumentsReport;
 use reports::eos::EosLiabilityReport;
+use reports::handover::HandoverInput;
 use reports::headcount::HeadcountReport;
 use reports::leave::LeaveReport;
 use reports::loans::LoansReport;
@@ -30,6 +31,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::letters::PdfDocument;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -60,15 +62,17 @@ impl PartialSchema for XlsxWorkbook {
 impl ToSchema for XlsxWorkbook {}
 
 fn xlsx(file: ReportFile) -> Result<Response, ApiError> {
+    attachment(file, XLSX_CONTENT_TYPE)
+}
+
+/// A generated file as an attachment, never cached.
+fn attachment(file: ReportFile, content_type: &'static str) -> Result<Response, ApiError> {
     let disposition =
         HeaderValue::from_str(&format!("attachment; filename=\"{}\"", file.file_name))
             .map_err(|_| ApiError(kernel::AppError::internal()))?;
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static(XLSX_CONTENT_TYPE),
-            ),
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
@@ -439,6 +443,51 @@ pub async fn export_payroll_report(
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     xlsx(reports::payroll::export(&module(&state), &caller, &meta, &query.into()).await?)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/reports/payroll/handover/pdf",
+    tag = "reports",
+    operation_id = "createPayrollHandoverPdf",
+    request_body = HandoverInput,
+    responses(
+        (status = 200, description = "The salary handover sheet of an APPROVED or LOCKED run as an A4 PDF (attachment, not cached). Locked = with signature and date; approved = a review copy without them. Never says a salary was paid; no identity number, IBAN or note. Needs reports.payroll.read AND payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_APPROVED; 400 see HandoverInput. Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_handover_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<HandoverInput>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    attachment(
+        reports::handover::pdf(&module(&state), &caller, &meta, &input).await?,
+        "application/pdf",
+    )
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/reports/payroll/handover/xlsx",
+    tag = "reports",
+    operation_id = "createPayrollHandoverXlsx",
+    request_body = HandoverInput,
+    responses(
+        (status = 200, description = "The same people, order and totals as the PDF list as an Excel workbook (attachment, not cached; always Arabic, always the list). Same permissions and refusals. Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_handover_xlsx(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<HandoverInput>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    xlsx(reports::handover::xlsx(&module(&state), &caller, &meta, &input).await?)
 }
 
 #[utoipa::path(
