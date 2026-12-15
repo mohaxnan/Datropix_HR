@@ -157,7 +157,7 @@ impl World {
             &self.engine(),
             &caller(by),
             &RequestMeta::default(),
-            SubmitInput {
+            &SubmitInput {
                 request_type_code: code.into(),
                 subject_ref: about,
                 entity_ref: None,

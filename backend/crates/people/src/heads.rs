@@ -132,7 +132,7 @@ pub async fn set(
     .execute(&mut *tx)
     .await
     .map_err(write_failed(
-        "set org unit head",
+        "store org unit head",
         &[("head_employee", "employee_id")],
     ))?;
     let after = org_units::find(&mut tx, id)
