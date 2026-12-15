@@ -79,6 +79,7 @@ the pre-T-0139 realm and signs in a password-only user without enrolment.
 | Keycloak 26.8.2, `start-dev`, realm baseline `infra/keycloak/realms` (T-0104), theme `web/keycloak-theme/datropix` (T-0095, mounted only if present) | container `keycloak` | 127.0.0.1:58280 (`DEMO_KC_PORT`) |
 | Keycloak's own PostgreSQL | container `kc-db` (internal network, not published) | — |
 | Mail catcher (verify / reset mails; nothing is delivered) | container `mail` | 127.0.0.1:58225 (`DEMO_MAIL_PORT`) |
+| File storage (T-0111 F0): private S3-compatible SeaweedFS, see [../storage/README.md](../storage/README.md) | container `storage` (own network) | 127.0.0.1:58333 (`DEMO_S3_PORT`) |
 | API (`backend/bins/api`, debug build) | host process | 127.0.0.1:58300 (`DEMO_API_PORT`) |
 | Worker (`backend/bins/worker`, role `app_worker`, `WEB_ORIGIN` = the web address): applies approval decisions (leave, corrections, payroll runs, loans, EOS, letters + their PDF, violations), step timeouts, daily alerts | host process | — (log `.state/worker.log`) |
 | Web dev server (Vite; forwards `/v1` + `/health` to the API) | host process | localhost:5180 (`DEMO_WEB_PORT`) |
@@ -92,10 +93,11 @@ Own compose project `datropix-demo` (`DEMO_PROJECT`), own ports: it never touche
 | Keycloak | 1536 MiB limit (JVM heap ≈ 1 GiB) |
 | App PostgreSQL / Keycloak PostgreSQL | 256 MiB limit each |
 | Mail catcher | 128 MiB limit |
+| File storage | 256 MiB limit (not measured yet) |
 | API | ≈ 50–100 MiB |
 | Worker | ≈ 30–80 MiB |
 | Vite dev server | ≈ 300–500 MiB |
-| **Running total** | **≈ 2.5–3 GiB** (container limits 2.1 GiB) |
+| **Running total** | **≈ 2.5–3 GiB** (container limits 2.4 GiB) |
 | Measured 2026-12-11 after a sign-in (`docker stats`) | Keycloak 759 MiB, app PG 50 MiB, KC PG 59 MiB, mail 13 MiB = **0.9 GiB** of containers |
 | First run only: `cargo build` of the API | +2–3 GiB for a few minutes (no limit needed afterwards) |
 

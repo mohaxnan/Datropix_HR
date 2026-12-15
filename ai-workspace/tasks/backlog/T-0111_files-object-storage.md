@@ -69,3 +69,10 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
 ## Log
 - 2026-12-11 created by claude-orch.
 - 2026-12-15 claude-research: moved up after the Owner's answer; first user, parts and local limits added.
+- 2026-12-15 claude-devops: **F0 built, the container itself not run yet** (branch `task/T-0111-f0-local-storage`). SeaweedFS 4.57
+  beside the demo's and the dev stack's database, started and wiped with them; settings `FILES_S3_*` for F1 in
+  `infra/docker/storage/README.md`. The computer had 243–499 MB free, under the 1.5 GB floor, so evidence so far is
+  `docker compose config` on both stacks and the offline tests (storage 6, demo 26). The first real run is CI job
+  `keycloak-live`, step "Local file storage (live check)": F0 counts as working only when that is green.
+  Scanner: ClamAV recommended, needs the Owner's approval and an ADR
+  (`reports/analysis/2026-12-15_malware-scanner-options.md`).
