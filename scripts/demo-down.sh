@@ -19,13 +19,13 @@ stop_proc "$state/api.pid"
 stop_proc "$state/worker.pid"
 echo "stopped api + worker + web"
 
-# `down` needs the variables the file references; without a .env (never started) use throwaway placeholders.
-if [ -s "$env_file" ]; then
-  docker compose --env-file "$env_file" -f "$demo/compose.yml" down -v --remove-orphans
-else
-  DEMO_POSTGRES_PASSWORD=x DEMO_APP_ROLE_PASSWORD=x DEMO_KC_DB_PASSWORD=x DEMO_KC_ADMIN_PASSWORD=x \
-    docker compose -f "$demo/compose.yml" down -v --remove-orphans
-fi
+# `down` needs every variable the file references but never uses the values, so placeholders always do: no .env yet, or
+# a .env from before a newer password existed (T-0111: the storage keys). Project name + ports still come from .env.
+env_args=()
+if [ -s "$env_file" ]; then env_args=(--env-file "$env_file"); fi
+DEMO_POSTGRES_PASSWORD=x DEMO_APP_ROLE_PASSWORD=x DEMO_KC_DB_PASSWORD=x DEMO_KC_ADMIN_PASSWORD=x \
+  DEMO_S3_ACCESS_KEY=x DEMO_S3_SECRET_KEY=x \
+  docker compose ${env_args[@]+"${env_args[@]}"} -f "$demo/compose.yml" down -v --remove-orphans
 rm -rf "$state"
 
 if [ "${1:-}" = "--purge" ]; then
