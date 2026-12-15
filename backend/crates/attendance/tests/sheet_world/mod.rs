@@ -1,6 +1,5 @@
-//! The company of the monthly sheet tests (T-0149) and the calls they share: `sheet_db.rs`,
-//! `sheet_confirm_db.rs` and, for the files and the pay run, `bins/api/tests/sheet_api.rs`. Synthetic
-//! data only.
+//! The company of the monthly sheet tests (T-0149) and the calls they share: `sheet_db.rs` and
+//! `sheet_confirm_db.rs`. Synthetic data only.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;

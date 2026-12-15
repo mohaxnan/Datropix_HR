@@ -14,7 +14,7 @@ use serde_json::json;
 use tenancy::settings::SheetOpenExceptionsRule;
 use uuid::Uuid;
 
-use super::days::{Decidable, SheetDay, check_text};
+use super::days::{SheetDay, check_text};
 use super::read::{counts_of, lines_of};
 use super::reconcile::{self, Judged};
 use super::write::{lock_scope, record};
