@@ -32,6 +32,11 @@ digits) decides when two spellings are one name; the first spelling stays. Every
 - `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.manage`) offers names; `other_kind` = the name exists in the other kind.
 - The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code).
 
+**A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same
+key with the same content answers with the stored entry and changes nothing, also when the run has closed since; two at once wait
+on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). After
+the entry is deleted the key is free again.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.

@@ -256,6 +256,11 @@ pub struct RunEntryInput {
     /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
     /// OTHER_DEDUCTION (`note` REQUIRED).
     pub note: Option<String>,
+    /// A UUID that the client makes once per opened form and sends again with every retry: the entry is
+    /// stored once, and a repeat answers with the entry that is already there (also when the run has
+    /// closed since). The key with other content or for another run: 409 `idempotency_key` KEY_REUSED.
+    /// Optional; without it every request is a new entry.
+    pub idempotency_key: Option<Uuid>,
 }
 
 // --- create / read ------------------------------------------------------------------------------
@@ -497,7 +502,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
 
 /// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN; 400 for an employee the run does
 /// not pay. A typed name is remembered in the same transaction. Audited (the code; no name and no note
-/// text in the audit row).
+/// text in the audit row). With an `idempotency_key` a repeat returns the stored entry and changes
+/// nothing (q406-1); two repeats at once wait for each other on the run's row lock.
 pub async fn add_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -517,6 +523,18 @@ pub async fn add_entry(
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
     let run = lock_status(&mut tx, run_id).await?;
+    if let Some(key) = input.idempotency_key
+        && let Some(stored) = entry_with_key(&mut tx, key).await?
+    {
+        let same = stored.run_id == run_id
+            && stored.employee_id == input.employee_id
+            && stored.kind == input.kind
+            && stored.amount.map(|a| a.halalas()) == amount
+            && stored.overtime_minutes == minutes
+            && stored.note.as_deref() == note
+            && is_item(&stored, &item);
+        return if same { Ok(stored) } else { Err(key_reused()) };
+    }
     if !run.status.is_open() {
         return Err(not_open());
     }
@@ -553,8 +571,8 @@ pub async fn add_entry(
     };
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
-         note, created_by_membership_id, name_ar, name_en) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ",
+         note, created_by_membership_id, name_ar, name_en, idempotency_key) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -568,9 +586,19 @@ pub async fn add_entry(
     .bind(caller.principal.membership_id)
     .bind(name_ar)
     .bind(name_en)
+    .bind(input.idempotency_key)
     .fetch_one(&mut *tx)
     .await
-    .map_err(query_failed("insert payroll entry"))?;
+    .map_err(|error| {
+        // The key went to another run at the same moment (the same run waits on the run's lock).
+        if error.as_database_error().and_then(|e| e.constraint())
+            == Some("payroll_run_entries_idempotency_key")
+        {
+            key_reused()
+        } else {
+            query_failed("insert payroll entry")(error)
+        }
+    })?;
     let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
     mark_stale(&mut tx, &run).await?;
     audit::record(
@@ -591,6 +619,44 @@ pub async fn add_entry(
     .await?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// The entry of this company that was saved with this key.
+async fn entry_with_key(tx: &mut TenantTx, key: Uuid) -> Result<Option<RunEntry>, AppError> {
+    sqlx::query(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM payroll_run_entries WHERE tenant_id = $1 AND idempotency_key = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find payroll entry by key"))?
+    .as_ref()
+    .map(to_entry)
+    .transpose()
+    .map_err(query_failed("decode payroll entry"))
+}
+
+/// `stored` is called what was sent. A typed name is compared as the company's names are; its English
+/// name is not part of the entry's content (a remembered one wins).
+fn is_item(stored: &RunEntry, item: &EntryItem) -> bool {
+    match item {
+        EntryItem::Code(code) => stored.code == *code,
+        EntryItem::Name { name_ar, .. } => stored
+            .name_ar
+            .as_deref()
+            .is_some_and(|name| entry_names::match_key(name) == entry_names::match_key(name_ar)),
+    }
+}
+
+fn key_reused() -> AppError {
+    conflict(
+        "This key was already used for another entry.",
+        "idempotency_key",
+        "KEY_REUSED",
+    )
 }
 
 /// The code an ADDITION / DEDUCTION gets when none is sent (T-0167): "other addition / deduction",
@@ -1526,6 +1592,7 @@ mod tests {
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
             note: None,
+            idempotency_key: None,
         }
     }
 

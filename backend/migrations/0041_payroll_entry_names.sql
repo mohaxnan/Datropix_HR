@@ -9,6 +9,8 @@
 -- (2) payroll_run_entries + name_ar, name_en: the name as saved with the entry (NULL for a listed type and overtime).
 --     payroll_payslips needs no column: `lines` is jsonb and a named line carries `name_ar` / `name_en`, frozen with the
 --     payslip. Old rows have neither and read as before.
+-- (3) payroll_run_entries + idempotency_key: made by the client for one opened form. The same key is one entry, so a save
+--     that is sent again after a lost answer is not stored twice (q406-1). Optional: NULL for older clients and rows.
 --
 -- Additive: the code of the release before keeps working on this schema.
 -- Written by claude-backend (card T-0180; 0041 reserved by claude-orch, 0038–0040 belong to other cards in flight).
@@ -52,8 +54,13 @@ GRANT UPDATE (name_en, match_key_en) ON payroll_entry_names TO app_user, app_wor
 ALTER TABLE payroll_run_entries
     ADD COLUMN name_ar text CHECK (char_length(name_ar) BETWEEN 1 AND 60),
     ADD COLUMN name_en text CHECK (char_length(name_en) BETWEEN 1 AND 60),
+    ADD COLUMN idempotency_key uuid,
     ADD CONSTRAINT payroll_run_entries_name CHECK (
         (name_ar IS NOT NULL OR name_en IS NULL) AND (name_ar IS NULL OR kind <> 'OVERTIME'));
 COMMENT ON COLUMN payroll_run_entries.name_ar IS
     'The free name as saved with the entry (T-0180); NULL for a listed type and overtime. Never logged.';
-GRANT INSERT (name_ar, name_en) ON payroll_run_entries TO app_user, app_worker;
+COMMENT ON COLUMN payroll_run_entries.idempotency_key IS
+    'Made by the client, one per opened form (q406-1): the same key never stores a second entry. NULL = none sent.';
+CREATE UNIQUE INDEX payroll_run_entries_idempotency_key ON payroll_run_entries (tenant_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+GRANT INSERT (name_ar, name_en, idempotency_key) ON payroll_run_entries TO app_user, app_worker;

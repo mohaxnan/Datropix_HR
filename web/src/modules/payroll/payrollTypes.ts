@@ -83,6 +83,8 @@ export interface RunEntryInput {
   amount?: number | null;
   overtime_minutes?: number | null;
   note?: string | null;
+  /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
+  idempotency_key?: string | null;
 }
 
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */

@@ -209,7 +209,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 15 until 2026-12-16: a run that had passed every test was cut during the smoke test (CI.md "Time budget").
+    timeout-minutes: 25
     services:
       # Throwaway database for the db crate's real-Postgres tests (T-0009, harness: backend/crates/db/src/testing.rs).
       # Same server version as local dev (infra/docker/docker-compose.yml: postgres:17.6-alpine), pinned by the
@@ -234,6 +235,9 @@ jobs:
       # Password the harness gives app_migrator / app_user / app_worker inside the throwaway server.
       TEST_DATABASE_ROLE_PASSWORD: ci-throwaway-roles
       EXPECTED_POSTGRES_VERSION: "17.6"
+      # Dev/test builds keep file:line in backtraces but not the full variable/type debug info nobody reads here:
+      # less to generate, link (one binary per test file) and cache. Release builds and debug assertions unchanged.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -318,6 +322,8 @@ jobs:
             echo "### RLS catalog test: SKIPPED (not built yet — T-0009)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The build in this step recompiles the workspace crates on purpose: `cargo test --workspace` builds them with
+      # the test-only feature `test-util`; this is the only step that links and runs the api without it.
       - name: Smoke test — start the api binary, GET /health, stop it with SIGTERM
         working-directory: backend
         env:
@@ -378,7 +384,7 @@ jobs:
   # Cross-tenant isolation suite (T-0041, owner claude-qa; wired by T-0106). tests/isolation is a Cargo workspace of
   # its own (backend/Dockerfile builds from backend/ alone, so it cannot be a backend member): `cargo test
   # --workspace` in the rust job never runs it. Own job, in parallel with rust (claude-security amendment 3: a
-  # second cold workspace would push rust past half of its 15-minute timeout). Same Postgres service + env as
+  # second cold workspace would make the longest job longer). Same Postgres service + env as
   # rust; the db harness (db::testing::TestDb) applies roles.sql + every migration to one throwaway database per
   # test and logs in as the real app_user / app_worker. Same trigger as rust: every non-docs PR (tests/** and
   # backend/** are never docs; SYSTEM_FUNCTIONS.md is a markdown build input, see changes) and every push to main.

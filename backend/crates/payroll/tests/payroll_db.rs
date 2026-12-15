@@ -336,6 +336,7 @@ fn entry(
         amount: (amount > 0).then(|| Money::from_halalas(amount)),
         overtime_minutes: (minutes > 0).then_some(minutes),
         note: Some("synthetic".to_owned()),
+        idempotency_key: None,
     }
 }
 
@@ -2445,5 +2446,229 @@ async fn another_company_sees_no_names() {
         refused_entry(&w, run, &foreign).await,
         ("code".to_owned(), "NOT_FOUND".to_owned())
     );
+    w.db.drop_database().await;
+}
+
+/// The entries of a run as HR sees them.
+async fn entries(w: &World, run: Uuid) -> Vec<payroll::runs::RunEntry> {
+    payroll::runs::list_entries(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .items
+}
+
+fn with_key(key: Uuid, input: RunEntryInput) -> RunEntryInput {
+    RunEntryInput {
+        idempotency_key: Some(key),
+        ..input
+    }
+}
+
+async fn reused_key(w: &World, run: Uuid, input: &RunEntryInput) {
+    let error = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].field, "idempotency_key");
+    assert_eq!(error.details[0].code, "KEY_REUSED");
+}
+
+/// q406-1: a save that is sent again after a lost answer is the same entry, not a second deduction.
+#[tokio::test]
+async fn a_repeated_save_is_stored_once() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-10").await;
+    let other_run = calculated_for(&w, w.entity, "2026-11").await;
+    let key = Uuid::now_v7();
+    let sent =
+        |name: &str, amount: i64| with_key(key, named(w.saudi, EntryKind::Deduction, name, amount));
+    let first = add(&w, run, &sent("عجز الصندوق", 5_000)).await;
+    calculate(&w, run).await;
+    for name in ["عجز الصندوق", " عجز  الصندوق"] {
+        assert_eq!(add(&w, run, &sent(name, 5_000)).await, first);
+    }
+    // Picked from the list by now: the same item.
+    let picked = RunEntryInput {
+        note: Some(NOTE.to_owned()),
+        ..entry(w.saudi, EntryKind::Deduction, &first.code, 5_000, 0)
+    };
+    assert_eq!(add(&w, run, &with_key(key, picked)).await, first);
+    assert_eq!(entries(&w, run).await, [first.clone()]);
+    let summary = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert!(!summary.needs_recalculation, "a repeat changes nothing");
+    assert_eq!(
+        traces_of(&w, &first.id.to_string()).await,
+        1,
+        "one audit row"
+    );
+
+    // Other content or another run with the same key.
+    reused_key(&w, run, &sent("عجز الصندوق", 5_001)).await;
+    reused_key(&w, run, &sent("كسر زجاج", 5_000)).await;
+    for input in [
+        named(w.no_contract, EntryKind::Deduction, "عجز الصندوق", 5_000),
+        named(w.saudi, EntryKind::Addition, "عجز الصندوق", 5_000),
+        entry(w.saudi, EntryKind::Deduction, &first.code, 5_000, 0),
+        entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 60),
+    ] {
+        reused_key(&w, run, &with_key(key, input)).await;
+    }
+    reused_key(&w, other_run, &sent("عجز الصندوق", 5_000)).await;
+    assert_eq!(entries(&w, run).await.len(), 1);
+    assert!(entries(&w, other_run).await.is_empty());
+
+    // Another key, or none, is another entry of the same item.
+    let second = with_key(
+        Uuid::now_v7(),
+        named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000),
+    );
+    assert_ne!(add(&w, run, &second).await.id, first.id);
+    let plain = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000);
+    add(&w, run, &plain).await;
+    add(&w, run, &plain).await;
+    assert_eq!(entries(&w, run).await.len(), 4);
+
+    // The run closed between the save and its repeat: the answer is still the stored entry.
+    calculate(&w, run).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(add(&w, run, &sent("عجز الصندوق", 5_000)).await, first);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn repeated_saves_at_once_are_stored_once() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = meta();
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let save = |run: Uuid, input: RunEntryInput| {
+        let (module, hr, meta) = (&w.module, &hr, &meta);
+        async move { payroll::runs::add_entry(module, hr, meta, run, &input).await }
+    };
+    // The run is held, so both requests are on their way before either can store the entry.
+    let mut held = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE id = $1 FOR UPDATE")
+        .bind(october)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let moment = std::time::Duration::from_millis(500);
+    let key = Uuid::now_v7();
+    let input = || {
+        with_key(
+            key,
+            named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000),
+        )
+    };
+    let mut one = Box::pin(save(october, input()));
+    let mut two = Box::pin(save(october, input()));
+    assert!(tokio::time::timeout(moment, &mut one).await.is_err());
+    assert!(tokio::time::timeout(moment, &mut two).await.is_err());
+    held.rollback().await.unwrap();
+    let (one, two) = tokio::join!(one, two);
+    assert_eq!(one.unwrap(), two.unwrap());
+    assert_eq!(entries(&w, october).await.len(), 1);
+
+    // Two runs do not share a lock: there the unique key decides.
+    let key = Uuid::now_v7();
+    let bonus = || with_key(key, entry(w.saudi, EntryKind::Addition, "BONUS", 5_000, 0));
+    let mut held = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, idempotency_key) \
+         VALUES ($1, $2, $3, 'ADDITION', 'BONUS', 5000, $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(october)
+    .bind(w.saudi)
+    .bind(key)
+    .execute(&mut *held)
+    .await
+    .unwrap();
+    let mut late = Box::pin(save(november, bonus()));
+    assert!(tokio::time::timeout(moment, &mut late).await.is_err());
+    held.commit().await.unwrap();
+    let error = late.await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].code, "KEY_REUSED");
+    assert!(entries(&w, november).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// A key belongs to its company: the same one elsewhere is free, and nothing of ours is answered.
+#[tokio::test]
+async fn another_company_has_its_own_keys() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let key = Uuid::now_v7();
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let tenant = *other.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic Elsewhere') \
+         RETURNING id",
+    )
+    .bind(tenant)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'ELS01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(tenant)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let their_run = payroll::runs::create(
+        &w.module,
+        &caller(&stranger),
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: entity,
+            month: "2026-11".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let ours = add(
+        &w,
+        run,
+        &with_key(
+            key,
+            entry(w.saudi, EntryKind::Deduction, "PHONE_BILL", 100, 0),
+        ),
+    )
+    .await;
+    let theirs = with_key(
+        key,
+        entry(employee, EntryKind::Deduction, "PHONE_BILL", 100, 0),
+    );
+    let stored = payroll::runs::add_entry(
+        &w.module,
+        &caller(&stranger),
+        &meta(),
+        their_run.id,
+        &theirs,
+    )
+    .await
+    .unwrap();
+    assert_ne!(stored.id, ours.id);
+    assert_eq!(stored.run_id, their_run.id);
+    let error = payroll::runs::add_entry(&w.module, &caller(&stranger), &meta(), run, &theirs)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }

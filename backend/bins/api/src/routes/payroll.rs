@@ -369,7 +369,7 @@ pub async fn list_payroll_entries(
     params(PayrollRunPath),
     request_body = RunEntryInput,
     responses(
-        (status = 201, description = "The entry (counted at the next calculation).", body = RunEntry),
+        (status = 201, description = "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new.", body = RunEntry),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -41,6 +41,8 @@ export interface PayrollDb {
   components: PayComponent[];
   runs: PayrollRun[];
   entries: RunEntry[];
+  /** The entry saved with each `idempotency_key`, and what was sent (q406-1). */
+  entryKeys: Map<string, { entry: RunEntry; sent: string }>;
   /** The names of additions and deductions this company remembers (T-0180), newest last. */
   entryNames: EntryName[];
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
@@ -84,7 +86,7 @@ export function createPayrollDb({
   today = todayCivilDate(),
   withRuns = true,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
-  const db: PayrollDb = { people, components: [], runs: [], entries: [], entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
+  const db: PayrollDb = { people, components: [], runs: [], entries: [], entryKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -438,8 +440,16 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (!editable(run)) return notOpen();
       const input = (await request.json()) as RunEntryInput;
+      // As the server: a repeat answers with the stored entry, also when the run has closed since.
+      const key = input.idempotency_key ?? null;
+      const sent = JSON.stringify([run.id, { ...input, name_en: null }]);
+      const stored = key ? db.entryKeys.get(key) : undefined;
+      if (stored && db.entries.includes(stored.entry)) {
+        if (stored.sent !== sent) return error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+        return HttpResponse.json(stored.entry, { status: 201 });
+      }
+      if (!editable(run)) return notOpen();
       // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
       // both); without either the "other" type, which needs a note. A listed type's name is that type.
       const problems: Array<{ field: string; code: string }> = [];
@@ -485,6 +495,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         created_at: new Date().toISOString(),
       };
       db.entries.push(entry);
+      if (key) db.entryKeys.set(key, { entry, sent });
       entriesChanged(run);
       return HttpResponse.json(entry, { status: 201 });
     }),

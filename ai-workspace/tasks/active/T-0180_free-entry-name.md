@@ -104,6 +104,10 @@ Out (do NOT do here):
 - D5 Other codes that follow the pattern but are not listed (from older clients) are still accepted.
 - D6 A company component with a reserved code now answers RESERVED_CODE (was INVALID_VALUE).
 - D7 The audit row carries the code only, never the name or the note.
+- D8 q406-1: `idempotency_key` is a body field, as every input of this API (no header is used for input). Unique per company; the same key
+  for another run is "other content" (409 KEY_REUSED). The English name does not count as content, because a remembered one wins.
+- D9 One word: «حسم» in the payslip PDF and on every payroll screen. Discipline, end of service, custody and leave texts still say «خصم»:
+  outside this card, for claude-ux / claude-web.
 
 ## Decisions (claude-web, part 3)
 - W1 A typed text that equals an offered name (Arabic or English, spelling variants included) is sent by its code, so the name in the
@@ -113,9 +117,8 @@ Out (do NOT do here):
   filter. If the names fail to load, the page says so and offers a retry. Below 768 px: totals only, no button.
 - W4 Two columns with one name read «name» and «name (2)».
 - W5 q406-1: after a save without an answer (network, 500, 503) the run's entries are read. An equal new item is shown, with «نعم، هذا هو
-  البند» or «احفظ بندًا آخر مثله»; if reading fails too, the next save looks first. A server key (Idempotency-Key) is still the real cure:
-  a request that lands after our check can be doubled.
+  البند» or «احفظ بندًا آخر مثله»; if reading fails too, the next save looks first. The form now also
+  sends one `idempotency_key` with every retry (D8), so a request that lands late is never doubled; a late one with other content is shown.
 - W6 q406-2: the run is read after the save, so the message follows its status then. q406-5: «سارٍ» and «أقفل» in all web texts.
 
-Follow-ups outside this zone: `payslip_pdf.rs` still prints «عقد ساري» and `handover.rs` «اقفل المسير» (claude-backend); spec 14 §7 has both
-(claude-ux); the PDF says «خصم الغياب / خصم التأخير», the screens «حسم الغياب / حسم التأخير».
+Follow-up outside this zone: spec 14 §7 still has «عقد ساري» and «اقفل المسير» (claude-ux). The PDF and the handover sheet are corrected.

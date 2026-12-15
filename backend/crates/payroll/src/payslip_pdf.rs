@@ -167,14 +167,14 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("HOUSING", "بدل السكن", "Housing allowance"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
-    ("ABSENCE", "خصم الغياب", "Absence"),
+    ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
         "SICK_LEAVE_REDUCED",
         "حسم الإجازة المرضية",
         "Sick leave deduction",
     ),
-    ("LATE", "خصم التأخير", "Late arrival"),
+    ("LATE", "حسم التأخير", "Late arrival"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -280,7 +280,7 @@ pub fn layout_inputs(
     let employer = rows(LineKind::Employer);
     if !employer.is_empty() {
         sections.push(json!({
-            "title": pick("مساهمات المنشأة (لا تُخصم من الراتب)", "Employer contributions (not deducted)"),
+            "title": pick("مساهمات المنشأة (لا تُحسم من الراتب)", "Employer contributions (not deducted)"),
             "rows": employer,
             "total_label": pick("الإجمالي", "Total"),
             "total": money(payslip.employer_contribution.halalas()),
@@ -300,7 +300,7 @@ pub fn layout_inputs(
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
-                (CarryReason::NoContract, true) => "لا يوجد عقد ساري في هذا الشهر",
+                (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
             };
             let label = label_of(&c.code, header, language);

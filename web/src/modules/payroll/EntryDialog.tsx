@@ -7,7 +7,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
 import { EntryNameField } from './EntryNameField';
-import { type EntryRefusal, entryRefusalOf, findSameEntry } from './entryMonth';
+import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
 import {
   EMPTY_ENTRY,
@@ -92,6 +92,8 @@ export function EntryDialog({
   const [lost, setLost] = useState<LostSave | null>(null);
   /** The equal item found in the run after a lost answer. */
   const [found, setFound] = useState<RunEntry | null>(null);
+  /** One key per new item: every retry sends it again, so the server stores the item once. */
+  const [entryKey, setEntryKey] = useState(newEntryKey);
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // "Not paid in this month" is about one month only: choosing another month clears it.
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
@@ -149,14 +151,20 @@ export function EntryDialog({
       }
     }
     const before = new Set([...existing.map((entry) => entry.id), ...(lost?.before ?? []), ...(found ? [found.id] : [])]);
-    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, checked.body!));
+    // "Save another one like it" is a new item on purpose.
+    const key = found ? newEntryKey() : entryKey;
+    setEntryKey(key);
+    const body: RunEntryInput = { ...checked.body, idempotency_key: key };
+    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, body));
     if (outcome.ok) {
       await finish(outcome.data, run);
       return false;
     }
     setFound(null);
-    if (['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code)) {
-      const save: LostSave = { run, body: checked.body, before };
+    // KEY_REUSED: an earlier save with other content arrived after all; show that item.
+    const reused = outcome.failure.details.some((detail) => detail.code === 'KEY_REUSED');
+    if (reused || ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code)) {
+      const save: LostSave = reused && lost ? lost : { run, body, before };
       setLost(save);
       const seen = await lookFor(save);
       setSaving(false);

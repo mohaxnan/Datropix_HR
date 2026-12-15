@@ -8410,6 +8410,14 @@ export interface components {
              * @description An employee paid by this run (the run's legal entity, employed in its month).
              */
             employee_id: string;
+            /**
+             * Format: uuid
+             * @description A UUID that the client makes once per opened form and sends again with every retry: the entry is
+             *     stored once, and a repeat answers with the entry that is already there (also when the run has
+             *     closed since). The key with other content or for another run: 409 `idempotency_key` KEY_REUSED.
+             *     Optional; without it every request is a new entry.
+             */
+            idempotency_key?: string | null;
             kind: components["schemas"]["EntryKind"];
             /**
              * @description A free name in any language instead of `code`: 1–60 characters with a letter or a digit. It is
@@ -14938,7 +14946,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry (counted at the next calculation). */
+            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. */
             201: {
                 headers: {
                     [name: string]: unknown;

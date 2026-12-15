@@ -202,6 +202,61 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     expect(posts).toHaveBeenCalledTimes(1);
   });
 
+  it('a retry sends the same key and stores one item; the next form has a new key', async () => {
+    const keys: Array<string | null | undefined> = [];
+    const api = setup(() => [
+      http.post('*/v1/payroll/runs/:runId/entries', async ({ request }) => {
+        keys.push(((await request.clone().json()) as RunEntryInput).idempotency_key);
+        return keys.length === 1 ? HttpResponse.error() : undefined;
+      }),
+    ]);
+    const first = await openDialog(api);
+    await first.user.type(first.type, TILL);
+    await first.user.type(first.amount, '50');
+    await first.user.click(saveButton(first.dialog));
+    expect(await within(first.dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
+    await first.user.click(saveButton(first.dialog));
+    expect(await screen.findByText(/^حُفظ البند/)).toBeInTheDocument();
+    expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(api.db.entries).toHaveLength(1);
+
+    await first.user.click(screen.getByRole('button', { name: 'إضافة حسم' }));
+    const again = await screen.findByRole('dialog');
+    await within(again).findByText(/ · مسودة$/);
+    await first.user.type(within(again).getByRole('combobox', { name: /^النوع/ }), TILL);
+    await first.user.type(within(again).getByLabelText(/المبلغ بالريال/), '50');
+    await first.user.click(saveButton(again));
+    await waitFor(() => expect(api.db.entries).toHaveLength(2));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('an earlier save that arrives late is shown, not doubled, when the form was changed meanwhile', async () => {
+    const bodies: RunEntryInput[] = [];
+    const api = setup((db) => [
+      http.post('*/v1/payroll/runs/:runId/entries', async ({ request, params }) => {
+        bodies.push((await request.clone().json()) as RunEntryInput);
+        const [sent] = bodies;
+        if (bodies.length === 1) return HttpResponse.error();
+        // The first request reaches the server only now, before the second one.
+        const entry = { id: 'late', run_id: String(params.runId), employee_id: sent!.employee_id, kind: sent!.kind, code: 'NAME_1', name_ar: sent!.name_ar, amount: sent!.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' };
+        db.entries.push(entry);
+        db.entryKeys.set(sent!.idempotency_key!, { entry, sent: 'the first content' });
+        return undefined;
+      }),
+    ]);
+    const { user, dialog, type, amount } = await openDialog(api);
+    await user.type(type, TILL);
+    await user.type(amount, '50');
+    await user.click(saveButton(dialog));
+    expect(await within(dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
+    await user.clear(amount);
+    await user.type(amount, '60');
+    await user.click(saveButton(dialog));
+    expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toHaveTextContent(`${TILL} 50.00`);
+    expect(api.db.entries).toHaveLength(1);
+  });
+
   it('the message follows the run as it is after the save, not as it was when the dialog opened', async () => {
     const api = setup();
     const { user, dialog, type, amount } = await openDialog(api);

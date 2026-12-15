@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use access::testing::{member_with_role, set_membership_status, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
 use approvals::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
@@ -697,5 +697,194 @@ async fn setting_the_head_is_validated_audited_and_stays_inside_the_company() {
     .await
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+/// A custom role (every company may add one) with both employee codes at this stored reach.
+async fn unit_editor_role(w: &World, code: &str, reach: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let role: Uuid = sqlx::query_scalar(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, $2, $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(code)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for permission in [people::EMPLOYEE_READ, people::EMPLOYEE_WRITE] {
+        sqlx::query(
+            "INSERT INTO role_permissions (tenant_id, role_id, permission_code, reach) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(role)
+        .bind(permission.code())
+        .bind(reach)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// T-0183: the org tree belongs to the whole company, and a head is an approver. Changing a unit or
+/// its head needs `people.employee.write` company-wide, reading them `people.employee.read`
+/// company-wide. A narrower grant is refused, also inside its own team, unit or legal entity.
+#[tokio::test]
+async fn only_a_company_wide_grant_changes_units_and_their_heads() {
+    let w = World::new().await;
+    let head = w.person("HEAD", Some(w.warehouse)).await;
+    w.set_head(w.warehouse, Some(head.employee), None)
+        .await
+        .unwrap();
+    unit_editor_role(&w, "unit_editor", "ASSIGNED").await;
+    unit_editor_role(&w, "team_editor", "TEAM").await;
+    let units = || async {
+        let hr = caller(w.hr);
+        org_units::list(&ctx(&w.db, &hr)).await.unwrap()
+    };
+    let unit_audits = || async {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action LIKE 'people.org_unit.%'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        count
+    };
+    let edited = OrgUnitInput {
+        code: None,
+        name_ar: "اسم آخر".into(),
+        name_en: "Other name".into(),
+        parent_id: None,
+    };
+    let meta = RequestMeta::default();
+    let audits = unit_audits().await;
+
+    for (index, (role, scope)) in [
+        ("unit_editor", DataScope::Team),
+        ("unit_editor", DataScope::OwnSelf),
+        ("unit_editor", DataScope::OrgUnit(w.warehouse)),
+        ("unit_editor", DataScope::LegalEntity(w.legal_entity)),
+        ("team_editor", DataScope::All),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let who = format!("{role} {scope:?}");
+        // He works in the warehouse and manages its worker, so the people are in his reach.
+        let user = member(w.db.migrator(), w.db.app_user(), w.tenant, &[(role, scope)]).await;
+        let employee = insert_employee(
+            &w.db,
+            w.tenant,
+            w.legal_entity,
+            &format!("NARROW{index}"),
+            Some(w.warehouse),
+        )
+        .await;
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        people::directory::seed_user_link(&mut tx, employee, user.membership_id)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(w.worker.employee)
+            .bind(employee)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        // Read again: the new employee counts in his unit.
+        let before = (units().await, audits);
+
+        let narrow = caller(user);
+        let ctx = ctx(&w.db, &narrow);
+        // Himself, somebody of his team, nobody.
+        for employee_id in [Some(employee), Some(w.worker.employee), None] {
+            let input = OrgUnitHeadInput {
+                employee_id,
+                since: None,
+            };
+            let error = heads::set(&ctx, &meta, w.warehouse, &input)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Forbidden, "{who} {employee_id:?}");
+        }
+        for (what, refused) in [
+            (
+                "create",
+                org_units::create(&ctx, &meta, &edited).await.map(drop),
+            ),
+            (
+                "update",
+                org_units::update(&ctx, &meta, w.warehouse, &edited)
+                    .await
+                    .map(drop),
+            ),
+            (
+                "delete",
+                org_units::delete(&ctx, &meta, w.warehouse).await.map(drop),
+            ),
+            // The names of the heads are not shown to him either.
+            ("list", org_units::list(&ctx).await.map(drop)),
+            ("get", org_units::get(&ctx, w.warehouse).await.map(drop)),
+            ("without head", heads::without_head(&ctx).await.map(drop)),
+        ] {
+            assert_eq!(
+                refused.unwrap_err().code,
+                ErrorCode::Forbidden,
+                "{who} {what}"
+            );
+        }
+        assert_eq!((units().await, unit_audits().await), before, "{who}");
+    }
+
+    // The same role over the whole company: he may, also himself (a small company needs it), and the
+    // audit row names him as the one who did it.
+    let user = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("unit_editor", DataScope::All)],
+    )
+    .await;
+    let employee =
+        insert_employee(&w.db, w.tenant, w.legal_entity, "WIDE", Some(w.operations)).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, employee, user.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let wide = caller(user);
+    let unit = heads::set(
+        &ctx(&w.db, &wide),
+        &meta,
+        w.operations,
+        &OrgUnitHeadInput {
+            employee_id: Some(employee),
+            since: None,
+        },
+    )
+    .await
+    .unwrap();
+    let named = unit.head.unwrap();
+    assert_eq!((named.employee.id, named.issue), (employee, None));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Vec<(Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT actor_membership_id, after_data ->> 'head_employee_id' FROM audit_events \
+         WHERE tenant_id = $1 AND entity_id = $2 AND action = 'people.org_unit.set_head'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.operations)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        audited,
+        [(Some(user.membership_id), Some(employee.to_string()))]
+    );
     w.db.drop_database().await;
 }
