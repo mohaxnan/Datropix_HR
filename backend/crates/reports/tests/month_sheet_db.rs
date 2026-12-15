@@ -190,11 +190,18 @@ async fn xlsx(w: &World, who: &Principal, filter: &PeopleFilter) -> Result<Repor
 }
 
 async fn exported(w: &World) -> i64 {
+    let tenant = w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = 'time.sheet.export'",
     )
-    .bind(w.tenant.tenant_id.as_uuid())
-    .fetch_one(w.db.migrator())
+    .bind(tenant)
+    .fetch_one(&mut *tx)
     .await
     .unwrap()
 }

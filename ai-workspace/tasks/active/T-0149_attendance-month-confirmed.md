@@ -92,6 +92,8 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
   The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
   Not run locally: no build and no test (told not to).
+- Part 2b (claude-backend): contract commits `ccba1be9`, `3bb6c601`; migration `0042_attendance_sheet_confirm.sql`; DB tests
+  `attendance/tests/sheet_confirm_db.rs`, `reports/tests/month_sheet_db.rs`, `db/tests/attendance_sheet.rs`; permission matrix rows. CI result: CIRESULT
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
   `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
@@ -136,3 +138,15 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
   new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
   Card stays active for parts 2b, 3, 4a, 4b.
+- 2026-12-16 claude-backend: part 2b built on `task/T-0149-sheet-confirm` (PR #415). Decisions:
+  - B8 One advisory lock per legal entity: facts and schedule changes share it, confirming, reopening and settling hold it alone. So a late
+    fact is either in the version or a difference, never neither.
+  - B9 A difference is measured against what was settled last for that day, else the confirmed day. One waiting row per person and day; it
+    closes itself (VOID) when the day pays the same again.
+  - B10 People left out: their days become differences at the confirmation, with nothing before.
+  - B11 Days after an early closing day, and the week that ends in them, are judged once per version (`later_days_version_id`), by the daily
+    job or when a later month is confirmed.
+  - B12 `payroll.attendance_difference_recovery` is read when the difference is settled, not as it was at the confirmation.
+  - B13 q410-2: deciding or leaving out answers 403 `OUT_OF_REACH` for an unknown person too. q410-3: overtime of a day that changed later no
+    longer counts in the year. q407-1 to q407-5 are settled by 0042 and the lock order.
+  - B14 The manager's opinions are not in the PDF or the Excel file.

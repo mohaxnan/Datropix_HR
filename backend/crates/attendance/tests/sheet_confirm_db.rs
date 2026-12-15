@@ -479,7 +479,8 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
     assert_eq!(found[0].after.status, DayStatus::OnLeave);
     assert_eq!(found[0].after.leave_type_code.as_deref(), Some("annual"));
 
-    // A holiday on the 1st: the three absences of that day are no absences any more; and back.
+    // A holiday on the 1st: three people are not absent any more, the two who came worked on a
+    // holiday; and back.
     for holiday in [true, false] {
         {
             let mut holidays = w.calendar.holidays.lock().unwrap();
@@ -498,9 +499,9 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
             .into_iter()
             .filter(|d| d.cause == SheetDifferenceCause::Holiday)
             .count();
-        assert_eq!(of_holiday, if holiday { 3 } else { 0 });
+        assert_eq!(of_holiday, if holiday { 5 } else { 0 });
     }
-    assert_eq!(differences(&w, &w.owner, VOID).await.len(), 3);
+    assert_eq!(differences(&w, &w.owner, VOID).await.len(), 5);
 
     // A correction approved by the manager and HR: the worker applies it and judges the day.
     let correction = attendance::corrections::submit(

@@ -10,6 +10,13 @@ use uuid::Uuid;
 
 use crate::{conflict, query_failed};
 
+/// The runs of one legal entity and month (`$3` = a day of it).
+const RUNS_OF_MONTH: &str = "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+     AND period_start <= $3 AND period_end >= $3";
+/// The same, held until the transaction ends.
+const HOLD_RUNS_OF_MONTH: &str = "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+     AND period_start <= $3 AND period_end >= $3 FOR SHARE NOWAIT";
+
 /// The payroll module's locked months.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LockedMonths;
@@ -49,14 +56,12 @@ impl PayrollLocks for LockedMonths {
         hold: bool,
     ) -> CalendarFuture<'a, SheetPayRunState> {
         Box::pin(async move {
-            let statement = if hold {
-                "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-                 AND period_start <= $3 AND period_end >= $3 FOR SHARE NOWAIT"
+            let read = if hold {
+                sqlx::query_scalar(HOLD_RUNS_OF_MONTH)
             } else {
-                "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-                 AND period_start <= $3 AND period_end >= $3"
+                sqlx::query_scalar(RUNS_OF_MONTH)
             };
-            let statuses: Vec<String> = sqlx::query_scalar(statement)
+            let statuses: Vec<String> = read
                 .bind(tx.tenant().tenant_id.as_uuid())
                 .bind(legal_entity)
                 .bind(month)

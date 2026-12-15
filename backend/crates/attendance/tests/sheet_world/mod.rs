@@ -716,11 +716,18 @@ pub async fn settle_difference(
     sheet::decide_difference(&w.module, &caller(who), &RequestMeta::default(), id, input).await
 }
 
-/// One number of the company, read without its row security.
+/// One number of the company, read by the owner of the tables (who may read every one of them).
 pub async fn count(w: &World, query: &'static str) -> i64 {
+    let tenant = w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query_scalar(query)
-        .bind(w.tenant.tenant_id.as_uuid())
-        .fetch_one(w.db.migrator())
+        .bind(tenant)
+        .fetch_one(&mut *tx)
         .await
         .unwrap()
 }

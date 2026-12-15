@@ -40,13 +40,12 @@ pub(super) async fn lock_entity(
     entity: Uuid,
     alone: bool,
 ) -> Result<(), AppError> {
-    let statement = if alone {
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+    let lock = if alone {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
     } else {
-        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))"
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
     };
-    sqlx::query(statement)
-        .bind(format!("time_sheet:{entity}"))
+    lock.bind(format!("time_sheet:{entity}"))
         .execute(&mut **tx)
         .await
         .map(|_| ())
