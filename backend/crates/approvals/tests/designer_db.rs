@@ -550,6 +550,8 @@ async fn audience_is_enforced_on_submit_on_behalf_and_in_the_picker() {
 #[tokio::test]
 async fn a_submit_limit_refuses_with_the_next_allowed_date() {
     let w = World::new().await;
+    // The limit counts from the row's created_at (database time), so this test runs on today's date.
+    w.clock.set(Utc::now());
     let kind = w
         .designer_type("Monthly request", Some(RequestTemplate::GeneralHr))
         .await;
@@ -582,6 +584,11 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
         .submit(w.employee, &kind.code, None, answers.clone())
         .await
         .unwrap();
+    let riyadh = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
+    let next_allowed = (first.submitted_at.as_datetime().with_timezone(&riyadh)
+        + TimeDelta::days(30))
+    .date_naive()
+    .to_string();
     let error = w
         .submit(w.employee, &kind.code, None, answers.clone())
         .await
@@ -591,7 +598,7 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
         codes(&error),
         [
             ("request_type_code".to_owned(), "LIMIT_REACHED".to_owned()),
-            ("next_allowed_on".to_owned(), "2027-01-12".to_owned())
+            ("next_allowed_on".to_owned(), next_allowed.clone())
         ]
     );
     let listed = approvals::designer::available(&w.engine(), &w.caller(w.employee), None)
@@ -601,7 +608,7 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
     assert!(item.limit_reached);
     assert_eq!(
         item.next_allowed_on.unwrap().as_naive().to_string(),
-        "2027-01-12"
+        next_allowed
     );
     // Another employee is not limited; 30 days later the employee may submit again.
     w.submit(w.other, &kind.code, None, answers.clone())
