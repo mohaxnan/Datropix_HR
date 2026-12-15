@@ -1,0 +1,342 @@
+{
+  "title": "Monthly attendance sheet",
+  "subtitle": "Review the month's exceptions and decide each one. All other days are computed for you.",
+  "entity": {
+    "label": "Legal entity",
+    "choose": "Choose the legal entity",
+    "pickTitle": "Choose the legal entity",
+    "pickBody": "Each legal entity has one attendance sheet a month.",
+    "unknownTitle": "Your team's legal entity is not known",
+    "unknownBody": "Your access does not include the list of legal entities. Ask HR for the link to this month's sheet. The entity is remembered here after the first time.",
+    "noneTitle": "No legal entity",
+    "noneBody": "Add a legal entity in the company profile first."
+  },
+  "status": {
+    "open": "Open",
+    "running": "Open · month in progress",
+    "reopened": "Open · reopened",
+    "confirmed": "Confirmed"
+  },
+  "head": {
+    "computedTo": "Computed up to {{date}}",
+    "notComputed": "No day of this month is over yet.",
+    "closesOn": "The sheet closes on {{date}}",
+    "confirmedBy": "Confirmed by {{name}} on {{date}}",
+    "confirmedAt": "Confirmed on {{date}}",
+    "excluded_one": "{{count}} employee left out",
+    "excluded_other": "{{count}} employees left out"
+  },
+  "steps": {
+    "label": "Steps of the month",
+    "current": "Current step",
+    "later": "Not available yet",
+    "review": "Settle the exceptions",
+    "confirm": "Confirm the sheet",
+    "payroll": "Calculate payroll from the sheet"
+  },
+  "notYet": "Confirming the sheet is not available yet. Your decisions here are saved from now on, and they do not change any pay.",
+  "payNote": "This does not change any pay now.",
+  "export": "To download the month's numbers in Excel, open the",
+  "exportLink": "attendance report",
+  "unit": {
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "employees_one": "{{count}} employee",
+    "employees_other": "{{count}} employees",
+    "join": "{{a}} {{b}}"
+  },
+  "group": {
+    "decide": "Needs your decision",
+    "review": "Needs your answer",
+    "policy": "Settled by company policy",
+    "people": "All employees"
+  },
+  "decide": {
+    "count_one": "{{count}} row needs a decision",
+    "count_other": "{{count}} rows need a decision",
+    "rows_one": "{{count}} row",
+    "rows_other": "{{count}} rows",
+    "shown": "Showing {{shown}} of {{total}}"
+  },
+  "open": {
+    "none": "Nothing needs your decision.",
+    "noneBody": "Confirming the sheet will be the next step once it is available.",
+    "noneReview": "Nothing in your team needs your answer.",
+    "nonePolicy": "No late arrival, early leave or short hours this month."
+  },
+  "type": {
+    "ALL": "All",
+    "ABSENCE": "Absence without leave",
+    "MISSING_PUNCH": "Missing punch",
+    "OVERTIME": "Overtime",
+    "CORRECTION_PENDING": "Correction waiting",
+    "LEAVE_PENDING": "Leave waiting for approval",
+    "NO_PATTERN": "No work pattern",
+    "POLICY": "Late or short",
+    "late": "Late",
+    "early": "Early leave",
+    "short": "Short hours"
+  },
+  "chip": "{{label}} ({{n}})",
+  "filter": {
+    "types": "Filter by type",
+    "search": "Name or number",
+    "unit": "Department",
+    "allUnits": "All departments",
+    "opinion": "Manager's answer",
+    "allOpinions": "All",
+    "sort": "Order",
+    "byDate": "Oldest first",
+    "byEmployee": "By employee",
+    "state": "Status",
+    "OPEN": "Waiting for a decision",
+    "DECIDED": "Decided",
+    "SETTLED": "Accepted by the work pattern",
+    "anyState": "Any status",
+    "clear": "Clear the filter"
+  },
+  "empty": {
+    "peopleTitle": "No employees",
+    "people": "This legal entity has no employees in this month.",
+    "peopleLink": "Open the employee list",
+    "filterTitle": "No results",
+    "filter": "No results for this filter."
+  },
+  "row": {
+    "date": "{{weekday}} {{date}}",
+    "subject": "{{name}}, {{date}}",
+    "in": "In",
+    "out": "Out",
+    "outside": "Punch outside the allowed time:",
+    "restDay": "Worked on a rest day",
+    "holiday": "Worked on a public holiday",
+    "normalDay": "Normal work day",
+    "byPattern": "Accepted by the work pattern",
+    "year": "Accepted for this person this year: {{value}}",
+    "overCap": "Above the daily cap: {{value}}",
+    "asked": "Asked for in the correction:",
+    "opinion": "Manager's answer: {{value}}",
+    "opinionNote": "Note: {{note}}",
+    "noOpinion": "No answer from the manager yet",
+    "must": "Must be decided before the sheet is confirmed",
+    "decision": "Decision: {{value}}",
+    "decisionBy": "Decided by {{name}} on {{date}}",
+    "decisionAt": "Decided on {{date}}",
+    "reason": "Reason: {{reason}}",
+    "effect": "Effect by policy",
+    "late": "Late {{value}}",
+    "early": "Left early {{value}}",
+    "short": "Short {{value}}"
+  },
+  "effect": {
+    "none": "Not deducted",
+    "minutes": "Deducted: {{minutes}}",
+    "waived": "This day is waived"
+  },
+  "own": {
+    "row": "This is your own record. A colleague with access or the account owner decides it.",
+    "owner": "This is your own record. A colleague with access decides it."
+  },
+  "changed": {
+    "day": "This day changed after the earlier decision. Please review it again.",
+    "title": "The sheet data changed",
+    "refresh": "Refresh"
+  },
+  "act": {
+    "CONFIRM_ABSENCE": "Confirm absence",
+    "COMPLETE_TIME": "Add the missing time",
+    "RECORD_LEAVE": "Record leave for this person",
+    "EXCUSE": "Excused, no deduction",
+    "KEEP": "Keep the day as it is",
+    "ACCEPT": "Accept the hours",
+    "ACCEPT_PART": "Accept part",
+    "REFUSE": "Refuse the hours",
+    "OPEN_REQUEST": "Open the request",
+    "SET_PATTERN": "Set the work pattern",
+    "NOT_A_WORK_DAY": "Not a work day",
+    "WAIVE": "Waive this day",
+    "UNDO": "Undo",
+    "other": "Other options",
+    "for": "{{action}}: {{subject}}",
+    "exclude": "Leave out of the sheet",
+    "include": "Put back on the sheet",
+    "import": "Import punches",
+    "saving": "Saving…"
+  },
+  "decision": {
+    "CONFIRMED": "Absence confirmed",
+    "EXCUSED": "Excused, no deduction",
+    "KEPT": "Day kept as it is",
+    "ACCEPTED": "Accepted {{minutes}}",
+    "REFUSED": "Hours refused",
+    "NOT_A_WORK_DAY": "Not a work day",
+    "WAIVED": "Day waived"
+  },
+  "opinion": {
+    "DID_NOT_ATTEND": "Did not attend",
+    "WORKED_OR_EXCUSED": "Worked or had an excuse",
+    "ASSIGNED": "Was assigned",
+    "NOT_ASSIGNED": "Was not assigned",
+    "addNote": "Add a note",
+    "editNote": "Edit the note",
+    "noteLabel": "Note for HR",
+    "noteHint": "The employee does not see it. Up to 300 characters.",
+    "noteLength": "Write a note of at most 300 characters.",
+    "title": "Your answer: {{subject}}",
+    "answer": "Answer",
+    "group": "Your answer for {{subject}}",
+    "saved": "Your answer is saved: {{subject}}"
+  },
+  "mgr": {
+    "title": "You review your own team. HR makes the final decision.",
+    "done": "My team is reviewed",
+    "doneAt": "You finished reviewing your team on {{date}}.",
+    "saved_one": "Review recorded for {{count}} employee",
+    "saved_other": "Review recorded for {{count}} employees",
+    "progress": "Reviewed by managers: {{done}} of {{total}} teams",
+    "waiting": "Not reviewed yet: {{names}}",
+    "more": "and {{n}} more"
+  },
+  "denied": {
+    "decide": "You can view only. Deciding needs access to manage the sheet."
+  },
+  "policy": {
+    "unset": "The company has not set a policy for: {{items}}. Nothing is deducted for them now.",
+    "early": "early leave",
+    "short": "short hours",
+    "punch": "missing punch",
+    "open": "Open the settings"
+  },
+  "suspicious": {
+    "text": "More than half of the employees have no punches on {{date}}. The device may have been down.",
+    "again": "Your selection includes a day on which the device may have been down: {{dates}}. Make sure the employees really did not attend.",
+    "yes": "Yes, confirm absence"
+  },
+  "nopunch": {
+    "title": "There are no punches in this month",
+    "body": "Import the punch file so this month's days can be judged. They are not listed here as absences, because the file may simply be missing.",
+    "noRight": "Someone with access to manage punches can import the file."
+  },
+  "reason": {
+    "label": "Reason",
+    "hint": "The employee sees this reason in their record."
+  },
+  "form": {
+    "reasonRequired": "Write the reason.",
+    "reasonLength": "Write 3 to 300 characters.",
+    "minutes": "Accepted minutes",
+    "minutesHint": "From 1 to {{n}} minutes",
+    "minutesRange": "Enter a whole number from 1 to the computed minutes.",
+    "in": "Check-in time",
+    "out": "Check-out time",
+    "known": "Recorded, not changed here",
+    "nextDay": "Next day",
+    "timeRequired": "Enter the time.",
+    "timeInvalid": "The time is not valid.",
+    "inAfterOut": "The check-in must be before the check-out.",
+    "timeNote": "It is saved as a punch entered by hand, then the day is judged again.",
+    "changedWhileOpen": "This day changed after you opened it. It now reads: {{facts}}. Check your choice, then save."
+  },
+  "ot": {
+    "refuseNote": "If these hours were worked on assignment, the employee may be entitled to their pay. Check before refusing."
+  },
+  "refused": {
+    "NOT_FOUND": "This person is no longer on the sheet.",
+    "OUT_OF_REACH": "This person is outside your access.",
+    "OWN_RECORD": "This is your own record. You cannot decide it.",
+    "DAY_CHANGED": "The day changed after you opened the page.",
+    "chosen": "You chose: {{action}}. Check the new data, then choose again.",
+    "ALREADY_DECIDED": "It was decided a moment ago. The data is updated.",
+    "ALREADY_UNDONE": "This decision was already undone.",
+    "NOT_APPLICABLE": "This day no longer needs this decision.",
+    "REASON_REQUIRED": "Write the reason.",
+    "INVALID_REASON": "Write 3 to 300 characters.",
+    "INVALID_LENGTH": "The text length is not accepted.",
+    "INVALID_MINUTES": "The minutes are not valid or exceed the computed ones.",
+    "DUPLICATE": "This row is already recorded.",
+    "SHEET_CONFIRMED": "The sheet is confirmed, so its decisions cannot change.",
+    "IN_THE_FUTURE": "This time has not come yet.",
+    "other": "It could not be saved. Try again."
+  },
+  "saved": {
+    "one": "Saved: {{what}} · {{subject}}",
+    "undone": "Undone. The row is back in the list.",
+    "time": "The time is added and the day is judged again: {{subject}}",
+    "leave": "The leave request is sent: {{subject}}",
+    "excluded": "Left out of the sheet: {{name}}",
+    "included": "Back on the sheet: {{name}}",
+    "bulk": "Saved {{saved}}",
+    "bulkPart": "Saved {{saved}}, not saved {{refused}}. Rows that were not saved stay selected, with the reason.",
+    "undoPart": "Undone: {{done}}. Could not undo: {{failed}}."
+  },
+  "bulk": {
+    "pick": "Select {{subject}}",
+    "pickShown": "Select all rows shown",
+    "selected": "{{n}} selected",
+    "all": "Select all {{n}}",
+    "first": "Select the first {{n}}",
+    "max": "At most 200 rows can be saved at a time.",
+    "clear": "Clear selection",
+    "bar": "Actions on the selected rows",
+    "oneType": "To select several rows together, choose one type above.",
+    "title": "{{action}}: {{rows}}",
+    "summary": "{{action}}: {{days}}, {{people}}.",
+    "minutes": "Total computed time: {{value}}"
+  },
+  "people": {
+    "state": {
+      "NEEDS_DECISION": "Needs a decision ({{n}})",
+      "CLEAR": "Ready",
+      "EXCLUDED": "Left out"
+    },
+    "filterState": {
+      "NEEDS_DECISION": "Needs a decision",
+      "CLEAR": "Ready",
+      "EXCLUDED": "Left out"
+    },
+    "from": "From {{date}}",
+    "to": "Until {{date}}",
+    "open": "Open the month of {{name}}",
+    "minutesHint": "Late, early leave and short hours are in minutes.",
+    "col": {
+      "employee": "Employee",
+      "scheduled": "Work days",
+      "present": "Present",
+      "absent": "Absent",
+      "leave": "Leave",
+      "late": "Late",
+      "early": "Early leave",
+      "short": "Short hours",
+      "overtime": "Accepted overtime",
+      "state": "Status",
+      "excused": "Excused",
+      "waiting": "Overtime waiting",
+      "refused": "Overtime refused",
+      "waived": "Waived minutes",
+      "missing": "Days with a missing punch"
+    }
+  },
+  "panel": {
+    "description": "The days of {{month}} and what needs a decision.",
+    "close": "Close",
+    "totals": "Totals of the month",
+    "days": "Days of the month",
+    "all": "All days",
+    "notes": "Days with something to note",
+    "noNotes": "Nothing to note in this month's days.",
+    "menu": "Options for {{name}}",
+    "fullMonth": "Open the attendance record",
+    "noDays": "No day is judged yet."
+  },
+  "exclude": {
+    "title": "Leave {{name}} out of the sheet",
+    "note": "The salary is paid with no effect from attendance. Once the days are settled, the difference appears.",
+    "when": "This applies once payroll uses the confirmed sheet. It does not change any pay now.",
+    "band": "Left out of the sheet. Reason: {{reason}}",
+    "by": "Left out by {{name}} on {{date}}"
+  }
+}

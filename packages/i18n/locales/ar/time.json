@@ -302,33 +302,6 @@
       "approval": "الموافقة"
     }
   },
-  "summary": {
-    "title": "ملخص الحضور الشهري",
-    "subtitle": "مجاميع الشهر لكل موظف ضمن صلاحيتك، مع التصدير إلى ملف CSV.",
-    "caption": "ملخص الحضور: {{month}}",
-    "computedTo": "محسوب حتى {{date}}.",
-    "notStarted": "لم يبدأ هذا الشهر بعد.",
-    "export": "تصدير CSV",
-    "exporting": "جارٍ التصدير…",
-    "emptyTitle": "لا توجد بيانات",
-    "empty": "لا يوجد موظفون ضمن صلاحيتك في هذا الشهر.",
-    "csv": {
-      "code": "رقم الموظف",
-      "name": "الاسم"
-    },
-    "col": {
-      "scheduled_days": "أيام الدوام",
-      "present_days": "حضور",
-      "absent_days": "غياب",
-      "leave_days": "إجازة",
-      "late_days": "أيام تأخير",
-      "late_minutes": "دقائق التأخير",
-      "early_leave_days": "أيام خروج مبكر",
-      "early_leave_minutes": "دقائق الخروج المبكر",
-      "missing_punch_days": "بصمة ناقصة",
-      "worked_minutes": "ساعات العمل"
-    }
-  },
   "approval": {
     "title": "تفاصيل تصحيح الحضور",
     "factsLine": "تصحيح حضور يوم {{date}}",

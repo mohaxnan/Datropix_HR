@@ -302,33 +302,6 @@
       "approval": "Approval"
     }
   },
-  "summary": {
-    "title": "Monthly attendance summary",
-    "subtitle": "The month's totals for each employee you can see, with CSV export.",
-    "caption": "Attendance summary: {{month}}",
-    "computedTo": "Computed up to {{date}}.",
-    "notStarted": "This month has not started yet.",
-    "export": "Export CSV",
-    "exporting": "Exporting…",
-    "emptyTitle": "No data",
-    "empty": "No employees you can see in this month.",
-    "csv": {
-      "code": "Employee code",
-      "name": "Name"
-    },
-    "col": {
-      "scheduled_days": "Work days",
-      "present_days": "Present",
-      "absent_days": "Absent",
-      "leave_days": "Leave",
-      "late_days": "Days late",
-      "late_minutes": "Late minutes",
-      "early_leave_days": "Days left early",
-      "early_leave_minutes": "Early-leave minutes",
-      "missing_punch_days": "Missing punch",
-      "worked_minutes": "Hours worked"
-    }
-  },
   "approval": {
     "title": "Attendance correction details",
     "factsLine": "Attendance correction for {{date}}",

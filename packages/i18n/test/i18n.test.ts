@@ -24,6 +24,7 @@ import { peopleResources } from '../src/people.ts';
 import { reportsResources } from '../src/reports.ts';
 import { rolesResources } from '../src/roles.ts';
 import { scheduleResources } from '../src/schedule.ts';
+import { sheetResources } from '../src/sheet.ts';
 import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
@@ -91,6 +92,7 @@ describe('resources', () => {
     reports: reportsResources,
     roles: rolesResources,
     schedule: scheduleResources,
+    sheet: sheetResources,
     tasks: tasksResources,
   } as const;
 
@@ -109,6 +111,11 @@ describe('resources', () => {
     'tasks:tab.count',
     'tasks:board.column_count',
     'tasks:bulk.failed_line',
+    // The attendance sheet (T-0149): templates whose words come from other strings.
+    'sheet:chip',
+    'sheet:row.date',
+    'sheet:act.for',
+    'sheet:bulk.title',
   ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(
