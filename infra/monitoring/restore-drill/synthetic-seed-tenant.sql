@@ -360,4 +360,12 @@ INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body)
 SELECT tenant_id, id, creator_membership_id, 'Synthetic comment' FROM tasks WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id)
 SELECT tenant_id, id, 'CREATED', creator_membership_id FROM tasks WHERE tenant_id = :'tenant'::uuid;
+-- T-0111 files (migration 0040): metadata only; the encrypted bytes live in object storage, outside this drill.
+INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, uploaded_by_membership_id)
+SELECT tenant_id, 'synthetic_record', gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10,
+       sha256('synthetic'::bytea), id
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at)
+SELECT tenant_id, id, uploaded_by_membership_id, sha256(convert_to(id::text, 'UTF8')), now() + interval '1 minute'
+FROM files WHERE tenant_id = :'tenant'::uuid;
 COMMIT;
