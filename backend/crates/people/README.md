@@ -14,6 +14,11 @@ contract block in `contracts/openapi.yaml`).
 - Search by a 10-digit number matches national ID / iqama exactly (blind index); names and codes by ILIKE.
 - Employees and contracts are never deleted (deactivate = `INACTIVE` + `end_date` + TERMINATION event).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).
+- **Head of a unit** (`heads`, T-0171): `PUT /v1/people/org-units/{id}/head` sets or clears him, audited. He can
+  approve when he is ACTIVE with an active user; a recorded leaving date makes him INACTIVE at once. The approval step
+  «department head» goes to the nearest such head from the employee's unit up, never to the requester or the subject;
+  a loop in the tree ends the search. Nobody found = the step's own rule (HR admin or skip), always with a history
+  line `no_department_head`. `GET /v1/people/org-units/without-head` lists the units that need one.
 - Probation at most 180 days (Labor Law Art. 53). Money = integer halalas. Hijri dates kept as written.
 - `demo::seed_tenant` = SYNTHETIC local demo data only (40 employees), used by `scripts/demo-up.sh`
   through the api's `demo-seed-people` bin (refuses unless `APP_ENV=local`).
@@ -21,4 +26,5 @@ contract block in `contracts/openapi.yaml`).
 ## Tests
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.
+`tests/department_head_db.rs`: the head step through the real approvals engine, head validation, audit, isolation.
 The api's `tests/permission_matrix.rs` covers every `/v1/people/*` operation × default role.

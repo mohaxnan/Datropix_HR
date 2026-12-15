@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-db (part 1 built; next: claude-backend, part 2a) |
+| Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month-confirmed |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0149-attendance-month (part 1) |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
 At month end HR opens one sheet, clears the exceptions, accepts or refuses the extra hours, and confirms. Payroll then uses exactly that sheet. A later correction never changes it: it shows as a difference for the next run.
@@ -83,7 +83,21 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - Test command + result:
 - Screenshots / logs:
 - Part 0: spec written from code reading on `dad22892` and `979488fd` (T-0169); nothing was built or run.
+- Part 1 (claude-db): migration `0039_attendance_month_sheet.sql`, db tests `crates/db/tests/attendance_sheet.rs` (9), fixtures in
+  `crates/db/tests/common/mod.rs`, 8 rows + 24 FK probes in `tests/isolation`, restore-drill seed. Run: `cargo fmt --all --check` (backend,
+  isolation) and the node guards, green. **Not run:** no compile, no clippy, no test, the SQL never met a PostgreSQL (low memory; CI does it).
+  `versions_are_a_gapless_sequence_from_one` stays red until 0037 (T-0168) and 0038 (T-0171) are merged.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-ux: part 0, spec 15; steps, scope, locks and acceptance matched to it. Changes to the first card, spec D2, D6, D9. Faults in the code: `reports/issues/2026-12-15_2350_attendance-payroll-gaps.md`.
+- 2026-12-15 claude-db: part 1 claimed and built on `task/T-0149-attendance-month`. Decisions:
+  - D1 The sheet has no status column: `current_version_id` NULL = open, set = confirmed. Reopening sets it to NULL.
+  - D2 Confirmed = frozen by grants (no UPDATE, no DELETE) and by a trigger (no more days once the sheet pointed at the version).
+  - D3 Differences: one PENDING per employee and day; statuses ADDED, IGNORED, SETTLED_OUTSIDE, plus VOID for the system.
+  - D4 `time.sheet.confirm` is company-wide in the role editor (a confirmation covers a whole legal entity); review and manage take a reach.
+    The starter role "attendance officer" gets review and manage, not confirm.
+  - D5 Settings need no table. Only O1 and O2 are registered now: `time.sheet_close_day` (MONTH_END) and
+    `payroll.attendance_difference_recovery` (ONE_BY_ONE / OFF). The second key is not in spec §8 yet. Nothing reads them before 2b and 3.
+  - D6 Both keys change pay, so a shift manager also needs the payroll-component right (as T-0158).
+- 2026-12-15 claude-db: for parts 2a, 2b, 3 see HANDOFF in `reports/daily/2026-12-15_2359_claude-db_T-0149-part1.md`.

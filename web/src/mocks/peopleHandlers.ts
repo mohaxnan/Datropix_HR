@@ -11,10 +11,12 @@ import type {
   IdentityDocument,
   IdentityDocumentInput,
   OrgUnit,
+  OrgUnitHeadInput,
   OrgUnitInput,
   Position,
   PositionInput,
 } from '@/modules/people/peopleTypes';
+import { unitsWithoutHead, withHead } from './departmentHeads';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -183,6 +185,25 @@ function toOrgUnit(db: PeopleDb, base: OrgUnit | null, input: OrgUnitInput): Org
   };
 }
 
+/** `PUT /v1/people/org-units/{id}/head`: the server's checks in the server's order. */
+function setHead(db: PeopleDb, unitId: string, input: OrgUnitHeadInput): Response | null {
+  const invalid = (field: string, code: string) => errorBody(400, 'VALIDATION_FAILED', [{ field, code }]);
+  if (input.employee_id === null) {
+    if (input.since) return invalid('since', 'NOT_ALLOWED');
+    db.heads.delete(unitId);
+    return null;
+  }
+  const employee = db.employees.find((candidate) => candidate.id === input.employee_id);
+  if (!employee) return invalid('employee_id', 'NOT_FOUND');
+  if (employee.status !== 'ACTIVE') return invalid('employee_id', 'INACTIVE');
+  const recorded = db.heads.get(unitId);
+  const since = input.since ?? (recorded?.employee_id === employee.id ? recorded.since : db.today);
+  if (since > db.today) return invalid('since', 'IN_THE_FUTURE');
+  if (since < employee.hire_date) return invalid('since', 'BEFORE_HIRE_DATE');
+  db.heads.set(unitId, { employee_id: employee.id, since });
+  return null;
+}
+
 function toPosition(base: Position | null, input: PositionInput): Position {
   const now = new Date().toISOString();
   return {
@@ -309,12 +330,18 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     http.get('*/v1/people/employees/:id/events', ({ params }) =>
       find(params.id) ? HttpResponse.json({ items: db.events.get(String(params.id)) ?? [] }) : notFound(),
     ),
-    http.get('*/v1/people/org-units', () => HttpResponse.json({ items: db.orgUnits })),
+    http.get('*/v1/people/org-units', () => HttpResponse.json({ items: db.orgUnits.map((unit) => withHead(db, unit)) })),
+    http.get('*/v1/people/org-units/without-head', () => HttpResponse.json({ items: unitsWithoutHead(db) })),
+    http.put('*/v1/people/org-units/:unitId/head', async ({ params, request }) => {
+      const unit = db.orgUnits.find((u) => u.id === params.unitId);
+      if (!unit) return notFound();
+      return setHead(db, unit.id, (await request.json()) as OrgUnitHeadInput) ?? HttpResponse.json(withHead(db, unit));
+    }),
     http.post('*/v1/people/org-units', async ({ request }) => {
       const unit = toOrgUnit(db, null, (await request.json()) as OrgUnitInput);
       if (unit instanceof Response) return unit;
       db.orgUnits.push(unit);
-      return HttpResponse.json(unit, { status: 201 });
+      return HttpResponse.json(withHead(db, unit), { status: 201 });
     }),
     http.put('*/v1/people/org-units/:unitId', async ({ params, request }) => {
       const base = db.orgUnits.find((u) => u.id === params.unitId);
@@ -322,7 +349,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       const unit = toOrgUnit(db, base, (await request.json()) as OrgUnitInput);
       if (unit instanceof Response) return unit;
       db.orgUnits = db.orgUnits.map((u) => (u.id === base.id ? unit : u));
-      return HttpResponse.json(unit);
+      return HttpResponse.json(withHead(db, unit));
     }),
     http.get('*/v1/people/positions', () => HttpResponse.json({ items: db.positions })),
     http.post('*/v1/people/positions', async ({ request }) => {

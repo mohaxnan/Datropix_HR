@@ -68,6 +68,9 @@ pub struct Tenant {
     pub loan_payment: Uuid,
     /// T-0111: an uploaded file's metadata row (file link FK probe).
     pub file: Uuid,
+    /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
+    pub time_sheet: Uuid,
+    pub time_sheet_version: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -433,6 +436,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         loan_change_request: Uuid::nil(),
         loan_payment: Uuid::nil(),
         file: Uuid::nil(),
+        time_sheet: Uuid::nil(),
+        time_sheet_version: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -533,6 +538,33 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("file");
+    // T-0149: a confirmed attendance sheet (late facts need one).
+    tenant.time_sheet = sqlx::query_scalar(
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2026-02-01') RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.legal_entity)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("attendance sheet");
+    tenant.time_sheet_version = sqlx::query_scalar(
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) VALUES ($1, $2, 1, DATE '2026-02-28', jsonb_build_object('marker', $3::text), $4) \
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.time_sheet)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("attendance sheet version");
+    sqlx::query("UPDATE time_sheets SET current_version_id = $2 WHERE id = $1")
+        .bind(tenant.time_sheet)
+        .bind(tenant.time_sheet_version)
+        .execute(&mut *tx)
+        .await
+        .expect("confirm the attendance sheet");
     tx.commit().await.expect("commit approval request");
     tenant
 }

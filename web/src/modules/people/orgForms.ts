@@ -1,5 +1,5 @@
 import { toLatinDigits } from '@/lib/digits';
-import type { OrgUnit, OrgUnitInput, Position, PositionInput } from './peopleTypes';
+import type { OrgUnit, OrgUnitHeadInput, OrgUnitInput, Position, PositionInput } from './peopleTypes';
 
 /** Org-unit and position forms (T-0117 `OrgUnitInput`, `PositionInput`). */
 
@@ -14,6 +14,13 @@ export interface OrgUnitValues {
   parent_id: string;
 }
 export type OrgUnitErrors = Partial<Record<keyof OrgUnitValues, string>>;
+
+/** The head part of the unit dialog (T-0171). Empty `employee_id` = no head. */
+export interface OrgHeadValues {
+  employee_id: string;
+  since: string;
+}
+export type OrgHeadErrors = Partial<Record<keyof OrgHeadValues, string>>;
 
 export interface PositionValues {
   title_ar: string;
@@ -57,6 +64,54 @@ export function toOrgUnitInput(values: OrgUnitValues): OrgUnitInput {
     code: code || null,
     parent_id: values.parent_id || null,
   };
+}
+
+/** True when saving `values` would change the unit itself (an unchanged unit is not sent again). */
+export function orgUnitChanged(unit: OrgUnit | null, values: OrgUnitValues): boolean {
+  return !unit || JSON.stringify(toOrgUnitInput(values)) !== JSON.stringify(toOrgUnitInput(orgUnitValues(unit)));
+}
+
+export function orgHeadValues(unit: OrgUnit | null): OrgHeadValues {
+  return { employee_id: unit?.head?.employee.id ?? '', since: unit?.head?.since ?? '' };
+}
+
+/** A newly chosen head starts today; choosing the recorded one again brings his own date back. */
+export function chooseHead(unit: OrgUnit | null, employeeId: string, today: string): OrgHeadValues {
+  const recorded = orgHeadValues(unit);
+  if (!employeeId) return { employee_id: '', since: '' };
+  return employeeId === recorded.employee_id ? recorded : { employee_id: employeeId, since: today };
+}
+
+export function orgHeadChanged(unit: OrgUnit | null, values: OrgHeadValues): boolean {
+  const recorded = orgHeadValues(unit);
+  return values.employee_id !== recorded.employee_id || values.since !== recorded.since;
+}
+
+export function validateOrgHead(values: OrgHeadValues, today: string): OrgHeadErrors {
+  if (!values.employee_id) return {};
+  if (!values.since) return { since: REQUIRED };
+  return values.since > today ? { since: 'people:orgForm.error.head_since_future' } : {};
+}
+
+export function toOrgHeadInput(values: OrgHeadValues): OrgUnitHeadInput {
+  return values.employee_id ? { employee_id: values.employee_id, since: values.since } : { employee_id: null };
+}
+
+const HEAD_ERRORS: Record<string, string> = {
+  'employee_id:NOT_FOUND': 'people:orgForm.error.head_not_found',
+  'employee_id:INACTIVE': 'people:orgForm.error.head_inactive',
+  'since:IN_THE_FUTURE': 'people:orgForm.error.head_since_future',
+  'since:BEFORE_HIRE_DATE': 'people:orgForm.error.head_since_before_hire',
+  'since:NOT_ALLOWED': 'people:orgForm.error.head_since_not_allowed',
+};
+
+/** Server `details` of `PUT …/head` → field errors. */
+export function orgHeadServerErrors(details: ReadonlyArray<{ field: string; code: string }>): OrgHeadErrors {
+  const errors: OrgHeadErrors = {};
+  for (const { field, code } of details) {
+    if (field === 'employee_id' || field === 'since') errors[field] = HEAD_ERRORS[`${field}:${code}`] ?? 'people:form.error.invalid';
+  }
+  return errors;
 }
 
 /**

@@ -2202,6 +2202,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units/without-head:
+    get:
+      tags:
+        - people
+      operationId: listOrgUnitsWithoutHead
+      description: |-
+        The org units whose own head cannot approve (T-0171): no head set, the head is no longer an active
+        employee, or he has no active user. `covered_by_org_unit_id` = the nearest unit above with a head who can.
+        Needs `people.employee.read`.
+      responses:
+        "200":
+          description: The units, by English name (empty = every unit has a head who can approve).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnitWithoutHeadList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units/{org_unit_id}/head:
+    put:
+      tags:
+        - people
+      operationId: setOrgUnitHead
+      description: |-
+        Sets or clears the head of an org unit (T-0171), audited. Needs `people.employee.write`. New
+        DEPARTMENT_HEAD approval steps use him from now on; requests already waiting keep their approver.
+        404 unknown unit; 400 `employee_id` NOT_FOUND / INACTIVE, `since` IN_THE_FUTURE / BEFORE_HIRE_DATE /
+        NOT_ALLOWED (a date without a head).
+      parameters:
+        - name: org_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgUnitHeadInput"
+        required: true
+      responses:
+        "200":
+          description: The org unit with its head.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/positions:
     get:
       tags:
@@ -11447,6 +11505,11 @@ components:
             - "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        head:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrgUnitHead"
+          description: The head of the unit (T-0171); null = none. Always sent by the server.
         id:
           type: string
           format: uuid
@@ -11461,6 +11524,52 @@ components:
           format: uuid
         updated_at:
           $ref: "#/components/schemas/Timestamp"
+    OrgUnitHead:
+      type: object
+      description: The head of an org unit (T-0171).
+      required:
+        - employee
+        - since
+        - issue
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        since:
+          $ref: "#/components/schemas/CivilDate"
+        issue:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrgUnitHeadIssue"
+          description: Why he cannot approve now; null = he can.
+    OrgUnitHeadInput:
+      type: object
+      description: Set (or with a null `employee_id`, clear) the head of an org unit.
+      required:
+        - employee_id
+      properties:
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: An ACTIVE employee of this company; null clears the head.
+        since:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            Head since this day (not in the future, not before his hire date). Omitted = today, or the
+            recorded day when he is already the head.
+      additionalProperties: false
+    OrgUnitHeadIssue:
+      type: string
+      description: |-
+        Why a unit's own head cannot approve: no head set; he is not an active employee (a recorded leaving
+        date counts at once, also while it is ahead); he has no active user in this company.
+      enum:
+        - NO_HEAD
+        - INACTIVE
+        - NO_USER
     OrgUnitInput:
       type: object
       description: The writable fields of an org unit (create and full replace).
@@ -11496,6 +11605,52 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OrgUnit"
+    OrgUnitWithoutHead:
+      type: object
+      description: An org unit whose own head cannot approve.
+      required:
+        - org_unit_id
+        - code
+        - name_ar
+        - name_en
+        - issue
+        - active_employee_count
+        - covered_by_org_unit_id
+      properties:
+        org_unit_id:
+          type: string
+          format: uuid
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        issue:
+          $ref: "#/components/schemas/OrgUnitHeadIssue"
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Employees directly in this unit (ACTIVE only).
+        covered_by_org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            The nearest unit above whose head can approve: a DEPARTMENT_HEAD step goes to him. Null = nobody up the
+            tree, the step's "no approver" rule applies.
+    OrgUnitWithoutHeadList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgUnitWithoutHead"
     Position:
       type: object
       description: A position.
@@ -12644,7 +12799,7 @@ components:
           type:
             - "string"
             - "null"
-          description: "`no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin."
+          description: "`no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over."
         assignee:
           oneOf:
             - type: "null"

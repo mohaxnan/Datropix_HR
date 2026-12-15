@@ -196,6 +196,8 @@ pub fn documented() -> OpenApiRouter<AppState> {
             people::update_org_unit,
             people::delete_org_unit
         ))
+        .routes(routes!(people::list_org_units_without_head))
+        .routes(routes!(people::set_org_unit_head))
         .routes(routes!(people::list_positions, people::create_position))
         .routes(routes!(
             people::get_position,

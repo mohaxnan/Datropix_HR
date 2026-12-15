@@ -177,7 +177,8 @@ describe('org units and positions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Department added.')).toBeInTheDocument();
     expect(db.orgUnits.at(-1)).toMatchObject({ name_en: 'Dammam Branch', parent_id: MOCK_ORG_UNITS[3]!.id, code: 'U7' });
-    expect(await screen.findByText('Dammam Branch')).toBeInTheDocument();
+    // It has no head yet, so it is also in the list above the tree.
+    expect(await within(screen.getByRole('list', { name: 'Department tree' })).findByText('Dammam Branch')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Edit Operations' }));
     dialog = await screen.findByRole('dialog', { name: 'Edit Operations' });

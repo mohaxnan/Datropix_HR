@@ -35,6 +35,8 @@ export interface PayrollRun {
   approved_at: string | null;
   locked_at: string | null;
   created_at: string;
+  /** Entries changed after the last calculation: recalculate before sending for approval (T-0168). */
+  needs_recalculation: boolean;
 }
 
 export interface PayrollRunPage {
@@ -114,7 +116,13 @@ export interface Payslip {
   lines: PayLine[];
   facts: PayslipFacts;
   warnings: string[];
+  /** The company's names of this employee's own pay components; empty in the list of a run (T-0168). */
+  component_names: Schemas['PayComponentName'][];
 }
+
+/** One employee's payroll months of a year, with the total of the LOCKED ones (T-0168). */
+export type PayHistory = Schemas['PayHistory'];
+export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
 export interface PayslipPage {
   items: Payslip[];

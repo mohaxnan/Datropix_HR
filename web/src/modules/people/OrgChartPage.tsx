@@ -1,5 +1,5 @@
-import { ChevronDownIcon, NetworkIcon, PencilIcon, PlusIcon, UsersIcon } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDownIcon, CircleAlertIcon, NetworkIcon, PencilIcon, PlusIcon, UsersIcon } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -7,14 +7,16 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { OrgUnitDialog } from './OrgDialogs';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { OrgUnit } from './peopleTypes';
-import { useBilingual } from './peopleUi';
+import { Badge, Ltr, useBilingual } from './peopleUi';
+import { UnitsWithoutHead } from './UnitsWithoutHead';
 
 export interface OrgNode {
   unit: OrgUnit;
@@ -39,16 +41,34 @@ export function buildOrgTree(units: readonly OrgUnit[]): OrgNode[] {
 /** What the unit dialog is doing: add (optionally under a parent) or edit. */
 type UnitEdit = { unit: OrgUnit | null; parentId?: string };
 
-/** `/people/org` — departments as an expandable tree (a native `<ul>` tree with disclosure buttons). */
+/** `/people/org` — departments as an expandable tree (a native `<ul>` tree with disclosure buttons), with their heads. */
 export function OrgChartPage() {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
-  const { state, reload } = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
+  const { state, reload, setData } = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
+  const headless = useApiLoad(() => peopleApi.listOrgUnitsWithoutHead(client), [client]);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<UnitEdit | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mayWrite = can(PERMISSION.employeeWrite);
   const units = state.status === 'ready' ? state.data.items : [];
+
+  /** Re-reads after a save without a loading flash, so the button that opened the dialog keeps the focus. */
+  async function refresh() {
+    const [units, without] = await Promise.all([
+      callApi(() => peopleApi.listOrgUnits(client)),
+      callApi(() => peopleApi.listOrgUnitsWithoutHead(client)),
+    ]);
+    if (units.ok) setData(units.data);
+    else reload();
+    if (without.ok) headless.setData(without.data);
+    else headless.reload();
+    // The button is gone when its unit left the list: the confirmation takes the focus.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) noticeRef.current?.focus();
+    });
+  }
 
   const addButton = mayWrite ? (
     <Button onClick={() => setEditing({ unit: null })}>
@@ -60,7 +80,7 @@ export function OrgChartPage() {
   return (
     <>
       <PageHeader title={t('org.title')} subtitle={t('org.subtitle')} actions={state.status === 'ready' ? addButton : null} />
-      <div role="status" aria-live="polite">
+      <div ref={noticeRef} tabIndex={-1} role="status" aria-live="polite" className="outline-none">
         {notice ? (
           <InlineMessage tone="success" className="mb-4">
             {notice}
@@ -74,26 +94,65 @@ export function OrgChartPage() {
       ) : state.data.items.length === 0 ? (
         <EmptyState icon={NetworkIcon} title={t('org.emptyTitle')} description={t('org.empty')} />
       ) : (
-        <ul aria-label={t('org.tree')} className="flex flex-col gap-2">
-          {buildOrgTree(state.data.items).map((node) => (
-            <OrgBranch key={node.unit.id} node={node} depth={0} onEdit={mayWrite ? setEditing : null} />
-          ))}
-        </ul>
+        <>
+          <UnitsWithoutHead
+            state={headless.state}
+            onRetry={headless.reload}
+            units={units}
+            onSetHead={mayWrite ? (unit) => setEditing({ unit }) : null}
+          />
+          <ul aria-label={t('org.tree')} className="flex flex-col gap-2">
+            {buildOrgTree(state.data.items).map((node) => (
+              <OrgBranch key={node.unit.id} node={node} depth={0} onEdit={mayWrite ? setEditing : null} />
+            ))}
+          </ul>
+        </>
       )}
       {editing ? (
         <OrgUnitDialog
           unit={editing.unit}
           parentId={editing.parentId}
           units={units}
-          onClose={() => setEditing(null)}
+          onClose={(changed) => {
+            setEditing(null);
+            if (changed) void refresh();
+          }}
           onSaved={() => {
             setNotice(t(editing.unit ? 'orgForm.unitUpdated' : 'orgForm.unitCreated'));
             setEditing(null);
-            reload();
+            void refresh();
           }}
         />
       ) : null}
     </>
+  );
+}
+
+/** The head of a unit: name, number and start date; a badge when nobody, or nobody who can approve, heads it. */
+function HeadLine({ unit }: { unit: OrgUnit }) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const dates = useDateFormatters();
+  const { head } = unit;
+  if (head === undefined) return null;
+  const issue = head ? head.issue : 'NO_HEAD';
+  return (
+    <span className="flex flex-wrap items-center gap-2 text-xs">
+      {head ? (
+        <span>
+          {t('org.head')}: <bdi className="font-medium">{pick(head.employee.full_name_ar, head.employee.full_name_en)}</bdi>
+          {' · '}
+          <Ltr>{head.employee.employee_code}</Ltr>
+          {' · '}
+          {t('org.headSince', { date: dates.civil(head.since) })}
+        </span>
+      ) : null}
+      {issue ? (
+        <Badge tone="warning" icon={CircleAlertIcon}>
+          {t(`org.headIssue.${issue}`)}
+        </Badge>
+      ) : null}
+    </span>
   );
 }
 
@@ -121,11 +180,12 @@ function OrgBranch({ node, depth, onEdit }: { node: OrgNode; depth: number; onEd
         ) : (
           <span className="inline-block size-(--control-height-sm)" aria-hidden="true" />
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 grow basis-48 flex-col gap-1">
           <span className="font-medium">{name}</span>
           <bdi lang={otherLang} className="text-xs text-muted-foreground">
             {other(node.unit.name_ar, node.unit.name_en)}
           </bdi>
+          <HeadLine unit={node.unit} />
         </div>
         <Link
           href={`${PEOPLE_PATHS.employees}?org_unit_id=${encodeURIComponent(node.unit.id)}`}

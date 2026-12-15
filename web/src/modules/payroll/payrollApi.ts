@@ -58,6 +58,16 @@ export const payrollApi = {
     draft(client).GET<EmployeePay>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
     }),
+  /** No `year` = the newest year with data (the server decides). */
+  payHistory: (client: ApiClient, employeeId: string, year?: number) =>
+    client.GET('/v1/payroll/employees/{employee_id}/pay-history', {
+      params: { path: { employee_id: employeeId }, query: { year } },
+    }),
+  payslipPdf: (client: ApiClient, runId: string, employeeId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf', {
+      params: { path: { run_id: runId, employee_id: employeeId }, query: { language } },
+      parseAs: 'blob',
+    }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },

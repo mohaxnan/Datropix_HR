@@ -1,5 +1,6 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
+import { MOCK_ME } from './approvalsHandlers';
 import { syntheticIban } from './synthetic';
 
 /**
@@ -67,6 +68,10 @@ export interface PeopleDb {
   /** Copies of MOCK_ORG_UNITS / MOCK_POSITIONS (the mock's create/update change these, not the constants). */
   orgUnits: OrgUnit[];
   positions: Position[];
+  /** Head per org unit id (T-0171); `headOf` in `departmentHeads.ts` builds the API shape. */
+  heads: Map<string, { employee_id: string; since: string }>;
+  /** Employee id → his user in this company. An employee without one cannot sign in or approve. */
+  memberships: Map<string, string>;
   today: string;
 }
 
@@ -80,6 +85,19 @@ function gregorianRecorded(gregorian: string) {
 export function employeeId(index: number): string {
   return `0c000000-0000-4000-8000-${pad(index + 1)}`;
 }
+
+/**
+ * Seeded heads (org unit number → employee index): one who left and one without a user, so every warning shows.
+ * Finance (3) has none. The signed-in mock user is employee 0.
+ */
+const SEED_HEADS: ReadonlyArray<readonly [number, number]> = [
+  [1, 1],
+  [2, 0],
+  [4, 2],
+  [5, 5],
+  [6, 7],
+];
+const hasNoUser = (index: number) => index % 8 === 7;
 
 /** A fresh synthetic data set (each test gets its own). Documents expire around `today`. */
 export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count?: number; today?: string } = {}): PeopleDb {
@@ -200,6 +218,15 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
       },
     ]);
   }
+  const memberships = new Map(
+    employees.flatMap((employee, i) => (hasNoUser(i) ? [] : [[employee.id, i === 0 ? MOCK_ME : `0a200000-0000-4000-8000-${pad(i)}`] as const])),
+  );
+  const heads = new Map(
+    SEED_HEADS.flatMap(([unitNumber, index]) => {
+      const employee = employees[index];
+      return employee ? [[MOCK_ORG_UNITS[unitNumber - 1]!.id, { employee_id: employee.id, since: addDays(employee.hire_date, 30) }] as const] : [];
+    }),
+  );
   return {
     employees,
     documents,
@@ -207,6 +234,8 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     events,
     orgUnits: MOCK_ORG_UNITS.map((u) => ({ ...u })),
     positions: MOCK_POSITIONS.map((p) => ({ ...p })),
+    heads,
+    memberships,
     today,
   };
 }

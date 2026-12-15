@@ -20,8 +20,8 @@ the code, not yet reproduced).
 
 ## Scope
 In:
-- First a test that reproduces F7: no punches in the company, finished month, calculated run.
-- Rule: when the whole company has no punch of any source in the month of the run, attendance changes no pay in that run:
+- First a test that reproduces F7: no punches by the run's employees, finished month, calculated run.
+- Rule: when no employee of the run (its legal entity) has a punch of any source in the month, attendance changes no pay in that run:
   no absence, lateness, early leave or short hours. Unpaid leave and sick tiers still apply.
 - A visible warning on the run and its payslips (one code, for example `NO_ATTENDANCE_RECORDED`), with ar / en text that
   says attendance was not used and why. It must not be silent: the cause can also be a file nobody imported.
@@ -38,8 +38,9 @@ Out (do NOT do here):
 - packages/i18n/locales/*/payroll.json, the warning list in web/src/modules/payroll/** (after T-0168 web is merged)
 
 ## Acceptance criteria
-- [ ] Test: no punch in the company → net equals the full salary less GOSI and entries, and the warning is present.
-- [ ] Test: one punch by any employee in the month → the same numbers as before this card.
+- [ ] Test: no punch by the run's employees → net equals the full salary less GOSI and entries, and the warning is present.
+- [ ] Test: two legal entities, only one records attendance → the rule holds for the other one.
+- [ ] Test: one punch by any employee of the run in the month → the same numbers as before this card.
 - [ ] Test: unpaid leave and reduced sick pay are still deducted in a month without punches.
 - [ ] Test: punches of another company do not count (isolation).
 - [ ] No warning code of payroll appears as a raw code on the payslip page, in ar or en.
@@ -77,6 +78,7 @@ Web, after T-0168 web is merged (`packages/i18n/locales/{ar,en}/payroll.json` �
 ## Log
 - 2026-12-15 claude-orch: card created from fault F7 of claude-ux. Rule decided by orch (design decision D5 of spec 15):
   nobody loses a salary because attendance was never recorded.
+- 2026-12-15 claude-orch: rule judged per run (legal entity) instead of per company, after review note q402-4.
 - 2026-12-15 claude-backend: backend part built on top of T-0168; to REVIEW. Rule text left to claude-orch.
 - 2026-12-16 claude-qa: backend part APPROVED (fast lane) and merged locally to main (PR #405). Hand numbers, CI logs
   (5 new tests ok), isolation, locked runs and punch states checked: `reports/reviews/2026-12-16_claude-qa_PR405_T-0182.md`.

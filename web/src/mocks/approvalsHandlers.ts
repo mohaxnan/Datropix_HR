@@ -19,6 +19,7 @@ import type {
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import type { MockHead } from './departmentHeads';
 import {
   FieldIssue,
   type TypeForms,
@@ -97,9 +98,9 @@ export function mockPersonOf(membershipId: string | null | undefined): EmployeeR
 }
 
 /** Sets the assigned person of a request and his name together (the backend fills both). */
-export function assignMock(request: ApprovalRequest, membershipId: string | null) {
+export function assignMock(request: ApprovalRequest, membershipId: string | null, person = mockPersonOf(membershipId)) {
   request.assignee_membership_id = membershipId;
-  request.assignee = mockPersonOf(membershipId);
+  request.assignee = person;
 }
 
 /** A stored request: the summary plus its steps snapshot and (T-0147) answers with the fields of its form version. */
@@ -118,6 +119,8 @@ export interface ApprovalsDb {
   roles: RoleView[];
   seq: number;
   now: () => Date;
+  /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
+  departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
 }
 
 function member(id: string, roles: string[]): Member {
@@ -334,12 +337,55 @@ function matches(condition: Chain['condition'], facts: Record<string, unknown>):
   }
 }
 
-function activate(request: ApprovalRequest & { steps: StepSpec[] }, step: number, at: string) {
+/** Who gets a step. With a `reason` nobody was found for it, and it goes to the HR admin role. */
+interface Resolution {
+  membershipId: string | null;
+  person: EmployeeRef | null;
+  roleCode: string | null;
+  reason: 'no_department_head' | null;
+}
+
+function resolveStep(db: ApprovalsDb, spec: StepSpec, subjectRef: string, requester: string): Resolution {
+  const person = (id: string | null): Resolution => ({ membershipId: id, person: mockPersonOf(id), roleCode: null, reason: null });
+  switch (spec.actor) {
+    case 'PERSON':
+      return person(spec.membership_id ?? null);
+    case 'ROLE':
+      return { ...person(null), roleCode: spec.role_code ?? null };
+    case 'DEPARTMENT_HEAD': {
+      const head = db.departmentHead?.(subjectRef, requester);
+      return head
+        ? { membershipId: head.membershipId, person: head.employee, roleCode: null, reason: null }
+        : { ...person(null), roleCode: 'hr_admin', reason: 'no_department_head' };
+    }
+    default:
+      return person(MOCK_MANAGER);
+  }
+}
+
+/** A step nobody was found for is passed over when it says so, but never the last one. */
+function isPassedOver(steps: readonly StepSpec[], index: number, resolution: Resolution): boolean {
+  return resolution.reason !== null && index < steps.length - 1 && steps[index]!.if_no_actor === 'SKIP';
+}
+
+/** Opens the first step from `from` that gets an approver, with the history lines the server writes. */
+function activate(db: ApprovalsDb, request: MockRequest, from: number, at: string) {
+  const resolve = (step: number) => resolveStep(db, request.steps[step - 1]!, request.subject_ref, request.requester_membership_id);
+  let step = from;
+  let resolution = resolve(step);
+  while (isPassedOver(request.steps, step - 1, resolution)) {
+    addHistory(db, request, 'SKIP', null, at, { step, reason: resolution.reason });
+    step += 1;
+    resolution = resolve(step);
+  }
+  if (resolution.reason) {
+    addHistory(db, request, 'ESCALATE', null, at, { step, reason: resolution.reason, to_role_code: resolution.roleCode });
+  }
   const spec = request.steps[step - 1]!;
   request.current_step = step;
   request.activation += 1;
-  assignMock(request, spec.actor === 'PERSON' ? (spec.membership_id ?? null) : spec.actor === 'ROLE' ? null : MOCK_MANAGER);
-  request.assignee_role_code = spec.actor === 'ROLE' ? (spec.role_code ?? null) : null;
+  assignMock(request, resolution.membershipId, resolution.person);
+  request.assignee_role_code = resolution.roleCode;
   request.step_due_at = spec.sla_days > 0 ? new Date(Date.parse(at) + spec.sla_days * 86_400_000).toISOString() : null;
 }
 
@@ -408,7 +454,7 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     steps: chain.steps.map((step) => ({ ...step })),
   };
   addHistory(db, request, 'SUBMIT', requester, at);
-  activate(request, 1, at);
+  activate(db, request, 1, at);
   db.requests.push(request);
   return request;
 }
@@ -418,7 +464,7 @@ function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor
   if (request.status !== 'IN_APPROVAL' || input.activation !== request.activation) throw new MockError(409, 'CONFLICT');
   addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null });
   if (input.decision === 'APPROVE' && request.current_step! < request.steps.length) {
-    activate(request, request.current_step! + 1, at);
+    activate(db, request, request.current_step! + 1, at);
     return request;
   }
   request.status = input.decision === 'APPROVE' ? 'APPROVED' : input.decision === 'REJECT' ? 'REJECTED' : 'RETURNED';
@@ -558,17 +604,18 @@ function seedDesignerTypes(db: ApprovalsDb) {
   seedType(db, 3, ['طلب تغيير دوام', 'Shift change request'], 'SHIFT_CHANGE', { published: false });
 }
 
-function dryRunSteps(steps: readonly StepSpec[]) {
-  return steps.map((step) => {
-    const membership = step.actor === 'DIRECT_MANAGER' || step.actor === 'DEPARTMENT_HEAD' ? MOCK_MANAGER : step.actor === 'PERSON' ? (step.membership_id ?? null) : null;
+function dryRunSteps(db: ApprovalsDb, steps: readonly StepSpec[], subjectRef: string) {
+  return steps.map((step, index) => {
+    const resolution = resolveStep(db, step, subjectRef, db.me);
+    const skipped = isPassedOver(steps, index, resolution);
     return {
       actor: step.actor,
       role_code: step.role_code ?? null,
       manager_level: step.manager_level ?? null,
-      assignee_membership_id: membership,
-      assignee_role_code: step.actor === 'ROLE' ? (step.role_code ?? null) : null,
-      fallback_reason: null,
-      assignee: mockPersonOf(membership),
+      assignee_membership_id: resolution.membershipId,
+      assignee_role_code: skipped ? null : resolution.roleCode,
+      fallback_reason: skipped ? 'skipped' : resolution.reason,
+      assignee: resolution.person,
     };
   });
 }
@@ -752,7 +799,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
           next_allowed_on: limit.next,
           chain_id: chain?.id ?? null,
           chain_name: chain?.name ?? null,
-          steps: dryRunSteps(chain?.steps ?? [HR_STEP]),
+          steps: dryRunSteps(db, chain?.steps ?? [HR_STEP], input.subject_employee_id ?? db.me),
           answer_errors: answerErrors(fields, answers, today()),
         });
       }),
@@ -981,7 +1028,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         if (body.facts) target.facts = asApiObject(body.facts);
         target.current_step = null;
         addHistory(db, target, 'RESUBMIT', db.me, at(), { comment: body.comment ?? null });
-        activate(target, 1, at());
+        activate(db, target, 1, at());
         return HttpResponse.json(summary(target));
       }),
     ),
