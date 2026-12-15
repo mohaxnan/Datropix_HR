@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): demo walk of spec 14 §8 + T-0171 at 6b619e78: flow and totals right, 11 faults, fix 1 (approval page
+  shows raw facts, net in halalas) and 2 (warning codes without text) before the Owner tries it. Record
+  `2026-12-16_claude-qa_demo-walk-payroll.md`. Lessons: restore beside the live database, compare a per-table hash, then
+  swap names; call `docker.exe` by full path (the Git Bash wrapper can print nothing with exit code 0).
 - 2026-12-16 (newest): #410 T-0149 part 2a (sheet backend) fast lane **APPROVE @ ab6dce6b + MERGED** (local --no-ff,
   noreply id, records on top); card stays active (2b/3/4a/4b). Backlog q410-1..6. Reading + CI log only (run 49661511968).
   Lesson: save `gh run view --log` to the scratchpad and Grep it, instead of piping long sed/grep chains.
