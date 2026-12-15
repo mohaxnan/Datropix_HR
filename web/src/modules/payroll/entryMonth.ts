@@ -1,4 +1,5 @@
 import { shiftMonth } from '@/modules/leave/leaveModel';
+import { nameKey } from './entryName';
 import type { EntryKind, PayrollRun, RunEntry, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Only a DRAFT or CALCULATED run takes a new entry (the server refuses the rest with RUN_NOT_OPEN). */
@@ -29,15 +30,24 @@ export function planEntryMonth(runs: readonly PayrollRun[], thisMonth: string): 
   return { kind: 'create', month: shiftMonth(newest.month, 1), newest };
 }
 
-/** True when the same employee already has this item (kind, type and amount / hours) in the run. */
-export function hasSameEntry(entries: readonly RunEntry[], body: RunEntryInput): boolean {
-  return entries.some(
-    (entry) =>
-      entry.employee_id === body.employee_id &&
-      entry.kind === body.kind &&
-      (body.kind === 'OVERTIME'
-        ? entry.overtime_minutes === body.overtime_minutes
-        : entry.code === body.code && entry.amount === body.amount),
+/**
+ * The same employee's entry with this item (kind, name and amount / hours), if the run has one. A
+ * typed name is compared without spelling differences, as the server does.
+ */
+export function findSameEntry(
+  entries: readonly RunEntry[],
+  body: RunEntryInput,
+  labelOf: (entry: RunEntry) => string,
+): RunEntry | null {
+  const sameName = (entry: RunEntry) =>
+    body.code ? entry.code === body.code : nameKey(entry.name_ar ?? labelOf(entry)) === nameKey(body.name_ar ?? '');
+  return (
+    entries.find(
+      (entry) =>
+        entry.employee_id === body.employee_id &&
+        entry.kind === body.kind &&
+        (body.kind === 'OVERTIME' ? entry.overtime_minutes === body.overtime_minutes : entry.amount === body.amount && sameName(entry)),
+    ) ?? null
   );
 }
 

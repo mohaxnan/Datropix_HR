@@ -1,11 +1,13 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import { OTHER_ENTRY_CODE, sarInputValue } from '@/modules/payroll/payrollModel';
+import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode, sarInputValue } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
   EmployeePay,
+  EntryKind,
+  EntryName,
   PayComponent,
   PayComponentInput,
   PayHistory,
@@ -13,10 +15,12 @@ import type {
   PayrollRun,
   PayrollRunInput,
   Payslip,
+  RunColumn,
   RunEntry,
   RunEntryInput,
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
+import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -37,6 +41,10 @@ export interface PayrollDb {
   components: PayComponent[];
   runs: PayrollRun[];
   entries: RunEntry[];
+  /** The names of additions and deductions this company remembers (T-0180), newest last. */
+  entryNames: EntryName[];
+  /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
+  attendanceRecorded: boolean;
   payslips: Map<string, Payslip[]>;
   /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
   carried: Map<string, CarriedLine[]>;
@@ -76,7 +84,7 @@ export function createPayrollDb({
   today = todayCivilDate(),
   withRuns = true,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
-  const db: PayrollDb = { people, components: [], runs: [], entries: [], payslips: new Map(), carried: new Map(), today, seq: 0 };
+  const db: PayrollDb = { people, components: [], runs: [], entries: [], entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -196,8 +204,8 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const contract = contractOf(db, employee.id);
     if (!contract) continue;
     const lines: PayLine[] = [];
-    const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null) =>
-      amount > 0 && lines.push({ code, kind: 'EARNING', amount, quantity, unit, rate_bp: null });
+    const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null, name = {}) =>
+      amount > 0 && lines.push({ code, kind: 'EARNING', ...name, amount, quantity, unit, rate_bp: null });
     earn('BASIC', contract.basic_salary);
     earn('HOUSING', contract.housing_allowance);
     earn('OTHER', contract.other_allowances);
@@ -205,9 +213,10 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     for (const entry of entries) {
+      const name = freeName(entry);
       if (entry.kind === 'OVERTIME') overtimeMinutes += entry.overtime_minutes ?? 0;
-      else if (entry.kind === 'ADDITION') earn(entry.code, entry.amount ?? 0);
-      else lines.push({ code: entry.code, kind: 'DEDUCTION', amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
+      else if (entry.kind === 'ADDITION') earn(entry.code, entry.amount ?? 0, null, null, name);
+      else lines.push({ code: entry.code, kind: 'DEDUCTION', ...name, amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
     }
     if (overtimeMinutes > 0) {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
@@ -232,6 +241,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const carried = db.carried.get(employee.id) ?? [];
     const warnings = employee.iban ? [] : ['NO_IBAN'];
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
+    if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
     if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');
     if (carried.some((line) => line.reason === 'ART_93_HALF_WAGE_CAP')) warnings.push('DEDUCTIONS_OVER_HALF_WAGE');
@@ -272,6 +282,67 @@ function calculate(db: PayrollDb, run: PayrollRun) {
 export function approveRun(db: PayrollDb, runId: string) {
   const run = db.runs.find((candidate) => candidate.id === runId);
   if (run) Object.assign(run, { status: 'APPROVED', approved_at: new Date().toISOString() });
+}
+
+/** The free name as the server sends it: absent for a listed type, no null values. */
+function freeName({ name_ar, name_en }: { name_ar?: string | null; name_en?: string | null }) {
+  return name_ar ? { name_ar, ...(name_en ? { name_en } : {}) } : {};
+}
+
+/** The printed names of the codes in these payslips: a free name, the company's component, or our own list. */
+function namesOf(db: PayrollDb, slips: readonly Payslip[]) {
+  return (code: string) => {
+    const free = slips.flatMap((slip) => slip.lines).find((line) => line.code === code && line.name_ar);
+    if (free) return { code, name_ar: free.name_ar!, name_en: free.name_en ?? free.name_ar! };
+    const component = db.components.find((candidate) => candidate.code === code);
+    return component ? { code, name_ar: component.name_ar, name_en: component.name_en } : { code, ...printedName(code) };
+  };
+}
+
+/** `GET …/columns`: one column per code and kind, earnings first (the server also puts its own lines first). */
+function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
+  const nameOf = namesOf(db, slips);
+  const columns = new Map<string, RunColumn>();
+  for (const slip of slips) {
+    const counted = new Set<string>();
+    for (const line of slip.lines) {
+      const key = `${line.kind}:${line.code}`;
+      const column = columns.get(key) ?? { ...nameOf(line.code), kind: line.kind, amount: 0, employee_count: 0 };
+      columns.set(key, { ...column, amount: column.amount + line.amount, employee_count: column.employee_count + (counted.has(key) ? 0 : 1) });
+      counted.add(key);
+    }
+  }
+  const order = ['EARNING', 'DEDUCTION', 'EMPLOYER'];
+  return [...columns.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
+/** `GET /v1/payroll/entry-names`: the listed types, then the remembered names, of one kind. */
+function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
+  const key = matchKey(q);
+  const other = kind === 'ADDITION' ? 'DEDUCTION' : 'ADDITION';
+  const keys = (item: EntryName) => [matchKey(item.name_ar), matchKey(item.name_en ?? '')];
+  const rank = (item: EntryName) => (keys(item).includes(key) ? 0 : keys(item).some((k) => k.startsWith(key)) ? 1 : 2);
+  const listed = ENTRY_TYPES[kind].map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
+  const remembered = db.entryNames.filter((item) => item.kind === kind).reverse();
+  return {
+    items: [
+      ...listed.filter((item) => keys(item).some((k) => k.includes(key))),
+      ...remembered
+        .filter((item) => keys(item).some((k) => k.includes(key)))
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, 50),
+    ],
+    other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && matchKey(item.name_ar) === key) ?? null),
+  };
+}
+
+/** Remembers a name, or finds its spelling variant; a missing English name is filled in. */
+function remember(db: PayrollDb, kind: EntryKind, name_ar: string, name_en: string | null): EntryName {
+  const same = db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(name_ar));
+  if (same) return Object.assign(same, { name_en: same.name_en ?? name_en });
+  const created: EntryName = { code: `NAME_MOCK${++db.seq}`, kind, name_ar, name_en, listed: false };
+  db.entryNames.push(created);
+  return created;
 }
 
 function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
@@ -369,20 +440,45 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       if (!editable(run)) return notOpen();
       const input = (await request.json()) as RunEntryInput;
-      // As the server (runs.rs check_entry, T-0167): OVERTIME always; an empty ADDITION / DEDUCTION
-      // code becomes OTHER_ADDITION / OTHER_DEDUCTION; any other code must match the code pattern.
+      // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
+      // both); without either the "other" type, which needs a note. A listed type's name is that type.
+      const problems: Array<{ field: string; code: string }> = [];
       const given = input.code?.trim() || null;
-      const code = input.kind === 'OVERTIME' ? 'OVERTIME' : (given ?? OTHER_ENTRY_CODE[input.kind]);
-      if (!/^[A-Z][A-Z0-9_]{0,30}$/.test(code)) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
+      const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
+      const name = clean(input.name_ar);
+      const english = clean(input.name_en) || null;
+      const typed = !!name || !!english;
+      let code = '';
+      if (input.kind === 'OVERTIME') {
+        if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
+        code = 'OVERTIME';
+      } else if (given) {
+        if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
+        else problems.push(...nameRefusal.code(input.kind, given));
+        code = given;
+      } else if (name === undefined && !english) code = OTHER_ENTRY_CODE[input.kind];
+      else {
+        code = listedName(input.kind, name ?? '')?.code ?? '';
+        if (!code) problems.push(...nameRefusal.name('name_ar', name ?? ''), ...(english ? nameRefusal.name('name_en', english) : []));
+      }
+      if (isOtherEntryCode(code) && !input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
+      if (problems.length > 0) return error(400, 'VALIDATION_FAILED', problems);
       if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
         return error(400, 'VALIDATION_FAILED', [{ field: 'employee_id', code: 'NOT_IN_RUN' }]);
+      }
+      let free: EntryName | undefined;
+      if (!code) free = remember(db, input.kind, name!, english);
+      else if (code.startsWith('NAME_')) {
+        free = db.entryNames.find((item) => item.kind === input.kind && item.code === code);
+        if (!free) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'NOT_FOUND' }]);
       }
       const entry: RunEntry = {
         id: uuid('94000000', ++db.seq),
         run_id: run.id,
         employee_id: input.employee_id,
         kind: input.kind,
-        code,
+        code: free?.code ?? code,
+        ...(free ? freeName(free) : {}),
         amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
         overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
         note: input.note ?? null,
@@ -424,6 +520,19 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
       return HttpResponse.json(run);
     }),
+    http.get('*/v1/payroll/entry-names', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const kind = query.get('kind');
+      if (kind !== 'ADDITION' && kind !== 'DEDUCTION') return error(400, 'VALIDATION_FAILED', [{ field: 'kind', code: 'NOT_ALLOWED' }]);
+      const q = query.get('q') ?? '';
+      if ([...q.trim()].length > 60) return error(400, 'VALIDATION_FAILED', [{ field: 'q', code: 'TOO_LONG' }]);
+      return HttpResponse.json(suggest(db, kind, q));
+    }),
+    http.get('*/v1/payroll/runs/:runId/columns', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      return HttpResponse.json({ run_id: run.id, columns: runColumns(db, db.payslips.get(run.id) ?? []) });
+    }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
       return HttpResponse.json(paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code));
@@ -437,6 +546,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
           .filter((component) => component.employee_id === slip.employee_id && slip.lines.some((line) => line.code === component.code))
           .map(({ code, name_ar, name_en }) => [code, { code, name_ar, name_en }]),
       );
+      for (const { code, name_ar, name_en } of slip.lines) {
+        if (name_ar) names.set(code, { code, name_ar, name_en: name_en ?? name_ar });
+      }
       return HttpResponse.json({ ...slip, component_names: [...names.values()] });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId/pdf', ({ params }) => {
@@ -479,6 +591,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         current_net_total: sum(now),
         net_difference: sum(now) - sum(before),
         items,
+        names: [...new Set(items.flatMap((item) => item.changed_codes))].sort().map(namesOf(db, [...now, ...before])),
       });
     }),
     http.post('*/v1/payroll/runs/:runId/wps-file', ({ params }) => {

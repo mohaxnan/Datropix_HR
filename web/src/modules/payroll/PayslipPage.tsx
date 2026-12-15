@@ -90,7 +90,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             lines.map((line, index) => (
               <tr key={`${line.code}-${index}`} className="border-b border-border">
                 <th scope="row" className="py-1.5 text-start font-normal">
-                  {lineLabel(line.code)}
+                  {lineLabel(line)}
                   {line.rate_bp !== null ? (
                     <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
                   ) : null}

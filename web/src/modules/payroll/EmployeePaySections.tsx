@@ -187,7 +187,17 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
         </>
       ) : null}
 
-      {adding ? <EmployeeEntryDialog employee={employee} initialKind={adding} onClose={() => setAdding(null)} onSaved={saved} /> : null}
+      {adding ? (
+        <EmployeeEntryDialog
+          employee={employee}
+          initialKind={adding}
+          onClose={(unsure) => {
+            setAdding(null);
+            if (unsure) refresh();
+          }}
+          onSaved={saved}
+        />
+      ) : null}
     </>
   );
 }
@@ -304,7 +314,7 @@ function EnteredItems({
                 <li key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm">
                   <span className="min-w-0 flex-1 break-words">
                     <span className="text-muted-foreground">{t(`kind.${entry.kind}`)}</span>{' '}
-                    {entry.kind === 'OVERTIME' ? null : <span className="font-medium">{lineLabel(entry.code)}</span>}
+                    {entry.kind === 'OVERTIME' ? null : <span className="font-medium">{lineLabel(entry)}</span>}
                     {entry.note ? <span className="block text-xs text-muted-foreground">{t('list.note', { note: entry.note })}</span> : null}
                   </span>
                   <span className="font-medium">
@@ -317,7 +327,7 @@ function EnteredItems({
                   {mayManage && isOpenRun(month) ? (
                     <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={() => setRemoving({ entry, month: month.month })}>
                       <Trash2Icon aria-hidden="true" />
-                      {t('entries.remove')} <span className="sr-only">{lineLabel(entry.code)}</span>
+                      {t('entries.remove')} <span className="sr-only">{lineLabel(entry)}</span>
                     </Button>
                   ) : null}
                 </li>

@@ -144,8 +144,9 @@ describe('Payroll run', () => {
     await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
     await user.selectOptions(within(dialog).getByLabelText(/^البند/), 'DEDUCTION');
     const type = within(dialog).getByLabelText(/^النوع/);
-    expect(within(type).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'اختر النوع',
+    await user.click(type);
+    const offered = within(dialog).getByRole('listbox', { name: 'الأسماء المقترحة' });
+    expect(within(offered).getAllByRole('option').map((option) => option.textContent.trim())).toEqual([
       'استرداد سلفة على الراتب',
       'تلف أو فقدان عهدة',
       'مخالفة مرورية',
@@ -158,7 +159,9 @@ describe('Payroll run', () => {
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
     expect(db.entries).toHaveLength(0);
-    await user.selectOptions(type, 'TRAFFIC_FINE');
+    await user.click(type);
+    await user.click(within(dialog).getByRole('option', { name: 'مخالفة مرورية' }));
+    expect(type).toHaveValue('مخالفة مرورية');
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     const table = await screen.findByRole('table', { name: 'الإضافات والحسميات والعمل الإضافي لهذا الشهر' });
     expect(within(table).getByText('مخالفة مرورية')).toBeInTheDocument();
@@ -170,7 +173,7 @@ describe('Payroll run', () => {
     dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
     await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
-    await user.selectOptions(within(dialog).getByLabelText(/^النوع/), 'OTHER_ADDITION');
+    await user.type(within(dialog).getByLabelText(/^النوع/), 'إضافة أخرى');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '200');
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByText('اكتب في الملاحظة ما هذا البند، لأنك اخترت «أخرى».')).toBeInTheDocument();
@@ -200,7 +203,7 @@ describe('Payroll run', () => {
     const post = (kind: 'ADDITION' | 'DEDUCTION', code: string | null) =>
       client.POST('/v1/payroll/runs/{run_id}/entries', {
         params: { path: { run_id: run.id } },
-        body: { employee_id: people.employees[0]!.id, kind, code, amount: 100, overtime_minutes: null, note: null },
+        body: { employee_id: people.employees[0]!.id, kind, code, amount: 100, overtime_minutes: null, note: 'Uniform' },
       });
     expect((await post('DEDUCTION', null)).data?.code).toBe('OTHER_DEDUCTION');
     expect((await post('ADDITION', '')).data?.code).toBe('OTHER_ADDITION');

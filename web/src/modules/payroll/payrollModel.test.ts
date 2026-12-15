@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { payrollResources } from '@datropix/i18n/payroll';
 import { describe, expect, it } from 'vitest';
+import { nameKey } from './entryName';
 import { readPayrollPath, readRunsQuery } from './paths';
 import {
   EMPTY_ENTRY,
@@ -8,10 +12,15 @@ import {
   carriedOf,
   carriedTotal,
   carryReasons,
+  distinctLabels,
+  entryServerErrors,
   formatHours,
   formatSar,
   isChanged,
   isKnownLineCode,
+  itemAmounts,
+  itemColumns,
+  itemKey,
   notPricedInRun,
   notPricedOf,
   parseOvertime,
@@ -137,7 +146,7 @@ describe('run status → actions', () => {
 
 describe('entry form', () => {
   it('asks for the employee, the type and the amount', () => {
-    expect(validateEntry(EMPTY_ENTRY).errors).toEqual({ employee_id: 'form.required', code: 'form.required', amount: 'form.required' });
+    expect(validateEntry(EMPTY_ENTRY).errors).toEqual({ employee_id: 'form.required', name: 'form.required', amount: 'form.required' });
   });
 
   it('builds an addition in halalas with the chosen type', () => {
@@ -151,9 +160,33 @@ describe('entry form', () => {
     expect(body).toEqual({ employee_id: EMP, kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15000, overtime_minutes: null, note: null });
   });
 
-  it('accepts only a type of the chosen kind (no free code)', () => {
-    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'DEDUCTION', amount: '1', code: 'BONUS' }).errors).toEqual({ code: 'form.required' });
-    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, amount: '1', code: 'MY_CODE' }).errors).toEqual({ code: 'form.required' });
+  it('sends a typed name as it is, with the English name only when there is one (T-0180)', () => {
+    const typed = { ...EMPTY_ENTRY, employee_id: EMP, kind: 'DEDUCTION' as const, amount: '50', name: ' عجز الصندوق ' };
+    expect(validateEntry(typed).body).toMatchObject({ code: null, name_ar: 'عجز الصندوق', name_en: null, amount: 5000 });
+    expect(validateEntry({ ...typed, name_en: 'Till shortage' }).body).toMatchObject({ name_en: 'Till shortage' });
+    // A picked name goes by its code alone: the server refuses a code together with a name.
+    expect(validateEntry({ ...typed, code: 'NAME_1' }).body).not.toHaveProperty('name_ar');
+  });
+
+  it('refuses a name that is too long or has only symbols, in both languages', () => {
+    const typed = { ...EMPTY_ENTRY, employee_id: EMP, amount: '50' };
+    expect(validateEntry({ ...typed, name: '+ - !' }).errors).toEqual({ name: 'entries.error.nameSymbols' });
+    expect(validateEntry({ ...typed, name: 'س'.repeat(61) }).errors).toEqual({ name: 'entries.error.nameLong' });
+    expect(validateEntry({ ...typed, name: 'س'.repeat(60) }).errors).toEqual({});
+    expect(validateEntry({ ...typed, name: 'بدل زي', name_en: '***' }).errors).toEqual({ name_en: 'entries.error.nameSymbols' });
+  });
+
+  it('puts every refusal about the name under the name', () => {
+    const refused = (field: string, code: string) => entryServerErrors([{ field, code }]);
+    expect(refused('name_ar', 'RESERVED_NAME')).toEqual({ name: 'entries.error.nameReserved' });
+    expect(refused('name_ar', 'REQUIRED')).toEqual({ name: 'form.required' });
+    expect(refused('name_ar', 'TOO_LONG')).toEqual({ name: 'entries.error.nameLong' });
+    expect(refused('name_ar', 'INVALID_VALUE')).toEqual({ name: 'entries.error.nameSymbols' });
+    expect(refused('code', 'RESERVED_CODE')).toEqual({ name: 'entries.error.nameReserved' });
+    expect(refused('code', 'NOT_FOUND')).toEqual({ name: 'entries.error.nameGone' });
+    expect(refused('name_en', 'RESERVED_NAME')).toEqual({ name_en: 'entries.error.nameReserved' });
+    expect(refused('note', 'REQUIRED')).toEqual({ note: 'entries.error.otherNote' });
+    expect(refused('overtime_minutes', 'OUT_OF_RANGE')).toEqual({ hours: 'entries.error.hours' });
   });
 
   it('"Other" needs the note that says what it is', () => {
@@ -199,6 +232,87 @@ describe('line names (one shared list, T-0167)', () => {
   it('makes an unknown older code readable', () => {
     expect(isKnownLineCode('BONUS_Q4')).toBe(false);
     expect(readableCode('BONUS_Q4')).toBe('BONUS Q4');
+  });
+});
+
+describe('names without spelling differences (as backend entry_names.rs)', () => {
+  it('spelling variants have one key', () => {
+    for (const [a, b] of [
+      ['عجز الصندوق', '  عجز   الصندوق '],
+      ['عجز الصندوق', 'عَجْزُ الصُّندوق'],
+      ['عجز الصندوق', 'عجـــز الصندوق'],
+      ['مكافأة الأداء', 'مكافاه الاداء'],
+      ['مستوى', 'مستوي'],
+      ['دفعة ١٢', 'دفعة 12'],
+      ['دفعة ۱۲', 'دفعة 12'],
+      ['Till shortage', 'TILL\u00a0Shortage\t'],
+      ['Café', 'cafe'],
+      ['عجز\u200F الصندوق\u200B', 'عجز الصندوق'],
+    ] as const) {
+      expect(nameKey(a)).toBe(nameKey(b));
+    }
+  });
+
+  it('different names stay different', () => {
+    for (const [a, b] of [['عجز الصندوق', 'عجز صندوق'], ['دفعة 1', 'دفعة 11'], ['Fine +', 'Fine -'], ['قلم', 'فلم']] as const) {
+      expect(nameKey(a)).not.toBe(nameKey(b));
+    }
+  });
+});
+
+describe('the total columns opened into items (T-0180)', () => {
+  const line = (code: string, kind: PayLine['kind'], amount: number, name_ar?: string): PayLine => ({ code, kind, amount, name_ar, quantity: null, unit: null, rate_bp: null });
+  const slips = [
+    { lines: [line('BASIC', 'EARNING', 1_000), line('HOUSING', 'EARNING', 200), line('NAME_B', 'DEDUCTION', 30, 'ب'), line('GOSI_EMPLOYEE', 'DEDUCTION', 90)] },
+    {
+      lines: [
+        line('SICK_LEAVE_REDUCED', 'DEDUCTION', 5),
+        line('SICK_LEAVE_REDUCED', 'DEDUCTION', 6),
+        line('SAME', 'EARNING', 7),
+        line('SAME', 'DEDUCTION', 8),
+        line('NAME_A', 'DEDUCTION', 9, 'أ'),
+        line('OVERTIME', 'EARNING', 10),
+        line('GOSI_EMPLOYER', 'EMPLOYER', 11),
+      ],
+    },
+  ];
+
+  it('one column per code and kind, in the order of the run, without the columns that stand alone', () => {
+    const order = [{ code: 'SICK_LEAVE_REDUCED', kind: 'DEDUCTION' as const }, { code: 'NAME_A', kind: 'DEDUCTION' as const }, { code: 'NAME_B', kind: 'DEDUCTION' as const }];
+    const items = itemColumns(slips, order);
+    expect(items.allowances.map((item) => item.code)).toEqual(['HOUSING', 'SAME']);
+    // SAME is not in the order (the names could not be read): it comes last instead of being lost.
+    expect(items.deductions.map((item) => item.code)).toEqual(['SICK_LEAVE_REDUCED', 'NAME_A', 'NAME_B', 'SAME']);
+  });
+
+  it('the items of an employee add up to his total columns', () => {
+    for (const slip of slips) {
+      const total = payslipColumns({ ...slip, gross_amount: 0, net_amount: 0 });
+      const amounts = itemAmounts(slip);
+      const items = itemColumns(slips, []);
+      for (const group of ['allowances', 'deductions'] as const) {
+        expect(items[group].reduce((sum, item) => sum + (amounts.get(itemKey(item)) ?? 0), 0)).toBe(total[group]);
+      }
+    }
+  });
+
+  it('two items with one name are told apart', () => {
+    expect(distinctLabels(['عجز', 'زي', 'عجز'])).toEqual(['عجز', 'زي', 'عجز (2)']);
+  });
+});
+
+describe('warning texts (T-0182)', () => {
+  it('every code of Payslip.warnings in the contract has an Arabic and an English text', () => {
+    const contract = readFileSync(resolve(__dirname, '../../../../contracts/openapi.yaml'), 'utf8').replaceAll('\r\n', '\n');
+    const payslip = /\n {4}Payslip:\n([\s\S]*?)\n {4}\w+:\n/.exec(contract)![1]!;
+    const description = /\n {8}warnings:\n([\s\S]*)/.exec(payslip)![1]!;
+    const codes = [...new Set(description.match(/\b[A-Z]+(?:_[A-Z]+)+\b/g))];
+    expect(codes).toEqual(expect.arrayContaining(['NO_ATTENDANCE_RECORDED', 'ATTENDANCE_PARTIAL', 'NET_NEGATIVE', 'NO_CONTRACT']));
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    for (const locale of ['ar', 'en'] as const) {
+      const texts: Record<string, string> = payrollResources[locale].warning;
+      expect(codes.filter((code) => !texts[code])).toEqual([]);
+    }
   });
 });
 

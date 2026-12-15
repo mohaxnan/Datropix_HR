@@ -15,7 +15,7 @@ import {
   ShieldOffIcon,
   UsersIcon,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Badge, Ltr, useMyMembershipId, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { shortRef } from '@/modules/approvals/approvalsForms';
 import { closureTone, isDueToday, overdueDays, titleKeyOf } from './tasksModel';
@@ -199,18 +199,7 @@ export function useRecordName() {
     number ? t('record.named', { type: t(`record.${type}`), number }) : t(`record.${type}`);
 }
 
-/** Wide layout (table + drawer) from 768 px; one tree, switched by a media query. */
-export function useIsWide(query = '(min-width: 768px)'): boolean {
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = () => setWide(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [query]);
-  return wide;
-}
+export { useIsWide } from '@/lib/useIsWide';
 
 /** A remembered per-viewer choice (list / board). Storage may be blocked: then it is just not remembered. */
 export function readStored(key: string): string | null {

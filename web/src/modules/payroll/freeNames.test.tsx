@@ -1,0 +1,309 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from './PayrollRunPage';
+import { PayslipPage } from './PayslipPage';
+import { PayTab } from './PayTab';
+import type { RunEntryInput } from './payrollTypes';
+
+// Free names of additions and deductions, the run's item columns, lost answers (T-0180, T-0182).
+vi.setConfig({ testTimeout: 30_000 });
+
+const THIS = monthOf(todayCivilDate());
+const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const TILL = 'عجز الصندوق';
+
+function setup(extra: (db: PayrollDb) => RequestHandler[] = () => []) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const client = createMockApiClient([...extra(db), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const run = db.runs.find((candidate) => candidate.month === THIS)!;
+  const path = { params: { path: { run_id: run.id } } };
+  const file = (index: number) => {
+    const person = people.employees[index]!;
+    return { id: person.id, legal_entity_id: person.legal_entity_id, name: person.full_name_ar, code: person.employee_code };
+  };
+  return {
+    client,
+    db,
+    run,
+    file,
+    calculate: () => client.POST('/v1/payroll/runs/{run_id}/calculate', path),
+    add: (body: Partial<RunEntryInput>, index = 0) =>
+      client.POST('/v1/payroll/runs/{run_id}/entries', {
+        ...path,
+        body: { employee_id: file(index).id, kind: 'DEDUCTION', amount: 5_000, ...body },
+      }),
+  };
+}
+
+type Setup = ReturnType<typeof setup>;
+
+async function openDialog(api: Setup, name = 'إضافة حسم', index = 0) {
+  const view = renderScreen(<PayTab employee={api.file(index)} />, { client: api.client, permissions: ALL });
+  await view.user.click(await screen.findByRole('button', { name }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText(/ · مسودة$/);
+  return { ...view, dialog, type: within(dialog).getByRole('combobox', { name: /^النوع/ }), amount: within(dialog).getByLabelText(/المبلغ بالريال/) };
+}
+
+/** The offered names on screen (the kind select has options of its own). */
+const offers = (dialog: HTMLElement) =>
+  within(within(dialog).getByRole('listbox', { hidden: true })).queryAllByRole('option').map((option) => option.textContent);
+
+const saveButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: /^احفظ/ });
+
+/** The run table opens its columns on wide screens only; jsdom has no width. */
+function setWidth(wide: boolean) {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: wide, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+}
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+afterEach(() => vi.restoreAllMocks());
+
+describe('the name of an addition or a deduction', () => {
+  it('any name is saved, offered to the next employee while typing, and one spelling variant finds it', async () => {
+    const api = setup();
+    const first = await openDialog(api);
+    await first.user.type(first.type, TILL);
+    await first.user.type(first.amount, '50');
+    expect(await within(first.dialog).findByText(/^اسم جديد/)).toBeInTheDocument();
+    expect(within(first.dialog).getByText(/الاسم وحده لا يجعل الحسم نظاميًا/)).toBeInTheDocument();
+    expect(within(first.dialog).getByText('ملاحظة داخلية للموارد البشرية، لا تظهر للموظف ولا في قسيمته.')).toBeInTheDocument();
+    expect(within(first.dialog).getByText(/سيُحسم 50.00/)).toHaveTextContent(`باسم «${TILL}»`);
+    await first.user.type(within(first.dialog).getByLabelText(/الاسم بالإنجليزية/), 'Till shortage');
+    await first.user.click(saveButton(first.dialog));
+    expect(await screen.findByRole('button', { name: `حذف ${TILL}` })).toBeInTheDocument();
+    expect(api.db.entries[0]).toMatchObject({ kind: 'DEDUCTION', name_ar: TILL, name_en: 'Till shortage', amount: 5_000 });
+    first.unmount();
+
+    const next = await openDialog(api, 'إضافة حسم', 1);
+    await next.user.type(next.type, 'عج');
+    const option = await within(next.dialog).findByRole('option', { name: new RegExp(TILL) });
+    expect(option).toHaveTextContent('اسم محفوظ');
+    // The keyboard alone: ↓ marks, Enter picks and does not save.
+    await next.user.keyboard('{ArrowDown}{Enter}');
+    expect(next.type).toHaveValue(TILL);
+    expect(next.type).toHaveAttribute('aria-expanded', 'false');
+    expect(api.db.entries).toHaveLength(1);
+    // A known name asks for no English name.
+    expect(within(next.dialog).queryByLabelText(/الاسم بالإنجليزية/)).toBeNull();
+    await next.user.clear(next.type);
+    await next.user.type(next.type, 'عَجز  الصندوق');
+    await next.user.type(next.amount, '20');
+    await waitFor(() => expect(within(next.dialog).getByText(/سيُحسم 20.00/)).toHaveTextContent(`باسم «${TILL}»`));
+    await next.user.click(saveButton(next.dialog));
+    await waitFor(() => expect(api.db.entries).toHaveLength(2));
+    expect(api.db.entries[1]!.code).toBe(api.db.entries[0]!.code);
+    expect(api.db.entryNames).toHaveLength(1);
+  });
+
+  it('additions and deductions stay apart: not offered, and the dialog says where the name is', async () => {
+    const api = setup();
+    await api.add({ name_ar: TILL });
+    const { user, dialog, type, amount } = await openDialog(api, 'إضافة مبلغ');
+    await user.type(type, TILL);
+    expect(await within(dialog).findByText(`«${TILL}» محفوظ عندكم كحسم. سيُحفظ هنا كإضافة، ويبقى كل منهما اسمًا مستقلًا.`)).toBeInTheDocument();
+    expect(offers(dialog)).toEqual([]);
+    await user.type(amount, '10');
+    await user.click(saveButton(dialog));
+    await waitFor(() => expect(api.db.entryNames.map((item) => item.kind)).toEqual(['DEDUCTION', 'ADDITION']));
+    expect(api.db.entryNames[0]!.code).not.toBe(api.db.entryNames[1]!.code);
+  });
+
+  it('refuses under the field and keeps what was typed: empty, symbols, too long, a calculated name', async () => {
+    const api = setup();
+    const { user, dialog, type, amount } = await openDialog(api);
+    await user.type(amount, '50');
+    const refusedWith = async (text: string, message: RegExp) => {
+      await user.clear(type);
+      if (text) await user.type(type, text);
+      await user.click(saveButton(dialog));
+      await waitFor(() => expect(type).toHaveAccessibleDescription(message));
+      expect(type).toHaveValue(text);
+      expect(type).toBeInvalid();
+      expect(amount).toHaveValue('50');
+    };
+    await refusedWith('', /هذا الحقل مطلوب/);
+    await refusedWith('--', /لا رموزًا فقط/);
+    await refusedWith('س'.repeat(61), /60 حرفًا كحد أقصى/);
+    await refusedWith('الغياب', /بند يحسبه النظام بنفسه/);
+    await waitFor(() => expect(type).toHaveFocus());
+    expect(api.db.entries).toHaveLength(0);
+  });
+
+  it('Escape closes the list first and the form only after that; the field works when the names fail to load', async () => {
+    const api = setup(() => [http.get('*/v1/payroll/entry-names', () => HttpResponse.error())]);
+    const { user, dialog, type } = await openDialog(api);
+    await user.click(type);
+    expect(offers(dialog)).toHaveLength(6);
+    await user.keyboard('{Escape}');
+    expect(offers(dialog)).toEqual([]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('a save without an answer (q406-1) and the message after a save (q406-2)', () => {
+  it('finds the stored item and does not save it twice', async () => {
+    const api = setup((db) => [
+      http.post(
+        '*/v1/payroll/runs/:runId/entries',
+        async ({ request, params }) => {
+          const body = (await request.json()) as RunEntryInput;
+          db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: 'NAME_1', name_ar: body.name_ar, amount: body.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' });
+          return HttpResponse.error();
+        },
+        { once: true },
+      ),
+    ]);
+    const { user, dialog, type, amount } = await openDialog(api);
+    await user.type(type, TILL);
+    await user.type(amount, '50');
+    await user.click(saveButton(dialog));
+    expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toHaveTextContent(`${TILL} 50.00`);
+    expect(within(dialog).getByRole('button', { name: 'احفظ بندًا آخر مثله' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'نعم، هذا هو البند' }));
+    expect(await screen.findByText(/^حُفظ البند/)).toBeInTheDocument();
+    expect(api.db.entries).toHaveLength(1);
+  });
+
+  it('when the run cannot be read either, the next save looks before it saves', async () => {
+    let down = true;
+    const posts = vi.fn();
+    const api = setup((db) => [
+      http.post('*/v1/payroll/runs/:runId/entries', async ({ request, params }) => {
+        posts();
+        const body = (await request.json()) as RunEntryInput;
+        db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: body.code!, amount: body.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' });
+        return HttpResponse.error();
+      }),
+      http.get('*/v1/payroll/runs/:runId/entries', () => (down ? HttpResponse.error() : undefined)),
+    ]);
+    const { user, dialog, type, amount } = await openDialog(api);
+    await user.type(type, 'مخالفة مرورية');
+    await user.type(amount, '50');
+    await user.click(saveButton(dialog));
+    expect(await within(dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
+    down = false;
+    await user.click(saveButton(dialog));
+    expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toBeInTheDocument();
+    expect(posts).toHaveBeenCalledTimes(1);
+  });
+
+  it('the message follows the run as it is after the save, not as it was when the dialog opened', async () => {
+    const api = setup();
+    const { user, dialog, type, amount } = await openDialog(api);
+    await user.type(type, TILL);
+    await user.type(amount, '50');
+    await api.calculate();
+    await user.click(saveButton(dialog));
+    expect(await screen.findByText('حُفظ البند، لكنه لم يدخل الصافي بعد.')).toBeInTheDocument();
+  });
+});
+
+describe('the run page', () => {
+  const tableName = { name: 'رواتب الموظفين في هذا المسير (ر.س)' };
+
+  async function withItems() {
+    const api = setup();
+    await api.add({ name_ar: TILL, name_en: 'Till shortage' });
+    await api.add({ name_ar: 'بطاقة دخول', amount: 2_500 });
+    await api.add({ name_ar: TILL, amount: 1_000 }, 1);
+    await api.add({ kind: 'ADDITION', code: 'BONUS', amount: 30_000 }, 1);
+    await api.calculate();
+    return api;
+  }
+
+  it('opens the deductions into one named column per item; they add up to the total, and close again', async () => {
+    setWidth(true);
+    const api = await withItems();
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    const table = await screen.findByRole('table', tableName);
+    const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
+    expect(heads()).toHaveLength(8);
+    const toggle = within(table).getByRole('button', { name: 'الحسميات بندًا بندًا' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(heads().filter((head) => head.startsWith('من الحسميات:'))).toEqual([`من الحسميات: ${TILL}`, 'من الحسميات: بطاقة دخول']));
+    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent!.trim());
+    // basic, allowances, overtime, deductions, the two items, GOSI, net, change
+    const first = cells(within(table).getByRole('row', { name: new RegExp(api.file(0).name) }));
+    expect(first.slice(3, 6)).toEqual(['75.00', '50.00', '25.00']);
+    const second = cells(within(table).getByRole('row', { name: new RegExp(api.file(1).name) }));
+    expect(second.slice(3, 6)).toEqual(['10.00', '10.00', '—']);
+    const total = cells(within(table).getByRole('row', { name: /^الإجمالي/ }));
+    expect(total.slice(3, 6)).toEqual(['85.00', '60.00', '25.00']);
+
+    await user.click(within(table).getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
+    const added = heads().filter((head) => head.startsWith('من البدلات والإضافات:')).map((head) => head.split(': ')[1]);
+    // The company's own component by its name, not PHONE.
+    expect(added).toEqual(expect.arrayContaining(['بدل السكن', 'بدل النقل', 'بدل الاتصال', 'مكافأة']));
+    await user.click(toggle);
+    expect(heads().some((head) => head.startsWith('من الحسميات:'))).toBe(false);
+  });
+
+  it('a phone shows the totals only', async () => {
+    setWidth(false);
+    const api = await withItems();
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    const table = await screen.findByRole('table', tableName);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
+    expect(within(table).queryByRole('button')).toBeNull();
+  });
+
+  it('without the names the amounts stay, and the page says so', async () => {
+    setWidth(true);
+    const api = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.error(), { once: true })]);
+    await api.calculate();
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
+    await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
+    expect(await within(table).findByRole('columnheader', { name: /PHONE$/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Load the names again' }));
+    expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
+  });
+
+  it('the entries table and the payslip name the item; the note is not on the payslip', async () => {
+    const api = setup();
+    await api.add({ name_ar: TILL, note: 'وردية المساء' });
+    await api.add({ name_ar: 'عجز العهدة' });
+    await api.calculate();
+    const page = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    await page.user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    expect(await screen.findByRole('cell', { name: TILL })).toBeInTheDocument();
+    page.unmount();
+    // Another name today does not change a payslip that was already calculated.
+    api.db.entryNames[0]!.name_ar = 'اسم آخر';
+    renderScreen(<PayslipPage runId={api.run.id} employeeId={api.file(0).id} />, { client: api.client });
+    expect(await screen.findByRole('rowheader', { name: TILL })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'عجز العهدة' })).toBeInTheDocument();
+    expect(screen.queryByText('وردية المساء')).toBeNull();
+    expect(screen.queryByText(/NAME_/)).toBeNull();
+  });
+
+  it('a month without any punch: one notice on the run, and the reason on the payslip (T-0182)', async () => {
+    const api = setup();
+    api.db.attendanceRecorded = false;
+    await api.calculate();
+    const page = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    await screen.findByRole('table', tableName);
+    expect(screen.getAllByText(/^لا توجد أي بصمة لموظفي هذا المسير/)).toHaveLength(1);
+    page.unmount();
+    renderScreen(<PayslipPage runId={api.run.id} employeeId={api.file(0).id} />, { client: api.client });
+    expect(await screen.findByText(/^لا توجد أي بصمة لموظفي هذا المسير/)).toBeInTheDocument();
+    expect(screen.queryByText('NO_ATTENDANCE_RECORDED')).toBeNull();
+  });
+});

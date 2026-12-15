@@ -60,16 +60,26 @@ export function Sar({ halalas, unit = false, signed = false }: { halalas: number
   );
 }
 
+/** A payslip line or an entry: its own free name comes first (T-0180). */
+export interface NamedLine {
+  code: string;
+  name_ar?: string | null;
+  name_en?: string | null;
+}
+
 /**
- * A payslip / entry line's name from the one shared list (payrollModel `isKnownLineCode`): system
- * lines, loans and penalties, the one-off entry types. Any other code (a company component, an older
- * free entry code) shows readable, `_` as a space. `names` = the company's own component names that
- * came with ONE payslip, as the PDF prints them.
+ * A payslip / entry line's name. A line with a free name shows that name as it was saved; without an
+ * English name the Arabic one is shown everywhere. Any other line is a code, named from the one
+ * shared list (payrollModel `isKnownLineCode`): system lines, loans and penalties, the one-off entry
+ * types. Any other code (a company component, an older free entry code) shows readable, `_` as a
+ * space. `names` = the company's own names that came with ONE payslip or with the run's columns.
  */
-export function useLineLabel(names: Payslip['component_names'] = []) {
+export function useLineLabel(names: readonly Payslip['component_names'][number][] = []) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  return (code: string) => {
+  return (line: string | NamedLine) => {
+    const { code, name_ar, name_en }: NamedLine = typeof line === 'string' ? { code: line } : line;
+    if (name_ar) return pick(name_ar, name_en ?? '');
     if (isKnownLineCode(code)) return t(`line.${code}`);
     const own = names.find((name) => name.code === code);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
