@@ -116,3 +116,6 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     exact minutes, so another step does not end it.
   - B7 F4 and F5 change the payslip fact `short_minutes` only. It prices nothing, so no net pay changes. F4 can add the warning
     `ATTENDANCE_NOT_PRICED` to a payslip, F5 can remove it.
+- 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
+  new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
+  Card stays active for parts 2b, 3, 4a, 4b.
