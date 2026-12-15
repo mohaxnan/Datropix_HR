@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P0 |
-| Depends on | T-0150 (tried by the Owner) · Owner answer 2 (his list of names) |
+| Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
 | Branch | task/T-0170-company-pay-names-fast-entry |
 | Created / Started / Done | 2026-12-15 / — / — |
@@ -18,7 +18,10 @@ HR adds a deduction called, for example, "Till shortage" to the company's list, 
 
 ## Scope
 In:
-- Company list of additions and deductions: Arabic and English name, kind, and for a deduction its legal basis or written consent. A type already used can be stopped, never deleted. Today's 11 types become the starting list.
+- The Owner's answer: HR writes the name freely, adds a note and attaches a file. The free name comes earlier, in T-0180; the file in the last part of T-0111. This card keeps both working in every way of entry.
+- Page for the company's names: the 11 listed types and every name written freely so far. Arabic and English name, kind, and for a deduction its legal basis or written consent. Rename, join two that mean the same, stop; a used name is never deleted. No list is needed from the Owner beforehand.
+- A free name stays allowed everywhere, also in the Excel file: a new name is shown as "new" in the check before saving.
+- Note column in the Excel file; the file itself is added on the entry afterwards.
 - Excel entry: template download, check before saving, then a file holding only the rejected rows, each with its reason in Arabic.
 - Monthly deduction with start and end month; one month can be changed or skipped. Today only monthly allowances repeat.
 - Edit an entry in place before approval.
@@ -43,7 +46,7 @@ Out (do NOT do here):
 - web/src/modules/payroll/**, web/src/modules/settings/** (one page), their mocks and i18n files
 
 ## How an HR person tries it (invented data only)
-1. Add your own deduction name in Settings and choose its basis.
+1. Open the list of names: the ones you typed freely last month are there. Give one its basis and English name, and join two that mean the same.
 2. Download the template and fill five rows: one with a wrong employee number, one with a negative amount.
 3. Upload: three rows are ready, two are rejected with a reason. Save, then download the rejected file.
 4. Open the run: the three entries show your name, and the column total opens into its parts.
@@ -54,6 +57,7 @@ Out (do NOT do here):
 - Same file uploaded twice: warns about the repeated rows before saving.
 - Run already approved or locked: upload refused, with the month named.
 - Two types with the same name; a name that matches a calculated line: refused.
+- Joined names: open months change, locked payslips keep the name they were printed with.
 - Deductions above the cap: the remainder is carried forward and shown, as today.
 - Empty file, wrong columns, too many rows: one clear message each, nothing saved.
 
@@ -75,3 +79,4 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-15 claude-research: updated with the Owner's answers of the same day.

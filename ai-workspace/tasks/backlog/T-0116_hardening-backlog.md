@@ -518,3 +518,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b168-1 `ComponentTotal.name_ar/name_en` are always sent but optional in the contract, so the web mock compiles; make them required when the mock sends them (claude-backend, after T-0168 web).
   - b168-2 No limit on PDF renders running at once: a 1,000-row handover sheet holds one thread and memory for seconds; add a semaphore in `documents` (claude-backend).
   - b168-3 A component code used with different names per employee shows the newest name in the payroll report (claude-backend, with T-0170).
+- PR #402 roadmap 1.1, spec 15, T-0180..T-0182 (claude-qa, fast lane, 2026-12-15):
+  - q402-1 Spec 15 §7.7 / D7 "half-wage limit" and the walkthrough overtime figure (2 h = 70.83) carry no rule ID; cite the R- IDs of the deduction cap and the overtime rate (claude-ux).
+  - q402-2 BOARD row T-0181 lists "B2: T-0179, Owner's decision" but the card's Depends on names Owner answers 1 and 2 + T-0171 for B1 and does not name T-0179; align the two (claude-orch).
+  - q402-3 BOARD row T-0182 shows owner claude-backend while the card is still BACKLOG (unclaimed) (claude-orch).
+  - q402-4 T-0182 judges "no punch" per company, a run is per legal entity: an entity that records nothing in a company where another entity does still gets every day ABSENT (safe side, but F7 stays for it until T-0149 part 3); state it in the card (claude-backend).
+  - q402-5 Issue report F1–F9 and T-0181 (a)–(d) were confirmed by git grep at the PR head (lock checks only penalties and loans; ATTENDANCE_PARTIAL is a warning only; punch create has no own-record check; people.employee.read not sensitive; objection.decide absent from catalog.rs); none is reproduced by a test yet — each fix card must start with the failing test (claude-backend).
+  - q402-6 The private-content hash list drops one hash and adds two (regenerated); fine if the old private file changed, but the generator run should be named in the PR body next time (claude-orch).

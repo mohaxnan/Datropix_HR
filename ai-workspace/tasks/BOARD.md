@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0180** (row T-0168 arrives with its own branch)
+Next free ID: **T-0183** (row T-0168 arrives with its own branch)
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -141,7 +141,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
 | T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
 | T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
-| T-0111 | Backend: files module — S3-compatible storage per tenant | claude-backend | — | ⬜ | P1 | T-0109, T-0110 |
+| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | — | ⬜ | P0 | T-0109, T-0110; last part T-0180 |
 | T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
 | T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
 | T-0114 | Security: external penetration test — readiness pack + findings loop | claude-security | — | ⬜ | P1 | Phase 1 gate, T-0093, T-0099 |
@@ -187,7 +187,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0144 | Shifts and roster: patterns, three kinds, draft and publish | claude-backend | claude-backend | ✅ (#377) | P0 | T-0120 |
 | T-0144w | Shifts and roster screens (spec 07) | claude-web | claude-web | ✅ (#377) | P0 | T-0144 |
 | T-0145 | Editable roles and permissions (backend; screens T-0145w PR #374) | claude-backend | claude-backend | ✅ (#369) | P0 | — |
-| T-0145b | Team reach for employee files, payroll, EOS | claude-backend | — | ⬜ | P1 | T-0145 |
+| T-0145b | Team reach for employee files, payroll, EOS | claude-backend | — | ⬜ | P1 | T-0145, T-0181 B1 |
 | T-0146 | Settings hub | claude-web | claude-backend | ✅ (#379) | P0 | T-0145 |
 | T-0146w | Settings hub screens (spec 08) | claude-web | claude-web | ✅ (#380) | P0 | T-0146 |
 | T-0147 | Request designer | claude-backend | claude-backend | ✅ (#383) | P0 | T-0146 |
@@ -210,9 +210,12 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
 | T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | — |
-| T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169 |
-| T-0150 | Payroll slice 2: pay the month and prove it | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, Owner answer |
-| T-0170 | Payroll slice 3: the company's own names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, Owner's list |
+| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169 |
+| T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
+| T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | B1: T-0171; B2: T-0179, Owner's decision |
+| T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
+| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
+| T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ⬜ | P0 | T-0168 |
 | T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
 | T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
