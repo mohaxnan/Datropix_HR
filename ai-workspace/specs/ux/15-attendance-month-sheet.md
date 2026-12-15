@@ -415,6 +415,9 @@ when a difference is against the employee? Recommended: yes, one by one, after t
 - **Built in part 2a** (contract `ee7d7e1d`): sheet, employees, items, decisions, exclusions, opinions, team review. Refinements: each row carries
   its own `facts_key`; one decision in a call answers with its error, several answer row by row with 200. The sheet's `facts_key` and the
   pay-run state come with part 2b, because only confirming uses them.
+- **Built in part 2b** (contract `ccba1be9`, `3bb6c601`): the other calls, and `GET /v1/time/sheets?month=` (the sheets the caller reaches).
+  More codes: `OUT_OF_REACH`, `NOT_CONFIRMED`, `HAS_PUNCHES`, `PAYROLL_BUSY`, `DIFFERENCE_SETTLED`, `ALREADY_DECIDED`, `NO_OPEN_SHEET`,
+  `NOT_ON_SHEET`, `RECOVERY_OFF`. The PDF has the Gregorian month only (issue `2026-12-16_0230_sheet-pdf-hijri-month.md`).
 - Codes: `NOT_OVER`, `ITEMS_OPEN`, `SHEET_CHANGED`, `ALREADY_CONFIRMED`, `SHEET_CONFIRMED`, `PAYROLL_SENT`, `OWN_RECORD`.
 - Attendance must know the pay-run state: extend the port `PayrollLocks` (today: LOCKED or not) to
   none / open / sent / approved / locked. Payroll reads the sheet through the attendance crate.

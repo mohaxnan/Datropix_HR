@@ -382,14 +382,14 @@ fn layout_inputs(data: &SheetExport, today: NaiveDate) -> Value {
 /// Only of the version in force: a reopened sheet is a draft again.
 fn confirmed_by(data: &SheetExport) -> Option<String> {
     confirmed(data)
-        .then(|| data.sheet.confirmed_by.as_ref())
+        .then_some(data.sheet.confirmed_by.as_ref())
         .flatten()
         .map(|by| by.full_name_ar.clone())
 }
 
 fn confirmed_at(data: &SheetExport) -> Option<String> {
     confirmed(data)
-        .then(|| data.sheet.confirmed_at.as_ref())
+        .then_some(data.sheet.confirmed_at.as_ref())
         .flatten()
         .map(moment)
 }

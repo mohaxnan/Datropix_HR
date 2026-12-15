@@ -1,7 +1,7 @@
 # attendance (layer 3, module `time`) — T-0120, T-0144, T-0149
 
 Shifts and work patterns, punches, the judged day, corrections through the `approvals` engine, the monthly summary and the
-monthly attendance sheet. Migrations 0019, 0033 and 0039 (the sheet).
+monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 
 | Module | What |
 |--------|------|
@@ -30,7 +30,25 @@ monthly attendance sheet. Migrations 0019, 0033 and 0039 (the sheet).
 - Reach: reading needs `time.attendance.read` beyond oneself; deciding `time.sheet.manage`; the manager's answer `time.sheet.review`.
   Nobody decides his own record (403 `OWN_RECORD`), except the account owner. Another company's ids give 404.
 - Reasons and notes are under RLS and never in logs or in the audit log.
-- Not here yet: confirm, reopen, history, differences, PDF, Excel, the employee's month (part 2b); payroll reading the sheet (part 3).
+- Not here yet: payroll reading the sheet (part 3). Nothing here changes pay.
+
+### Confirm and reopen (`sheet/confirm.rs`)
+- One transaction: legal entity lock → sheet row → compute → checks → version → all days → pointer → event → notices → audit.
+  The sheet's `facts_key` covers every day value and every answer; another value gives 409 `SHEET_CHANGED`.
+- The confirmer must reach everyone of the sheet (403 `OUT_OF_REACH`); others read `facts_key` null.
+- A confirmed sheet is shown from the stored days, never computed again.
+- Reopening: refused from the pay run state SENT on, and when a difference of the month was settled. The run row is held through
+  `PayrollLocks::run_state` (`NOWAIT`; 409 `PAYROLL_BUSY`). Waiting differences become VOID: their days count in the sheet again.
+
+### Differences (`sheet/reconcile.rs`, `differences.rs`, `month_end.rs`)
+- **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
+  holidays. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
+- **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
+- People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
+  them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed.
+- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity.
+- Not a difference by themselves: a changed hire date, org unit or Ramadan date.
+- `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
 
 ## Ports
 `AbsenceCalendar` (holidays, approved and waiting leave; implemented by `leave`) and `PayrollLocks` (implemented by `payroll`).
