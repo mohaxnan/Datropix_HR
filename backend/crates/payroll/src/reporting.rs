@@ -1,10 +1,13 @@
 //! Read-only payroll views for the reports module (card T-0129). No permission check: the caller
 //! (the `reports` crate) checks `payroll.run.read` together with its own permission.
 
+use std::collections::BTreeMap;
+
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
+use crate::payslip_pdf::{PayslipLanguage, label_with};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, load};
 
@@ -18,4 +21,42 @@ pub async fn run_with_payslips(
     };
     let payslips = payslips_of(tx, run_id, None).await?;
     Ok(Some((run, payslips)))
+}
+
+/// The printed name of a line code, as on the payslip PDF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentLabel {
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// The names of `codes` for a company-wide report (T-0168), in the payslip's order: the system's
+/// own line, the company's pay component, the one-off entry type, else the code made readable.
+/// Employees may carry the same component code under different names: the newest name is used.
+pub async fn component_labels(
+    tx: &mut TenantTx,
+    codes: &[String],
+) -> Result<BTreeMap<String, ComponentLabel>, AppError> {
+    let names: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (code) code, name_ar, name_en FROM payroll_pay_components \
+         WHERE tenant_id = $1 AND code = ANY($2) \
+         ORDER BY code, effective_from DESC, created_at DESC, id DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(codes)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(crate::query_failed(
+        "read pay component names of the company",
+    ))?;
+    Ok(codes
+        .iter()
+        .map(|code| {
+            let label = ComponentLabel {
+                name_ar: label_with(code, &names, PayslipLanguage::Ar),
+                name_en: label_with(code, &names, PayslipLanguage::En),
+            };
+            (code.clone(), label)
+        })
+        .collect())
 }

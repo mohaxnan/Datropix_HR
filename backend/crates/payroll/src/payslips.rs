@@ -133,6 +133,33 @@ pub struct Payslip {
     /// ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
     /// deducted for them; the counts are in `facts`, T-0169).
     pub warnings: Vec<String>,
+    /// The company's names of the line codes that are this employee's own pay components (the names the
+    /// PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+    pub component_names: Vec<PayComponentName>,
+}
+
+/// The company's name of a pay component code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayComponentName {
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// Fills [`Payslip::component_names`]: the codes of this payslip only.
+async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(), AppError> {
+    let names = payslip_pdf::component_names(tx, payslip.employee_id).await?;
+    payslip.component_names = names
+        .into_iter()
+        .filter(|(code, _, _)| payslip.lines.iter().any(|line| line.code == *code))
+        .map(|(code, name_ar, name_en)| PayComponentName {
+            code,
+            name_ar,
+            name_en,
+        })
+        .collect();
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -211,9 +238,14 @@ pub async fn get(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    let all = payslips_of(&mut tx, run_id, Some(employee_id)).await?;
+    let mut payslip = payslips_of(&mut tx, run_id, Some(employee_id))
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(AppError::not_found)?;
+    name_components(&mut tx, &mut payslip).await?;
     tx.commit().await?;
-    all.into_iter().next().ok_or_else(AppError::not_found)
+    Ok(payslip)
 }
 
 pub(crate) async fn payslips_of(
@@ -262,6 +294,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         lines: serde_json::from_value(lines).map_err(|_| decode("lines"))?,
         facts: serde_json::from_value(facts).map_err(|_| decode("facts"))?,
         warnings: row.try_get("warnings")?,
+        component_names: Vec::new(),
     })
 }
 
@@ -421,7 +454,8 @@ pub async fn get_own(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    let (mut payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    name_components(&mut tx, &mut payslip).await?;
     tx.commit().await?;
     Ok(payslip)
 }
@@ -707,6 +741,7 @@ mod tests {
             net_total: Money::from_halalas(0),
             employer_contribution_total: Money::from_halalas(0),
             warning_count: 0,
+            needs_recalculation: false,
             calculated_at: None,
             reviewed_at: None,
             approved_at: None,
@@ -759,6 +794,7 @@ mod tests {
                 carried_forward: vec![],
             },
             warnings: vec![],
+            component_names: vec![],
         }
     }
 

@@ -59,21 +59,42 @@ pub struct Sheet {
     pub rows: Vec<Vec<Cell>>,
 }
 
+/// A worksheet made to be printed and signed (T-0168): landscape A4, as wide as the page, the header
+/// row on every page, page numbers, rows high enough to write in, and a bold total under the rows
+/// that the autofilter leaves alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrintedSheet {
+    pub sheet: Sheet,
+    pub total: Vec<Cell>,
+}
+
 /// The workbook as `.xlsx` bytes.
 pub fn render(sheets: &[Sheet]) -> Result<Vec<u8>, AppError> {
-    build(sheets).map_err(|error| {
+    finish(build(sheets, None))
+}
+
+/// [`render`] with a sheet to print after `sheets`.
+pub fn render_printed(sheets: &[Sheet], printed: &PrintedSheet) -> Result<Vec<u8>, AppError> {
+    finish(build(sheets, Some(printed)))
+}
+
+fn finish(result: Result<Vec<u8>, XlsxError>) -> Result<Vec<u8>, AppError> {
+    result.map_err(|error| {
         // The library error text names no cell value.
         tracing::error!(error = %error, "xlsx rendering failed");
         AppError::internal()
     })
 }
 
-fn build(sheets: &[Sheet]) -> Result<Vec<u8>, XlsxError> {
+fn build(sheets: &[Sheet], printed: Option<&PrintedSheet>) -> Result<Vec<u8>, XlsxError> {
     let formats = Formats::new();
     let mut workbook = Workbook::new();
     for sheet in sheets {
         let worksheet = workbook.add_worksheet();
         write_sheet(worksheet, sheet, &formats)?;
+    }
+    if let Some(printed) = printed {
+        write_printed(workbook.add_worksheet(), printed, &formats)?;
     }
     workbook.save_to_buffer()
 }
@@ -81,6 +102,8 @@ fn build(sheets: &[Sheet]) -> Result<Vec<u8>, XlsxError> {
 struct Formats {
     header: Format,
     money: Format,
+    total: Format,
+    total_money: Format,
     date: Format,
     days: Format,
     percent: Format,
@@ -94,6 +117,8 @@ impl Formats {
                 .set_text_wrap()
                 .set_align(FormatAlign::Center),
             money: Format::new().set_num_format("#,##0.00"),
+            total: Format::new().set_bold(),
+            total_money: Format::new().set_bold().set_num_format("#,##0.00"),
             date: Format::new().set_num_format("yyyy-mm-dd"),
             days: Format::new().set_num_format("0.00"),
             percent: Format::new().set_num_format("0.00%"),
@@ -125,6 +150,45 @@ fn write_sheet(
             u32::try_from(sheet.rows.len()).map_err(|_| XlsxError::RowColumnLimitError)?;
         worksheet.autofilter(0, 0, last_row, col_num(sheet.columns.len() - 1)?)?;
     }
+    Ok(())
+}
+
+/// A4 in Excel's list of paper sizes.
+const PAPER_A4: u8 = 9;
+/// Points: 10 mm, room for a signature.
+const SIGNING_ROW: f64 = 28.5;
+
+fn write_printed(
+    worksheet: &mut Worksheet,
+    printed: &PrintedSheet,
+    formats: &Formats,
+) -> Result<(), XlsxError> {
+    write_sheet(worksheet, &printed.sheet, formats)?;
+    let total_row =
+        u32::try_from(printed.sheet.rows.len() + 1).map_err(|_| XlsxError::RowColumnLimitError)?;
+    for row in 1..=total_row {
+        worksheet.set_row_height(row, SIGNING_ROW)?;
+    }
+    for (index, cell) in printed.total.iter().enumerate() {
+        let col = col_num(index)?;
+        match cell {
+            Cell::Text(text) => {
+                worksheet.write_string_with_format(total_row, col, text, &formats.total)?;
+            }
+            Cell::Money(halalas) => {
+                let riyals = *halalas as f64 / 100.0;
+                worksheet.write_number_with_format(total_row, col, riyals, &formats.total_money)?;
+            }
+            other => write_cell(worksheet, total_row, col, other, formats)?,
+        }
+    }
+    worksheet
+        .set_landscape()
+        .set_paper_size(PAPER_A4)
+        .set_print_fit_to_pages(1, 0)
+        .set_print_gridlines(true)
+        .set_footer("&C&P / &N");
+    worksheet.set_repeat_rows(0, 0)?;
     Ok(())
 }
 
@@ -264,6 +328,36 @@ mod tests {
         let styles = part(&parts, "xl/styles.xml");
         assert!(styles.contains("#,##0.00"));
         assert!(styles.contains("0.00%"));
+    }
+
+    /// T-0168: the total is bold, under the filtered rows, and the sheet is set up for A4.
+    #[test]
+    fn a_printed_sheet_has_a_total_and_a_page_setup() {
+        let printed = PrintedSheet {
+            sheet: sample(),
+            total: vec![Cell::text("=المجموع"), Cell::Money(250), Cell::Empty],
+        };
+        let info = Sheet {
+            name: "معلومات",
+            columns: vec![column("البند", 5.0)],
+            rows: vec![],
+        };
+        let parts = parts(&render_printed(&[info], &printed).unwrap());
+        let sheet = part(&parts, "xl/worksheets/sheet2.xml");
+        assert!(
+            sheet.contains("<autoFilter ref=\"A1:F3\"/>"),
+            "total left out"
+        );
+        assert!(sheet.contains("<row r=\"4\""));
+        assert!(sheet.contains("<v>2.5</v>"));
+        assert!(!sheet.contains("<f>"));
+        assert!(sheet.contains("paperSize=\"9\""));
+        assert!(sheet.contains("orientation=\"landscape\""));
+        assert!(sheet.contains("fitToHeight=\"0\""));
+        assert!(sheet.contains("&amp;P / &amp;N"));
+        assert!(part(&parts, "xl/workbook.xml").contains("_xlnm.Print_Titles"));
+        // The other sheets keep Excel's default page.
+        assert!(!part(&parts, "xl/worksheets/sheet1.xml").contains("landscape"));
     }
 
     #[test]
