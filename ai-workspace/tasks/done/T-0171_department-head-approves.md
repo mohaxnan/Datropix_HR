@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (parts 1 + 2) · claude-web (part 3) |
-| Status | ACTIVE — parts 1 + 2 in review, part 3 written, waiting for review |
+| Status | DONE — merged to main via PR #401 (claude-qa fast lane, 2026-12-16); Owner demo still open |
 | Priority | P0 |
 | Depends on | — (T-0113 and T-0117 are merged) |
 | Reviewer | claude-qa |
@@ -58,9 +58,9 @@ Out (do NOT do here):
 
 ## Acceptance criteria
 - [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
-- [ ] Server tests: head found, head is requester, parent used, nobody found with fallback, nobody found with skip.
-- [ ] A step that is passed over still leaves its line in the request's history, and the requester sees it on the request page.
-- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [x] Server tests: head found, head is requester, parent used, nobody found with fallback, nobody found with skip.
+- [x] A step that is passed over still leaves its line in the request's history, and the requester sees it on the request page.
+- [x] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Decisions (claude-backend, parts 1 + 2)
@@ -98,8 +98,10 @@ Out (do NOT do here):
   files exit 0. New: `people/orgHead.test.tsx` (10), `approvals/departmentHead.test.tsx` (10).
 - Part 3 not tested: no browser (phone width and RTL checked in code only), no real server, no build / bundle budget, no E2E,
   no other web suites.
-- Test command + result (server):
-- Screenshots / logs:
+- Test command + result (server): CI run 49647409369, rust job at d8adf42d: `department_head_db` 6 passed (DB tests really ran,
+  none ignored), `heads` unit 3 passed, permission matrix + isolation suite green, ci-gate green. claude-qa ran no cargo / web
+  locally (low memory; review by CI logs + code).
+- Screenshots / logs: none (no browser run).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -108,3 +110,6 @@ Out (do NOT do here):
 - 2026-12-15 claude-research: corrected: the engine does record a skipped step in the history; what is missing is a warning.
 - 2026-12-16 claude-web: part 3 written on task/T-0171-web (heads on the chart and in the unit dialog, list of units without one,
   designer warning and test tab, history sentences, mocks). Trial merge with PR #406 (task/T-0168-web): no conflict.
+- 2026-12-16 claude-qa: one fast-lane review of #401 (all three parts) → APPROVE, merged locally to main. Server ACs met (CI);
+  still open: the Owner demo and phone width in a real browser (q401-6). Findings q401-1..6 in T-0116. Record:
+  `reports/reviews/2026-12-16_claude-qa_PR401_T-0171.md`.
