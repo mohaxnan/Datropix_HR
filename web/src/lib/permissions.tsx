@@ -75,6 +75,8 @@ export const PERMISSION = {
   payrollRunLock: 'payroll.run.lock',
   payrollRunExport: 'payroll.run.export',
   payrollComponentManage: 'payroll.component.manage',
+  /** The payroll report and, with payrollRunRead, the salary handover sheet. */
+  payrollReportRead: 'reports.payroll.read',
   // End of service + loans (T-0122 DRAFT contract, card T-0122w).
   eosRead: 'eos.settlement.read',
   eosManage: 'eos.settlement.manage',

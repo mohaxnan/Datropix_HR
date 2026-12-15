@@ -428,10 +428,11 @@ describe('Pay tab', () => {
   it('shows contract components and adds then removes a monthly allowance', async () => {
     const { client, db, people } = mockApi();
     const employee = people.employees[0]!;
-    const { user } = renderScreen(<PayTab employeeId={employee.id} />, { client, permissions: ALL, locale: 'en' });
+    const file = { id: employee.id, legal_entity_id: employee.legal_entity_id, name: employee.full_name_en, code: employee.employee_code };
+    const { user } = renderScreen(<PayTab employee={file} />, { client, permissions: ALL, locale: 'en' });
     expect(await screen.findByRole('heading', { name: 'Contract components' })).toBeInTheDocument();
     expect(screen.getByRole('rowheader', { name: 'Basic salary' })).toBeInTheDocument();
-    expect(screen.getByText('11,000.00')).toBeInTheDocument(); // monthly total incl. transport
+    expect(screen.getByText('Total monthly pay:').closest('p')).toHaveTextContent('11,000.00'); // incl. transport
     expect(screen.getByRole('rowheader', { name: 'Transport allowance' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Add allowance' }));

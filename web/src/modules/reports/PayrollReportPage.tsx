@@ -114,8 +114,14 @@ function Payroll({ data }: { data: PayrollReport }) {
   const { t } = useReportsTranslation();
   const monthLabel = useMonthLabel();
   const pick = usePickName();
-  // Pay item names: the payroll module's one shared list (T-0167), readable for any other code.
-  const lineLabel = useLineLabel();
+  // Pay item names: ours for the system's codes (T-0167), the company's own from the report (T-0168).
+  const lineLabel = useLineLabel(
+    data.by_component.flatMap(({ code, name_ar, name_en }) => (name_ar && name_en ? [{ code, name_ar, name_en }] : [])),
+  );
+  // Two codes may carry one name: those rows add the code, so they can be told apart.
+  const nameCount = new Map<string, Set<string>>();
+  for (const { code } of data.by_component) nameCount.set(lineLabel(code), (nameCount.get(lineLabel(code)) ?? new Set()).add(code));
+  const sameName = (code: string) => (nameCount.get(lineLabel(code))?.size ?? 0) > 1;
   const { totals } = data;
   const provisional = data.status !== 'APPROVED' && data.status !== 'LOCKED';
   return (
@@ -167,7 +173,10 @@ function Payroll({ data }: { data: PayrollReport }) {
           >
             {data.by_component.map((component) => (
               <tr key={`${component.kind}-${component.code}`} className="border-t border-border">
-                <th scope="row" className={`${tdClasses} font-normal`}>{lineLabel(component.code)}</th>
+                <th scope="row" className={`${tdClasses} font-normal`}>
+                  {lineLabel(component.code)}
+                  {sameName(component.code) ? <> (<bdi dir="ltr" className="font-mono">{component.code}</bdi>)</> : null}
+                </th>
                 <td className={tdClasses}>{t(`payroll.kindName.${component.kind}`)}</td>
                 <td className={numClasses}>{component.employee_count}</td>
                 <td className={numClasses}><Sar halalas={component.amount} unit={false} /></td>

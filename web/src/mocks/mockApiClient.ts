@@ -45,6 +45,7 @@ export function createMockApiClient(
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
+  const payroll = createPayrollDb({ people });
   const loans = createLoansDb({ people });
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
@@ -76,7 +77,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createScheduleHandlers(createScheduleDb({ people })),
     ...createTimeHandlers(createTimeDb({ employees: people.employees, approvals })),
     ...createTodayHandlers(),
-    ...createPayrollHandlers(createPayrollDb({ people })),
+    ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(createEosDb({ loans, custody })),
     ...createCustodyHandlers(custody),
@@ -85,7 +86,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createNotificationsHandlers(createNotificationsDb()),
     ...createTasksHandlers(createTasksDb({ people })),
-    ...createReportsHandlers(createReportsDb({ people })),
+    ...createReportsHandlers(createReportsDb({ people, payroll })),
     ...createSettingsHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });

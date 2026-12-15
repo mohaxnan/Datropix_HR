@@ -151,7 +151,6 @@
     "remove": "Delete",
     "emptyTitle": "No items for this month",
     "empty": "Additions, deductions and overtime appear here once entered.",
-    "recalcHint": "The items changed. Recalculate the run to include them.",
     "error": {
       "code": "Use capital English letters, digits and _ only, starting with a letter.",
       "hours": "Write the hours like 4 or 2:30.",
@@ -400,7 +399,7 @@
     "pickDept": "Choose the department.",
     "part": "The sheet covers {{n}} of {{total}} in the run. Check your access or the missing employees' records before handing over.",
     "emptyDept": "This department has no employees in the run.",
-    "tooMany": "Too many people for one file. Choose a department.",
+    "tooMany": "Too many people for one file. Choose a department or fewer employees.",
     "maxChosen": "You can choose up to 500 employees. Choose a department instead.",
     "notInRun": "Some of the people you chose are no longer in the run or are outside your access. Reload the page and choose again.",
     "foot": "This sheet doesn't mean the salary was paid. The employee's signature and date prove receipt.",
