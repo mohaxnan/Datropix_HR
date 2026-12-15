@@ -2672,3 +2672,112 @@ async fn another_company_has_its_own_keys() {
     assert_eq!(error.code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }
+
+/// q412-1: a late repeat of a save whose entry was deleted since does not bring the entry back.
+#[tokio::test]
+async fn a_repeat_after_the_delete_stores_nothing() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-10").await;
+    let other_run = calculated_for(&w, w.entity, "2026-11").await;
+    let key = Uuid::now_v7();
+    let item = || entry(w.saudi, EntryKind::Deduction, "PHONE_BILL", 5_000, 0);
+    let delete = async |id: Uuid| {
+        payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, id)
+            .await
+            .unwrap();
+    };
+    let first = add(&w, run, &with_key(key, item())).await;
+    delete(first.id).await;
+    reused_key(&w, run, &with_key(key, item())).await;
+    reused_key(&w, other_run, &with_key(key, item())).await;
+    assert!(entries(&w, run).await.is_empty());
+    assert!(entries(&w, other_run).await.is_empty());
+
+    // A new form (its own key) and a client without keys still save the same item.
+    let second = add(&w, run, &with_key(Uuid::now_v7(), item())).await;
+    let plain = add(&w, run, &item()).await;
+    delete(plain.id).await;
+    add(&w, run, &item()).await;
+    assert_eq!(entries(&w, run).await.len(), 2);
+    // Every deleted key is kept, not only the last one.
+    delete(second.id).await;
+    reused_key(&w, run, &with_key(key, item())).await;
+    assert_eq!(entries(&w, run).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// q412-3: the database draws a code that the company has already: the save draws again.
+#[tokio::test]
+async fn a_taken_name_code_is_drawn_again() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    // Every code comes twice: …0, …0, …1, …1.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE test_name_codes; GRANT USAGE ON SEQUENCE test_name_codes TO app_user; \
+         ALTER TABLE payroll_entry_names ALTER COLUMN code \
+         SET DEFAULT 'NAME_' || lpad(((nextval('test_name_codes') - 1) / 2)::text, 16, '0')",
+    )
+    .execute(w.db.migrator())
+    .await
+    .unwrap();
+    let deduction = |name: &str| named(w.saudi, EntryKind::Deduction, name, 100);
+    let first = add(&w, run, &deduction("عجز الصندوق")).await;
+    assert_eq!(first.code, "NAME_0000000000000000");
+    let second = add(&w, run, &deduction("كسر زجاج")).await;
+    assert_eq!(second.code, "NAME_0000000000000001");
+    assert_eq!(second.name_ar.as_deref(), Some("كسر زجاج"));
+    assert_eq!(entries(&w, run).await.len(), 2);
+
+    // Always taken: it gives up, and nothing is stored.
+    sqlx::raw_sql(
+        "ALTER TABLE payroll_entry_names ALTER COLUMN code SET DEFAULT 'NAME_0000000000000000'",
+    )
+    .execute(w.db.migrator())
+    .await
+    .unwrap();
+    let error = payroll::runs::add_entry(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        run,
+        &deduction("بطاقة دخول"),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.is_server_error());
+    assert_eq!(entries(&w, run).await.len(), 2);
+    let list = suggested(&w, &w.hr, EntryKind::Deduction, "").await;
+    assert_eq!(remembered(&list).len(), 2);
+    // A name the company has needs no new code.
+    assert_eq!(add(&w, run, &deduction("كسر زجاج")).await.code, second.code);
+    w.db.drop_database().await;
+}
+
+/// q412-2: names, keys and deleted keys are written by the api only. The worker reads; it keeps the
+/// INSERT columns of the names table that the isolation suite's foreign-key probe (sql7) uses.
+#[tokio::test]
+async fn the_worker_changes_no_names_and_no_keys() {
+    let w = world().await;
+    for (role, writes) in [("app_user", true), ("app_worker", false)] {
+        let found: (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT has_table_privilege($1, 'payroll_entry_names', 'SELECT'), \
+                    has_column_privilege($1, 'payroll_entry_names', 'name_en', 'INSERT') \
+                        OR has_column_privilege($1, 'payroll_entry_names', 'match_key_en', 'INSERT'), \
+                    has_any_column_privilege($1, 'payroll_entry_names', 'UPDATE'), \
+                    has_column_privilege($1, 'payroll_run_entries', 'name_ar', 'INSERT') \
+                        OR has_column_privilege($1, 'payroll_run_entries', 'name_en', 'INSERT'), \
+                    has_column_privilege($1, 'payroll_run_entries', 'idempotency_key', 'INSERT'), \
+                    has_column_privilege($1, 'payroll_runs', 'deleted_entry_keys', 'UPDATE')",
+        )
+        .bind(role)
+        .fetch_one(w.db.migrator())
+        .await
+        .unwrap();
+        assert_eq!(
+            found,
+            (true, writes, writes, writes, writes, writes),
+            "{role}"
+        );
+    }
+    w.db.drop_database().await;
+}

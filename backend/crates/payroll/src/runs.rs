@@ -258,8 +258,8 @@ pub struct RunEntryInput {
     pub note: Option<String>,
     /// A UUID that the client makes once per opened form and sends again with every retry: the entry is
     /// stored once, and a repeat answers with the entry that is already there (also when the run has
-    /// closed since). The key with other content or for another run: 409 `idempotency_key` KEY_REUSED.
-    /// Optional; without it every request is a new entry.
+    /// closed since). The key with other content, for another run or of an entry that was deleted since:
+    /// 409 `idempotency_key` KEY_REUSED. Optional; without it every request is a new entry.
     pub idempotency_key: Option<Uuid>,
 }
 
@@ -523,17 +523,20 @@ pub async fn add_entry(
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
     let run = lock_status(&mut tx, run_id).await?;
-    if let Some(key) = input.idempotency_key
-        && let Some(stored) = entry_with_key(&mut tx, key).await?
-    {
-        let same = stored.run_id == run_id
-            && stored.employee_id == input.employee_id
-            && stored.kind == input.kind
-            && stored.amount.map(|a| a.halalas()) == amount
-            && stored.overtime_minutes == minutes
-            && stored.note.as_deref() == note
-            && is_item(&stored, &item);
-        return if same { Ok(stored) } else { Err(key_reused()) };
+    if let Some(key) = input.idempotency_key {
+        if let Some(stored) = entry_with_key(&mut tx, key).await? {
+            let same = stored.run_id == run_id
+                && stored.employee_id == input.employee_id
+                && stored.kind == input.kind
+                && stored.amount.map(|a| a.halalas()) == amount
+                && stored.overtime_minutes == minutes
+                && stored.note.as_deref() == note
+                && is_item(&stored, &item);
+            return if same { Ok(stored) } else { Err(key_reused()) };
+        }
+        if is_deleted_key(&mut tx, key).await? {
+            return Err(key_reused());
+        }
     }
     if !run.status.is_open() {
         return Err(not_open());
@@ -637,6 +640,18 @@ async fn entry_with_key(tx: &mut TenantTx, key: Uuid) -> Result<Option<RunEntry>
     .map(to_entry)
     .transpose()
     .map_err(query_failed("decode payroll entry"))
+}
+
+/// An entry of this company was saved with this key and deleted since (q412-1).
+async fn is_deleted_key(tx: &mut TenantTx, key: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND $2 = ANY(deleted_entry_keys))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find deleted entry key"))
 }
 
 /// `stored` is called what was sent. A typed name is compared as the company's names are; its English
@@ -751,7 +766,8 @@ pub async fn delete_entry(
         return Err(not_open());
     }
     let row = sqlx::query(concat!(
-        "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 RETURNING ",
+        "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 \
+         RETURNING idempotency_key, ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -762,6 +778,22 @@ pub async fn delete_entry(
     .map_err(query_failed("delete payroll entry"))?
     .ok_or_else(AppError::not_found)?;
     let deleted = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    let key: Option<Uuid> = row
+        .try_get("idempotency_key")
+        .map_err(query_failed("decode payroll entry key"))?;
+    if let Some(key) = key {
+        // Under the run's row lock, as the entry itself: a repeat that waits for it finds the key here.
+        sqlx::query(
+            "UPDATE payroll_runs SET deleted_entry_keys = array_append(deleted_entry_keys, $3) \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .bind(key)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("keep deleted entry key"))?;
+    }
     mark_stale(&mut tx, &run).await?;
     audit::record(
         &mut tx,

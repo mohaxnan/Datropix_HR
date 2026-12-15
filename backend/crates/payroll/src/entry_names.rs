@@ -22,6 +22,9 @@ use crate::{Payroll, RUN_MANAGE, field_error, invalid, is_code, query_failed};
 pub const MAX_NAME: usize = 60;
 /// Most remembered names in one answer.
 const MAX_SUGGESTIONS: i64 = 50;
+/// How often one save tries a new name: the database draws a random code each time, and a drawn code
+/// that the company has already is drawn again (q412-3).
+const CODE_ATTEMPTS: u32 = 3;
 /// The codes of remembered names; no other code may start like this.
 const REMEMBERED_PREFIX: &str = "NAME_";
 
@@ -420,7 +423,7 @@ pub(crate) async fn find(
 
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
-/// spelling stays; only a missing English name is filled in.
+/// spelling stays; only a missing English name is filled in. A taken code is drawn again.
 pub(crate) async fn remember(
     tx: &mut TenantTx,
     kind: EntryKind,
@@ -428,24 +431,46 @@ pub(crate) async fn remember(
     name_en: Option<&str>,
     membership_id: Uuid,
 ) -> Result<Remembered, AppError> {
-    sqlx::query_as(
-        "INSERT INTO payroll_entry_names AS n (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
-         created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
-         ON CONFLICT (tenant_id, kind, match_key) DO UPDATE SET \
-             name_en = COALESCE(n.name_en, EXCLUDED.name_en), \
-             match_key_en = CASE WHEN n.name_en IS NULL THEN EXCLUDED.match_key_en ELSE n.match_key_en END \
-         RETURNING n.code, n.name_ar, n.name_en",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(kind.db_value())
-    .bind(name_ar)
-    .bind(name_en)
-    .bind(match_key(name_ar))
-    .bind(name_en.map(match_key).unwrap_or_default())
-    .bind(membership_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("remember entry name"))
+    let key_en = name_en.map(match_key).unwrap_or_default();
+    // A refused INSERT would end the whole transaction: the savepoint keeps it usable.
+    sqlx::query("SAVEPOINT entry_name")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("savepoint"))?;
+    let mut attempts_left = CODE_ATTEMPTS;
+    loop {
+        let saved: Result<Remembered, sqlx::Error> = sqlx::query_as(
+            "INSERT INTO payroll_entry_names AS n (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
+             created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
+             ON CONFLICT (tenant_id, kind, match_key) DO UPDATE SET \
+                 name_en = COALESCE(n.name_en, EXCLUDED.name_en), \
+                 match_key_en = CASE WHEN n.name_en IS NULL THEN EXCLUDED.match_key_en ELSE n.match_key_en END \
+             RETURNING n.code, n.name_ar, n.name_en",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(kind.db_value())
+        .bind(name_ar)
+        .bind(name_en)
+        .bind(match_key(name_ar))
+        .bind(&key_en)
+        .bind(membership_id)
+        .fetch_one(&mut **tx)
+        .await;
+        match saved {
+            Err(error) if attempts_left > 1 && is_taken_code(&error) => {
+                attempts_left -= 1;
+                sqlx::query("ROLLBACK TO SAVEPOINT entry_name")
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(query_failed("rollback savepoint"))?;
+            }
+            saved => return saved.map_err(query_failed("remember entry name")),
+        }
+    }
+}
+
+fn is_taken_code(error: &sqlx::Error) -> bool {
+    error.as_database_error().and_then(|e| e.constraint()) == Some("payroll_entry_names_code")
 }
 
 #[cfg(test)]

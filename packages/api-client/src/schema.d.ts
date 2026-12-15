@@ -8608,8 +8608,8 @@ export interface components {
              * Format: uuid
              * @description A UUID that the client makes once per opened form and sends again with every retry: the entry is
              *     stored once, and a repeat answers with the entry that is already there (also when the run has
-             *     closed since). The key with other content or for another run: 409 `idempotency_key` KEY_REUSED.
-             *     Optional; without it every request is a new entry.
+             *     closed since). The key with other content, for another run or of an entry that was deleted since:
+             *     409 `idempotency_key` KEY_REUSED. Optional; without it every request is a new entry.
              */
             idempotency_key?: string | null;
             kind: components["schemas"]["EntryKind"];

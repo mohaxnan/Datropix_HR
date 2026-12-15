@@ -445,8 +445,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const key = input.idempotency_key ?? null;
       const sent = JSON.stringify([run.id, { ...input, name_en: null }]);
       const stored = key ? db.entryKeys.get(key) : undefined;
-      if (stored && db.entries.includes(stored.entry)) {
-        if (stored.sent !== sent) return error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+      if (stored) {
+        // Other content, or the entry was deleted since (q412-1).
+        if (stored.sent !== sent || !db.entries.includes(stored.entry)) return error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
         return HttpResponse.json(stored.entry, { status: 201 });
       }
       if (!editable(run)) return notOpen();

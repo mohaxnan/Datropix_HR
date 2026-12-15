@@ -180,7 +180,7 @@
       "otherNote": "You chose “Other”: write in the note what this item is.",
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
-      "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loans and insurance. Write another name.",
+      "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
       "nameGone": "This name is no longer saved. Save again to store it as a new name."
     }
   },

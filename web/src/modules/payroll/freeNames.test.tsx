@@ -9,6 +9,7 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import { newEntryKey } from './entryMonth';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
@@ -137,7 +138,7 @@ describe('the name of an addition or a deduction', () => {
     await refusedWith('', /هذا الحقل مطلوب/);
     await refusedWith('--', /لا رموزًا فقط/);
     await refusedWith('س'.repeat(61), /60 حرفًا كحد أقصى/);
-    await refusedWith('الغياب', /بند يحسبه النظام بنفسه/);
+    await refusedWith('الغياب', /بند يحسبه النظام بنفسه، مثل الغياب والتأخير وقسط السلفة والتأمينات/);
     await waitFor(() => expect(type).toHaveFocus());
     expect(api.db.entries).toHaveLength(0);
   });
@@ -229,6 +230,17 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     await first.user.click(saveButton(again));
     await waitFor(() => expect(api.db.entries).toHaveLength(2));
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('the mock refuses the key of a deleted item, as the server does (q412-1)', async () => {
+    const api = setup();
+    const body = { code: 'PHONE_BILL', idempotency_key: newEntryKey() };
+    await api.add(body);
+    api.db.entries.length = 0;
+    const repeat = await api.add(body);
+    expect(repeat.response.status).toBe(409);
+    expect(repeat.error).toMatchObject({ error: { details: [{ field: 'idempotency_key', code: 'KEY_REUSED' }] } });
+    expect(api.db.entries).toHaveLength(0);
   });
 
   it('an earlier save that arrives late is shown, not doubled, when the form was changed meanwhile', async () => {

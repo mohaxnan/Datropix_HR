@@ -11,6 +11,10 @@
 --     payslip. Old rows have neither and read as before.
 -- (3) payroll_run_entries + idempotency_key: made by the client for one opened form. The same key is one entry, so a save
 --     that is sent again after a lost answer is not stored twice (q406-1). Optional: NULL for older clients and rows.
+-- (4) payroll_runs + deleted_entry_keys: the keys of entries that were deleted, so that a late repeat of such a save is
+--     refused and the item does not come back (q412-1).
+-- Only the api (app_user) writes any of this (q412-2). app_worker reads; its one write right is the INSERT columns that the
+-- isolation suite's foreign-key probe uses (sql7 runs every probe as both runtime roles). No worker code uses it.
 --
 -- Additive: the code of the release before keeps working on this schema.
 -- Written by claude-backend (card T-0180; 0041 reserved by claude-orch, 0038–0040 belong to other cards in flight).
@@ -31,7 +35,7 @@ CREATE TABLE payroll_entry_names (
     created_by_membership_id  uuid,
     created_at                timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, code),
+    CONSTRAINT payroll_entry_names_code UNIQUE (tenant_id, code),
     CONSTRAINT payroll_entry_names_match_key UNIQUE (tenant_id, kind, match_key),
     CHECK ((name_en IS NULL) = (match_key_en = '')),
     CONSTRAINT payroll_entry_names_created_by_fk FOREIGN KEY (tenant_id, created_by_membership_id)
@@ -48,8 +52,9 @@ CREATE POLICY tenant_isolation ON payroll_entry_names
 
 GRANT SELECT ON payroll_entry_names TO app_user, app_worker;
 GRANT INSERT (tenant_id, kind, name_ar, name_en, match_key, match_key_en, created_by_membership_id)
-    ON payroll_entry_names TO app_user, app_worker;
-GRANT UPDATE (name_en, match_key_en) ON payroll_entry_names TO app_user, app_worker;
+    ON payroll_entry_names TO app_user;
+GRANT INSERT (tenant_id, kind, name_ar, match_key, created_by_membership_id) ON payroll_entry_names TO app_worker;
+GRANT UPDATE (name_en, match_key_en) ON payroll_entry_names TO app_user;
 
 ALTER TABLE payroll_run_entries
     ADD COLUMN name_ar text CHECK (char_length(name_ar) BETWEEN 1 AND 60),
@@ -63,4 +68,9 @@ COMMENT ON COLUMN payroll_run_entries.idempotency_key IS
     'Made by the client, one per opened form (q406-1): the same key never stores a second entry. NULL = none sent.';
 CREATE UNIQUE INDEX payroll_run_entries_idempotency_key ON payroll_run_entries (tenant_id, idempotency_key)
     WHERE idempotency_key IS NOT NULL;
-GRANT INSERT (name_ar, name_en, idempotency_key) ON payroll_run_entries TO app_user, app_worker;
+GRANT INSERT (name_ar, name_en, idempotency_key) ON payroll_run_entries TO app_user;
+
+ALTER TABLE payroll_runs ADD COLUMN deleted_entry_keys uuid[] NOT NULL DEFAULT '{}';
+COMMENT ON COLUMN payroll_runs.deleted_entry_keys IS
+    'The idempotency keys of deleted entries of this run: a late repeat of such a save is refused (q412-1).';
+GRANT UPDATE (deleted_entry_keys) ON payroll_runs TO app_user;

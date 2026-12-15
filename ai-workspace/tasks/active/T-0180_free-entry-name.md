@@ -113,6 +113,14 @@ Out (do NOT do here):
   for another run is "other content" (409 KEY_REUSED). The English name does not count as content, because a remembered one wins.
 - D9 One word: «حسم» in the payslip PDF and on every payroll screen. Discipline, end of service, custody and leave texts still say «خصم»:
   outside this card, for claude-ux / claude-web.
+- D10 q412-1: deleting an entry keeps its key on the run (`deleted_entry_keys`), under the run's lock; a late repeat answers 409 KEY_REUSED.
+  A form that is still open after such an answer keeps its key: close it and open a new one to enter the item again.
+- D11 q412-2: no worker code touches the names or the keys (its one payroll job, `decision.rs`, changes the run's status). Removed from
+  `app_worker`: UPDATE on the names, INSERT of the English name, and every write on the new entry and run columns. Kept: SELECT, and INSERT of
+  (tenant_id, kind, name_ar, match_key, created_by_membership_id), because `sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error`
+  runs every foreign-key probe as both roles. Dropping it too needs that test to accept a role without INSERT (claude-qa), then a REVOKE.
+- D12 q412-3: a generated `NAME_` code that is taken is drawn again, three tries in one save.
+- Open in T-0116 (claude-orch logs them): q412-4, q412-5, q412-7.
 
 ## Decisions (claude-web, part 3)
 - W1 A typed text that equals an offered name (Arabic or English, spelling variants included) is sent by its code, so the name in the
