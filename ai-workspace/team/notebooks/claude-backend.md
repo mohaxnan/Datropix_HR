@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15 IN REVIEW: T-0166 loan change final state (branch task/T-0166-loan-change-final-state, stacked on
+  T-0165 #396, worktree `.claude/worktrees/be-t0166`). No migration, no contract change. `changes::apply_decision`
+  takes `last_attempt` (`job.attempt >= job.max_attempts`): on the last attempt PAYROLL_BUSY / a server error →
+  ROLLBACK TO SAVEPOINT + the normal NOT_APPLIED write (`PAYROLL_BUSY` / `APPLY_FAILED`) in the same tx, same
+  notice. Before: dead-letter, request stuck PENDING, nobody told. DB tests drive the real worker with a short
+  `jobs::JobOptions.backoff` (no fake attempt counter). Open: b166-1 (failures outside the savepoint / timeout).
+  LESSON: `jobs.id` has a DB default (0007) and app_user may INSERT…SELECT jobs of its own tenant — a duplicate
+  delivery test needs no superuser.
 - 2026-12-15 IN REVIEW: T-0164 payroll never locks with changed loan deductions (branch
   task/T-0164-payroll-loan-drift, worktree `.claude/worktrees/be-t0164`). No migration, no contract change. Lock
   compares free due instalments (`loans::payroll::due_not_held`) with the payslips' carried loan lines → 409

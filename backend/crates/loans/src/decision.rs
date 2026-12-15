@@ -94,6 +94,9 @@ pub async fn apply(job: &JobContext, months: &dyn PayrollMonths) -> Result<Appli
             payload.event.request_id,
             approved,
             today,
+            // T-0166: on the last attempt a transient failure ends NOT_APPLIED (never silently
+            // dead-lettered with the request left PENDING).
+            job.attempt >= job.max_attempts,
         )
         .await
         .map_err(|_| JobFailure::retry("loan change decision failed"))?;

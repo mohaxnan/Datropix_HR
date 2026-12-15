@@ -473,7 +473,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ~~b164-2~~ CLOSED by T-0165. Lock refusal `LOANS_CHANGED` and loan-change refusal `PAYROLL_BUSY` have no Arabic sentence on the web yet (generic error shown) (claude-web).
   - b164-3 Payment shift and reschedule check only the first target month; a later month already APPROVED/LOCKED while an earlier one is open (runs out of order) is not checked (claude-backend).
 - PR #395 T-0164 payroll loan drift (claude-security, fast lane, 2026-12-15):
-  - s395-1 The change job retries on `PAYROLL_BUSY` with no DB test, and nothing records what happens when its retries run out (the change stays approved but not applied, with no NOT_APPLIED status). Add a test and a final state (claude-backend).
+  - ~~s395-1~~ CLOSED by T-0166. The change job retries on `PAYROLL_BUSY` with no DB test, and nothing records what happens when its retries run out (the change stays approved but not applied, with no NOT_APPLIED status). Add a test and a final state (claude-backend).
   - s395-2 The `designer_db` limit test now computes the expected date with the same +30 days Riyadh rule as the code. Add one case with a fixed expected date at a known clock, so a wrong rule cannot pass (claude-backend).
   - s395-3 The concurrency test writes the change by raw SQL (cancel + insert) inside an open transaction, so it proves the lock order but not the reschedule writer itself. A seam that runs the real writer in a caller's transaction would cover both (claude-backend).
 - PR #396 T-0165 payroll/loan collision messages (claude-qa, fast lane, 2026-12-15):
@@ -482,3 +482,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q396-3 Arabic: "اقفله" → "أقفله" (form IV أقفل) in `lock.loansChanged` and the older `lock.penaltiesChanged` (claude-web/claude-ux).
   - q396-4 If the GET after a LOANS_CHANGED/PENALTIES_CHANGED refusal fails, the failure is ignored and the page keeps showing APPROVED with the Lock button under the warning; show a reload hint (claude-web).
   - q396-5 No test that PAYROLL_BUSY reaches the settle path on the backend (the web maps it; the server path for settle was not traced in this review) (claude-qa).
+- T-0166 loan change final state (claude-backend, own open point, 2026-12-15):
+  - b166-1 A loan-change decision job that fails OUTSIDE the apply savepoint (begin, request row lock, the status write / notice, commit) or is cancelled by the job timeout on its last attempt still dead-letters with the request PENDING and nobody told; a dead-letter hook or a sweep for APPROVED-approval + PENDING-change rows would close it (claude-backend).
+- PR #397 T-0166 loan change final state (claude-security, fast lane, 2026-12-15):
+  - s397-1 New `outcome_code` values `PAYROLL_BUSY` / `APPLY_FAILED` on a change request have no outcome sentence on any screen and are not listed in the contract enum/examples; when the web shows NOT_APPLIED reasons, add both (claude-web + claude-backend contract).
+  - s397-2 Only the busy path is DB-tested at the last attempt; the `APPLY_FAILED` (server error on last attempt → rollback to savepoint → NOT_APPLIED) branch has no test. A unit seam with a failing `PayrollMonths` would cover it (claude-backend).
+  - s397-3 The last-attempt test relies on wall-clock sleeps (1 ms backoff, up to 100 × 20 ms polls); fine in CI now, but a fixed clock / `run_at` rewrite would make it deterministic (claude-backend).

@@ -1383,3 +1383,217 @@ async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     );
     w.db.drop_database().await;
 }
+
+// --- T-0166: an approved loan change always ends in a visible state -----------------------------
+
+/// A worker like [`drain`]'s (3 attempts per decision job), whose loans decision retries come
+/// after `backoff` instead of the real 30 s.
+fn worker_with_backoff(w: &World, backoff: std::time::Duration) -> Worker {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            payroll::decision::DECISION_JOB,
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .register_job(
+            loans::decision::DECISION_JOB,
+            loans::decision::DecisionHandler::new(Arc::new(payroll::time_locks::LockedMonths)),
+            jobs::JobOptions {
+                backoff: jobs::Backoff {
+                    base: backoff,
+                    max: backoff,
+                },
+                timeout: std::time::Duration::from_secs(30),
+            },
+        )
+        .unwrap();
+    for kind in [
+        payroll::decision::DECISION_JOB,
+        loans::decision::DECISION_JOB,
+    ] {
+        for event in [
+            approvals::REQUEST_APPROVED,
+            approvals::REQUEST_REJECTED,
+            approvals::REQUEST_CANCELLED,
+        ] {
+            registry
+                .subscribe(event, kind.clone(), Retry::UpTo(3))
+                .unwrap();
+        }
+    }
+    Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("loans-change-busy-test"),
+    )
+    .unwrap()
+}
+
+/// Runs every job that is due now.
+async fn run_due(worker: &Worker) {
+    for _ in 0..30 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+/// The employee asks to reschedule `loan` from February 2027; HR and the owner approve it (the
+/// decision job is not run yet).
+async fn approved_reschedule_request(w: &World, loan: &Loan) -> Uuid {
+    let change = loans::changes::create(
+        &w.loans,
+        &caller(&w.staff),
+        &meta(),
+        loan.id,
+        &LoanChangeInput {
+            kind: LoanChangeKind::Reschedule,
+            installment_seqs: None,
+            installment_count: Some(3),
+            monthly_amount: None,
+            from_month: Some("2027-02".to_owned()),
+            amount: None,
+            effect: None,
+            intended_on: None,
+            reason: Some("سبب تجريبي".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    let approval = change.approval_request_id.unwrap();
+    decide_all(&w.loans.approvals, w, approval, &[&w.hr, &w.owner]).await;
+    approval
+}
+
+/// A payroll transaction holding the run (as every run transition does), so the change's month
+/// check answers `PAYROLL_BUSY`.
+async fn hold_run(w: &World, run: Uuid) -> db::TenantTx {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+async fn change_of(w: &World, loan: Uuid) -> loans::changes::LoanChangeRequest {
+    let mut changes = loans::changes::list(&w.loans, &caller(&w.hr), loan)
+        .await
+        .unwrap();
+    assert_eq!(changes.items.len(), 1);
+    changes.items.remove(0)
+}
+
+/// T-0166 (s395-1): payroll is busy on the first attempt and free on the next: the change is
+/// applied on the retry, exactly once (running the decision again changes nothing).
+#[tokio::test]
+async fn a_change_retried_after_payroll_was_busy_is_applied_once() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let february = calculated_run(&w, "2027-02").await;
+    let approval = approved_reschedule_request(&w, &loan).await;
+    let worker = worker_with_backoff(&w, std::time::Duration::from_millis(300));
+
+    // First attempt: February is busy -> the job is retried later, the request is still PENDING.
+    let payroll_tx = hold_run(&w, february).await;
+    run_due(&worker).await;
+    assert_eq!(
+        change_of(&w, loan.id).await.status,
+        LoanChangeStatus::Pending
+    );
+    payroll_tx.commit().await.unwrap();
+    let unchanged = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.schedule_version, loan.schedule_version);
+
+    // The retry, with payroll free: applied.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    run_due(&worker).await;
+    let change = change_of(&w, loan.id).await;
+    assert_eq!(change.status, LoanChangeStatus::Applied);
+    assert_eq!(change.outcome_code, None);
+    let after = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(after.schedule_version, loan.schedule_version + 1);
+    assert_eq!(first_open(&after), "2027-02");
+    assert_balanced(&after);
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+
+    // The same decision delivered again (a duplicate or late retry) is a no-op.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let copied = sqlx::query(
+        "INSERT INTO jobs (tenant_id, kind, payload, max_attempts) \
+         SELECT tenant_id, kind, payload, 3 FROM jobs \
+         WHERE kind = $1 AND payload -> 'event' ->> 'request_id' = $2",
+    )
+    .bind(loans::decision::DECISION_JOB.as_str())
+    .bind(approval.to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(copied.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    run_due(&worker).await;
+    let again = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(again.schedule_version, after.schedule_version);
+    assert_eq!(again.installments.len(), after.installments.len());
+    assert_eq!(
+        change_of(&w, loan.id).await.status,
+        LoanChangeStatus::Applied
+    );
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+    w.db.drop_database().await;
+}
+
+/// T-0166 (s395-1): payroll stays busy for every attempt. The last attempt records NOT_APPLIED
+/// (`PAYROLL_BUSY`) and tells the employee, as any other NOT_APPLIED; the schedule is untouched.
+#[tokio::test]
+async fn a_change_whose_retries_run_out_on_busy_payroll_ends_not_applied() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let february = calculated_run(&w, "2027-02").await;
+    approved_reschedule_request(&w, &loan).await;
+    let worker = worker_with_backoff(&w, std::time::Duration::from_millis(1));
+
+    let payroll_tx = hold_run(&w, february).await;
+    let mut status = LoanChangeStatus::Pending;
+    for _ in 0..100 {
+        run_due(&worker).await;
+        status = change_of(&w, loan.id).await.status;
+        if status != LoanChangeStatus::Pending {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    payroll_tx.commit().await.unwrap();
+
+    assert_eq!(status, LoanChangeStatus::NotApplied);
+    let change = change_of(&w, loan.id).await;
+    assert_eq!(change.outcome_code.as_deref(), Some("PAYROLL_BUSY"));
+    assert!(change.decided_at.is_some());
+    let after = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(after.schedule_version, loan.schedule_version);
+    assert_eq!(after.installments.len(), loan.installments.len());
+    assert_eq!(first_open(&after), "2027-03");
+    assert_balanced(&after);
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+    // Nothing is left to retry: the change stays NOT_APPLIED.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    run_due(&worker).await;
+    assert_eq!(
+        change_of(&w, loan.id).await.status,
+        LoanChangeStatus::NotApplied
+    );
+    w.db.drop_database().await;
+}

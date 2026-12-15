@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0166**
+Next free ID: **T-0167**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -203,4 +203,5 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0163 | Loans follow-up: locked months, payout right, uncovered balance | claude-backend | claude-backend | ✅ (#394) | P1 | T-0154 |
 | T-0164 | Payroll never locks with loan deductions that changed after calculation | claude-backend | claude-backend | ✅ (#395) | P1 | T-0163 |
 | T-0165 | Clear messages when payroll and loan changes collide | claude-web | claude-web | ✅ (#396) | P1 | T-0164 |
+| T-0166 | An approved loan change always ends in a visible state | claude-backend | claude-backend | ✅ (#397) | P1 | T-0164 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |

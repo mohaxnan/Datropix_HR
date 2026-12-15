@@ -492,8 +492,19 @@ pub(crate) async fn mark_settle_applied(
     Ok(())
 }
 
+/// `outcome_code` of an approved change whose job ran out of attempts on an unexpected (server)
+/// error while applying it (T-0166).
+pub const APPLY_FAILED: &str = "APPLY_FAILED";
+
 /// The decision of one change request (worker job, in its transaction). Idempotent: a request
-/// that is no longer PENDING with that approval is left alone. Returns the new status, or `None`.
+/// that is no longer PENDING with that approval is left alone (the row is locked, and APPLIED is
+/// written in the same transaction as the schedule change, so a retried job never applies twice).
+/// Returns the new status, or `None`.
+///
+/// `last_attempt` (T-0166): a transient failure while applying (`PAYROLL_BUSY`, a server error)
+/// is returned so the job retries; on the job's last attempt it is recorded instead as
+/// NOT_APPLIED (`PAYROLL_BUSY` / [`APPLY_FAILED`]) after rolling back to the savepoint, in this
+/// same transaction, and the employee is told as for any other NOT_APPLIED.
 pub(crate) async fn apply_decision(
     tx: &mut TenantTx,
     months: &dyn PayrollMonths,
@@ -501,6 +512,7 @@ pub(crate) async fn apply_decision(
     approval_request_id: Uuid,
     approved: Option<bool>,
     today: NaiveDate,
+    last_attempt: bool,
 ) -> Result<Option<LoanChangeStatus>, AppError> {
     let row: Option<(Uuid, Uuid, String, String, Value, Option<String>)> = sqlx::query_as(
         "SELECT loan_id, employee_id, kind, status, payload, reason FROM loan_change_requests \
@@ -538,23 +550,28 @@ pub(crate) async fn apply_decision(
             };
             match apply_approved(tx, months, loan_id, kind, &payload, by).await {
                 Ok(()) => (LoanChangeStatus::Applied, None),
-                // T-0164: a payroll run of that month is being processed right now. Transient, so
-                // the job is retried later instead of recording NOT_APPLIED for good.
-                Err(error) if error.details.iter().any(|d| d.code == crate::PAYROLL_BUSY) => {
-                    return Err(error);
-                }
-                Err(error) if !error.is_server_error() => {
+                // T-0164: a payroll run of that month is being processed right now; a server
+                // error may be transient too. Retried later, while attempts are left (T-0166).
+                Err(error) if !last_attempt && is_transient(&error) => return Err(error),
+                Err(error) => {
                     sqlx::query("ROLLBACK TO SAVEPOINT loan_change")
                         .execute(&mut **tx)
                         .await
                         .map_err(query_failed("rollback savepoint"))?;
-                    let code = error
-                        .details
-                        .first()
-                        .map_or_else(|| "NOT_POSSIBLE".to_owned(), |d| d.code.clone());
+                    let code = if error.is_server_error() {
+                        tracing::warn!(
+                            change_request_id = %request_id,
+                            "loan change not applied: attempts exhausted on a server error"
+                        );
+                        APPLY_FAILED.to_owned()
+                    } else {
+                        error
+                            .details
+                            .first()
+                            .map_or_else(|| "NOT_POSSIBLE".to_owned(), |d| d.code.clone())
+                    };
                     (LoanChangeStatus::NotApplied, Some(code))
                 }
-                Err(error) => return Err(error),
             }
         }
     };
@@ -600,6 +617,11 @@ pub(crate) async fn apply_decision(
     )
     .await?;
     Ok(Some(next))
+}
+
+/// Worth another attempt of the decision job: payroll busy (409 `PAYROLL_BUSY`) or a server error.
+fn is_transient(error: &AppError) -> bool {
+    error.is_server_error() || error.details.iter().any(|d| d.code == crate::PAYROLL_BUSY)
 }
 
 async fn apply_approved(
