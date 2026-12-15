@@ -1,0 +1,58 @@
+import { shiftMonth } from '@/modules/leave/leaveModel';
+import type { EntryKind, PayrollRun, RunEntry, RunEntryInput, RunStatus } from './payrollTypes';
+
+/** Only a DRAFT or CALCULATED run takes a new entry (the server refuses the rest with RUN_NOT_OPEN). */
+export function isOpenRun(run: { status: RunStatus }): boolean {
+  return run.status === 'DRAFT' || run.status === 'CALCULATED';
+}
+
+/**
+ * Which month an entry from the employee's file enters (spec 14 §2.2, cases M1–M6):
+ * - `open`: one open run (M1, nothing to ask) or several (M2, `preselected` is only a proposal).
+ * - `create`: no open run. `month` is the only run that can be created; `newest` is the run that
+ *   explains why (null when this month simply has no run yet, M3).
+ */
+export type EntryMonthPlan =
+  | { kind: 'open'; runs: PayrollRun[]; preselected: PayrollRun }
+  | { kind: 'create'; month: string; newest: PayrollRun | null };
+
+/** `runs` = the runs of ONE legal entity (one per month), in any order; `thisMonth` = `YYYY-MM`. */
+export function planEntryMonth(runs: readonly PayrollRun[], thisMonth: string): EntryMonthPlan {
+  const byMonth = [...runs].sort((a, b) => a.month.localeCompare(b.month));
+  const open = byMonth.filter(isOpenRun);
+  const oldestOpen = open[0];
+  if (oldestOpen) {
+    return { kind: 'open', runs: open, preselected: open.find((run) => run.month === thisMonth) ?? oldestOpen };
+  }
+  const newest = byMonth.at(-1);
+  if (!newest || !byMonth.some((run) => run.month === thisMonth)) return { kind: 'create', month: thisMonth, newest: null };
+  return { kind: 'create', month: shiftMonth(newest.month, 1), newest };
+}
+
+/** True when the same employee already has this item (kind, type and amount / hours) in the run. */
+export function hasSameEntry(entries: readonly RunEntry[], body: RunEntryInput): boolean {
+  return entries.some(
+    (entry) =>
+      entry.employee_id === body.employee_id &&
+      entry.kind === body.kind &&
+      (body.kind === 'OVERTIME'
+        ? entry.overtime_minutes === body.overtime_minutes
+        : entry.code === body.code && entry.amount === body.amount),
+  );
+}
+
+/** Why the server refused an entry for this month: the run closed (M7) or does not pay him (M8). */
+export type EntryRefusal = 'closed' | 'notInRun';
+
+export function entryRefusalOf(details: ReadonlyArray<{ field: string; code: string }>): EntryRefusal | null {
+  if (details.some((detail) => detail.code === 'RUN_NOT_OPEN')) return 'closed';
+  if (details.some((detail) => detail.code === 'NOT_IN_RUN')) return 'notInRun';
+  return null;
+}
+
+/** The dialog title per item kind (it follows the kind when the user changes it). */
+export const ADD_TITLE: Record<EntryKind, string> = {
+  DEDUCTION: 'add.deduction',
+  ADDITION: 'add.addition',
+  OVERTIME: 'add.overtime',
+};
