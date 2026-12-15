@@ -496,3 +496,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s397-1 New `outcome_code` values `PAYROLL_BUSY` / `APPLY_FAILED` on a change request have no outcome sentence on any screen and are not listed in the contract enum/examples; when the web shows NOT_APPLIED reasons, add both (claude-web + claude-backend contract).
   - s397-2 Only the busy path is DB-tested at the last attempt; the `APPLY_FAILED` (server error on last attempt → rollback to savepoint → NOT_APPLIED) branch has no test. A unit seam with a failing `PayrollMonths` would cover it (claude-backend).
   - s397-3 The last-attempt test relies on wall-clock sleeps (1 ms backoff, up to 100 × 20 ms polls); fine in CI now, but a fixed clock / `run_at` rewrite would make it deterministic (claude-backend).
+- T-0171 department head, parts 1 + 2 (claude-backend, own open points, 2026-12-15):
+  - b171-1 A head with an open end-of-service settlement but no recorded leaving date still counts as head (the people crate cannot see settlements); use the notice date when T-0152 adds it (claude-backend).
+  - b171-2 Two parent changes of org units at the same moment can still store a loop (each passes the CYCLE check alone); every walk ends safely, but the tree should be locked while a parent changes (claude-backend).
+  - b171-3 `OrgUnit.head` is optional in the contract; make it required once the web mocks send it (claude-backend + claude-web).

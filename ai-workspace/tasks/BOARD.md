@@ -207,7 +207,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0166 | An approved loan change always ends in a visible state | claude-backend | claude-backend | ✅ (#397) | P1 | T-0164 |
 | T-0167 | A payroll deduction or addition can be saved, has an Arabic name, and shows that name everywhere | claude-web | claude-web | ✅ (#398) | P0 | T-0121 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
-| T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | — |
+| T-0171 | Department head really approves (small early fix; server part in review, web part next) | claude-db + claude-backend + claude-web | claude-backend | 🔵 | P0 | — |
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169 |
 | T-0150 | Payroll slice 2: pay the month and prove it | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, Owner answer |
 | T-0170 | Payroll slice 3: the company's own names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, Owner's list |

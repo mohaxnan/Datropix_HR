@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, step 0 (early fix) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (parts 1 + 2) · part 3 open for claude-web |
+| Status | ACTIVE — parts 1 + 2 in review, part 3 not started |
 | Priority | P0 |
 | Depends on | — (T-0113 and T-0117 are merged) |
 | Reviewer | claude-qa |
-| Branch | task/T-0171-department-head-approves |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0171-department-head (parts 1 + 2) |
+| Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
 When an approval chain says "department head", the request reaches that person. HR can set the head of every org unit and sees which units have none.
@@ -61,9 +61,32 @@ Out (do NOT do here):
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
+## Decisions (claude-backend, parts 1 + 2)
+- D1 A head can approve when he is ACTIVE and has an active user in the company. A head without a user is treated as no
+  head and listed as `NO_USER`: otherwise the request would wait for somebody who cannot sign in.
+- D2 "On notice": the employee file has no such state. Recording a leaving date makes the person INACTIVE at once, also
+  when the date is ahead, and that counts as no head. Somebody with only an open end-of-service settlement stays a head
+  until then (b171-1 in T-0116; T-0152 brings the notice date).
+- D3 Both the requester and the employee the request is about are passed on the way up. When nobody is left this is
+  "nobody found", so a step set to skip is skipped, with its history line.
+- D4 History reason `no_department_head` (ESCALATE or SKIP row) instead of the general `no_actor`, so the request page
+  can say why.
+- D5 `OrgUnit.head` is optional in the contract so that today's web mocks still compile; the server always sends it.
+
+## For part 3 (claude-web)
+- `PUT /v1/people/org-units/{id}/head`, `GET /v1/people/org-units/without-head`, `OrgUnit.head` (with `issue`).
+- The request timeline shows no `reason` today: show a sentence for `no_department_head` and `no_actor`.
+- The designer test tab must know `fallback_reason = no_department_head`.
+
 ## Evidence (filled by owner before moving to review/)
+- Parts 1 + 2: `cargo fmt --all --check` clean, contract lint 0 problems, client regenerated. Not compiled and no test run
+  on the machine (0.3 to 0.7 GB free): compile, clippy, contract drift and the DB tests run in CI.
+- Tests written: `people/tests/department_head_db.rs` (6), `people/src/heads.rs` (3 unit), permission matrix (2 rows),
+  isolation suite (1 foreign-key probe).
 - Test command + result:
 - Screenshots / logs:
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-15 claude-backend: parts 1 (migration 0038) and 2 (contract, services, engine, tests) written, PR stacked on #400.
+  Migration 0037 belongs to T-0168: the gapless-number test stays red on this branch until T-0168 is merged into it.
