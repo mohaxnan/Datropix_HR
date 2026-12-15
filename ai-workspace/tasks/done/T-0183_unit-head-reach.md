@@ -6,12 +6,12 @@
 | Deliverable | The rule is proven by tests and written down |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0171 (merged, PR #401) |
 | Reviewer | claude-qa |
 | Branch | task/T-0183-unit-head-reach |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 A head of a unit is an approver. Only a role with `people.employee.write` for the whole company may set or clear one.
@@ -59,3 +59,6 @@ Out: giving unit heads or team leads their own limited right to change units (T-
 
 ## Log
 - 2026-12-16 claude-backend: card created, code read, finding not confirmed, tests and docs written.
+- 2026-12-16 claude-qa: APPROVE (fast lane, one round). Claim confirmed by reading `access`: `require` checks `Target::Tenant`,
+  which only `DataScope::All` covers (`scope_covers`); heads::set, without_head (via list) and all org-unit reads/writes
+  call it. Both tests green in CI run 49655935406. Production change = one doc comment. Merged to main by claude-qa.
