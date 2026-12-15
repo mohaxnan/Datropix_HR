@@ -1,0 +1,146 @@
+import { type ReactNode, useId } from 'react';
+import { Link } from '@/app/router';
+import { LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
+import { type FactRow, readFacts } from '@/modules/approvals/requestFacts';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_PATHS } from './paths';
+import { payrollApi } from './payrollApi';
+import type { PayrollRun } from './payrollTypes';
+import { Sar, useLegalEntities } from './payrollUi';
+import { usePayrollTranslation } from './usePayrollTranslation';
+
+/** True for an approvals request that a payroll run created ("send for approval"). */
+export function isPayrollApproval(request: { request_type_code: string }): boolean {
+  return request.request_type_code === 'payroll_run';
+}
+
+/** What the request itself says: it was true at the moment of sending, and every reader of the request has it. */
+function submittedFacts(request: ApprovalRequest) {
+  const { rows } = readFacts(request.request_type_code, request.facts);
+  const value = <K extends FactRow['value']['kind']>(key: string, kind: K) => {
+    const found = rows.find((row) => row.key === key)?.value;
+    return found?.kind === kind ? (found as Extract<FactRow['value'], { kind: K }>) : null;
+  };
+  return {
+    month: value('month', 'month')?.month ?? null,
+    employees: value('employee_count', 'count')?.n ?? null,
+    net: value('net_total', 'money')?.halalas ?? null,
+  };
+}
+
+type Facts = ReturnType<typeof submittedFacts>;
+
+/**
+ * Request detail: what the approver of a payroll run decides on — legal entity, month, employees,
+ * earnings, deductions, net — and the way to the run (T-0184). The request carries month, employees
+ * and net; the rest comes from the run, for those who may read it.
+ */
+export function PayrollApprovalDetails({ request }: { request: ApprovalRequest }) {
+  const { t } = usePayrollTranslation();
+  const headingId = useId();
+  const permissions = usePermissions();
+  const facts = submittedFacts(request);
+  return (
+    <section aria-labelledby={headingId} className="mb-6 rounded-card border border-border bg-card p-4 sm:p-6">
+      <h2 id={headingId} className="mb-4 text-base font-semibold">
+        {t('approval.title')}
+      </h2>
+      {request.entity_ref && permissions.can(PERMISSION.payrollRunRead) ? (
+        <WithRun runId={request.entity_ref} request={request} facts={facts} />
+      ) : (
+        <>
+          <Figures facts={facts} run={null} entity={null} />
+          <InlineMessage tone="info" className="mt-4">
+            {t('approval.noAccess')}
+          </InlineMessage>
+        </>
+      )}
+    </section>
+  );
+}
+
+function WithRun({ runId, request, facts }: { runId: string; request: ApprovalRequest; facts: Facts }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const entities = useLegalEntities();
+  const { state, reload } = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  if (state.status === 'loading') return <LoadingState lines={3} />;
+  if (state.status === 'failed') {
+    const hidden = state.failure.kind === 'denied' || state.failure.code === 'NOT_FOUND';
+    return (
+      <>
+        <Figures facts={facts} run={null} entity={null} />
+        <InlineMessage tone={hidden ? 'info' : 'warning'} role={hidden ? undefined : 'alert'} className="mt-4">
+          <p>{t(hidden ? 'approval.noAccess' : 'approval.failed')}</p>
+          {hidden ? null : (
+            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={reload}>
+              {t('approval.retry')}
+            </Button>
+          )}
+        </InlineMessage>
+      </>
+    );
+  }
+  const run = state.data;
+  // A run that was rejected, corrected and sent again belongs to a newer request: its numbers are not these.
+  const same = run.approval_request_id === request.id && (facts.net === null || facts.net === run.net_total);
+  return (
+    <>
+      <Figures facts={facts} run={same ? run : null} entity={entities.name(run.legal_entity_id)} />
+      {same ? null : (
+        <InlineMessage tone="warning" className="mt-4">
+          {t('approval.changed')}
+        </InlineMessage>
+      )}
+      {same && run.warning_count > 0 ? (
+        <InlineMessage tone="warning" className="mt-4">
+          {t('run.keptWarnings', { count: run.warning_count })}
+        </InlineMessage>
+      ) : null}
+      <p className="mt-4 text-sm">
+        <Link
+          href={PAYROLL_PATHS.run(run.id)}
+          className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
+        >
+          {t('approval.open')}
+        </Link>
+      </p>
+    </>
+  );
+}
+
+function Figures({ facts, run, entity }: { facts: Facts; run: PayrollRun | null; entity: string | null }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const month = run?.month ?? facts.month;
+  const employees = run?.employee_count ?? facts.employees;
+  const net = run?.net_total ?? facts.net;
+  const items: Array<{ label: string; value: ReactNode; strong?: boolean }> = [
+    ...(entity ? [{ label: t('col.entity'), value: entity }] : []),
+    ...(month ? [{ label: t('col.month'), value: monthLabel(month) }] : []),
+    ...(employees !== null ? [{ label: t('totals.employees'), value: <span className="tabular-nums">{employees}</span> }] : []),
+    ...(run
+      ? [
+          { label: t('totals.gross'), value: <Sar halalas={run.gross_total} unit /> },
+          { label: t('totals.deductions'), value: <Sar halalas={run.deduction_total} unit /> },
+        ]
+      : []),
+    ...(net !== null ? [{ label: t('totals.net'), value: <Sar halalas={net} unit />, strong: true }] : []),
+  ];
+  return (
+    <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map(({ label, value, strong }) => (
+        <div key={label} className="flex flex-col gap-1">
+          <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+          <dd className={strong ? 'text-lg font-semibold' : 'text-sm'}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

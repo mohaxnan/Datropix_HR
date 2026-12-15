@@ -21,6 +21,7 @@ import {
 } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayrollRun, type RunEntry } from './payrollTypes';
 import { useLineLabel } from './payrollUi';
+import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
@@ -77,6 +78,8 @@ export function EntryDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<{ reason: EntryRefusal; runId: string } | null>(null);
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
+  // Another kind has other fields; only "other" needs the note.
+  useClearedErrors(values, setErrors, { kind: ['code', 'amount', 'hours', 'note'], code: ['note'] });
   // "Not paid in this month" is about one month only: choosing another month clears it.
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
 
