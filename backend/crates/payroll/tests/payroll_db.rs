@@ -897,11 +897,6 @@ async fn a_fully_paid_sick_leave_changes_nothing() {
     let w = world().await;
     let run = calculated(&w, "2026-11").await;
     let before = payslip_of(&w, run, w.saudi).await;
-    let recalculate = || async {
-        payroll::runs::calculate_run(&w.module, &caller(&w.hr), &meta(), run)
-            .await
-            .unwrap();
-    };
 
     approved_leave(&w, w.saudi, "sick", "2026-11-10", "2026-11-12").await;
     recalculate(&w, run).await;
