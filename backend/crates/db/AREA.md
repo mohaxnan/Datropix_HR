@@ -82,7 +82,7 @@ only through a FK from a tenant table: RI checks need no privilege of the runtim
 `src/transaction.rs`; run `tests/transactions.rs` and `tests/isolation.rs`.
 
 ## 5. Guarding tests (all in `cargo test -p db`, need Postgres 17 + `TEST_DATABASE_ADMIN_URL`)
-`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/platform_schema.rs` (7) · `tests/roles.rs` (4) · `tests/bootstrap_master.rs` (1) · `tests/transactions.rs` (5) ·
+`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/platform_schema.rs` (7) · `tests/attendance_sheet.rs` (9) · `tests/roles.rs` (4) · `tests/bootstrap_master.rs` (1) · `tests/transactions.rs` (5) ·
 `tests/auth_functions.rs` (5) · `tests/jobs.rs` (13) · `tests/migrate_bin.rs` (2) · `tests/sql_text_scan.rs` (7, no DB) ·
 unit tests in `src/` (7). CI runs them in the `rust` job (`cargo test --workspace`) plus a named catalog step.
 

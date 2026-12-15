@@ -77,6 +77,10 @@ pub const METADATA: &[PermissionMeta] = &[
         true,
         &["time.attendance.read"],
     ),
+    // T-0149: review and manage are checked per person; a confirmation covers a whole legal entity.
+    m("time.sheet.review", true, false, &["time.attendance.read"]),
+    m("time.sheet.manage", true, true, &["time.attendance.read"]),
+    m("time.sheet.confirm", false, true, &["time.sheet.manage"]),
     m("leave.request.read", true, false, &[]),
     m("leave.request.submit", false, false, &[]),
     m(
@@ -316,7 +320,8 @@ pub enum RoleTemplate {
     /// Every `*.read` code and every report; no write, no export.
     ReadOnly,
     BranchSupervisor,
-    /// `time.*` except managing shift templates, plus the attendance report.
+    /// `time.*` except managing shift templates and confirming the monthly sheet, plus the
+    /// attendance report.
     AttendanceOfficer,
     /// Payroll maker: prepare and calculate, no lock, no bank file.
     PayrollMaker,
@@ -348,7 +353,9 @@ impl RoleTemplate {
                     | "approvals.type.read"
             ),
             RoleTemplate::AttendanceOfficer => {
-                (code.starts_with("time.") && code != "time.shift.manage")
+                (code.starts_with("time.")
+                    && code != "time.shift.manage"
+                    && code != "time.sheet.confirm")
                     || code == "reports.attendance.read"
             }
             RoleTemplate::PayrollMaker => matches!(
@@ -422,6 +429,9 @@ mod tests {
         let attendance = RoleTemplate::AttendanceOfficer.codes(all.iter().copied());
         assert!(attendance.contains(&"time.punch.manage".to_owned()));
         assert!(!attendance.contains(&"time.shift.manage".to_owned()));
+        // T-0149: whoever prepares the monthly sheet does not confirm it.
+        assert!(attendance.contains(&"time.sheet.manage".to_owned()));
+        assert!(!attendance.contains(&"time.sheet.confirm".to_owned()));
         assert_eq!(
             RoleTemplate::BranchSupervisor
                 .codes(all.iter().copied())
