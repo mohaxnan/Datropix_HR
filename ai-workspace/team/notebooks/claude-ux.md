@@ -138,6 +138,13 @@
   Tip: three Explore agents in parallel (one per area) gave the "exists vs missing" inventory in ~3 min.
   Tip: Grep for dialect «تبي» false-hits «طلباتي/رواتبي» — read the hit before "fixing".
 
+- 2026-12-15 T-0168: spec `specs/ux/14-payroll-handover-history.md` + card (B1, B2, W1, W2). Spec only; the build waits for
+  the Owner's yes and two answers (sign only after lock; one paper per employee). Local commit on
+  `task/T-0168-pay-handover-history`, not pushed. Found by reading: an entry added after the calculation can be approved
+  without being in a payslip (gap G2).
+  Tip: one run per legal entity; a refused lock sends APPROVED back to CALCULATED; `deduction_amount` includes GOSI.
+  Tip: Python that prints Arabic here needs `python -X utf8`; long heredocs fail in Bash → use Write.
+
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
