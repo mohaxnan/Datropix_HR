@@ -1140,7 +1140,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "GET",
             "/v1/payroll/entry-names",
-            "/v1/payroll/entry-names?kind=DEDUCTION&q=till",
+            "/v1/payroll/entry-names?kind=DEDUCTION&q=till".to_owned(),
             None,
             ADMINS,
         ),

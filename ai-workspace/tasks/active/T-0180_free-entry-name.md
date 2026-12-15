@@ -77,3 +77,25 @@ Out (do NOT do here):
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-orch: column per named item added to the run page (the Owner asked under which column a deduction appears).
+- 2026-12-16 claude-backend: parts 1 and 2 built (PR #412, contract commit d646b4e0, migration 0041). The card stays active for part 3.
+
+## For part 3 (claude-web)
+- `GET /v1/payroll/entry-names?kind=ADDITION|DEDUCTION&q=` (`suggestPayrollEntryNames`, `payroll.run.manage`): `items` = listed types, then
+  remembered names (`listed` false); `name_en` null = show `name_ar`. `other_kind` = this name exists in the other kind: say which.
+- `POST /v1/payroll/runs/{run_id}/entries`: send `code` (picked) OR `name_ar` with optional `name_en` (typed), never both. Field errors:
+  `name_ar` / `name_en` REQUIRED, TOO_LONG (60), INVALID_VALUE (only symbols), RESERVED_NAME, NOT_ALLOWED; `code` RESERVED_CODE,
+  NOT_FOUND; `note` REQUIRED for the two "other" types. A typed name that is a listed type is saved as that type.
+- `GET /v1/payroll/runs/{run_id}/columns` (`getPayrollRunColumns`, `payroll.run.read`): the columns and their sums. A cell = sum of the
+  employee's payslip `lines` with the same `code` and `kind`. Two columns may carry the same name (a deduction and an addition).
+- Names to show: `RunEntry.name_ar` / `name_en`, `PayLine.name_ar` / `name_en`, `Payslip.component_names` (one payslip),
+  `RunComparison.names`. All are optional in the contract, so the typed mocks still build.
+- Remind HR in the dialog: the note is not shown to the employee; a name alone does not make a deduction lawful.
+
+## Decisions (claude-backend)
+- D1 The first spelling stays. A later save only fills in a missing English name. Punctuation makes a different name.
+- D2 A save matches by the Arabic-field name only; the suggestions search both languages.
+- D3 `ADVANCE_RECOVERY` stays allowed as a manual deduction: it is a listed type today and does not escape Art. 93.
+- D4 Rows saved earlier with a reserved code stay readable and calculate as before; no database rule refuses them.
+- D5 Other codes that follow the pattern but are not listed (from older clients) are still accepted.
+- D6 A company component with a reserved code now answers RESERVED_CODE (was INVALID_VALUE).
+- D7 The audit row carries the code only, never the name or the note.
