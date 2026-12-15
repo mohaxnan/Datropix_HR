@@ -10,6 +10,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{Check, is_code, query_failed, trimmed, write_failed};
+use crate::heads::OrgUnitHead;
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const ORG_UNIT_CREATE: Action = Action::new("people.org_unit.create");
@@ -46,6 +47,8 @@ pub struct OrgUnit {
     pub parent_id: Option<Uuid>,
     /// Employees directly in this unit (ACTIVE only).
     pub active_employee_count: i64,
+    /// The head of the unit (T-0171); null = none. Always sent by the server.
+    pub head: Option<OrgUnitHead>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -78,12 +81,13 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<OrgUnitList, AppError> {
         .fetch_all(&mut *tx)
         .await
         .map_err(query_failed("list org units"))?;
-    tx.commit().await?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(to_unit)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read org unit"))?;
+    crate::heads::attach(&mut tx, &mut items).await?;
+    tx.commit().await?;
     Ok(OrgUnitList { items })
 }
 
@@ -165,20 +169,24 @@ pub async fn update(
     .await
     .map_err(write_failed("update org unit", FIELDS))?;
     let after = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
-    if snapshot(&before) != snapshot(&after) {
-        record(
-            &mut tx,
-            ctx,
-            meta,
-            ORG_UNIT_UPDATE,
-            id,
-            Some(&before),
-            Some(&after),
-        )
-        .await?;
-    }
+    record_change(&mut tx, ctx, meta, ORG_UNIT_UPDATE, &before, &after).await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// The audit row of a change of one unit, when something did change.
+pub(crate) async fn record_change(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    action: Action,
+    before: &OrgUnit,
+    after: &OrgUnit,
+) -> Result<(), AppError> {
+    if snapshot(before) == snapshot(after) {
+        return Ok(());
+    }
+    record(tx, ctx, meta, action, after.id, Some(before), Some(after)).await
 }
 
 /// Needs `people.employee.write`. 409 IN_USE while child units or employees reference it.
@@ -207,10 +215,12 @@ pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<OrgUnit>,
         .fetch_optional(&mut **tx)
         .await
         .map_err(query_failed("find org unit"))?;
-    row.as_ref()
-        .map(to_unit)
-        .transpose()
-        .map_err(query_failed("read org unit"))
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let mut unit = to_unit(&row).map_err(query_failed("read org unit"))?;
+    crate::heads::attach(tx, std::slice::from_mut(&mut unit)).await?;
+    Ok(Some(unit))
 }
 
 /// True when `candidate` is `unit` or below it (walks up from the candidate).
@@ -254,6 +264,7 @@ fn validate(input: &OrgUnitInput) -> Result<Validated, AppError> {
     Ok(validated)
 }
 
+/// Without its head ([`crate::heads::attach`] adds it).
 fn to_unit(row: &sqlx::postgres::PgRow) -> Result<OrgUnit, sqlx::Error> {
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
     let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
@@ -264,6 +275,7 @@ fn to_unit(row: &sqlx::postgres::PgRow) -> Result<OrgUnit, sqlx::Error> {
         name_en: row.try_get("name_en")?,
         parent_id: row.try_get("parent_id")?,
         active_employee_count: row.try_get("active_employee_count")?,
+        head: None,
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
     })
@@ -275,6 +287,8 @@ fn snapshot(unit: &OrgUnit) -> serde_json::Value {
         "name_ar": unit.name_ar,
         "name_en": unit.name_en,
         "parent_id": unit.parent_id,
+        "head_employee_id": unit.head.as_ref().map(|head| head.employee.id),
+        "head_since": unit.head.as_ref().map(|head| head.since),
     })
 }
 

@@ -1,0 +1,701 @@
+//! T-0171: the head of an org unit and the approval step «department head», through the real
+//! approvals engine and the real people directory on PostgreSQL (TestDb, RLS). Synthetic data only.
+//!
+//! Org tree: company ← operations ← warehouse. The worker is in the warehouse.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member_with_role, set_membership_status, tenant_with_roles};
+use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::Approvals;
+use approvals::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
+use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
+use approvals::requests::{
+    self, ApprovalRequest, Decision, DecisionInput, HistoryEntry, HistoryEvent, RequestStatus,
+    SubmitInput,
+};
+use audit::RequestMeta;
+use db::testing::TestDb;
+use kernel::{AppError, CivilDate, ErrorCode, SystemClock, TenantContext};
+use people::Ctx;
+use people::directory::PeopleDirectory;
+use people::heads::{self, OrgUnitHeadInput, OrgUnitHeadIssue};
+use people::org_units::{self, OrgUnit, OrgUnitInput};
+use uuid::Uuid;
+
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+]);
+static ACCESS: RoleAccess = RoleAccess;
+
+/// An employee with his own user.
+#[derive(Clone, Copy)]
+struct Person {
+    employee: Uuid,
+    user: Principal,
+}
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    legal_entity: Uuid,
+    hr: Principal,
+    owner: Principal,
+    company: Uuid,
+    operations: Uuid,
+    warehouse: Uuid,
+    worker: Person,
+}
+
+impl World {
+    async fn new() -> World {
+        let db = TestDb::create().await;
+        let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+        let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+        let owner =
+            member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+        let legal_entity = insert_legal_entity(&db, tenant).await;
+        let company = insert_unit(&db, tenant, "Company", None).await;
+        let operations = insert_unit(&db, tenant, "Operations", Some(company)).await;
+        let warehouse = insert_unit(&db, tenant, "Warehouse", Some(operations)).await;
+        let worker = insert_person(&db, tenant, legal_entity, "WORKER", Some(warehouse)).await;
+        World {
+            db,
+            tenant,
+            legal_entity,
+            hr,
+            owner,
+            company,
+            operations,
+            warehouse,
+            worker,
+        }
+    }
+
+    async fn person(&self, code: &str, unit: Option<Uuid>) -> Person {
+        insert_person(&self.db, self.tenant, self.legal_entity, code, unit).await
+    }
+
+    fn engine(&self) -> Approvals {
+        Approvals::new(
+            self.db.app_user().clone(),
+            Arc::new(PeopleDirectory),
+            Arc::new(SystemClock),
+        )
+    }
+
+    async fn set_head(
+        &self,
+        unit: Uuid,
+        employee_id: Option<Uuid>,
+        since: Option<CivilDate>,
+    ) -> Result<OrgUnit, AppError> {
+        let caller = caller(self.hr);
+        heads::set(
+            &ctx(&self.db, &caller),
+            &RequestMeta::default(),
+            unit,
+            &OrgUnitHeadInput { employee_id, since },
+        )
+        .await
+    }
+
+    /// (unit, issue, covered by), sorted by unit.
+    async fn without_head(&self) -> Vec<(Uuid, OrgUnitHeadIssue, Option<Uuid>)> {
+        let caller = caller(self.hr);
+        heads::without_head(&ctx(&self.db, &caller))
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|unit| (unit.org_unit_id, unit.issue, unit.covered_by_org_unit_id))
+            .collect()
+    }
+
+    /// A request type with one path of these steps.
+    async fn request_type(&self, code: &str, steps: Vec<StepSpec>) {
+        let engine = self.engine();
+        let caller = caller(self.hr);
+        let created = approvals::config::create_type(
+            &engine,
+            &caller,
+            &RequestMeta::default(),
+            &RequestTypeInput {
+                code: Some(code.into()),
+                name_ar: "طلب تجريبي".into(),
+                name_en: "Synthetic request".into(),
+                module: Some("leave".into()),
+                enabled: Some(true),
+                submit_mode: Some(SubmitMode::Both),
+                ..RequestTypeInput::default()
+            },
+        )
+        .await
+        .unwrap();
+        approvals::config::create_chain(
+            &engine,
+            &caller,
+            &RequestMeta::default(),
+            created.id,
+            &ChainInput {
+                name: "Only path".into(),
+                priority: 0,
+                condition: None,
+                steps,
+                active: true,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn submit(&self, by: Principal, code: &str, about: Option<Uuid>) -> ApprovalRequest {
+        requests::submit(
+            &self.engine(),
+            &caller(by),
+            &RequestMeta::default(),
+            SubmitInput {
+                request_type_code: code.into(),
+                subject_ref: about,
+                entity_ref: None,
+                facts: None,
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn approve(
+        &self,
+        by: Principal,
+        request: &ApprovalRequest,
+    ) -> Result<ApprovalRequest, AppError> {
+        requests::decide(
+            &self.engine(),
+            &caller(by),
+            &RequestMeta::default(),
+            request.id,
+            &DecisionInput {
+                decision: Decision::Approve,
+                activation: request.activation,
+                comment: None,
+            },
+        )
+        .await
+    }
+
+    /// The history rows the system wrote: (step, event, reason).
+    async fn system_lines(&self, request: Uuid) -> Vec<(Option<i32>, HistoryEvent, String)> {
+        let history: Vec<HistoryEntry> = requests::get(&self.engine(), &caller(self.hr), request)
+            .await
+            .unwrap()
+            .history;
+        history
+            .into_iter()
+            .filter(|row| row.actor_membership_id.is_none())
+            .map(|row| (row.step, row.event, row.reason.unwrap_or_default()))
+            .collect()
+    }
+
+    /// One statement as the runtime role inside the tenant.
+    async fn set_parent(&self, unit: Uuid, parent: Option<Uuid>) {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query("UPDATE org_units SET parent_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(self.tenant.tenant_id.as_uuid())
+            .bind(unit)
+            .bind(parent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// What recording a leaving date does: INACTIVE at once, the end date still ahead.
+    async fn on_notice(&self, employee: Uuid) {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE employees SET status = 'INACTIVE', end_date = CURRENT_DATE + 30 \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+fn caller(principal: Principal) -> Caller<'static> {
+    Caller {
+        principal,
+        access: &ACCESS,
+    }
+}
+
+fn ctx<'a>(db: &'a TestDb, caller: &'a Caller<'a>) -> Ctx<'a> {
+    Ctx {
+        database: db.app_user(),
+        keyring: None,
+        caller,
+    }
+}
+
+async fn insert_legal_entity(db: &TestDb, tenant: TenantContext) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn insert_unit(db: &TestDb, tenant: TenantContext, name: &str, parent: Option<Uuid>) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, name_ar, name_en, parent_id) VALUES ($1, 'وحدة', $2, $3) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(name)
+    .bind(parent)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// An employee (hired 2020-01-01) without a user.
+async fn insert_employee(
+    db: &TestDb,
+    tenant: TenantContext,
+    legal_entity: Uuid,
+    code: &str,
+    unit: Option<Uuid>,
+) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id, org_unit_id) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3, $4) \
+         RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(code)
+    .bind(legal_entity)
+    .bind(unit)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn insert_person(
+    db: &TestDb,
+    tenant: TenantContext,
+    legal_entity: Uuid,
+    code: &str,
+    unit: Option<Uuid>,
+) -> Person {
+    let employee = insert_employee(db, tenant, legal_entity, code, unit).await;
+    let user = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Employee).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, employee, user.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    Person { employee, user }
+}
+
+fn head_step(if_no_actor: Option<IfNoActor>) -> StepSpec {
+    StepSpec {
+        actor: StepActor::DepartmentHead,
+        membership_id: None,
+        role_code: None,
+        manager_level: None,
+        sla_days: 0,
+        on_timeout: OnTimeout::Escalate,
+        if_no_actor,
+    }
+}
+
+fn role_step(code: &str) -> StepSpec {
+    StepSpec {
+        actor: StepActor::Role,
+        role_code: Some(code.into()),
+        ..head_step(None)
+    }
+}
+
+fn code_of(error: &AppError) -> (&str, &str) {
+    (
+        error.details[0].field.as_str(),
+        error.details[0].code.as_str(),
+    )
+}
+
+#[tokio::test]
+async fn the_head_decides_and_his_own_request_goes_to_the_head_above() {
+    let w = World::new().await;
+    let head = w.person("HEAD", Some(w.warehouse)).await;
+    let boss = w.person("BOSS", Some(w.company)).await;
+    w.set_head(w.warehouse, Some(head.employee), None)
+        .await
+        .unwrap();
+    // Operations, between the two, has no head: it is passed on the way up.
+    w.set_head(w.company, Some(boss.employee), None)
+        .await
+        .unwrap();
+    w.request_type("general", vec![head_step(None), role_step("hr_admin")])
+        .await;
+
+    // Head found: the request waits for him by name, and he decides it.
+    let request = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(head.user.membership_id)
+    );
+    assert_eq!(request.assignee.as_ref().unwrap().id, head.employee);
+    assert!(w.system_lines(request.id).await.is_empty());
+    let refused = w.approve(w.worker.user, &request).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let next = w.approve(head.user, &request).await.unwrap();
+    assert_eq!(next.current_step, Some(2));
+
+    // The head is the requester: the nearest head above him, never himself.
+    let own = w.submit(head.user, "general", None).await;
+    assert_eq!(own.assignee_membership_id, Some(boss.user.membership_id));
+    let refused = w.approve(head.user, &own).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    // The same when HR submits it about him.
+    let about = w.submit(w.hr, "general", Some(head.employee)).await;
+    assert_eq!(about.assignee_membership_id, Some(boss.user.membership_id));
+
+    // The top head's own request: nobody above, so the HR admin, and the history says why.
+    let top = w.submit(boss.user, "general", None).await;
+    assert_eq!(top.assignee_membership_id, None);
+    assert_eq!(top.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        w.system_lines(top.id).await,
+        [(
+            Some(1),
+            HistoryEvent::Escalate,
+            "no_department_head".to_owned()
+        )]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn with_no_head_up_the_tree_the_step_rule_applies_and_a_skip_is_always_visible() {
+    let w = World::new().await;
+    let no_unit = w.person("NOUNIT", None).await;
+    let skip = || head_step(Some(IfNoActor::Skip));
+    w.request_type("fallback", vec![head_step(None), role_step("owner")])
+        .await;
+    w.request_type("skip", vec![skip(), role_step("hr_admin")])
+        .await;
+    w.request_type(
+        "middle",
+        vec![role_step("hr_admin"), skip(), role_step("owner")],
+    )
+    .await;
+    w.request_type("last", vec![skip()]).await;
+    let line = |step, event| (Some(step), event, "no_department_head".to_owned());
+
+    // An employee without a unit is the same as no head.
+    for requester in [w.worker, no_unit] {
+        let request = w.submit(requester.user, "fallback", None).await;
+        assert_eq!(request.current_step, Some(1));
+        assert_eq!(request.assignee_role_code.as_deref(), Some("hr_admin"));
+        assert_eq!(
+            w.system_lines(request.id).await,
+            [line(1, HistoryEvent::Escalate)]
+        );
+
+        let request = w.submit(requester.user, "skip", None).await;
+        assert_eq!(request.current_step, Some(2));
+        assert_eq!(
+            w.system_lines(request.id).await,
+            [line(1, HistoryEvent::Skip)]
+        );
+    }
+
+    // Passed over in the middle, after a decision.
+    let request = w.submit(w.worker.user, "middle", None).await;
+    let next = w.approve(w.hr, &request).await.unwrap();
+    assert_eq!(next.current_step, Some(3));
+    assert_eq!(
+        w.system_lines(request.id).await,
+        [line(2, HistoryEvent::Skip)]
+    );
+    let done = w.approve(w.owner, &next).await.unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
+
+    // The only step is never passed over: a request does not end without a decider.
+    let request = w.submit(w.worker.user, "last", None).await;
+    assert_eq!(request.status, RequestStatus::InApproval);
+    assert_eq!(
+        w.system_lines(request.id).await,
+        [line(1, HistoryEvent::Escalate)]
+    );
+
+    // A head who is the requester himself, with nobody above, is «nobody found» too: skipped.
+    w.set_head(w.warehouse, Some(w.worker.employee), None)
+        .await
+        .unwrap();
+    let request = w.submit(w.worker.user, "skip", None).await;
+    assert_eq!(request.current_step, Some(2));
+    assert_eq!(
+        w.system_lines(request.id).await,
+        [line(1, HistoryEvent::Skip)]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_waiting_request_keeps_its_approver_when_the_head_changes() {
+    let w = World::new().await;
+    let first = w.person("FIRST", Some(w.warehouse)).await;
+    let second = w.person("SECOND", Some(w.warehouse)).await;
+    w.set_head(w.warehouse, Some(first.employee), None)
+        .await
+        .unwrap();
+    w.request_type("general", vec![head_step(None), role_step("hr_admin")])
+        .await;
+    let waiting = w.submit(w.worker.user, "general", None).await;
+    w.set_head(w.warehouse, Some(second.employee), None)
+        .await
+        .unwrap();
+
+    let same = requests::get(&w.engine(), &caller(w.hr), waiting.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(same.assignee_membership_id, Some(first.user.membership_id));
+    assert_eq!(same.activation, waiting.activation);
+    let refused = w.approve(second.user, &waiting).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.approve(first.user, &waiting).await.unwrap();
+
+    let new = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(new.assignee_membership_id, Some(second.user.membership_id));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_head_who_cannot_approve_is_passed_and_his_unit_is_listed() {
+    let w = World::new().await;
+    let head = w.person("HEAD", Some(w.warehouse)).await;
+    let boss = w.person("BOSS", Some(w.company)).await;
+    let no_user = insert_employee(
+        &w.db,
+        w.tenant,
+        w.legal_entity,
+        "NOUSER",
+        Some(w.operations),
+    )
+    .await;
+    w.request_type("general", vec![head_step(None), role_step("hr_admin")])
+        .await;
+    // Nothing set: every unit is listed and nobody covers it (by English name).
+    assert_eq!(
+        w.without_head().await,
+        [
+            (w.company, OrgUnitHeadIssue::NoHead, None),
+            (w.operations, OrgUnitHeadIssue::NoHead, None),
+            (w.warehouse, OrgUnitHeadIssue::NoHead, None),
+        ]
+    );
+
+    for (unit, employee) in [
+        (w.warehouse, head.employee),
+        (w.operations, no_user),
+        (w.company, boss.employee),
+    ] {
+        w.set_head(unit, Some(employee), None).await.unwrap();
+    }
+    assert_eq!(
+        w.without_head().await,
+        [(w.operations, OrgUnitHeadIssue::NoUser, Some(w.company))]
+    );
+
+    // The warehouse head is leaving: no longer a head, though still named on the unit. The next
+    // unit's head has no user, so the request goes two units up.
+    w.on_notice(head.employee).await;
+    assert_eq!(
+        w.without_head().await,
+        [
+            (w.operations, OrgUnitHeadIssue::NoUser, Some(w.company)),
+            (w.warehouse, OrgUnitHeadIssue::Inactive, Some(w.company)),
+        ]
+    );
+    let hr = caller(w.hr);
+    let unit = org_units::get(&ctx(&w.db, &hr), w.warehouse).await.unwrap();
+    let named = unit.head.unwrap();
+    assert_eq!(named.employee.id, head.employee);
+    assert_eq!(named.issue, Some(OrgUnitHeadIssue::Inactive));
+    let request = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(boss.user.membership_id)
+    );
+
+    // A suspended user cannot approve either: now nobody can, and the HR admin gets it.
+    set_membership_status(w.db.app_user(), &boss.user, "suspended").await;
+    let request = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(request.assignee_role_code.as_deref(), Some("hr_admin"));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_loop_in_the_tree_ends_the_search() {
+    let w = World::new().await;
+    let boss = w.person("BOSS", None).await;
+    // company → operations → company: the service refuses it, two edits at once could still do it.
+    w.set_parent(w.company, Some(w.operations)).await;
+    w.request_type("general", vec![head_step(None), role_step("hr_admin")])
+        .await;
+    let request = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(request.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(w.without_head().await.len(), 3);
+
+    // A head inside the loop is still found.
+    w.set_head(w.company, Some(boss.employee), None)
+        .await
+        .unwrap();
+    let request = w.submit(w.worker.user, "general", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(boss.user.membership_id)
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn setting_the_head_is_validated_audited_and_stays_inside_the_company() {
+    let w = World::new().await;
+    let head = w.person("HEAD", Some(w.warehouse)).await;
+    let gone = w.person("GONE", Some(w.warehouse)).await;
+    w.on_notice(gone.employee).await;
+
+    // Another company: its unit is a 404, its employee is «not found».
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_entity = insert_legal_entity(&w.db, other).await;
+    let other_unit = insert_unit(&w.db, other, "Other", None).await;
+    let other_employee = insert_employee(&w.db, other, other_entity, "OTHER", None).await;
+    let error = w
+        .set_head(other_unit, Some(head.employee), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = w
+        .set_head(w.warehouse, Some(other_employee), None)
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&error), ("employee_id", "NOT_FOUND"));
+    // The database refuses it too, whatever the code does.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query(
+        "UPDATE org_units SET head_employee_id = $3, head_since = CURRENT_DATE WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.warehouse)
+    .bind(other_employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    drop(tx);
+    let error = error.into_database_error().unwrap();
+    assert_eq!(error.code().as_deref(), Some("23503"));
+    assert_eq!(error.constraint(), Some("org_units_head_employee_fk"));
+
+    let day = |y, m, d| CivilDate::from_ymd(y, m, d);
+    for (employee, since, expected) in [
+        (Some(gone.employee), None, ("employee_id", "INACTIVE")),
+        (
+            Some(head.employee),
+            day(2999, 1, 1),
+            ("since", "IN_THE_FUTURE"),
+        ),
+        (
+            Some(head.employee),
+            day(2019, 12, 31),
+            ("since", "BEFORE_HIRE_DATE"),
+        ),
+        (None, day(2021, 1, 1), ("since", "NOT_ALLOWED")),
+    ] {
+        let error = w.set_head(w.warehouse, employee, since).await.unwrap_err();
+        assert_eq!(code_of(&error), expected);
+    }
+
+    // Set, the same again without a date (the recorded day stays, no second audit row), clear.
+    let start = day(2024, 5, 1);
+    let unit = w
+        .set_head(w.warehouse, Some(head.employee), start)
+        .await
+        .unwrap();
+    let named = unit.head.unwrap();
+    assert_eq!((named.employee.id, named.issue), (head.employee, None));
+    assert_eq!(Some(named.since), start);
+    let unit = w
+        .set_head(w.warehouse, Some(head.employee), None)
+        .await
+        .unwrap();
+    assert_eq!(Some(unit.head.unwrap().since), start);
+    // Editing the unit's name keeps its head.
+    let hr = caller(w.hr);
+    let unit = org_units::update(
+        &ctx(&w.db, &hr),
+        &RequestMeta::default(),
+        w.warehouse,
+        &OrgUnitInput {
+            code: None,
+            name_ar: "المستودع".into(),
+            name_en: "Main warehouse".into(),
+            parent_id: Some(w.operations),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(unit.head.is_some());
+    let unit = w.set_head(w.warehouse, None, None).await.unwrap();
+    assert_eq!(unit.head, None);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT before_data ->> 'head_employee_id', after_data ->> 'head_employee_id' FROM audit_events \
+         WHERE tenant_id = $1 AND entity_id = $2 AND action = 'people.org_unit.set_head' ORDER BY occurred_at",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.warehouse)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let id = head.employee.to_string();
+    assert_eq!(audited, [(None, Some(id.clone())), (Some(id), None)]);
+
+    // Only who may change employees sets a head.
+    let worker = caller(w.worker.user);
+    let error = heads::set(
+        &ctx(&w.db, &worker),
+        &RequestMeta::default(),
+        w.warehouse,
+        &OrgUnitHeadInput {
+            employee_id: Some(w.worker.employee),
+            since: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
