@@ -174,7 +174,8 @@ DEMO_API_PORT="${DEMO_API_PORT:-58300}"
 DEMO_WEB_PORT="${DEMO_WEB_PORT:-5180}"
 DEMO_S3_PORT="${DEMO_S3_PORT:-58333}"
 export DEMO_DB_PORT DEMO_KC_PORT DEMO_MAIL_PORT DEMO_API_PORT DEMO_WEB_PORT DEMO_S3_PORT
-# File storage settings the api and the worker inherit (T-0111; names: infra/docker/storage/README.md). Unused until F1.
+# File storage settings the api and the worker inherit (T-0111; names: infra/docker/storage/README.md).
+# Files also need a scanner and the local key: set per process below, next to APP_ENV=local (both programs refuse them elsewhere).
 export FILES_S3_ENDPOINT="http://127.0.0.1:$DEMO_S3_PORT" FILES_S3_REGION=us-east-1 FILES_S3_BUCKET=datropix-files
 export FILES_S3_ACCESS_KEY_ID="$DEMO_S3_ACCESS_KEY" FILES_S3_SECRET_ACCESS_KEY="$DEMO_S3_SECRET_KEY"
 web_origin="http://localhost:$DEMO_WEB_PORT"
@@ -240,7 +241,7 @@ for name in api worker migrate "${seed_bins[@]}"; do
 done
 
 # Local dev key-encryption key (T-0117: identity numbers are field-encrypted, ADR-0013). Generated once into
-# the gitignored state folder; local only (the api refuses SECRETS_KEK=local outside local/test).
+# the gitignored state folder; local only (api and worker refuse SECRETS_KEK=local outside local/test).
 kek_file="$state/dev-kek.key"
 [ -s "$kek_file" ] || head -c 32 /dev/urandom | base64 >"$kek_file"
 
@@ -259,11 +260,13 @@ DATABASE_MIGRATOR_URL="postgres://app_migrator:$DEMO_APP_ROLE_PASSWORD@127.0.0.1
 # --- 5. worker (background) ------------------------------------------------------------------------------------------
 # Role app_worker (same generated password as every app role, infra/docker/postgres/init). It applies approval
 # decisions (leave, corrections, payroll runs, loans, EOS, letters + their PDF, violations), step timeouts and the
-# daily alert run; the payroll seed below waits for it.
+# daily alert run; the payroll seed below waits for it. It also checks uploaded files (T-0111): FILES_SCANNER=test approves
+# only the invented samples of the files crate.
 say "starting the worker"
 stop_proc "$state/worker.pid"
 APP_ENV=local LOG_LEVEL=info WEB_ORIGIN="$web_origin" \
   DATABASE_URL="postgres://app_worker:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
+  SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" FILES_SCANNER=test \
   nohup "$(bin worker)" >"$state/worker.log" 2>&1 &
 remember_proc "$state/worker.pid" $! "$(bin worker)"
 sleep 2
@@ -332,7 +335,7 @@ APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   KEYCLOAK_PROVISIONING_CLIENT_ID=datropix-provisioning \
   KEYCLOAK_PROVISIONING_CLIENT_SECRET="$DEMO_PROVISIONING_CLIENT_SECRET" \
   WEB_ORIGIN="$web_origin" \
-  SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" \
+  SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" FILES_SCANNER=test \
   nohup "$(bin api)" >"$state/api.log" 2>&1 &
 remember_proc "$state/api.pid" $! "$(bin api)"
 wait_http "http://127.0.0.1:$DEMO_API_PORT/health" "the api" "$state/api.log"

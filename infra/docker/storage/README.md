@@ -26,6 +26,9 @@ bash infra/docker/storage/check.sh demo     # or: dev. Upload, download, same by
 | `FILES_S3_REGION` | `us-east-1` (only a name inside the signature; nothing leaves the computer) | the Saudi region's code |
 | `FILES_S3_BUCKET` | `datropix-files` | Terraform output `files_bucket` |
 | `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY` | generated | both empty: the service's own AWS role signs |
+| `FILES_SCANNER` | `test` (approves only the invented samples; refused outside `APP_ENV` local or test) | no real scanner chosen yet: empty, files stay off |
+
+Files also need the encryption key (`SECRETS_KEK` and its setting) in both programs; `demo-up` passes the demo's local key.
 
 Notes for F1:
 - Use path-style addresses (`http://host:port/bucket/key`) when an endpoint is set. Plain `http` is for a loopback
