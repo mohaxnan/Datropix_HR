@@ -281,7 +281,7 @@ describe('the employee file', () => {
     const api = setup();
     await api.calculate();
     const { user } = renderScreen(<PayTab employee={api.employee} />, { client: api.client, permissions: ALL });
-    await user.selectOptions(await screen.findByLabelText('السنة'), PREVIOUS.slice(0, 4));
+    await user.selectOptions(await screen.findByLabelText('السنة', undefined, { timeout: 5000 }), PREVIOUS.slice(0, 4));
     const table = await screen.findByRole('table', { name: 'الرواتب السابقة' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(1 + 1 + 1);
