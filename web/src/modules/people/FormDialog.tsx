@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useRef } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
@@ -8,7 +8,8 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 
 /**
  * The shell of every people add/edit dialog: title, error summary or save failure, fields, Save /
- * Cancel. Closing is blocked while saving. After a failed check, focus moves to the first invalid field.
+ * Cancel. Closing is blocked while saving. After a failed check, focus moves to the first invalid field;
+ * on closing it goes back to the button that opened the dialog.
  */
 export function FormDialog({
   title,
@@ -36,6 +37,13 @@ export function FormDialog({
 }) {
   const { t } = usePeopleTranslation();
   const formRef = useRef<HTMLFormElement>(null);
+  // Opened from state, not from a Radix trigger: the button that opened it gets the focus back here.
+  const [opener] = useState(() => document.activeElement);
+
+  function restoreFocus(event: Event) {
+    event.preventDefault();
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -47,7 +55,7 @@ export function FormDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
-      <DialogContent closeLabel={t('common.cancel')}>
+      <DialogContent closeLabel={t('common.cancel')} onCloseAutoFocus={restoreFocus}>
         <DialogTitle>{title}</DialogTitle>
         {description ? <DialogDescription>{description}</DialogDescription> : null}
         <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
