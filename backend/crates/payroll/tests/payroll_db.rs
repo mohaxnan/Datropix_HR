@@ -2422,10 +2422,10 @@ async fn another_company_sees_no_names() {
         .await
         .unwrap_err();
     assert_eq!(columns.code, ErrorCode::NotFound);
-    let entry = payroll::runs::add_entry(&w.module, &caller(&stranger), &meta(), run, &ours)
+    let refused = payroll::runs::add_entry(&w.module, &caller(&stranger), &meta(), run, &ours)
         .await
         .unwrap_err();
-    assert_eq!(entry.code, ErrorCode::NotFound);
+    assert_eq!(refused.code, ErrorCode::NotFound);
 
     // The same name in the other company is its own row with its own code.
     let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
