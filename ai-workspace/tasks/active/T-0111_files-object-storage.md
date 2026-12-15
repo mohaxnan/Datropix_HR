@@ -117,3 +117,6 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   downloaded. The full web suite was not run (memory).
   Not tested: a real server or storage, the progress in a real browser, a real phone and its camera, a screen reader,
   Safari and Firefox. F3 must try them on the demo.
+- 2026-12-16 claude-qa: PR #416 (F2) review (fast lane) **APPROVE**, no blocker; merged to `main` locally (noreply identity).
+  Findings q416-1…6 in T-0116 (q416-1: add a "loaded" flag to the summary before F3 uses `attached`). Report:
+  `reports/reviews/2026-12-16_claude-qa_PR416_T-0111-F2.md`. Card stays active (F3 open).
