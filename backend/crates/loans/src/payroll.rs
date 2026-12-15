@@ -156,6 +156,42 @@ pub async fn hold_for_run(
     Ok(out)
 }
 
+/// The payslip line codes of loan deductions (held or carried).
+pub fn is_line_code(code: &str) -> bool {
+    code == LoanKind::Loan.line_code() || code == LoanKind::Advance.line_code()
+}
+
+/// T-0164: what a calculation of the month starting `month_start` would find due for `employees`
+/// but held by no run (the same selection as [`hold_for_run`], after its release), summed per
+/// employee and line code. For a calculated run nothing changed since its calculation exactly when
+/// this equals what its payslips carried forward: an installment held by a run never moves (row
+/// locks + trigger), so a change can only add, move or drop free ones.
+pub async fn due_not_held(
+    tx: &mut TenantTx,
+    month_start: NaiveDate,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Deduction>>, AppError> {
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT l.employee_id, l.kind, i.amount FROM loan_installments i \
+         JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
+         WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
+           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) \
+           AND NOT (l.payout_required AND l.disbursed_on IS NULL)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month_start)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read free due installments"))?;
+    let mut out: HashMap<Uuid, Vec<Deduction>> = HashMap::new();
+    for (employee, kind, amount) in rows {
+        let code = LoanKind::from_db(&kind).map_or("LOAN_INSTALLMENT", LoanKind::line_code);
+        add(out.entry(employee).or_default(), code, amount);
+    }
+    Ok(out)
+}
+
 /// Marks the installments held by `run_id` DEDUCTED and completes the loans that are fully
 /// repaid. Returns the number of installments deducted.
 pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppError> {

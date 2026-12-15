@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-15 IN REVIEW: T-0164 payroll never locks with changed loan deductions (branch
+  task/T-0164-payroll-loan-drift, worktree `.claude/worktrees/be-t0164`). No migration, no contract change. Lock
+  compares free due instalments (`loans::payroll::due_not_held`) with the payslips' carried loan lines → 409
+  `LOANS_CHANGED` + reopen (like PENALTIES_CHANGED); `LockedMonths` (loans port) = APPROVED|LOCKED, read `FOR SHARE
+  NOWAIT` → 409 `PAYROLL_BUSY` (job retries). Not checked at approval (card D3). LESSON: a loan change holds the
+  instalment rows before the month check, payroll transitions hold the run before the instalments → a waiting
+  share lock on the run would deadlock; NOWAIT keeps one lock order. Fewer tools here: no python, no `cd … && git`.
 - 2026-12-14 IN REVIEW: T-0163 loans follow-up (branch task/T-0163-loans-follow-up, worktree
   `.claude/worktrees/be-t0163`, PR #394). No migration. `loans::decision::DecisionHandler::new(months)` (worker wires
   `payroll::time_locks::LockedMonths`); catalog row `loans.loan.disburse`; upgrade test PENDING case; EOS
