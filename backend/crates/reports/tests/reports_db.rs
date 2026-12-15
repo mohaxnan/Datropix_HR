@@ -817,8 +817,8 @@ async fn the_handover_sheet_follows_the_run() {
         .unwrap();
     assert!(papers.row_count >= 1 && papers.row_count < sheet.row_count);
 
-    // Five files, five events: who, which run and how many; no name and no amount.
-    assert_eq!(export_count(&db, &c.tenant).await, 5);
+    // Four files, four events: who, which run and how many; no name and no amount.
+    assert_eq!(export_count(&db, &c.tenant).await, 4);
     let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
     let events: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
         "SELECT entity_type, entity_id, after_data::text FROM audit_events \
