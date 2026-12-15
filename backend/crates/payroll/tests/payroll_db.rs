@@ -773,3 +773,167 @@ async fn a_rejected_run_goes_back_and_other_tenants_see_nothing() {
 
     w.db.drop_database().await;
 }
+
+/// An approved leave of a seeded type, as the leave module stores it.
+async fn approved_leave(w: &World, employee: Uuid, code: &str, start: &str, end: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let inserted = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, $4::date, $5::date, $5::date - $4::date + 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = $3 ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(start)
+    .bind(end)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(inserted.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+async fn punch(w: &World, employee: Uuid, day: u32, hour: u32, direction: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+         VALUES ($1, $2, $3, $4, 'MANUAL')",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(Utc.with_ymd_and_hms(2026, 11, day, hour, 0, 0).unwrap())
+    .bind(direction)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A new calculated run of the main entity.
+async fn calculated(w: &World, month: &str) -> Uuid {
+    let hr = caller(&w.hr);
+    let run = payroll::runs::create(
+        &w.module,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: month.into(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.module, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    run.id
+}
+
+async fn recalculate(w: &World, run: Uuid) {
+    payroll::runs::calculate_run(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+}
+
+async fn payslip_of(w: &World, run: Uuid, employee: Uuid) -> Payslip {
+    payroll::payslips::get(&w.module, &caller(&w.hr), run, employee)
+        .await
+        .unwrap()
+}
+
+/// (days, deducted share in basis points, amount) of the sick lines.
+fn sick_lines(payslip: &Payslip) -> Vec<(Option<i64>, Option<i32>, i64)> {
+    payslip
+        .lines
+        .iter()
+        .filter(|l| l.code == "SICK_LEAVE_REDUCED")
+        .map(|l| (l.quantity, l.rate_bp, l.amount))
+        .collect()
+}
+
+/// T-0169: a sick leave over two months after 80 earlier sick days: the last ten days at 75 % fall
+/// half in October and half in November, the rest of November's sick days are unpaid.
+#[tokio::test]
+async fn sick_days_are_paid_by_their_legal_tier_once() {
+    let w = world().await;
+    // 1 January – 21 March = 80 days (30 full, 50 at 75 %), inside the window of 27 October.
+    approved_leave(&w, w.saudi, "sick", "2026-01-01", "2026-03-21").await;
+    // 27 October – 12 November = 17 days: places 81–90 at 75 %, 91–97 unpaid.
+    approved_leave(&w, w.saudi, "sick", "2026-10-27", "2026-11-12").await;
+
+    let october = calculated(&w, "2026-10").await;
+    let slip = payslip_of(&w, october, w.saudi).await;
+    // 1 300 000 / 30 × 5 × 25 % = 54 166.67 → 54 167.
+    assert_eq!(sick_lines(&slip), vec![(Some(5), Some(2_500), 54_167)]);
+
+    let november = calculated(&w, "2026-11").await;
+    let slip = payslip_of(&w, november, w.saudi).await;
+    assert_eq!(
+        sick_lines(&slip),
+        vec![
+            (Some(5), Some(2_500), 54_167),
+            // 1 300 000 / 30 × 7 = 303 333.33.
+            (Some(7), Some(10_000), 303_333),
+        ]
+    );
+    // No day twice: the unpaid leave (2 days) and the absence (1 day) stay as they were.
+    assert_eq!(slip.facts.unpaid_leave_days, 2);
+    assert_eq!(slip.facts.absent_days, 1);
+    assert_eq!(amount(&slip, "UNPAID_LEAVE"), Some(86_667));
+    assert_eq!(amount(&slip, "ABSENCE"), Some(43_333));
+    assert_eq!(amount(&slip, "GOSI_EMPLOYEE"), Some(121_875));
+    assert_eq!(slip.gross_amount.halalas(), 1_300_000);
+    assert_eq!(slip.deduction_amount.halalas(), 609_375);
+    assert_eq!(slip.net_amount.halalas(), 690_625);
+    w.db.drop_database().await;
+}
+
+/// T-0169: a fully paid sick leave changes nothing; a calculated run changes only when it is
+/// calculated again.
+#[tokio::test]
+async fn a_fully_paid_sick_leave_changes_nothing() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let before = payslip_of(&w, run, w.saudi).await;
+
+    approved_leave(&w, w.saudi, "sick", "2026-11-10", "2026-11-12").await;
+    recalculate(&w, run).await;
+    let full = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(full.lines, before.lines);
+    assert_eq!(full.net_amount, before.net_amount);
+    assert_eq!(full.warnings, before.warnings);
+
+    // 30 earlier sick days approved later move the three days to the 75 % tier, at the next
+    // calculation only.
+    approved_leave(&w, w.saudi, "sick", "2026-05-01", "2026-05-30").await;
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, before.lines);
+    recalculate(&w, run).await;
+    let reduced = payslip_of(&w, run, w.saudi).await;
+    // 1 300 000 / 30 × 3 × 25 % = 32 500.
+    assert_eq!(sick_lines(&reduced), vec![(Some(3), Some(2_500), 32_500)]);
+    w.db.drop_database().await;
+}
+
+/// T-0169: early leave and missing punches are counted and flagged, never deducted.
+#[tokio::test]
+async fn attendance_that_is_not_priced_is_a_warning_not_a_deduction() {
+    let w = world().await;
+    // The expat: Tue 17 in at 08:00 without a check-out; Wed 18 08:00–15:00 (two hours early).
+    punch(&w, w.expat, 17, 5, "IN").await;
+    punch(&w, w.expat, 18, 5, "IN").await;
+    punch(&w, w.expat, 18, 12, "OUT").await;
+    let run = calculated(&w, "2026-11").await;
+    let slip = payslip_of(&w, run, w.expat).await;
+    assert_eq!(slip.facts.early_leave_minutes, 120);
+    assert_eq!(slip.facts.missing_punch_days, 1);
+    assert_eq!(slip.facts.short_minutes, 0);
+    assert_eq!(slip.warnings, vec!["ATTENDANCE_NOT_PRICED".to_owned()]);
+    // 11 work days, 9 of them absent: the only deduction.
+    assert_eq!(amount(&slip, "ABSENCE"), Some(180_000));
+    assert_eq!(slip.deduction_amount.halalas(), 180_000);
+    // The Saudi has nothing unpriced.
+    assert!(payslip_of(&w, run, w.saudi).await.warnings.is_empty());
+    w.db.drop_database().await;
+}

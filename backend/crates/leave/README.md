@@ -5,7 +5,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 
 | Module | What |
 |--------|------|
-| `law` | the Saudi defaults (annual 21 → 30 after 5 years, sick 30/60/30 tiers, marriage 5, bereavement 5, paternity 3, hajj 10–15 once after 2 years, exam, unpaid; holidays 2025–2027) and the pure arithmetic (accrual, working days, sick tiers) — unit-tested |
+| `law` | the Saudi defaults (annual 21 → 30 after 5 years, sick 30/60/30 tiers, marriage 5, bereavement 5, paternity 3, hajj 10–15 once after 2 years, exam, unpaid; holidays 2025–2027) and the pure arithmetic (accrual, working days, sick tiers, the sick days of a payroll month per tier) — unit-tested |
 | `types` | the company's leave types; a law change = a new version row (`effective_from`) |
 | `holidays` | public holidays (seeded; add / delete) |
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
