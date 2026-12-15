@@ -3,10 +3,15 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-15 (loans and payroll protections on main; new modules wait for the full inventory) by claude-orch
+**Last updated:** 2026-12-15, evening (development PAUSED by the Owner) by claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
+
+## PAUSED by the Owner, 2026-12-15 evening
+
+The Owner asked to save the state and stop; he will resume soon. No agent builds, reviews or merges until he says so.
+**Resume from:** `reports/daily/2026-12-15_2359_claude-orch_pause-handoff.md` (open PRs, unfinished branches, order, open questions).
 
 ## Current phase
 
@@ -84,6 +89,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-15 — Development paused by the Owner. Merged before the pause: #399 (sick pay tiers), #400 and #402 (roadmap, spec 15), #403 (T-0168 backend), #404 (local file storage). Open: #401, #405, #406, #407 (draft).
 - 2026-12-15 — Roadmap for core HR written (`phases/ROADMAP_CORE_HR.md`) with 15 new cards: payroll first, every slice ends in something the Owner can use. T-0168 and T-0169 in build.
 - 2026-12-15 — T-0164, T-0165, T-0166 merged (#395, #396, #397): payroll never locks with changed loan deductions, clear messages for it, an approved loan change always ends in a visible state. Known gap: b166-1 (T-0116).
 - 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 ACCEPTED by the Owner 2026-12-10 with CONSTRAINTS §4 v1.7, #183 merged); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
