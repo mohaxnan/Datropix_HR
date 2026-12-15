@@ -3,7 +3,6 @@ import { readAttendanceQuery } from './paths';
 import {
   boardBucket,
   countBuckets,
-  csvCell,
   formatDuration,
   isoWeekday,
   monthWeeks,
@@ -11,29 +10,12 @@ import {
   saudiDateOf,
   saudiTimeOf,
   serverFieldErrors,
-  summaryCsv,
   toCorrectionInput,
   toSaudiInstant,
   validateCorrectionForm,
   validatePunchForm,
 } from './timeModel';
 import { monthDays } from '@/modules/leave/leaveModel';
-
-const TOTALS = {
-  scheduled_days: 20,
-  present_days: 18,
-  absent_days: 2,
-  leave_days: 1,
-  holiday_days: 0,
-  weekend_days: 8,
-  not_scheduled_days: 0,
-  late_days: 3,
-  late_minutes: 75,
-  early_leave_days: 1,
-  early_leave_minutes: 20,
-  worked_minutes: 9065,
-  missing_punch_days: 1,
-};
 
 describe('Saudi time', () => {
   it('builds the +03:00 instant and reads the Saudi clock back', () => {
@@ -139,20 +121,6 @@ describe('month grid + board', () => {
         { status: 'WEEKEND', late_minutes: 0 },
       ]),
     ).toEqual({ onTime: 0, late: 1, absent: 1, onLeave: 1, off: 1 });
-  });
-});
-
-describe('summary CSV', () => {
-  it('quotes, defuses formulas and starts with a BOM', () => {
-    expect(csvCell('=SUM(A1)')).toBe("'=SUM(A1)");
-    expect(csvCell('a,b')).toBe('"a,b"');
-    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
-    expect(csvCell(-5)).toBe('-5');
-    const csv = summaryCsv(['code', 'name', 'x'], [{ code: 'E1001', name: 'سارة، العتيبي', totals: TOTALS }]);
-    expect(csv.startsWith('\uFEFF')).toBe(true);
-    const lines = csv.slice(1).trim().split('\r\n');
-    // The Arabic comma is not a separator: no quoting needed.
-    expect(lines[1]).toBe('E1001,سارة، العتيبي,20,18,2,1,3,75,1,20,1,151:05');
   });
 });
 

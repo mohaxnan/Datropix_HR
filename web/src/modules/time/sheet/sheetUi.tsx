@@ -1,0 +1,268 @@
+import { CircleCheckIcon, CircleMinusIcon, ClockAlertIcon } from 'lucide-react';
+import { type DependencyList, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { type ApiFailure, type ClientResult, callApi } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
+import { isoWeekday, saudiTimeOf } from '../timeModel';
+import { useTimeTranslation } from '../useTimeTranslation';
+import { SHEET_MAX, SHEET_PAGE_SIZE } from './sheetApi';
+import type { ActionRights } from './sheetModel';
+import type { SheetEmployee, SheetItem, SheetKey, TimeSheet } from './sheetTypes';
+import { useSheetTranslation } from './useSheetTranslation';
+
+// --- shared state of the page --------------------------------------------------------------------
+
+/** The last message; `undo` = the decisions it can take back. Stays until the next action. */
+export interface SheetMessage {
+  readonly tone: 'success' | 'warning' | 'danger';
+  readonly text: string;
+  readonly undo?: readonly string[];
+}
+
+/** What the caller may do. Apart from the rest because it never changes: rows do not draw again for a message. */
+export interface SheetAccess {
+  readonly canDecide: boolean;
+  /** Gives the manager's answers (and does not decide). */
+  readonly canReview: boolean;
+  readonly isOwner: boolean;
+  readonly rights: ActionRights;
+}
+
+export const SheetAccessContext = createContext<SheetAccess | null>(null);
+
+export function useSheetAccess(): SheetAccess {
+  const value = useContext(SheetAccessContext);
+  if (!value) throw new Error('useSheetAccess outside the sheet page');
+  return value;
+}
+
+export interface SheetContextValue {
+  readonly sheetKey: SheetKey;
+  readonly sheet: TimeSheet;
+  readonly message: SheetMessage | null;
+  readonly say: (message: SheetMessage | null) => void;
+  readonly undo: (ids: readonly string[]) => Promise<void>;
+  readonly undoing: boolean;
+  /** The last change on the page; every list except its `source` re-reads its rows quietly. */
+  readonly change: { readonly n: number; readonly source: string };
+  /**
+   * Something was saved: counts are read again, and the other lists. `openDelta` = how many open rows the
+   * change should have added; another result means someone else worked on the sheet too.
+   */
+  readonly changed: (source: string, openDelta?: number) => void;
+  readonly openPerson: (employee: SheetEmployee['employee']) => void;
+  /** The page's footer, where a section puts its bar for the selected rows. */
+  readonly footer: HTMLElement | null;
+}
+
+export const SheetContext = createContext<SheetContextValue | null>(null);
+
+export function useSheet(): SheetContextValue {
+  const value = useContext(SheetContext);
+  if (!value) throw new Error('useSheet outside the sheet page');
+  return value;
+}
+
+// --- lists ---------------------------------------------------------------------------------------
+
+type Page<T> = { items: T[]; total?: number; page: { has_more: boolean; next_cursor?: string | null } };
+type ListState<T> =
+  | { status: 'loading' }
+  | { status: 'failed'; failure: ApiFailure }
+  | { status: 'ready'; rows: T[]; total: number | null; cursor: string | null };
+
+/**
+ * A cursor-paged list that can be read again WITHOUT going blank (the rows, the scroll place and the
+ * focus stay). New `deps` start over with the loading state.
+ */
+export function useSheetList<T>(load: (page: { limit: number; cursor?: string }) => Promise<ClientResult<Page<T>>>, deps: DependencyList) {
+  const [state, setState] = useState<ListState<T>>({ status: 'loading' });
+  const [more, setMore] = useState<{ busy: boolean; failure: ApiFailure | null }>({ busy: false, failure: null });
+  const loadRef = useRef(load);
+  const stateRef = useRef(state);
+  /** Answers of an older run are dropped. */
+  const run = useRef(0);
+  useEffect(() => {
+    loadRef.current = load;
+    stateRef.current = state;
+  });
+
+  const read = useCallback(async (limit: number, quiet: boolean): Promise<T[] | null> => {
+    run.current += 1;
+    const mine = run.current;
+    if (!quiet) setState({ status: 'loading' });
+    setMore({ busy: false, failure: null });
+    const outcome = await callApi(() => loadRef.current({ limit }));
+    if (mine !== run.current) return null;
+    if (!outcome.ok) {
+      if (!quiet || stateRef.current.status !== 'ready') setState({ status: 'failed', failure: outcome.failure });
+      return null;
+    }
+    const { items, total, page } = outcome.data;
+    setState({ status: 'ready', rows: items, total: total ?? null, cursor: page.has_more ? (page.next_cursor ?? null) : null });
+    return items;
+  }, []);
+
+  useEffect(() => {
+    void read(SHEET_PAGE_SIZE, false);
+    return () => {
+      run.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller lists the inputs of `load`
+  }, [...deps, read]);
+
+  /** Reads the rows again in place, as many as are shown. */
+  const refresh = useCallback(() => {
+    const now = stateRef.current;
+    const shown = now.status === 'ready' ? now.rows.length : 0;
+    return read(Math.min(Math.max(shown, SHEET_PAGE_SIZE), SHEET_MAX), true);
+  }, [read]);
+
+  /** Reads as many rows as one call can decide. */
+  const readMost = useCallback(() => read(SHEET_MAX, true), [read]);
+
+  const loadMore = useCallback(async () => {
+    const now = stateRef.current;
+    if (now.status !== 'ready' || !now.cursor) return;
+    const mine = run.current;
+    setMore({ busy: true, failure: null });
+    const outcome = await callApi(() => loadRef.current({ limit: SHEET_PAGE_SIZE, cursor: now.cursor ?? undefined }));
+    if (mine !== run.current) return;
+    if (!outcome.ok) {
+      setMore({ busy: false, failure: outcome.failure });
+      return;
+    }
+    setMore({ busy: false, failure: null });
+    const { items, page } = outcome.data;
+    setState((prev) =>
+      prev.status === 'ready'
+        ? { ...prev, rows: [...prev.rows, ...items], cursor: page.has_more ? (page.next_cursor ?? null) : null }
+        : prev,
+    );
+  }, []);
+
+  /** Changes rows in place; rows that go also leave the total. */
+  const update = useCallback((map: (rows: T[]) => T[]) => {
+    setState((prev) => {
+      if (prev.status !== 'ready') return prev;
+      const rows = map(prev.rows);
+      return { ...prev, rows, total: prev.total === null ? null : Math.max(0, prev.total - (prev.rows.length - rows.length)) };
+    });
+  }, []);
+
+  const reload = useCallback(() => void read(SHEET_PAGE_SIZE, false), [read]);
+  return { state, more, reload, refresh, readMost, loadMore, update };
+}
+
+/** Reads a list again when another part of the page changed something. */
+export function useFollowChanges(source: string, refresh: () => unknown) {
+  const { change } = useSheet();
+  const seen = useRef(change.n);
+  useEffect(() => {
+    if (seen.current === change.n) return;
+    seen.current = change.n;
+    if (change.source !== source) void refresh();
+  }, [change, source, refresh]);
+}
+
+// --- words ---------------------------------------------------------------------------------------
+
+/** "ساعتان و5 دقائق" / "2 hours 5 minutes". */
+export function useDuration() {
+  const { t } = useSheetTranslation();
+  return (minutes: number): string => {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours === 0) return t('unit.minutes', { count: rest });
+    const a = t('unit.hours', { count: hours });
+    return rest === 0 ? a : t('unit.join', { a, b: t('unit.minutes', { count: rest }) });
+  };
+}
+
+export function useSheetText() {
+  const { t } = useSheetTranslation();
+  const { t: time } = useTimeTranslation();
+  const pick = usePick();
+  const dates = useDateFormatters();
+  const duration = useDuration();
+
+  const day = (date: string) => t('row.date', { weekday: time(`weekday.${isoWeekday(date)}`), date: dates.civil(date) });
+  const name = (person: { full_name_ar: string; full_name_en: string }) => pick(person.full_name_ar, person.full_name_en);
+  const subject = (item: Pick<SheetItem, 'employee' | 'work_date'>) =>
+    t('row.subject', { name: name(item.employee), date: day(item.work_date) });
+  const times = (checkIn: string | null, checkOut: string | null): string[] => [
+    ...(checkIn ? [`${t('row.in')} ${saudiTimeOf(checkIn)}`] : []),
+    ...(checkOut ? [`${t('row.out')} ${saudiTimeOf(checkOut)}`] : []),
+  ];
+  const deviations = (item: Pick<SheetItem, 'late_minutes' | 'early_leave_minutes' | 'short_minutes'>): string[] => [
+    ...(item.late_minutes > 0 ? [t('row.late', { value: duration(item.late_minutes) })] : []),
+    ...(item.early_leave_minutes > 0 ? [t('row.early', { value: duration(item.early_leave_minutes) })] : []),
+    ...(item.short_minutes > 0 ? [t('row.short', { value: duration(item.short_minutes) })] : []),
+  ];
+  /** What the day looks like, in one line: the type, the times, the minutes. */
+  const facts = (item: SheetItem): string => {
+    const parts: string[] = [];
+    if (item.type === 'POLICY') parts.push(...deviations(item));
+    else parts.push(item.overtime ? `${t(`type.${item.type}`)} ${duration(item.overtime.minutes)}` : t(`type.${item.type}`));
+    const shown = times(item.check_in, item.check_out);
+    if (item.type === 'ABSENCE' && shown.length > 0) parts.push(`${t('row.outside')} ${shown.join(' · ')}`);
+    else parts.push(...shown);
+    return parts.join(' · ');
+  };
+  const decision = (item: SheetItem): string =>
+    item.decision
+      ? t(`decision.${item.decision.decision}`, { minutes: duration(item.decision.accepted_minutes ?? 0) })
+      : '';
+  return { day, name, subject, facts, times, duration, decision, deviations };
+}
+
+// --- small parts ---------------------------------------------------------------------------------
+
+/** A person's state = icon shape + text, never colour alone. */
+export function PersonStateBadge({ person }: { person: Pick<SheetEmployee, 'state' | 'open_items'> }) {
+  const { t } = useSheetTranslation();
+  if (person.state === 'NEEDS_DECISION') {
+    return (
+      <Badge tone="warning" icon={ClockAlertIcon}>
+        {t('people.state.NEEDS_DECISION', { n: person.open_items })}
+      </Badge>
+    );
+  }
+  return person.state === 'EXCLUDED' ? (
+    <Badge tone="muted" icon={CircleMinusIcon}>
+      {t('people.state.EXCLUDED')}
+    </Badge>
+  ) : (
+    <Badge tone="success" icon={CircleCheckIcon}>
+      {t('people.state.CLEAR')}
+    </Badge>
+  );
+}
+
+const messageTones = {
+  success: 'border-success-border bg-success-bg text-success-fg',
+  warning: 'border-warning-border bg-warning-bg text-warning-fg',
+  danger: 'border-danger-border bg-danger-bg text-danger-fg',
+};
+
+/** The last message with «تراجع». The live region stays mounted, so screen readers announce it. */
+export function MessageBar() {
+  const { t } = useSheetTranslation();
+  const { message, undo, undoing } = useSheet();
+  const ids = message?.undo ?? [];
+  return (
+    <div role="status" aria-live="polite">
+      {message ? (
+        <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-input border px-4 py-2 text-sm ${messageTones[message.tone]}`}>
+          <span className="min-w-0 grow">{message.text}</span>
+          {ids.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="text-foreground" disabled={undoing} onClick={() => void undo(ids)}>
+              {undoing ? t('act.saving') : t('act.UNDO')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
