@@ -23,6 +23,7 @@
     "./reports": "./src/reports.ts",
     "./roles": "./src/roles.ts",
     "./schedule": "./src/schedule.ts",
+    "./sheet": "./src/sheet.ts",
     "./tasks": "./src/tasks.ts",
     "./attachments": "./src/attachments.ts"
   },

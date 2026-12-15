@@ -163,7 +163,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
       { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
-      { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
+      { href: '/time/sheet', labelKey: 'nav.time.sheet', icon: ClipboardListIcon },
     ],
   },
   {

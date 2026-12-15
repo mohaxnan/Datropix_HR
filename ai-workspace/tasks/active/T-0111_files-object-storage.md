@@ -97,7 +97,7 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
 - 2026-12-16 claude-qa: PR #408 review (fast lane) **APPROVE**, no blocker; merged to `main` locally. Findings q408-1…7 in
   T-0116 (q408-1 worker keyring for aws-kms before files go on in staging). Report:
   `reports/reviews/2026-12-16_claude-qa_PR408_T-0111-F1.md`.
-- 2026-12-16 claude-web: **F2 built** (branch `task/T-0111-f2-attachment`, on main c2365aca; the files part of the merged
+- 2026-12-16 claude-web: **F2 built** (branch `task/T-0111-f2-attachment`, with main up to PR #413 merged in; the files part of the merged
   contract is identical to the draft it was built on). `Attachments` in `web/src/components/attachments`, used by no
   screen yet; how to use it: `web/README.md` "Attachments". There is no component showcase page, so tests cover it.
   Decisions:
@@ -108,8 +108,8 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   - After a lost answer the screen asks the server first, then sends: no second registration, no second transfer.
   - The check is asked for after 2, 3, 5, 8, 13, 20, 30, 30, 30 seconds, then only on request.
   - 503 on a transfer (places busy, storage down) keeps the file with "try again"; the two cannot be told apart.
-  F2 evidence: vitest 89 of 89 in 6 files (attachments 3 files; App, ApiStatus, lazyNamespace), i18n 31 of 31, tsc,
-  eslint + stylelint and the build budget pass (largest chunk 488.4 of 500 kB, as before; start-up 510.1 of 545 kB). The
+  F2 evidence: vitest 89 of 89 in 6 files (attachments 3 files; App, ApiStatus, lazyNamespace), i18n 32 of 32, tsc,
+  eslint + stylelint and the build budget pass (largest chunk 488.4 of 500 kB, as before; start-up 512.0 of 545 kB). The
   control is its own 32 kB chunk (measured once with a temporary import, not committed). Looked at once in headless Edge
   on mock data, 375 px Arabic and 1100 px English: no sideways scroll, touch buttons 44 px, a 10 MiB file attached and
   downloaded. The full web suite was not run (memory).

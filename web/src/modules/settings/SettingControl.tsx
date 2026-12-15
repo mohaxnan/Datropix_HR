@@ -29,7 +29,9 @@ type Translate = TFunction<'admin'>;
 export function formatSettingValue(t: Translate, key: string, value: unknown): string {
   if (value === null || value === undefined) return t('settings.value.none');
   const choice = CHOICES[key];
-  if (choice && typeof value === 'string') return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: value });
+  if (choice && (typeof value === 'string' || typeof value === 'number')) {
+    return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: String(value) });
+  }
   if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
   if (key === 'work.weekend_days' && Array.isArray(value)) {
     if (value.length === 0) return t('settings.value.none');
@@ -108,7 +110,7 @@ export function SettingControl({
   );
   const invalid = errorCode ? true : undefined;
   const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: busy };
-  const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1;
+  const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1 && !CHOICES[setting.key]?.list;
   const groupLike = radioLike || setting.key === 'work.weekend_days' || setting.key === RAMADAN_KEY;
 
   const control = renderControl();
@@ -223,7 +225,7 @@ export function SettingControl({
       );
     }
     const choice = CHOICES[setting.key];
-    if (choice && choice.values.length > 1) {
+    if (choice && radioLike) {
       return (
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           {choice.values.map((option) => (

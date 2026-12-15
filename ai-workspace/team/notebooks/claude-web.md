@@ -557,7 +557,7 @@
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
 
-## 30. 2026-12-16 — T-0111 F2 shared attachment control (IN REVIEW, branch `task/T-0111-f2-attachment`)
+## 31. 2026-12-16 — T-0111 F2 shared attachment control (IN REVIEW, branch `task/T-0111-f2-attachment`)
 - `components/attachments`: `attachmentQueue.ts` holds ALL behaviour without React (subscribe/getSnapshot); the view only
   draws. Screens import `Attachments` from the index. Use: `web/README.md` "Attachments". Mock: `mocks/filesHandlers.ts`.
 - Next (F3): payroll entry. Save first, then give `ownerId`; keep the dialog open until `pending` is 0.
@@ -569,3 +569,15 @@
 - Focus after a button disappears: one layout effect in the parent; state that swaps buttons must live in the parent too.
 - Trap: `timeout … node x.cjs` prints nothing and does not run here; call node directly. Very long Bash commands
   are refused: create files with Write.
+
+## 30. 2026-12-16 — T-0149 part 4a monthly attendance sheet (branch `task/T-0149-sheet-web`, joins PR #410)
+- `modules/time/sheet/`: `sheetModel.ts` = the rules (actions per row, missing time, reasons); `SheetPage` loads the sheet and holds the
+  contexts; `ItemsSection` = a group with filters and bulk; `EmployeesSection`, `EmployeePanel`; `useItemActions` runs one action and
+  keeps the choice after 409 `DAY_CHANGED`. Strings: namespace `sheet` (lazy).
+- `useSheetList` reads again without a loading flash. `useFollowChanges` tells the other lists that a decision was saved.
+- Mock `mocks/sheetHandlers.ts` computes the rows from `TimeDb` on every read: change a punch in a test and the facts key changes.
+- `/time/summary` redirects. `MonthlySummaryPage` and its call are gone from the web.
+- For 2b: add confirm, reopen, differences, history and files; remove `SheetPage`'s "not available yet" text and the "Payroll does not
+  apply this yet" hints in `admin.json` (after part 3).
+- Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
+- Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
