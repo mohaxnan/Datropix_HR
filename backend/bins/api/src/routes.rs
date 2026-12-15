@@ -487,7 +487,6 @@ pub fn finish_with(
 }
 
 /// [`finish_with`] with the tenant keyring (field encryption) configured or not.
-#[allow(clippy::disallowed_methods)]
 pub fn finish_full(
     routes: OpenApiRouter<AppState>,
     database: Database,
@@ -508,7 +507,9 @@ pub fn finish_full(
     )
 }
 
-/// [`finish_full`] with the file service.
+/// [`finish_full`] with the file service. Every `finish*` ends here: the one place that sets the
+/// standard 404 / 405 answers.
+#[allow(clippy::disallowed_methods)]
 pub fn finish_with_files(
     routes: OpenApiRouter<AppState>,
     database: Database,
