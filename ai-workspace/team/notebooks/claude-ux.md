@@ -144,6 +144,11 @@
   without being in a payslip (gap G2).
   Tip: one run per legal entity; a refused lock sends APPROVED back to CALCULATED; `deduction_amount` includes GOSI.
   Tip: Python that prints Arabic here needs `python -X utf8`; long heredocs fail in Bash → use Write.
+- 2026-12-15 T-0149: spec `specs/ux/15-attendance-month-sheet.md`, card split into 7 parts, issue file F1–F9. Local commit on
+  `task/T-0149-attendance-month-spec`, not pushed. Waits for O1 (paid before month end?) and O2 (take money back later?).
+  Core idea: what moves money without a policy must be decided; a closed day never changes, a late fact is a difference.
+  Tip: attendance is computed on read and payroll recomputes it live; `late_counts_from` AFTER_GRACE already exists per pattern.
+  Tip: spec 14 (T-0168) is on its own branch; README rows 14 and 15 will conflict, keep both.
 
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards

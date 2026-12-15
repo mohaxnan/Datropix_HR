@@ -8,7 +8,7 @@
 #   1. generates the local passwords once into infra/docker/demo/.env (gitignored; refuses if it is not ignored)
 #   2. builds the api, worker, migrate and demo-seed binaries (cargo; CARGO_TARGET_DIR is honoured)
 #   3. starts the demo stack (infra/docker/demo/compose.yml): app Postgres, Keycloak 26.8.2 with the T-0104 realm
-#      baseline + the datropix login theme (T-0095, only if web/keycloak-theme/datropix exists), mail catcher
+#      baseline + the datropix login theme (T-0095, only if web/keycloak-theme/datropix exists), mail catcher, storage
 #   4. applies the migrations (backend/migrations, as app_migrator)
 #   5. starts the worker (job queue: applies approval decisions, renders letter PDFs, daily alerts) in the background
 #   6. rebuilds realm datropix when its file changed since the last set-up (T-0162: backup first, the demo users keep
@@ -34,7 +34,7 @@
 # (work patterns + a published roster with one draft, tasks in every state, one custom request type); idempotent.
 #
 # Knobs (environment or infra/docker/demo/.env): DEMO_DB_PORT (55440), DEMO_KC_PORT (58280), DEMO_MAIL_PORT (58225),
-# DEMO_API_PORT (58300), DEMO_WEB_PORT (5180), DEMO_PROJECT (datropix-demo). Memory budget: README in infra/docker/demo.
+# DEMO_API_PORT (58300), DEMO_WEB_PORT (5180), DEMO_S3_PORT (58333), DEMO_PROJECT (datropix-demo). Memory budget: README in infra/docker/demo.
 set -euo pipefail
 
 mode=debug
@@ -160,6 +160,9 @@ for name in DEMO_POSTGRES_PASSWORD DEMO_APP_ROLE_PASSWORD DEMO_KC_DB_PASSWORD DE
             DEMO_MANAGER_PASSWORD DEMO_EMPLOYEE2_PASSWORD; do
   set_if_missing "$name" "$(gen)"
 done
+# Key pair of the local file storage (T-0111 F0).
+set_if_missing DEMO_S3_ACCESS_KEY "$(gen)"
+set_if_missing DEMO_S3_SECRET_KEY "$(gen)$(gen)"
 set -a
 # shellcheck disable=SC1090
 . "$env_file"
@@ -169,7 +172,11 @@ DEMO_KC_PORT="${DEMO_KC_PORT:-58280}"
 DEMO_MAIL_PORT="${DEMO_MAIL_PORT:-58225}"
 DEMO_API_PORT="${DEMO_API_PORT:-58300}"
 DEMO_WEB_PORT="${DEMO_WEB_PORT:-5180}"
-export DEMO_DB_PORT DEMO_KC_PORT DEMO_MAIL_PORT DEMO_API_PORT DEMO_WEB_PORT
+DEMO_S3_PORT="${DEMO_S3_PORT:-58333}"
+export DEMO_DB_PORT DEMO_KC_PORT DEMO_MAIL_PORT DEMO_API_PORT DEMO_WEB_PORT DEMO_S3_PORT
+# File storage settings the api and the worker inherit (T-0111; names: infra/docker/storage/README.md). Unused until F1.
+export FILES_S3_ENDPOINT="http://127.0.0.1:$DEMO_S3_PORT" FILES_S3_REGION=us-east-1 FILES_S3_BUCKET=datropix-files
+export FILES_S3_ACCESS_KEY_ID="$DEMO_S3_ACCESS_KEY" FILES_S3_SECRET_ACCESS_KEY="$DEMO_S3_SECRET_KEY"
 web_origin="http://localhost:$DEMO_WEB_PORT"
 app_url="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix"
 
@@ -394,6 +401,7 @@ Datropix HR demo is up (synthetic data only).
   Passwords      : infra/docker/demo/.env  -> DEMO_<USER>_PASSWORD (gitignored, local only; see the README table)
   Newer screens  : shifts (4 patterns, published roster + 1 draft), tasks (every state), request type "Business trip"
   Mail catcher   : http://localhost:$DEMO_MAIL_PORT
+  File storage   : http://127.0.0.1:$DEMO_S3_PORT  (private; check: bash infra/docker/storage/check.sh demo)
   Keycloak admin : http://localhost:$DEMO_KC_PORT/admin  (user demo-admin, DEMO_KC_ADMIN_PASSWORD; this machine only)
   Logs           : infra/docker/demo/.state/{api,worker,web,migrate}.log
   Stop + wipe    : bash scripts/demo-down.sh

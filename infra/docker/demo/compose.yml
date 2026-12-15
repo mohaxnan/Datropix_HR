@@ -6,9 +6,10 @@
 #
 # Own compose project (`datropix-demo`) and own loopback ports, so it never touches datropix-local (55432),
 # datropix-keycloak-local (58080) or the KC config-test stack (58181). Every port is a knob (DEMO_*_PORT).
+# File storage (T-0111 F0): the shared service of infra/docker/storage, wiped with the databases by demo-down.
 # Every password is `${VAR:?}`: a missing one stops `up` before any container starts (no default password).
 #
-# Memory budget (limits below, docs: infra/docker/demo/README.md): 256 + 256 + 128 + 1536 MiB = 2.1 GiB of
+# Memory budget (limits below, docs: infra/docker/demo/README.md): 256 + 256 + 128 + 1536 + 256 MiB = 2.4 GiB of
 # containers, + api (~100 MiB) + Vite dev server (~400 MiB) on the host  =>  < 3 GiB running, < 6 GiB budget.
 
 name: ${DEMO_PROJECT:-datropix-demo}
@@ -134,11 +135,29 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
 
+  # Private S3-compatible file storage (image, flags, limits, healthcheck: ../storage/service.yml). Own network: its
+  # internal ports have no sign-in, so no other container may reach them; only the S3 port is published, on loopback.
+  storage:
+    extends:
+      file: ../storage/service.yml
+      service: storage
+    environment:
+      AWS_ACCESS_KEY_ID: ${DEMO_S3_ACCESS_KEY:?run scripts/demo-up.sh}
+      AWS_SECRET_ACCESS_KEY: ${DEMO_S3_SECRET_KEY:?run scripts/demo-up.sh}
+      S3_BUCKET: datropix-files
+    networks: [storage]
+    ports:
+      - "127.0.0.1:${DEMO_S3_PORT:-58333}:8333"
+    volumes:
+      - demo-storage:/data
+
 networks:
   kc-db:
     internal: true
   kc-front: {}
+  storage: {}
 
 volumes:
   demo-pgdata:
   demo-kc-pgdata:
+  demo-storage:

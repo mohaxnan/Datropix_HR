@@ -1,6 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0162 demo realm upgrade)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-15 (T-0111 F0 local file storage)
+
+- 2026-12-15: T-0111 F0 local file storage (worktree `.claude/worktrees/do-t0111`, branch `task/T-0111-f0-local-storage`,
+  not pushed). `infra/docker/storage/service.yml` (SeaweedFS 4.57, `mini` mode) used by `extends` in demo + dev compose; dev is
+  opt-in (`dev-keys.sh` writes keys + `COMPOSE_PROFILES=files` into infra/docker/.env, so plain up / down -v include it).
+  NEVER RUN LOCALLY (under 0.5 GB free): first real run = CI `keycloak-live` step "Local file storage"; 256 MiB limit unmeasured.
+  Facts read in the 4.57 source: no keys = open to everyone (guard in the entrypoint); telemetry on by default (off here);
+  `mini` creates `S3_BUCKET`; the file index on 8888 has no sign-in (own network, not published).
+  Lessons: a new `${VAR:?}` in the demo compose also breaks demo-down with an older .env and CI `keycloak-live`'s env list →
+  update all three. In Git Bash here `python -` hangs (store stub) and `timeout N node …` prints nothing.
 
 - 2026-12-13: T-0162 (worktree `.claude/worktrees/do-t0162`, branch `fix/T-0162-demo-realm-upgrade`, card in review/).
   `infra/docker/demo/keycloak-realm-upgrade.mjs` = whole upgrade (fingerprint `.state/realm-datropix.sha256`, backup
