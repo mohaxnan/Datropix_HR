@@ -121,8 +121,6 @@
     "asked": "Asked for in the correction:",
     "opinion": "Manager's answer: {{value}}",
     "opinionNote": "Note: {{note}}",
-    "noOpinion": "No answer from the manager yet",
-    "must": "Must be decided before the sheet is confirmed",
     "decision": "Decision: {{value}}",
     "decisionBy": "Decided by {{name}} on {{date}}",
     "decisionAt": "Decided on {{date}}",
@@ -328,7 +326,6 @@
     "all": "All days",
     "notes": "Days with something to note",
     "noNotes": "Nothing to note in this month's days.",
-    "menu": "Options for {{name}}",
     "fullMonth": "Open the attendance record",
     "noDays": "No day is judged yet."
   },

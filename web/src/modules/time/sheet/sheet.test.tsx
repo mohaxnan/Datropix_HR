@@ -13,6 +13,7 @@ import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
 import { monthDays, monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { isoWeekday, saudiDateOf, toSaudiInstant } from '../timeModel';
+import { sheetApi } from './sheetApi';
 import { SheetPage } from './SheetPage';
 
 const ENTITY = MOCK_LEGAL_ENTITIES[0]!.id;
@@ -134,6 +135,20 @@ describe('the page', () => {
     const Old = ROUTES['/time/summary']!;
     renderScreen(<Old />, { client: setUp().client });
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`/time/sheet?month=${MONTH}`));
+  });
+
+  it('opens on last month, and on this month once last month is confirmed', async () => {
+    window.history.replaceState(null, '', `/time/sheet?entity=${ENTITY}`);
+    const heading = (month: string) =>
+      new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+    const first = await open(setUp());
+    expect(screen.getByRole('heading', { level: 2, name: heading(MONTH) })).toBeInTheDocument();
+    first.unmount();
+    window.history.replaceState(null, '', `/time/sheet?entity=${ENTITY}`);
+    const last = await sheetApi.get(setUp().client, { entity: ENTITY, month: MONTH });
+    const confirmed = http.get(`*/v1/time/sheets/:entity/${MONTH}`, () => HttpResponse.json({ ...last.data!, status: 'CONFIRMED' }));
+    await open(setUp({ extra: [confirmed] }));
+    expect(await screen.findByRole('heading', { level: 2, name: heading(shiftMonth(MONTH, 1)) })).toBeInTheDocument();
   });
 
   it('sends someone who reaches only himself to his own record', async () => {
