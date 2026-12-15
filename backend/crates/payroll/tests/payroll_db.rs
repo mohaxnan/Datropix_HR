@@ -2493,7 +2493,7 @@ async fn a_repeated_save_is_stored_once() {
         ..entry(w.saudi, EntryKind::Deduction, &first.code, 5_000, 0)
     };
     assert_eq!(add(&w, run, &with_key(key, picked)).await, first);
-    assert_eq!(entries(&w, run).await, [first.clone()]);
+    assert_eq!(entries(&w, run).await, std::slice::from_ref(&first));
     let summary = payroll::runs::get(&w.module, &caller(&w.hr), run)
         .await
         .unwrap();
