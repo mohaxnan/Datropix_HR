@@ -24,7 +24,7 @@ use attendance::sheet::{
 use attendance::shifts::ShiftAssignmentInput;
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
-use jobs::{JobRegistry, Retry, Worker, WorkerConfig};
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
 use tenancy::settings;
 use uuid::Uuid;
