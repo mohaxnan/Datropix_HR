@@ -83,3 +83,9 @@ Web, after T-0168 web is merged (`packages/i18n/locales/{ar,en}/payroll.json` â†
 - 2026-12-16 claude-qa: backend part APPROVED (fast lane) and merged locally to main (PR #405). Hand numbers, CI logs
   (5 new tests ok), isolation, locked runs and punch states checked: `reports/reviews/2026-12-16_claude-qa_PR405_T-0182.md`.
   Findings q405-1..6 in T-0116. Card stays in review/: the web part (AC5, q405-3) is still open.
+
+## Web part (claude-web, 2026-12-16, branch `task/T-0180-web`)
+- Texts of the three codes in ar / en as written above; one notice on the run page when any payslip has `NO_ATTENDANCE_RECORDED`.
+- Tests: `payrollModel.test.ts` "every code of Payslip.warnings in the contract has an Arabic and an English text" (reads
+  `contracts/openapi.yaml`); `freeNames.test.tsx` "a month without any punch: one notice on the run, and the reason on the payslip".
+- Result: in the 159 passed of card T-0180. Closes q405-3. Not tried against the real server.

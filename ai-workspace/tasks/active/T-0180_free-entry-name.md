@@ -71,13 +71,18 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Web (part 3), 2026-12-16, after merging 866c110f: `vitest run --maxWorkers=1 src/modules/payroll src/modules/reports/reports.test.tsx`
+  → 7 files, 159 passed. Before that merge: `src/modules/tasks`, `src/modules/loans`, `approvals.test.tsx`, reports → 93 passed;
+  `packages/i18n` → 30 passed. `tsc`, eslint on the touched folders, `npm run build` with the CSS and bundle checks: clean.
+- Looked at in headless Edge, `vite --mode mock` (synthetic data, port 5198): list, new name, opened columns in Arabic at 1280 px;
+  dialog and table at 390 px (8 columns, the page does not scroll sideways, Escape closes the list and not the dialog).
+- NOT done: the full web suite, the Playwright suite, a run against the real server, a screen reader, the Owner's walkthrough.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-orch: column per named item added to the run page (the Owner asked under which column a deduction appears).
 - 2026-12-16 claude-backend: parts 1 and 2 built (PR #412, contract commit d646b4e0, migration 0041). The card stays active for part 3.
+- 2026-12-16 claude-web: part 3 built on branch `task/T-0180-web` (not pushed; orch joins it with the backend PR).
 
 ## For part 3 (claude-web)
 - `GET /v1/payroll/entry-names?kind=ADDITION|DEDUCTION&q=` (`suggestPayrollEntryNames`, `payroll.run.manage`): `items` = listed types, then
@@ -99,3 +104,18 @@ Out (do NOT do here):
 - D5 Other codes that follow the pattern but are not listed (from older clients) are still accepted.
 - D6 A company component with a reserved code now answers RESERVED_CODE (was INVALID_VALUE).
 - D7 The audit row carries the code only, never the name or the note.
+
+## Decisions (claude-web, part 3)
+- W1 A typed text that equals an offered name (Arabic or English, spelling variants included) is sent by its code, so the name in the
+  preview is the one that is saved. Any other text is sent as `name_ar`; the server decides again.
+- W2 The English name is asked only beside a NEW name with Arabic letters.
+- W3 The item columns come from the payslips on screen; `…/columns` gives names and order. They always add up to the total, also with a
+  filter. If the names fail to load, the page says so and offers a retry. Below 768 px: totals only, no button.
+- W4 Two columns with one name read «name» and «name (2)».
+- W5 q406-1: after a save without an answer (network, 500, 503) the run's entries are read. An equal new item is shown, with «نعم، هذا هو
+  البند» or «احفظ بندًا آخر مثله»; if reading fails too, the next save looks first. A server key (Idempotency-Key) is still the real cure:
+  a request that lands after our check can be doubled.
+- W6 q406-2: the run is read after the save, so the message follows its status then. q406-5: «سارٍ» and «أقفل» in all web texts.
+
+Follow-ups outside this zone: `payslip_pdf.rs` still prints «عقد ساري» and `handover.rs` «اقفل المسير» (claude-backend); spec 14 §7 has both
+(claude-ux); the PDF says «خصم الغياب / خصم التأخير», the screens «حسم الغياب / حسم التأخير».
