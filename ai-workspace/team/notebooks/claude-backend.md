@@ -17,6 +17,10 @@
   LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
   refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
   features (`object_store`, `reqwest`), choose `ring` by hand.
+- 2026-12-15 IN REVIEW: T-0182 (branch task/T-0182-no-punch-month, stacked on T-0168). No punch by any employee of the RUN in
+  the month (`attendance::punches::any_punch`) → `calculate_in` leaves attendance out, warning `NO_ATTENDANCE_RECORDED`.
+  Web texts for it, ATTENDANCE_PARTIAL and NET_NEGATIVE are listed in the card. TRAP: a payroll DB test that expects an
+  absence now needs at least one punch by somebody in the run inside that month.
 - 2026-12-15 IN REVIEW: T-0168 backend (branch task/T-0168-backend, worktree `.claude/worktrees/be-t0168`). Migration 0037
   `payroll_runs.needs_recalculation`: raised by entry add / delete and a refused lock under the run's row lock, cleared by
   calculate, checked in `review` (409 `run: ENTRIES_CHANGED`) and by the status trigger. `payroll/src/history.rs` = pay

@@ -131,7 +131,9 @@ pub struct Payslip {
     /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
     /// wage leaves after the GOSI employee share; not cut — HR entered them),
     /// ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
-    /// deducted for them; the counts are in `facts`, T-0169).
+    /// deducted for them; the counts are in `facts`, T-0169),
+    /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
+    /// pay, T-0182).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components (the names the
     /// PDF prints). Filled when ONE payslip is read; always empty in the list of a run.

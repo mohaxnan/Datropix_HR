@@ -799,8 +799,16 @@ pub async fn calculate_in(
         .filter(|e| ids.contains(&e.id))
         .collect();
     attendance::ensure_setup(tx).await?;
-    let days =
-        attendance::report::compute(&module.attendance, tx, &facts, from, attendance_to).await?;
+    // T-0182: when nobody in the run punched all month, the default shift would count every work day
+    // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
+    // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
+    let unrecorded =
+        attendance_to >= from && !attendance::punches::any_punch(tx, &ids, from, to).await?;
+    let days = if unrecorded {
+        HashMap::new()
+    } else {
+        attendance::report::compute(&module.attendance, tx, &facts, from, attendance_to).await?
+    };
     let mut totals: HashMap<Uuid, AttendanceTotals> = HashMap::new();
     let mut short_minutes: HashMap<Uuid, i64> = HashMap::new();
     for (employee, list) in &days {
@@ -871,7 +879,7 @@ pub async fn calculate_in(
             short_minutes: short_minutes.get(&employee.id).copied().unwrap_or(0),
             missing_punch_days: attendance.missing_punch_days,
             overtime_minutes,
-            attendance_computed_to: (attendance_to >= from)
+            attendance_computed_to: (attendance_to >= from && !unrecorded)
                 .then(|| CivilDate::from_naive(attendance_to)),
             carried_forward: Vec::new(),
         };
@@ -1011,6 +1019,9 @@ pub async fn calculate_in(
         };
         if attendance_to < to {
             warnings.push("ATTENDANCE_PARTIAL");
+        }
+        if body.is_some() && unrecorded {
+            warnings.push("NO_ATTENDANCE_RECORDED");
         }
         // T-0169: never hide attendance nobody is charged for; HR decides before approval.
         if body.is_some() && facts.has_unpriced_attendance() {

@@ -537,3 +537,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q403-4 A pre-0037 run approved with a stale flag goes back to CALCULATED while its approval request stays APPROVED; tell HR why (audit/notification text) (claude-backend).
   - q403-5 The "covers n of m" partial banner shows only for "everyone"; a department sheet narrowed by the caller's reach says nothing about out-of-reach people of that department (claude-backend).
   - q403-6 The sheet reference is `PR-` + 8 hex of the run id, not a gapless serial; if a printed serial is wanted, add a per-tenant sequence (claude-ux to decide).
+- PR #405 T-0182 backend (claude-qa, fast lane, 2026-12-16):
+  - q405-1 One stray punch by anyone in the run turns attendance back on for all; the others get full absence (old behaviour, partial import) — T-0149 "suspicious day" must close it (claude-backend).
+  - q405-2 A month with only approved `time_corrections` and no punch counts as not recorded (corrections ignored); decide in T-0149 (claude-orch).
+  - q405-3 Web part open: ar/en texts for NO_ATTENDANCE_RECORDED, ATTENDANCE_PARTIAL, NET_NEGATIVE + run-page notice + test that every contract warning code has a text (claude-web, T-0182 web).
+  - q405-4 The run itself carries no warning code, only `warning_count`; the run page must derive the notice from payslips, or add a run-level flag (claude-backend).
+  - q405-5 No test that an APPROVED/LOCKED run stays unchanged when punches arrive later (the `is_open` guard exists, untested for this rule) (claude-qa).
+  - q405-6 The T-0182 tests were never seen failing before the fix (pushed with it); add a red-first note or rely on qa hand numbers (claude-backend).
