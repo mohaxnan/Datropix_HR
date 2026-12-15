@@ -1,0 +1,73 @@
+# T-0153 — Change leave after it is approved
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 1 |
+| Deliverable | The end result under Goal, usable from start to finish |
+| Role | claude-ux (short spec) → claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P0 |
+| Depends on | T-0169 merged (sick pay uses the same leave rows) |
+| Reviewer | claude-qa |
+| Branch | task/T-0153-leave-after-approval |
+| Created / Started / Done | 2026-12-15 / — / — |
+
+## Goal
+An approved leave can be cancelled, shortened or extended, and HR records the day the employee came back. Balance, calendar and payroll follow without manual correction.
+
+## Scope
+In:
+- Finding, confirmed in code: once a request leaves "pending" a database rule forbids any change, so approved leave cannot be corrected today.
+- Cancel before it starts; end early; extend. Each is a linked change that goes through approval and keeps the original.
+- Return to work: HR or the manager confirms the date. Not back on time: the case is listed, never turned into absence automatically.
+- Days given back or taken appear as lines in the balance history with the request they came from.
+- If the month is locked, the difference is shown as an amount for the next open month, for HR to decide.
+- Manual balance adjustment needs a reason.
+
+Out (do NOT do here):
+- New leave types (T-0178); half days; paying leave in advance; moving balances in bulk.
+
+## Build steps (each part is one agent session, in this order)
+| Part | Role | Steps |
+|------|------|-------|
+| 0 | claude-ux | Spec: buttons by status, return confirmation, list of people not back. |
+| 1 | claude-db | Change records linked to the request; replace the status rule with one that allows only these paths; reason on adjustments. |
+| 2 | claude-backend | Contract · approval type for a change · balance lines · payroll days from the final dates · locked-month difference. |
+| 3 | claude-web | My leave, leave admin and calendar · return confirmation · reason field. |
+
+## Files / areas locked
+- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- backend/crates/leave/**, backend/crates/approvals/src/templates.rs (one type)
+- web/src/modules/leave/**, its mocks and i18n files
+
+## How an HR person tries it (invented data only)
+1. Approve a ten-day leave, then end it after six days: four days return to the balance, with a line that says why.
+2. Cancel a leave that has not started: the calendar is empty again.
+3. Extend a leave by two days: the new days wait for approval while the original stays valid.
+4. Leave a return date unconfirmed: the person appears under "not back yet".
+5. Change a leave in a locked month: you see the amount to settle next month.
+
+## States and error cases
+- Change refused: the original leave stands.
+- Extension without enough balance: refused, with the days available.
+- Extension overlaps another leave or an open change: refused, with a link.
+- The employee cannot change a leave that has already ended; HR can, with a reason.
+
+## To check at the official source
+- Moving or cutting annual leave and notice of its dates: R-AL-02, R-AL-03.
+- Sickness during annual leave: R-AL-07. Holidays inside leave: R-AL-06.
+
+## Acceptance criteria
+- [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
+- [ ] Balance after any order of cancel, shorten and extend equals the balance computed from the final dates (property test).
+- [ ] A locked payslip never changes.
+- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
