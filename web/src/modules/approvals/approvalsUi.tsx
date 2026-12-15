@@ -192,6 +192,8 @@ export function FormDialog({
   submitVariant = 'default',
   wide = false,
   stickyActions = false,
+  savingLabel,
+  hideCancel = false,
   children,
 }: {
   title: string;
@@ -207,6 +209,10 @@ export function FormDialog({
   wide?: boolean;
   /** A long form: full height on a phone, with Save / Cancel always in view. */
   stickyActions?: boolean;
+  /** Replaces "Saving…" while `saving`. */
+  savingLabel?: string;
+  /** The record is saved already: nothing is left to cancel. */
+  hideCancel?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
@@ -253,11 +259,13 @@ export function FormDialog({
           {children}
           <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-                {t('common.cancel')}
-              </Button>
+              {hideCancel ? null : (
+                <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+                  {t('common.cancel')}
+                </Button>
+              )}
               <Button type="submit" variant={submitVariant} disabled={saving}>
-                {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}
+                {saving ? (savingLabel ?? t('common.saving')) : (submitLabel ?? t('common.save'))}
               </Button>
             </DialogFooter>
           </div>

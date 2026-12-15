@@ -97,6 +97,8 @@ pub struct Files {
 #[derive(Debug)]
 pub struct PendingUpload {
     file_id: Uuid,
+    owner_type: String,
+    owner_id: Uuid,
     size_bytes: i64,
     content_type: String,
     sha256: Vec<u8>,
@@ -249,6 +251,8 @@ impl Files {
         }
         Ok(PendingUpload {
             file_id,
+            owner_type: row.owner_type,
+            owner_id: row.owner_id,
             size_bytes: row.size_bytes,
             content_type: row.content_type,
             sha256: row.sha256,
@@ -283,11 +287,24 @@ impl Files {
             .map_err(|_| unavailable())?;
 
         let mut tx = self.begin(caller).await?;
+        // Again: the record may have been closed or deleted while the bytes were on their way. The
+        // owner is asked before the file is locked, in the order every other change uses.
+        let allowed = self
+            .owners
+            .authorize_existing(
+                &mut tx,
+                caller,
+                &pending.owner_type,
+                pending.owner_id,
+                FileAction::Attach,
+            )
+            .await;
         let row = store::lock(&mut tx, file_id)
             .await?
             .ok_or_else(AppError::not_found)?;
         match row.status() {
-            FileStatus::AwaitingUpload => {}
+            // Refused: the file keeps waiting, and the sweep job deletes it with its bytes.
+            FileStatus::AwaitingUpload => allowed?,
             // Removed while the bytes were on their way: delete them (again).
             FileStatus::Removed => {
                 store::enqueue_sweep(&mut tx, file_id, None).await?;

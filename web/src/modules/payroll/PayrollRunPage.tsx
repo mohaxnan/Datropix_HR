@@ -28,6 +28,7 @@ import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
@@ -721,6 +722,7 @@ function EntriesPanel({
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const editable = actionsFor(run.status).includes('entries') && permissions.can(PERMISSION.payrollRunManage);
   const lineLabel = useLineLabel();
@@ -758,6 +760,7 @@ function EntriesPanel({
                 <th scope="col" className={thClasses}>{t('entries.typeLabel')}</th>
                 <th scope="col" className={moneyClasses}>{t('col.value')}</th>
                 <th scope="col" className={thClasses}>{t('col.note')}</th>
+                <th scope="col" className={thClasses}>{t('col.files')}</th>
                 {editable ? <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th> : null}
               </tr>
             </thead>
@@ -777,6 +780,18 @@ function EntriesPanel({
                     )}
                   </td>
                   <td className={tdClasses}>{entry.note ?? '—'}</td>
+                  <td className={tdClasses}>
+                    {editable || entry.file_count > 0 ? (
+                      <EntryFilesButton
+                        entry={entry}
+                        editable={editable}
+                        of={`${lineLabel(entry)} ${nameOf(entry.employee_id)}`}
+                        onOpen={() => setFilesOf(entry)}
+                      />
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   {editable ? (
                     <td className={tdClasses}>
                       <Button
@@ -816,6 +831,17 @@ function EntriesPanel({
             entries.setData({ items: [...items, entry] });
             setAdding(false);
             onChanged(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+          }}
+        />
+      ) : null}
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf}
+          readOnly={!editable}
+          onClose={() => {
+            setFilesOf(null);
+            // Quietly: the table stays, so the focus returns to the button that was pressed.
+            void callApi(() => payrollApi.listEntries(client, run.id)).then((fresh) => (fresh.ok ? entries.setData(fresh.data) : undefined));
           }}
         />
       ) : null}

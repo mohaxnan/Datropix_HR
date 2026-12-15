@@ -28,7 +28,10 @@ means that no address of the storage is ever public, and that every opening is c
 
 1. Implement `files::FileOwner` in the api's wiring (or in the module) and register it in `api::file_owners()`.
    No owner registered for a type = every access refused. `FORBIDDEN` on an existing file is answered as 404.
+   The owner is asked before the bytes are sent and again before they count. An owner that locks its own record
+   for a change does so in `authorize`, and before it calls `lifecycle` (one lock order).
 2. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
+   For a list that shows which records have files: `lifecycle::count_of_records`.
 3. Retention and hold: `lifecycle::set_retention`, `lifecycle::set_legal_hold`. The period is not decided (counsel).
 
 ## Settings (api and worker, `.env.example`)

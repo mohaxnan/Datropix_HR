@@ -163,7 +163,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
         '*/v1/payroll/runs/:runId/entries',
         async ({ request, params }) => {
           const body = (await request.json()) as RunEntryInput;
-          db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: 'NAME_1', name_ar: body.name_ar, amount: body.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' });
+          db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: 'NAME_1', name_ar: body.name_ar, amount: body.amount ?? null, overtime_minutes: null, note: null, file_count: 0, created_at: '2026-12-16T00:00:00Z' });
           return HttpResponse.error();
         },
         { once: true },
@@ -187,7 +187,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
       http.post('*/v1/payroll/runs/:runId/entries', async ({ request, params }) => {
         posts();
         const body = (await request.json()) as RunEntryInput;
-        db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: body.code!, amount: body.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' });
+        db.entries.push({ id: 'stored', run_id: String(params.runId), employee_id: body.employee_id, kind: body.kind, code: body.code!, amount: body.amount ?? null, overtime_minutes: null, note: null, file_count: 0, created_at: '2026-12-16T00:00:00Z' });
         return HttpResponse.error();
       }),
       http.get('*/v1/payroll/runs/:runId/entries', () => (down ? HttpResponse.error() : undefined)),
@@ -251,7 +251,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
         const [sent] = bodies;
         if (bodies.length === 1) return HttpResponse.error();
         // The first request reaches the server only now, before the second one.
-        const entry = { id: 'late', run_id: String(params.runId), employee_id: sent!.employee_id, kind: sent!.kind, code: 'NAME_1', name_ar: sent!.name_ar, amount: sent!.amount ?? null, overtime_minutes: null, note: null, created_at: '2026-12-16T00:00:00Z' };
+        const entry = { id: 'late', run_id: String(params.runId), employee_id: sent!.employee_id, kind: sent!.kind, code: 'NAME_1', name_ar: sent!.name_ar, amount: sent!.amount ?? null, overtime_minutes: null, note: null, file_count: 0, created_at: '2026-12-16T00:00:00Z' };
         db.entries.push(entry);
         db.entryKeys.set(sent!.idempotency_key!, { entry, sent: 'the first content' });
         return undefined;

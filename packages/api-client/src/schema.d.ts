@@ -8713,6 +8713,11 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: int64
+             * @description Files that arrived for this entry, checked or not (`/v1/files`, owner type `payroll_run_entry`).
+             */
+            file_count: number;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["EntryKind"];
@@ -15982,7 +15987,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted, with its files. */
             204: {
                 headers: {
                     [name: string]: unknown;

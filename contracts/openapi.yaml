@@ -5414,7 +5414,7 @@ paths:
             format: uuid
       responses:
         "204":
-          description: Deleted.
+          description: Deleted, with its files.
         default:
           description: Any error, in the standard error format.
           content:
@@ -17129,6 +17129,7 @@ components:
         - amount
         - overtime_minutes
         - note
+        - file_count
         - created_at
       properties:
         amount:
@@ -17143,6 +17144,10 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: Files that arrived for this entry, checked or not (`/v1/files`, owner type `payroll_run_entry`).
         id:
           type: string
           format: uuid

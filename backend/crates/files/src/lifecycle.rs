@@ -1,6 +1,8 @@
 //! What the owning module calls inside its OWN transaction: its record and the files change
 //! together or not at all. No permission is checked here: the module has already decided.
 
+use std::collections::HashMap;
+
 use audit::{Actor, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -11,6 +13,26 @@ use uuid::Uuid;
 use crate::model::FileStatus;
 use crate::store::{self, FileRow};
 use crate::{query_failed, refused};
+
+/// How many files arrived for each record, checked or not. A record without one is not in the map.
+pub async fn count_of_records(
+    tx: &mut TenantTx,
+    owner_type: &str,
+    owner_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let tenant = store::tenant_of(tx);
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT owner_id, count(*) FROM files WHERE tenant_id = $1 AND owner_type = $2 \
+         AND owner_id = ANY($3) AND status NOT IN ('AWAITING_UPLOAD', 'REMOVED') GROUP BY owner_id",
+    )
+    .bind(tenant)
+    .bind(owner_type)
+    .bind(owner_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count files of records"))?;
+    Ok(rows.into_iter().collect())
+}
 
 /// The record is being deleted: its files go with it. Bytes under retention or a legal hold stay
 /// in storage, unreachable, until they may go. Returns how many files were removed.
