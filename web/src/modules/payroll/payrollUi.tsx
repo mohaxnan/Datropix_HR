@@ -7,12 +7,19 @@ import {
   type LucideIcon,
   SendIcon,
 } from 'lucide-react';
+import { useState } from 'react';
+import { SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { entryRefusalOf } from './entryMonth';
+import { payrollApi } from './payrollApi';
 import { formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
-import type { PayrollRun, RunStatus } from './payrollTypes';
+import type { PayrollRun, Payslip, RunStatus } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -56,11 +63,78 @@ export function Sar({ halalas, unit = false, signed = false }: { halalas: number
 /**
  * A payslip / entry line's name from the one shared list (payrollModel `isKnownLineCode`): system
  * lines, loans and penalties, the one-off entry types. Any other code (a company component, an older
- * free entry code) shows readable, `_` as a space.
+ * free entry code) shows readable, `_` as a space. `names` = the company's own component names that
+ * came with ONE payslip, as the PDF prints them.
  */
-export function useLineLabel() {
+export function useLineLabel(names: Payslip['component_names'] = []) {
   const { t } = usePayrollTranslation();
-  return (code: string) => (isKnownLineCode(code) ? t(`line.${code}`) : readableCode(code));
+  const pick = usePick();
+  return (code: string) => {
+    if (isKnownLineCode(code)) return t(`line.${code}`);
+    const own = names.find((name) => name.code === code);
+    return own ? pick(own.name_ar, own.name_en) : readableCode(code);
+  };
+}
+
+/**
+ * "Items changed after the calculation": the run cannot be sent for approval until it is calculated
+ * again (T-0168 G2). On the run page and on the month card of the employee's file.
+ */
+export function RecalculateNotice({
+  run,
+  mayManage,
+  alert = false,
+  onRecalculated,
+  onStale,
+}: {
+  run: PayrollRun;
+  mayManage: boolean;
+  /** Announced at once (after the server refused to send the run). */
+  alert?: boolean;
+  onRecalculated: (run: PayrollRun) => void;
+  /** The run closed meanwhile: the screen reads it again. */
+  onStale?: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const monthLabel = useMonthLabel();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
+
+  async function recalculate() {
+    setBusy(true);
+    setFailure(null);
+    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    setBusy(false);
+    if (outcome.ok) return onRecalculated(outcome.data);
+    setFailure(outcome.failure);
+    if (entryRefusalOf(outcome.failure.details) === 'closed') onStale?.();
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <InlineMessage tone="warning" role={alert ? 'alert' : 'status'}>
+        <p>{t('recalc.need', { month: monthLabel(run.month) })}</p>
+        {mayManage ? (
+          <>
+            <Button type="button" size="sm" className="mt-2 max-sm:h-11 max-sm:w-full" disabled={busy} onClick={() => void recalculate()}>
+              <CalculatorIcon aria-hidden="true" />
+              {busy ? t('run.calculating') : t('recalc.now')}
+            </Button>
+            <p className="mt-1 text-xs">{t('recalc.hint')}</p>
+          </>
+        ) : null}
+      </InlineMessage>
+      {closed ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('err.recalcClosed')}
+        </InlineMessage>
+      ) : failure ? (
+        <SaveFailureMessage failure={failure} />
+      ) : null}
+    </div>
+  );
 }
 
 /** The company's legal entities (a run is per entity). Failure leaves the list empty. */

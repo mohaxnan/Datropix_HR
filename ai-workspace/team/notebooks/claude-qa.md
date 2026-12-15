@@ -1054,3 +1054,6 @@
 - 2026-12-16: fast lane #407 (T-0149 part 1, migration 0039) → APPROVE, merged locally; q407-1..7. Lesson: in a
   "not found → let FK fail" trigger, check that the row being guarded is also locked (days trigger had no FOR SHARE);
   `git -C <other worktree>` needs approval here → merge inside own worktree on a branch from origin/main.
+- 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
+  merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
+  review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.

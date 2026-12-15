@@ -32,7 +32,7 @@ function mockApi({ allowed = [...ALL_REPORTS], extra = [] }: { allowed?: Code[];
     http.get('*/v1/auth/session', () => HttpResponse.json(testSession())),
     ...createPeopleHandlers(people),
     ...createPayrollHandlers(payroll),
-    ...createReportsHandlers(createReportsDb({ people, allowed })),
+    ...createReportsHandlers(createReportsDb({ people, payroll, allowed })),
   ]);
   return { client, people, payroll, requests };
 }
@@ -286,12 +286,20 @@ describe('export to Excel', () => {
 });
 
 describe('payroll report', () => {
+  /** This month's run, calculated: it has amounts but is not approved. */
+  async function calculatedRun({ client, payroll }: ReturnType<typeof mockApi>) {
+    const run = payroll.runs.find((item) => item.status === 'DRAFT')!;
+    await client.POST('/v1/payroll/runs/{run_id}/calculate', { params: { path: { run_id: run.id } } });
+    return run;
+  }
+
   it('asks for a run first, then shows the run picked (kept in the URL)', async () => {
-    const { user, requests, payroll } = open('/reports/payroll');
+    const api = mockApi();
+    const run = await calculatedRun(api);
+    const { user, requests } = open('/reports/payroll', 'ar', api);
     expect(await screen.findByText('اختر مسيرًا')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تصدير Excel' })).toBeDisabled();
     expect(reportCalls(requests, 'payroll')).toHaveLength(0);
-    const run = payroll.runs[0]!;
     const picker = await screen.findByLabelText('المسير');
     await waitFor(() => expect(picker).toBeEnabled());
     // Run months read as month names, never the raw "YYYY-MM".
@@ -303,5 +311,22 @@ describe('payroll report', () => {
     expect(screen.getByText('هذا المسير لم يُعتمد بعد، والأرقام قد تتغير.')).toBeInTheDocument();
     expect(reportCalls(requests, 'payroll')[0]!.searchParams.get('run_id')).toBe(run.id);
     expect(screen.getByRole('button', { name: 'تصدير Excel' })).toBeEnabled();
+  });
+
+  it("shows the company's own item names, and the code only when two items share a name (T-0168)", async () => {
+    const api = mockApi();
+    const run = await calculatedRun(api);
+    const slips = api.payroll.payslips.get(run.id)!;
+    const phone = slips.flatMap((slip) => slip.lines).find((line) => line.code === 'PHONE')!;
+    const first = open(`/reports/payroll?run=${run.id}`, 'ar', api);
+    expect(await screen.findByRole('rowheader', { name: 'بدل الاتصال' })).toBeInTheDocument();
+    expect(screen.queryByText('PHONE')).toBeNull();
+    first.unmount();
+    const own = api.payroll.components.find((item) => item.code === 'PHONE')!;
+    api.payroll.components.push({ ...own, id: 'twin', code: 'PHONE_2' });
+    slips.find((slip) => slip.lines.includes(phone))!.lines.push({ ...phone, code: 'PHONE_2' });
+    open(`/reports/payroll?run=${run.id}`, 'ar', api);
+    expect(await screen.findByRole('rowheader', { name: 'بدل الاتصال (PHONE)' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'بدل الاتصال (PHONE_2)' })).toBeInTheDocument();
   });
 });

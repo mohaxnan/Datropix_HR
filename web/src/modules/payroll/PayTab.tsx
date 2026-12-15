@@ -8,23 +8,45 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import type { PayEmployee } from './EmployeeEntryDialog';
+import { EmployeePaySections } from './EmployeePaySections';
 import { callDelete, payrollApi } from './payrollApi';
 import { type ComponentErrors, type ComponentValues, serverErrors, validateComponent } from './payrollModel';
-import type { PayComponent } from './payrollTypes';
+import type { EmployeePay, PayComponent } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
- * The employee profile's "Pay" tab: contract components (basic, housing, other — edited in the
- * Contract tab) + recurring components kept by payroll (transport, phone, …), effective-dated.
+ * The employee profile's "Pay" tab: the current month, the items entered by hand and the previous
+ * salaries (T-0168), then what he is paid every month: contract components (basic, housing, other —
+ * edited in the Contract tab) + recurring components kept by payroll (transport, phone, …).
  */
-export function PayTab({ employeeId }: { employeeId: string }) {
-  const { t } = usePayrollTranslation();
+export function PayTab({ employee }: { employee: PayEmployee }) {
   const client = useApiClient();
+  const permissions = usePermissions();
+  const pay = useApiLoad(() => payrollApi.employeePay(client, employee.id), [client, employee.id]);
+  // Every part needs the same right, so a refusal is said once for the whole tab.
+  if (pay.state.status === 'failed' && pay.state.failure.kind === 'denied') return <ApiFailureState failure={pay.state.failure} />;
+  return (
+    <div className="flex flex-col gap-6">
+      {permissions.can(PERMISSION.payrollRunRead) ? (
+        <EmployeePaySections
+          key={employee.id}
+          employee={employee}
+          noContract={pay.state.status === 'ready' && pay.state.data.contract === null}
+        />
+      ) : null}
+      <MonthlyPay employeeId={employee.id} pay={pay} />
+    </div>
+  );
+}
+
+/** Contract components + recurring allowances + the monthly total. */
+function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<typeof useApiLoad<EmployeePay>> }) {
+  const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
   const permissions = usePermissions();
-  const pay = useApiLoad(() => payrollApi.employeePay(client, employeeId), [client, employeeId]);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<PayComponent | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

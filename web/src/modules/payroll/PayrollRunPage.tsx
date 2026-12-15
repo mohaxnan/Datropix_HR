@@ -1,5 +1,6 @@
 import {
   CalculatorIcon,
+  ClipboardListIcon,
   DownloadIcon,
   FileSpreadsheetIcon,
   LockIcon,
@@ -9,27 +10,24 @@ import {
   TriangleAlertIcon,
   UsersIcon,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, CheckboxField, FilterTabs, FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
-import { EmployeeSelect, useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
+import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { PAYROLL_PATHS } from './paths';
-import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from './payrollApi';
+import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
-  EMPTY_ENTRY,
-  ENTRY_TYPES,
-  type EntryErrors,
-  type EntryValues,
   actionsFor,
   carriedOf,
   carriedTotal,
@@ -37,28 +35,31 @@ import {
   downloadText,
   formatHours,
   isChanged,
-  isOtherEntryCode,
   notPricedInRun,
   payslipColumns,
-  serverErrors,
-  validateEntry,
 } from './payrollModel';
 import {
   type ComparisonItem,
-  ENTRY_KINDS,
   type PayrollRun,
   type Payslip,
   type RunComparison,
   type RunEntry,
   type WpsFile,
 } from './payrollTypes';
-import { RunStatusBadge, RunSteps, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
+import {
+  RecalculateNotice,
+  RunStatusBadge,
+  RunSteps,
+  Sar,
+  moneyClasses,
+  tdClasses,
+  thClasses,
+  useLegalEntities,
+  useLineLabel,
+} from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Tab = 'employees' | 'entries';
-
-/** The payroll report (Reports → Payroll: names + net, print, Excel) needs its own permission. */
-const PAYROLL_REPORT_READ = 'reports.payroll.read';
 
 /** `/payroll/runs/<id>` — one run: progress, totals, actions by status, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
@@ -83,6 +84,15 @@ export function PayrollRunPage({ runId }: { runId: string }) {
     if (reloadTables) setVersion((n) => n + 1);
   }
 
+  /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
+  async function reread(message: string | null) {
+    setNotice(message);
+    const fresh = await callApi(() => payrollApi.getRun(client, runId));
+    if (fresh.ok) run.setData(fresh.data);
+    // After a change the old recalculation flag must not stay on screen; after a refusal the open form must.
+    else if (message) run.reload();
+  }
+
   return (
     <>
       <PageHeader
@@ -98,7 +108,7 @@ export function PayrollRunPage({ runId }: { runId: string }) {
         <Link href={PAYROLL_PATHS.runs} className="text-primary underline-offset-4 hover:underline">
           {t('run.back')}
         </Link>
-        {current.calculated_at && permissions.can(PAYROLL_REPORT_READ) ? (
+        {current.calculated_at && permissions.can(PERMISSION.payrollReportRead) ? (
           <Link
             href={`${REPORT_PATHS.report('PAYROLL')}${filtersQuery({ legal_entity_id: current.legal_entity_id, run_id: current.id })}`}
             className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
@@ -129,7 +139,7 @@ export function PayrollRunPage({ runId }: { runId: string }) {
       {tab === 'employees' ? (
         <EmployeesTable key={version} run={current} />
       ) : (
-        <EntriesPanel run={current} onChanged={() => setNotice(t('entries.recalcHint'))} />
+        <EntriesPanel run={current} onChanged={(message) => void reread(message)} onStale={() => void reread(null)} />
       )}
     </>
   );
@@ -158,14 +168,28 @@ function RunActions({
    * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
    */
   const [refusal, setRefusal] = useState<LockRefusal | null>(null);
+  /** Counts "send for approval" refused because entries changed (T-0168): the notice is announced again. */
+  const [sendRefused, setSendRefused] = useState(0);
+
+  function recalculated() {
+    setRefusal(null);
+    setSendRefused(0);
+  }
 
   async function act(name: 'calculate' | 'review') {
     setBusy(name);
     setFailure(null);
     const outcome = await callApi(() => (name === 'calculate' ? payrollApi.calculate(client, run.id) : payrollApi.review(client, run.id)));
     setBusy(null);
-    if (!outcome.ok) return setFailure(outcome.failure);
-    if (name === 'calculate') setRefusal(null);
+    if (!outcome.ok) {
+      if (!outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
+        return setFailure(outcome.failure);
+      }
+      setRefusal(null);
+      setSendRefused((n) => n + 1);
+      return onChanged({ ...run, needs_recalculation: true }, null, false);
+    }
+    if (name === 'calculate') recalculated();
     onChanged(outcome.data, t(name === 'calculate' ? 'run.done.calculated' : 'run.done.reviewed'), name === 'calculate');
   }
 
@@ -223,6 +247,14 @@ function RunActions({
         {t('run.lock')}
       </Button>
     ) : null,
+    actions.includes('handover') && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
+      <Button key="handover" asChild variant="outline">
+        <Link href={PAYROLL_PATHS.handover(run.id)}>
+          <ClipboardListIcon aria-hidden="true" />
+          {t('hs.title')}
+        </Link>
+      </Button>
+    ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
       <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => void downloadWps()}>
         <DownloadIcon aria-hidden="true" />
@@ -261,6 +293,18 @@ function RunActions({
             </Button>
           ) : null}
         </InlineMessage>
+      ) : null}
+      {run.needs_recalculation && !refusal ? (
+        <RecalculateNotice
+          key={sendRefused}
+          run={run}
+          mayManage={mayManage}
+          alert={sendRefused > 0}
+          onRecalculated={(next) => {
+            recalculated();
+            onChanged(next, t('run.done.calculated'), true);
+          }}
+        />
       ) : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {wps ? <WpsResult file={wps} /> : null}
@@ -570,7 +614,16 @@ function DiffCell({ diff }: { diff: ComparisonItem | undefined }) {
 
 // --- one-off entries ------------------------------------------------------------------------------
 
-function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => void }) {
+function EntriesPanel({
+  run,
+  onChanged,
+  onStale,
+}: {
+  run: PayrollRun;
+  onChanged: (message: string) => void;
+  /** The run is no longer open: the page reads its status again. */
+  onStale: () => void;
+}) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -578,20 +631,10 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
   const directory = useEmployeeDirectory({ activeOnly: true });
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const editable = actionsFor(run.status).includes('entries') && permissions.can(PERMISSION.payrollRunManage);
   const lineLabel = useLineLabel();
-
-  async function remove(entry: RunEntry) {
-    setRemoving(entry.id);
-    setFailure(null);
-    const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id));
-    setRemoving(null);
-    if (!outcome.ok && outcome.failure.code !== 'NOT_FOUND') return setFailure(outcome.failure);
-    if (entries.state.status === 'ready') entries.setData({ items: entries.state.data.items.filter((item) => item.id !== entry.id) });
-    onChanged();
-  }
 
   if (entries.state.status === 'loading') return <LoadingState lines={4} />;
   if (entries.state.status === 'failed') return <ApiFailureState failure={entries.state.failure} onRetry={entries.reload} />;
@@ -603,7 +646,7 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
   const caption = t('entries.caption');
 
   return (
-    <section aria-label={t('run.tab.entries')}>
+    <section ref={sectionRef} tabIndex={-1} aria-label={t('run.tab.entries')} className="outline-none">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{editable ? t('entries.hint') : t('entries.readOnly')}</p>
         {editable ? (
@@ -613,7 +656,6 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
           </Button>
         ) : null}
       </div>
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
       {items.length === 0 ? (
         <EmptyState icon={CalculatorIcon} title={t('entries.emptyTitle')} description={t('entries.empty')} />
       ) : (
@@ -652,8 +694,7 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
                         type="button"
                         variant="ghost"
                         size="sm"
-                        disabled={removing === entry.id}
-                        onClick={() => void remove(entry)}
+                        onClick={() => setRemoving(entry)}
                       >
                         <Trash2Icon aria-hidden="true" />
                         {t('entries.remove')}{' '}
@@ -671,130 +712,33 @@ function EntriesPanel({ run, onChanged }: { run: PayrollRun; onChanged: () => vo
         <EntryDialog
           run={run}
           employees={directory.list}
+          existing={items}
+          title={() => t('entries.addTitle')}
+          description={t('entries.addHint')}
           onClose={() => setAdding(false)}
+          onRefused={(refusal) => (refusal === 'closed' ? onStale() : undefined)}
           onSaved={(entry) => {
-            if (entries.state.status === 'ready') entries.setData({ items: [...entries.state.data.items, entry] });
+            entries.setData({ items: [...items, entry] });
             setAdding(false);
-            onChanged();
+            onChanged(t(run.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <DeleteEntryDialog
+          entry={removing}
+          month={run.month}
+          onClose={() => setRemoving(null)}
+          onRefused={onStale}
+          onDeleted={() => {
+            entries.setData({ items: items.filter((item) => item.id !== removing.id) });
+            setRemoving(null);
+            onChanged(t('saved.deleted'));
+            // The row's button is gone: focus stays in this section.
+            requestAnimationFrame(() => sectionRef.current?.focus());
           }}
         />
       ) : null}
     </section>
-  );
-}
-
-function EntryDialog({
-  run,
-  employees,
-  onClose,
-  onSaved,
-}: {
-  run: PayrollRun;
-  employees: Parameters<typeof EmployeeSelect>[0]['employees'];
-  onClose: () => void;
-  onSaved: (entry: RunEntry) => void;
-}) {
-  const { t } = usePayrollTranslation();
-  const client = useApiClient();
-  const [values, setValues] = useState<EntryValues>(EMPTY_ENTRY);
-  const [errors, setErrors] = useState<EntryErrors>({});
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
-  const lineLabel = useLineLabel();
-
-  async function submit() {
-    const checked = validateEntry(values);
-    setErrors(checked.errors);
-    if (!checked.body) return true;
-    setSaving(true);
-    setFailure(null);
-    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, checked.body!));
-    setSaving(false);
-    if (outcome.ok) {
-      onSaved(outcome.data);
-      return false;
-    }
-    const fields = serverErrors(outcome.failure.details);
-    if (Object.keys(fields).length > 0) {
-      setErrors(fields as EntryErrors);
-      return true;
-    }
-    setFailure(outcome.failure);
-    return false;
-  }
-
-  const overtime = values.kind === 'OVERTIME';
-  const other = !overtime && isOtherEntryCode(values.code);
-  const types: readonly string[] = values.kind === 'OVERTIME' ? [] : ENTRY_TYPES[values.kind];
-  return (
-    <FormDialog
-      title={t('entries.addTitle')}
-      description={t('entries.addHint')}
-      saving={saving}
-      failure={failure}
-      hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
-      onSubmit={submit}
-    >
-      <Field label={t('col.employee')} required error={errors.employee_id ? t(errors.employee_id) : undefined}>
-        {(control) => (
-          <EmployeeSelect
-            control={control}
-            employees={employees}
-            value={values.employee_id}
-            onChange={(id) => set('employee_id', id)}
-            placeholder={t('entries.pickEmployee')}
-          />
-        )}
-      </Field>
-      <Field label={t('entries.kindLabel')} required>
-        {(control) => (
-          <Select
-            {...control}
-            value={values.kind}
-            // Another kind has other types: the chosen type is cleared.
-            onChange={(event) => setValues((prev) => ({ ...prev, kind: event.target.value as EntryValues['kind'], code: '' }))}
-          >
-            {ENTRY_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {t(`kind.${kind}`)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {!overtime ? (
-        <Field label={t('entries.typeLabel')} required error={errors.code ? t(errors.code) : undefined}>
-          {(control) => (
-            <Select {...control} value={values.code} onChange={(event) => set('code', event.target.value)}>
-              <option value="">{t('entries.pickType')}</option>
-              {types.map((code) => (
-                <option key={code} value={code}>
-                  {lineLabel(code)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      ) : null}
-      {overtime ? (
-        <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
-          {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
-        </Field>
-      ) : (
-        <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
-          {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
-        </Field>
-      )}
-      <Field
-        label={t('col.note')}
-        hint={other ? t('entries.noteOtherHint') : t('entries.noteHint')}
-        required={other}
-        error={errors.note ? t(errors.note) : undefined}
-      >
-        {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
-      </Field>
-    </FormDialog>
   );
 }

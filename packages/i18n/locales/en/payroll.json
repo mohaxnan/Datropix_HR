@@ -152,7 +152,6 @@
     "remove": "Delete",
     "emptyTitle": "No items for this month",
     "empty": "Additions, deductions and overtime appear here once entered.",
-    "recalcHint": "The items changed. Recalculate the run to include them.",
     "error": {
       "code": "Use capital English letters, digits and _ only, starting with a letter.",
       "hours": "Write the hours like 4 or 2:30.",
@@ -255,7 +254,10 @@
     "net": "Net pay",
     "facts": "This month",
     "warnings": "Warnings to check",
-    "footer": "Payslip issued by the HR system. Amounts in Saudi riyals."
+    "footer": "Payslip issued by the HR system. Amounts in Saudi riyals.",
+    "employeeFile": "Employee's file",
+    "pdf": "Download PDF",
+    "pdfBusy": "Preparing the file…"
   },
   "fact": {
     "absent": "Absent days",
@@ -304,5 +306,125 @@
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months."
     }
+  },
+  "open": {
+    "title": "{{month}} salary",
+    "net": "Net so far",
+    "netStale": "Net before the last change",
+    "notLocked": "The run isn't locked yet, so the amount may change.",
+    "noContract": "No contract in force, so no salary is calculated.",
+    "payslip": "Open payslip",
+    "run": "Open run",
+    "none": "No payroll run is open. Create the {{month}} run first, so the item can enter it.",
+    "reviewed": "The {{month}} run was sent for approval and takes no new items. To add this item there, the approval request must be cancelled or rejected. Or put it in the {{next}} salary.",
+    "approved": "The {{month}} run is approved and takes no new items. You can put the item in the {{next}} salary.",
+    "locked": "The {{month}} run is locked and doesn't change. You can put the item in the {{next}} salary.",
+    "create": "Create the {{month}} run",
+    "creating": "Creating the run…",
+    "created": "The {{month}} run was created as a draft. Finish the item.",
+    "noOpenTitle": "Current run",
+    "noOpen": "No payroll run is open for this employee now."
+  },
+  "add": {
+    "deduction": "Add deduction",
+    "addition": "Add amount",
+    "overtime": "Add overtime",
+    "month": "Salary month",
+    "pickMonth": "Choose the month",
+    "entersDraft": "It enters when the run is calculated.",
+    "entersCalculated": "It enters after the run is recalculated.",
+    "needMonth": "Set the salary month first.",
+    "before": "Before saving",
+    "save": {
+      "DEDUCTION": "Save deduction",
+      "ADDITION": "Save addition",
+      "OVERTIME": "Save hours"
+    }
+  },
+  "pre": {
+    "deduction": "SAR {{amount}} will be deducted from the {{month}} salary as “{{type}}”. It counts in the run's “Deductions” column and appears by name on the payslip.",
+    "addition": "SAR {{amount}} will be added to the {{month}} salary as “{{type}}”. It counts in the run's “Allowances and additions” column and appears by name on the payslip.",
+    "overtime": "Overtime ({{hours}}) will be added to the {{month}} salary. The system prices it when the run is calculated.",
+    "dup": "This month already has an item with the same type and amount. Save only if this is another one."
+  },
+  "err": {
+    "closed": "The run's status changed before saving, and the item wasn't saved. Choose the month again; what you typed is still here.",
+    "closedRun": "The run's status changed before saving, and the item wasn't saved. The run takes no new items now.",
+    "notInRun": "This employee isn't paid in {{month}}. Check the hire date or the end date.",
+    "deleteClosed": "The run's status changed, and the item wasn't deleted.",
+    "recalcClosed": "The run's status changed, and it wasn't recalculated."
+  },
+  "saved": {
+    "draft": "Item saved. It shows in the salary when the run is calculated.",
+    "calculated": "Item saved, but it isn't in the net yet.",
+    "deleted": "Item deleted."
+  },
+  "recalc": {
+    "need": "Items of the {{month}} run changed after it was calculated. Recalculate to include them; the run can't be sent for approval before that.",
+    "now": "Recalculate the run now",
+    "hint": "This recalculates every employee in the run."
+  },
+  "list": {
+    "title": "Additions and deductions entered by hand",
+    "auto": "Absence, lateness, loans, penalties and GOSI are calculated by the system. You find them on the payslip.",
+    "empty": "No additions or deductions entered in {{year}}.",
+    "note": "Note: {{note}}"
+  },
+  "del": {
+    "title": "Delete “{{type}}” from the {{month}} salary?",
+    "text": "It won't count in the salary. The deletion stays in the audit log."
+  },
+  "hist": {
+    "title": "Previous salaries",
+    "note": "The list shows months with a locked run. Locked means the amount is final; it doesn't mean it was paid.",
+    "empty": "This employee has no locked month yet.",
+    "emptyYear": "This employee has no locked month in {{year}}.",
+    "total": "{{year}} total",
+    "year": "Year",
+    "gross": "Gross",
+    "months_one": "{{count}} month",
+    "months_other": "{{count}} months"
+  },
+  "hs": {
+    "title": "Salary handover sheet",
+    "who": "Who is on the sheet?",
+    "all": "Everyone in the run",
+    "dept": "One department and those under it",
+    "some": "Employees I choose",
+    "privacy": "Everyone who signs sees the salaries of the others on the page. For a private handover choose one employee.",
+    "due": "Amount to hand over",
+    "none": "Nothing to hand over",
+    "pdf": "Download PDF to print",
+    "xlsx": "Download Excel",
+    "notReady": "The sheet can be printed once the run is approved. Its status now: {{status}}.",
+    "review": "Review copy: the run is approved but not locked, and amounts may change. Lock the run to print the sheet for signatures.",
+    "pick": "Choose at least one employee.",
+    "pickDept": "Choose the department.",
+    "part": "The sheet covers {{n}} of {{total}} in the run. Check your access or the missing employees' records before handing over.",
+    "emptyDept": "This department has no employees in the run.",
+    "tooMany": "Too many people for one file. Choose a department or fewer employees.",
+    "maxChosen": "You can choose up to 500 employees. Choose a department instead.",
+    "notInRun": "Some of the people you chose are no longer in the run or are outside your access. Reload the page and choose again.",
+    "foot": "This sheet doesn't mean the salary was paid. The employee's signature and date prove receipt.",
+    "perEmployee": "One page per employee (in the PDF)",
+    "perEmployeeHint": "No employee sees another's salary. Anyone with nothing to hand over gets no page.",
+    "perEmployeeLeftOut": "Without a page: {{n}}",
+    "department": "Department",
+    "pickDepartment": "Choose a department",
+    "noDepartment": "No department",
+    "list": "Employees on the sheet",
+    "selectShown": "Select all shown",
+    "choose": "Choose {{name}}",
+    "chosen": "Chosen: {{n}}",
+    "number": "Number",
+    "name": "Name",
+    "total": "Total",
+    "noAmountToPrint": "Nobody on this sheet has an amount to hand over, so there are no pages to print.",
+    "preparing": "Preparing the file…",
+    "ready": "The file is ready and the download has started.",
+    "empty": "This run has no employees.",
+    "openRun": "Back to the run",
+    "count_one": "{{count}} employee",
+    "count_other": "{{count}} employees"
   }
 }
