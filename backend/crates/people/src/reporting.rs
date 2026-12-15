@@ -110,6 +110,20 @@ pub async fn roster(
         .map_err(query_failed("read report roster"))
 }
 
+/// The (Arabic, English) name of an org unit, for a report's heading (T-0168); `None` = no such unit
+/// in this tenant.
+pub async fn org_unit_name(
+    tx: &mut TenantTx,
+    org_unit_id: Uuid,
+) -> Result<Option<(String, String)>, AppError> {
+    sqlx::query_as("SELECT name_ar, name_en FROM org_units WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(org_unit_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("read org unit name"))
+}
+
 /// Keeps the scope's employees that are in `ids` (the roster of a report as a scope).
 pub fn scope_of_ids(ids: impl IntoIterator<Item = Uuid>) -> EmployeeScope {
     let mut ids: Vec<Uuid> = ids.into_iter().collect();

@@ -314,6 +314,19 @@ fn reports_cases(fixture: &Fixture) -> Vec<Case> {
         cases.push(get(json, format!("{json}{query}"), allowed));
         cases.push(get(xlsx, format!("{xlsx}{query}"), allowed));
     }
+    // T-0168: the handover sheet of an approved run.
+    for template in [
+        "/v1/reports/payroll/handover/pdf",
+        "/v1/reports/payroll/handover/xlsx",
+    ] {
+        cases.push(Case {
+            method: "POST",
+            template,
+            uri: template.into(),
+            body: Some(json!({ "run_id": fixture.payroll.approved })),
+            allowed: HR,
+        });
+    }
     cases
 }
 
