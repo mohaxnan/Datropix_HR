@@ -23,6 +23,12 @@ use attendance::roster::{
     RosterUnpublishInput, RosterUnpublishResult,
 };
 use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, EmployeeRuleList};
+use attendance::sheet::{
+    self, ItemFilter, PeopleFilter, SheetDecisionsInput, SheetDecisionsResult, SheetEmployeePage,
+    SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetItemGroup, SheetItemPage,
+    SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
+    SheetOpinionInput, SheetTeamReviewResult, TimeSheet,
+};
 use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
     ShiftDetails, ShiftInput, ShiftList,
@@ -1040,4 +1046,377 @@ pub async fn delete_employee_rule(
     let caller = caller(&state, principal);
     attendance::rules::delete(&time_module(&state), &caller, &meta, path.rule_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// --- the monthly sheet (T-0149) -------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SheetPath {
+    pub legal_entity_id: Uuid,
+    /// `YYYY-MM`, at most the current month.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SheetDecisionPath {
+    pub legal_entity_id: Uuid,
+    /// `YYYY-MM`, at most the current month.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+    pub decision_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SheetExclusionPath {
+    pub legal_entity_id: Uuid,
+    /// `YYYY-MM`, at most the current month.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetEmployeeQuery {
+    /// People of this org unit and the units below it.
+    pub org_unit_id: Option<Uuid>,
+    /// One state only.
+    #[param(inline)]
+    pub state: Option<SheetEmployeeState>,
+    /// Employee code or name, 1–100 characters.
+    pub q: Option<String>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SheetItemQuery {
+    /// DECIDE (default) or POLICY. Ignored when `type` is given.
+    #[param(inline)]
+    pub group: Option<SheetItemGroup>,
+    /// One type only.
+    #[serde(rename = "type")]
+    #[param(inline)]
+    pub item_type: Option<SheetItemType>,
+    /// OPEN, DECIDED or SETTLED.
+    #[param(inline)]
+    pub state: Option<SheetItemState>,
+    /// People of this org unit and the units below it.
+    pub org_unit_id: Option<Uuid>,
+    /// One person.
+    pub employee_id: Option<Uuid>,
+    /// Rows with this answer of the manager.
+    #[param(inline)]
+    pub opinion: Option<SheetOpinionCode>,
+    /// Employee code or name, 1–100 characters.
+    pub q: Option<String>,
+    /// DATE (default) or EMPLOYEE.
+    #[param(inline)]
+    pub sort: Option<SheetItemSort>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}",
+    tag = "time",
+    operation_id = "getTimeSheet",
+    params(SheetPath),
+    responses(
+        (status = 200, description = "The sheet.", body = TimeSheet),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_time_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+) -> Result<ApiJson<TimeSheet>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::sheet(&module(&state), &caller, path.legal_entity_id, &path.month).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/employees",
+    tag = "time",
+    operation_id = "listTimeSheetEmployees",
+    params(SheetPath, SheetEmployeeQuery),
+    responses(
+        (status = 200, description = "A page of the people on the sheet.", body = SheetEmployeePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_time_sheet_employees(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetEmployeeQuery>,
+) -> Result<ApiJson<SheetEmployeePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    let filter = PeopleFilter {
+        org_unit_id: query.org_unit_id,
+        state: query.state,
+        q: query.q,
+    };
+    Ok(ApiJson(
+        sheet::employees(
+            &module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+            &filter,
+            &page,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/items",
+    tag = "time",
+    operation_id = "listTimeSheetItems",
+    params(SheetPath, SheetItemQuery),
+    responses(
+        (status = 200, description = "A page of rows and the number of rows that match.", body = SheetItemPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_time_sheet_items(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetItemQuery>,
+) -> Result<ApiJson<SheetItemPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    let filter = ItemFilter {
+        group: query.group,
+        item_type: query.item_type,
+        state: query.state,
+        org_unit_id: query.org_unit_id,
+        employee_id: query.employee_id,
+        opinion: query.opinion,
+        q: query.q,
+        sort: query.sort.unwrap_or_default(),
+    };
+    Ok(ApiJson(
+        sheet::items(
+            &module(&state),
+            &caller,
+            path.legal_entity_id,
+            &path.month,
+            &filter,
+            &page,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/decisions",
+    tag = "time",
+    operation_id = "decideTimeSheetItems",
+    params(SheetPath),
+    request_body = SheetDecisionsInput,
+    responses(
+        (status = 200, description = "The result of each decision, in the order sent.", body = SheetDecisionsResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_time_sheet_items(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetDecisionsInput>,
+) -> Result<ApiJson<SheetDecisionsResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::decide(
+            &module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/decisions/{decision_id}",
+    tag = "time",
+    operation_id = "undoTimeSheetDecision",
+    params(SheetDecisionPath),
+    responses(
+        (status = 204, description = "Undone."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn undo_time_sheet_decision(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetDecisionPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    sheet::undo(
+        &module(&state),
+        &caller,
+        &meta,
+        path.legal_entity_id,
+        &path.month,
+        path.decision_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
+    tag = "time",
+    operation_id = "excludeFromTimeSheet",
+    params(SheetExclusionPath),
+    request_body = SheetExclusionInput,
+    responses(
+        (status = 200, description = "The exclusion in force.", body = SheetExclusion),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn exclude_from_time_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetExclusionPath>,
+    ApiJson(input): ApiJson<SheetExclusionInput>,
+) -> Result<ApiJson<SheetExclusion>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::exclude(
+            &module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            path.employee_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
+    tag = "time",
+    operation_id = "includeInTimeSheet",
+    params(SheetExclusionPath),
+    responses(
+        (status = 204, description = "Back on the sheet."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn include_in_time_sheet(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetExclusionPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    sheet::include(
+        &module(&state),
+        &caller,
+        &meta,
+        path.legal_entity_id,
+        &path.month,
+        path.employee_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/opinions",
+    tag = "time",
+    operation_id = "giveTimeSheetOpinion",
+    params(SheetPath),
+    request_body = SheetOpinionInput,
+    responses(
+        (status = 200, description = "The answer as stored.", body = SheetOpinion),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn give_time_sheet_opinion(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+    ApiJson(input): ApiJson<SheetOpinionInput>,
+) -> Result<ApiJson<SheetOpinion>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::opinion(
+            &module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/sheets/{legal_entity_id}/{month}/team-review",
+    tag = "time",
+    operation_id = "reviewTimeSheetTeam",
+    params(SheetPath),
+    responses(
+        (status = 200, description = "What was recorded.", body = SheetTeamReviewResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn review_time_sheet_team(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SheetPath>,
+) -> Result<ApiJson<SheetTeamReviewResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::team_review(
+            &module(&state),
+            &caller,
+            &meta,
+            path.legal_entity_id,
+            &path.month,
+        )
+        .await?,
+    ))
 }

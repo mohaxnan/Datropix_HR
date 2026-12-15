@@ -224,6 +224,17 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(time::import_punches))
         .routes(routes!(time::get_employee_attendance))
         .routes(routes!(time::get_attendance_summary))
+        .routes(routes!(time::get_time_sheet))
+        .routes(routes!(time::list_time_sheet_employees))
+        .routes(routes!(time::list_time_sheet_items))
+        .routes(routes!(time::decide_time_sheet_items))
+        .routes(routes!(time::undo_time_sheet_decision))
+        .routes(routes!(
+            time::exclude_from_time_sheet,
+            time::include_in_time_sheet
+        ))
+        .routes(routes!(time::give_time_sheet_opinion))
+        .routes(routes!(time::review_time_sheet_team))
         .routes(routes!(
             time::list_attendance_corrections,
             time::submit_attendance_correction
