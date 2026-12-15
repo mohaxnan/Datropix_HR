@@ -59,7 +59,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 | ~~31~~ | DECIDED 2026-12-10 (Owner) ACCEPTED — ADR-0017 identity via Keycloak + CONSTRAINTS §4 amendment (Keycloak = non-Rust server #2, self-hosted KSA, pinned ≥ 26.8.2) (O-K4; O-K1–O-K3 and residuals R1–R8 accepted with the ADR) | identity build (T-0091/93/95/99 reduced; T-0102–T-0105) | decisions/ADR-0017 |
 | ~~32~~ | DECIDED 2026-12-11 (Owner) SIGNED OFF — PROTOCOL §7 sign-offs: #180 T-0092 (audit), #191 T-0041 part 1 (RLS test suite), #196 T-0094 (permissions); all merged. Also #222 T-0107 (audit of denied role changes), signed off 2026-12-11, merged | — | PRs #180, #191, #196 |
-| 35 | Full page inventory of the reference product: the Owner signs in and confirms, then approves the list | T-0148 A3 + W2, T-0154 B2/B3/W1/W2, T-0157, T-0159, T-0149–T-0153 | private repo |
+| ~~35~~ | DECIDED 2026-12-15 (Owner) — the reference knowledge is collected and is the basis of the plan; the agents build the full work through ai-workspace. The build freeze of 2026-12-13 ends. One slice at a time: the Owner tries a slice before the next one of the same area starts | — | private repo |
 | 33 | External penetration test before the first external customer: choose vendor + sign the test authorization (T-0114 prepares scope, accounts, rules) | first external customer | tasks T-0114 |
 | ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
@@ -67,7 +67,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 _None._ T-0162…T-0166 are done (#393–#397). Small findings wait in T-0116 and go with the next screens work.
 
-New modules do not start before the inventory (#35) is approved. Fixes of finished work continue.
+Building follows `phases/ROADMAP_CORE_HR.md`, slice by slice. Payroll comes first: T-0168 (deduction from the employee file, handover sheet, salary history), T-0169 (sick pay tiers in payroll).
 
 ## Active work
 
@@ -84,6 +84,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-15 — Roadmap for core HR written (`phases/ROADMAP_CORE_HR.md`) with 15 new cards: payroll first, every slice ends in something the Owner can use. T-0168 and T-0169 in build.
 - 2026-12-15 — T-0164, T-0165, T-0166 merged (#395, #396, #397): payroll never locks with changed loan deductions, clear messages for it, an approved loan change always ends in a visible state. Known gap: b166-1 (T-0116).
 - 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 ACCEPTED by the Owner 2026-12-10 with CONSTRAINTS §4 v1.7, #183 merged); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
 - 2026-12-12 — Owner signed off T-0090 (merged #173); accepted ADR-0002 A2 + ADR-0013 A1 (G6 option C) and ADR-0016. Open Owner item: #29 (app_auth role, before first external tenant).

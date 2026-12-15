@@ -1,0 +1,71 @@
+# T-0172 — Employee groups that update themselves
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 2 |
+| Deliverable | The end result under Goal, usable from start to finish |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P1 |
+| Depends on | T-0151 merged (same crate) |
+| Reviewer | claude-security |
+| Branch | task/T-0172-employee-groups |
+| Created / Started / Done | 2026-12-15 / — / — |
+
+## Goal
+HR defines a group once, for example "warehouse staff in Jeddah past probation", and uses it wherever a rule asks "who". New joiners enter it by themselves.
+
+## Scope
+In:
+- Group by conditions: entity, unit and below, position, contract type, length of service, manager; plus named people added or left out.
+- Live preview of members, and why each one is in.
+- First use: who may submit a request type (that screen has fixed conditions today).
+- Where is this group used: shown before a change or a stop.
+- Waiting for this card: role for a group, attendance and overtime rules by group, leave days by group, pay groups, announcements. Each is added in its own slice.
+
+Out (do NOT do here):
+- Those later uses; conditions on nationality, sex, salary or health (counsel first).
+
+## Build steps (each part is one agent session, in this order)
+| Part | Role | Steps |
+|------|------|-------|
+| 1 | claude-db | Group, conditions, named members. |
+| 2 | claude-backend | Contract · one resolver in the people crate, used by everyone · use in request audience · list of uses. |
+| 3 | claude-web | Groups page in Settings · picker used by the request designer. |
+
+## Files / areas locked
+- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- backend/crates/people/**, backend/crates/approvals/src/audience.rs
+- web/src/modules/people/** (groups), web/src/modules/approvals/designer/**, web/src/modules/settings/** (one link), their mocks and i18n files
+
+## How an HR person tries it (invented data only)
+1. Create a group by unit and service: the preview lists names with the reason.
+2. Offer a request type to that group only.
+3. Sign in as a member, then as someone outside: only the member sees it.
+4. Move someone into the unit: he gets the request type without any other step.
+5. Try to stop the group: you see where it is used.
+
+## States and error cases
+- Empty group: allowed with a warning; the rule then applies to nobody, never to everybody.
+- Left out by name wins over any condition.
+- Person leaves the group while his request waits: the request continues.
+- Caller with limited reach: the preview shows only his people, and says so.
+
+## To check at the official source
+- Nothing for this first use. Rules that treat people differently by nationality or sex need counsel before they are added.
+
+## Acceptance criteria
+- [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
+- [ ] Group membership never widens what a person may read (test).
+- [ ] Existing request audiences give the same people as before (test).
+- [ ] 1,000 employees and 50 groups resolve within the performance budget of QUALITY.
+- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

@@ -35,6 +35,7 @@ import {
   downloadText,
   formatHours,
   isChanged,
+  notPricedInRun,
   payslipColumns,
 } from './payrollModel';
 import {
@@ -497,6 +498,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
   const carriedLists = payslips.state.data.map(carriedOf).filter((lines) => lines.length > 0);
   const carriedCount = carriedLists.length;
   const carriedSum = carriedLists.reduce((total, lines) => total + carriedTotal(lines), 0);
+  const notPriced = notPricedInRun(payslips.state.data);
 
   return (
     <>
@@ -513,6 +515,11 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
       {carriedCount > 0 ? (
         <InlineMessage tone="info" className="mb-2">
           {t('carried.runSummary', { count: carriedCount })} <Sar halalas={carriedSum} unit />
+        </InlineMessage>
+      ) : null}
+      {notPriced ? (
+        <InlineMessage tone="warning" className="mb-2">
+          {t('run.notPriced', { ...notPriced })}
         </InlineMessage>
       ) : null}
       {rows.length === 0 ? (

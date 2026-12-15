@@ -75,6 +75,7 @@
     "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
     "warnings": "This run has {{n}} warning(s). Check the marked employees before sending it.",
+    "notPriced": "Attendance recorded but not deducted. Employees: {{employees}}. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before sending the run for approval.",
     "sections": "Run sections",
     "tab": {
       "employees": "Employees",
@@ -172,6 +173,7 @@
     "OVERTIME": "Overtime",
     "ABSENCE": "Absence deduction",
     "UNPAID_LEAVE": "Unpaid leave",
+    "SICK_LEAVE_REDUCED": "Sick leave deduction",
     "LATE": "Late deduction",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
@@ -270,7 +272,8 @@
     "NO_CONTRACT": "No contract in force this month.",
     "PENALTIES_OVER_MONTHLY_CAP": "Penalties exceed five days’ wage: the rest is carried to next month (Art. 70).",
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
-    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them."
+    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them.",
+    "ATTENDANCE_NOT_PRICED": "Attendance recorded but not deducted. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before approval."
   },
   "wps": {
     "done": "WPS file downloaded: {{n}} employee(s), total",

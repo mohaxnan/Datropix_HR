@@ -82,14 +82,14 @@ export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
 export type LineUnit = 'DAYS' | 'MINUTES';
 
 export interface PayLine {
-  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
+  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
   code: string;
   kind: LineKind;
   /** Halalas, ≥ 0 (the kind gives the direction). */
   amount: number;
   quantity: number | null;
   unit: LineUnit | null;
-  /** Basis points (GOSI). */
+  /** Basis points: the GOSI rate; SICK_LEAVE_REDUCED: the share of the daily wage deducted. */
   rate_bp: number | null;
 }
 

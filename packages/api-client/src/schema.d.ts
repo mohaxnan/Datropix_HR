@@ -7087,7 +7087,10 @@ export interface components {
         PayComponentInput: {
             /** @description Monthly amount in halalas, > 0. */
             amount: components["schemas"]["Money"];
-            /** @description `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract). */
+            /**
+             * @description `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
+             *     SICK_LEAVE_REDUCED (the calculation writes it).
+             */
             code: string;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: components["schemas"]["CivilDate"] | null;
@@ -7167,7 +7170,8 @@ export interface components {
             amount: number;
             /**
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-             *     UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+             *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
             kind: components["schemas"]["LineKind"];
@@ -7178,7 +7182,8 @@ export interface components {
             quantity: number | null;
             /**
              * Format: int32
-             * @description The rate applied, in basis points (GOSI).
+             * @description The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
+             *     daily wage deducted (2500 = the day is paid at 75 %).
              */
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
@@ -7318,7 +7323,9 @@ export interface components {
              * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
              *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
              *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-             *     wage leaves after the GOSI employee share; not cut — HR entered them).
+             *     wage leaves after the GOSI employee share; not cut — HR entered them),
+             *     ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
+             *     deducted for them; the counts are in `facts`, T-0169).
              */
             warnings: string[];
         };
@@ -7337,14 +7344,32 @@ export interface components {
             carried_forward?: components["schemas"]["CarriedLine"][];
             /**
              * Format: int64
+             * @description Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
+             *     calculated before.
+             */
+            early_leave_minutes?: number;
+            /**
+             * Format: int64
              * @description Late minutes of the month (attendance).
              */
             late_minutes: number;
             /**
              * Format: int64
+             * @description Days with only one of check-in / check-out (attendance). Counted, NOT deducted (T-0169); 0 for
+             *     payslips calculated before.
+             */
+            missing_punch_days?: number;
+            /**
+             * Format: int64
              * @description Overtime minutes entered on the run.
              */
             overtime_minutes: number;
+            /**
+             * Format: int64
+             * @description Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
+             *     Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+             */
+            short_minutes?: number;
             /**
              * Format: int64
              * @description Approved unpaid leave days in the month (leave).

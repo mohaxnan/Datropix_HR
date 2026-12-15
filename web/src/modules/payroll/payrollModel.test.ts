@@ -12,6 +12,8 @@ import {
   formatSar,
   isChanged,
   isKnownLineCode,
+  notPricedInRun,
+  notPricedOf,
   parseOvertime,
   parseSar,
   payslipColumns,
@@ -188,6 +190,12 @@ describe('line names (one shared list, T-0167)', () => {
     }
   });
 
+  it('names the sick-pay line and reserves its code (T-0169)', () => {
+    expect(isKnownLineCode('SICK_LEAVE_REDUCED')).toBe(true);
+    const values = { code: 'SICK_LEAVE_REDUCED', name_ar: 'س', name_en: 'x', amount: '1', effective_from: '2026-12-01', effective_to: '' };
+    expect(validateComponent(values).errors.code).toBe('pay.error.reserved');
+  });
+
   it('makes an unknown older code readable', () => {
     expect(isKnownLineCode('BONUS_Q4')).toBe(false);
     expect(readableCode('BONUS_Q4')).toBe('BONUS Q4');
@@ -242,5 +250,19 @@ describe('carried to next month (T-0125)', () => {
     });
     expect(carriedTotal(carried)).toBe(75_000);
     expect(carryReasons(carried)).toEqual(['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP']);
+  });
+});
+
+describe('attendance counted but not priced (T-0169)', () => {
+  const facts = { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: 0, attendance_computed_to: null };
+
+  it('totals the flagged payslips only, and older payslips count as zero', () => {
+    expect(notPricedOf({ facts })).toEqual({ early: 0, short: 0, missing: 0 });
+    expect(notPricedInRun([{ facts, warnings: ['NET_NEGATIVE'] }])).toBeNull();
+    const flagged = (early: number, short: number, missing: number) => ({
+      facts: { ...facts, early_leave_minutes: early, short_minutes: short, missing_punch_days: missing },
+      warnings: ['ATTENDANCE_NOT_PRICED'],
+    });
+    expect(notPricedInRun([flagged(120, 0, 1), { facts, warnings: [] }, flagged(30, 45, 2)])).toEqual({ employees: 2, early: 150, short: 45, missing: 3 });
   });
 });

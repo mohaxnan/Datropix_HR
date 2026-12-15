@@ -408,6 +408,30 @@ describe('Payslip', () => {
     expect(within(deductions).queryByText('LOAN_INSTALLMENT')).toBeNull();
   });
 
+  it('shows sick days with the share deducted, and attendance that was not deducted as a warning (T-0169)', async () => {
+    const { client, db, people } = mockApi();
+    const previous = db.runs.find((run) => run.status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(previous.id)!.find((candidate) => candidate.employee_id === employee.id)!;
+    const sick = (quantity: number, rate_bp: number, amount: number) => ({ code: 'SICK_LEAVE_REDUCED', kind: 'DEDUCTION' as const, amount, quantity, unit: 'DAYS' as const, rate_bp });
+    slip.lines.push(sick(6, 2_500, 45_000), sick(2, 10_000, 60_000));
+    Object.assign(slip.facts, { early_leave_minutes: 120, short_minutes: 45, missing_punch_days: 3 });
+    slip.warnings = ['ATTENDANCE_NOT_PRICED'];
+    const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
+    const deductions = await screen.findByRole('table', { name: 'الحسميات' });
+    const partly = within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*25\.00/ });
+    expect(partly).toHaveTextContent('6 يوم');
+    expect(partly).toHaveTextContent('450.00');
+    expect(within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
+    expect(screen.getByText(/في الحضور ما لم يُحسم من الراتب/)).toHaveTextContent(/120.*45.*3/);
+    payslip.unmount();
+
+    renderScreen(<PayrollRunPage runId={previous.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(/Attendance recorded but not deducted\. Employees: 1\./)).toHaveTextContent(
+      'Early leave: 120 min. Short hours: 45 min. Days with a missing punch: 3.',
+    );
+  });
+
   it('lists the amounts carried to next month with the reason (printed too)', async () => {
     const { client, db, people } = mockApi();
     const previous = db.runs.find((run) => run.status === 'LOCKED')!;

@@ -37,6 +37,18 @@ pub struct PayslipFacts {
     pub late_minutes: i64,
     /// Approved unpaid leave days in the month (leave).
     pub unpaid_leave_days: i64,
+    /// Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
+    /// calculated before.
+    #[serde(default)]
+    pub early_leave_minutes: i64,
+    /// Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
+    /// Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+    #[serde(default)]
+    pub short_minutes: i64,
+    /// Days with only one of check-in / check-out (attendance). Counted, NOT deducted (T-0169); 0 for
+    /// payslips calculated before.
+    #[serde(default)]
+    pub missing_punch_days: i64,
     /// Overtime minutes entered on the run.
     pub overtime_minutes: i64,
     /// The last day attendance was counted for (yesterday for a running month); null when none.
@@ -46,6 +58,14 @@ pub struct PayslipFacts {
     /// legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
     #[serde(default)]
     pub carried_forward: Vec<CarriedLine>,
+}
+
+impl PayslipFacts {
+    /// Attendance counted something the calculation does not price (T-0169): early leave, short hours
+    /// or a missing punch. HR sees it as the warning ATTENDANCE_NOT_PRICED before approval.
+    pub fn has_unpriced_attendance(&self) -> bool {
+        self.early_leave_minutes > 0 || self.short_minutes > 0 || self.missing_punch_days > 0
+    }
 }
 
 /// An amount due this month that a legal cap moved to a later month (T-0125).
@@ -109,7 +129,9 @@ pub struct Payslip {
     /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
     /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
     /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
-    /// wage leaves after the GOSI employee share; not cut — HR entered them).
+    /// wage leaves after the GOSI employee share; not cut — HR entered them),
+    /// ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
+    /// deducted for them; the counts are in `facts`, T-0169).
     pub warnings: Vec<String>,
 }
 
@@ -729,6 +751,9 @@ mod tests {
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
+                early_leave_minutes: 0,
+                short_minutes: 0,
+                missing_punch_days: 0,
                 overtime_minutes: 0,
                 attendance_computed_to: None,
                 carried_forward: vec![],
