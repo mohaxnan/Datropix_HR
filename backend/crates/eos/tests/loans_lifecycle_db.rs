@@ -1331,11 +1331,24 @@ async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
         .await
         .unwrap();
     assert!(!closed);
+    // As a reschedule writes it: the free row is cancelled and a new one is added (a row never
+    // moves earlier).
     sqlx::query(
-        "UPDATE loan_installments SET due_month = '2027-02-01' WHERE tenant_id = $1 AND loan_id = $2 AND seq = 3",
+        "UPDATE loan_installments SET status = 'CANCELLED', cancel_reason = 'RESCHEDULED', closed_at = now() \
+         WHERE tenant_id = $1 AND loan_id = $2 AND seq = 3",
     )
     .bind(tenant)
     .bind(loan.id)
+    .execute(&mut *change_tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, schedule_version) \
+         VALUES ($1, $2, 4, '2027-02-01', 100000, $3)",
+    )
+    .bind(tenant)
+    .bind(loan.id)
+    .bind(loan.schedule_version + 1)
     .execute(&mut *change_tx)
     .await
     .unwrap();
