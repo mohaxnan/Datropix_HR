@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 70] = [
+pub const TENANT_TABLES: [TenantTable; 72] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -360,6 +360,23 @@ pub const TENANT_TABLES: [TenantTable; 70] = [
                  SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, recorded_by_membership_id) \
                  SELECT tenant_id, id, 1000, DATE '2027-01-15', 'CASH', 'FULL', $3 FROM l",
+    },
+    // T-0111 files: metadata only; a link's file is created in the same statement and its hash is
+    // random (unique per attempt).
+    TenantTable {
+        name: "file_links",
+        insert: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                 sha256, uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', \
+                 'application/pdf', 10, sha256('fixture'::bytea), $3) RETURNING tenant_id, id) \
+                 INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
+                 SELECT tenant_id, id, $3, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), \
+                 now() + interval '1 minute' FROM f",
+    },
+    TenantTable {
+        name: "files",
+        insert: "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                 uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', \
+                 'application/pdf', 10, sha256('fixture'::bytea), $3)",
     },
     // T-0123 letters: the seeded template is (SALARY_CERTIFICATE, AR), the fixture another pair
     // (one template per type + language; each attempt is rolled back to a savepoint).
@@ -760,6 +777,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0111 files: one file waiting for its bytes and one link to it.
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', 10, \
+         sha256('fixture'::bytea), $3)",
+        "INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
+         SELECT tenant_id, id, $3, sha256(convert_to($1::text, 'UTF8')), now() + interval '1 minute' \
+         FROM files WHERE tenant_id = $1 LIMIT 1",
         // T-0123 letters: a template and an ISSUED letter (written the way the decision job does;
         // the verification hash derives from the tenant id, so it is unique across tenants).
         "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \

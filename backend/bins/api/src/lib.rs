@@ -50,6 +50,31 @@ pub fn build_app(
     ))
 }
 
+/// [`build_app`] with uploaded files (T-0111): what `main` serves.
+pub fn build_app_with_files(
+    database: Database,
+    identity: Option<std::sync::Arc<identity::Identity>>,
+    throttle: throttle::SignInThrottle,
+    keyring: Option<std::sync::Arc<secrets::Keyring>>,
+    files: files::Files,
+) -> Router {
+    middleware::apply(routes::finish_with_files(
+        routes::documented(),
+        database,
+        std::sync::Arc::new(access::RoleAccess),
+        identity,
+        throttle,
+        keyring,
+        files,
+    ))
+}
+
+/// The modules that own records with files, as `main` registers them. Empty until the payroll
+/// entries register (T-0111 F3): every access to a file is refused.
+pub fn file_owners() -> files::Owners {
+    files::Owners::none()
+}
+
 /// [`build_router_with_access`] with the tenant keyring; for tests.
 pub fn build_router_with_keyring(
     database: Database,

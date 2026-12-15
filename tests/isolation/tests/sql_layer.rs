@@ -363,6 +363,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::Task => tenant.task.to_string(),
         FkTarget::LoanChangeRequest => tenant.loan_change_request.to_string(),
         FkTarget::LoanPayment => tenant.loan_payment.to_string(),
+        FkTarget::File => tenant.file.to_string(),
     }
 }
 

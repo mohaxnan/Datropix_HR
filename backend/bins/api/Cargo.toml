@@ -35,6 +35,7 @@ payroll = { workspace = true, features = ["openapi"] }
 loans = { workspace = true, features = ["openapi"] }
 eos = { workspace = true, features = ["openapi"] }
 letters = { workspace = true, features = ["openapi"] }
+files = { workspace = true, features = ["openapi"] }
 custody = { workspace = true, features = ["openapi"] }
 discipline = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
@@ -64,6 +65,7 @@ uuid = { workspace = true }
 identity = { path = "../../crates/identity", features = ["openapi", "test-util"] }
 access = { workspace = true, features = ["openapi", "test-util"] }
 db ={ workspace = true, features = ["test-util"] }
+files = { workspace = true, features = ["openapi", "test-util"] }
 http-body-util = { workspace = true }
 kernel = { workspace = true, features = ["openapi", "test-util"] }
 runtime = { workspace = true, features = ["test-util"] }

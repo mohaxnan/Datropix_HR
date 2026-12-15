@@ -69,6 +69,9 @@ pub struct AppState {
     /// The tenant keyring (field encryption, ADR-0013). `None` = not configured: requests that
     /// read or write encrypted fields answer 500.
     pub keyring: Option<Arc<Keyring>>,
+    /// Uploaded files (T-0111). Without storage, scanner and keyring it answers 503 on its own
+    /// endpoints only.
+    pub files: ::files::Files,
 }
 
 /// The permission declarations of every module the api serves. A new module adds its
@@ -487,6 +490,28 @@ pub fn finish_full(
     sign_in_throttle: SignInThrottle,
     keyring: Option<Arc<Keyring>>,
 ) -> Router {
+    let files = ::files::Files::new(database.clone(), ::files::Owners::none(), None);
+    finish_with_files(
+        routes,
+        database,
+        access,
+        identity,
+        sign_in_throttle,
+        keyring,
+        files,
+    )
+}
+
+/// [`finish_full`] with the file service.
+pub fn finish_with_files(
+    routes: OpenApiRouter<AppState>,
+    database: Database,
+    access: Arc<dyn AccessControl>,
+    identity: Option<Arc<Identity>>,
+    sign_in_throttle: SignInThrottle,
+    keyring: Option<Arc<Keyring>>,
+    files: ::files::Files,
+) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
     let state = AppState {
@@ -497,6 +522,7 @@ pub fn finish_full(
         identity,
         sign_in_throttle,
         keyring,
+        files,
     };
     router
         // Innermost (T-0156): every handler runs with its own, empty grant cache that ends with

@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use db::DbConfig;
+use files::FilesConfig;
 use identity::{ClientCredentials, IdentityConfig, Secret};
 use runtime::config::{AppEnv, ConfigError, EnvSource, RuntimeConfig, read_or};
 use url::Url;
@@ -46,6 +47,9 @@ pub struct ApiConfig {
     /// in this process yet). Checked at startup: the local dev key is refused in staging and
     /// production (T-0109 guard).
     pub kek: Option<KekSetting>,
+    /// File storage and scanner (`FILES_S3_*`, `FILES_SCANNER`; T-0111). Files work only when both
+    /// and the key-encryption key are set. The test scanner is refused outside `local` / `test`.
+    pub files: FilesConfig,
 }
 
 /// The configured key-encryption key provider. Holds no key material (only a file path or an alias
@@ -111,6 +115,7 @@ impl ApiConfig {
     pub fn from_env(env: &impl EnvSource) -> Result<Self, ConfigError> {
         let runtime = RuntimeConfig::from_env(env)?;
         let kek = KekSetting::from_env(env, runtime.app_env)?;
+        let files = files_from_env(env, runtime.app_env)?;
         let trusted_proxy_hops: usize = read_or(env, TRUSTED_PROXY_HOPS_VAR, 0)?;
         if trusted_proxy_hops > 3 {
             return Err(ConfigError {
@@ -129,8 +134,20 @@ impl ApiConfig {
             database: DbConfig::from_env(env, DATABASE_URL_VAR)?,
             runtime,
             kek,
+            files,
         })
     }
+}
+
+fn files_from_env(env: &impl EnvSource, app_env: AppEnv) -> Result<FilesConfig, ConfigError> {
+    FilesConfig::from_lookup(
+        |name| env.get(name),
+        matches!(app_env, AppEnv::Local | AppEnv::Test),
+    )
+    .map_err(|error| ConfigError {
+        name: error.name,
+        reason: error.reason,
+    })
 }
 
 fn identity_from_env(env: &impl EnvSource) -> Result<Option<IdentityConfig>, ConfigError> {
@@ -300,6 +317,31 @@ mod tests {
                 .unwrap_err()
                 .name,
             SECRETS_KEK_VAR
+        );
+    }
+
+    #[test]
+    fn the_test_scanner_is_refused_in_staging_and_production() {
+        let with = |app_env: &str, files: &[(&str, &str)]| {
+            let mut pairs = vec![(DATABASE_URL_VAR, URL), ("APP_ENV", app_env)];
+            pairs.extend_from_slice(files);
+            ApiConfig::from_env(&env(&pairs))
+        };
+        let scanner = [(files::config::SCANNER, "test")];
+        for app_env in ["local", "test"] {
+            assert!(with(app_env, &scanner).unwrap().files.scanner.is_some());
+        }
+        for app_env in ["staging", "production"] {
+            assert_eq!(
+                with(app_env, &scanner).unwrap_err().name,
+                files::config::SCANNER,
+                "{app_env}"
+            );
+        }
+        // Nothing set: the api starts without files.
+        assert_eq!(
+            with("production", &[]).unwrap().files,
+            FilesConfig::default()
         );
     }
 
