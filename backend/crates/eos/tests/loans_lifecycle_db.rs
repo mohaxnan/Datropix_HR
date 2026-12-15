@@ -1118,3 +1118,268 @@ async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
     tx.rollback().await.unwrap();
     db.drop_database().await;
 }
+
+// --- T-0164: payroll never locks with changed loan deductions -----------------------------------
+
+/// The senior's 3,000.00 loan in 3 from March 2027, paid out on the 11th of December (no shift).
+async fn march_loan(w: &World) -> Loan {
+    let loan = approved(w, &w.staff, &input(None, 300_000, 3, "2027-03")).await;
+    loans::lifecycle::disburse(
+        &w.loans,
+        &caller(&w.hr),
+        &meta(),
+        loan.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::Cash,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// HR reschedules the free balance into 3 installments from `from` ("YYYY-MM").
+async fn reschedule_from(w: &World, loan: &Loan, from: &str) -> Result<Loan, kernel::AppError> {
+    loans::lifecycle::reschedule(
+        &w.loans,
+        &caller(&w.hr),
+        &meta(),
+        loan.id,
+        &RescheduleInput {
+            from_month: from.to_owned(),
+            installment_count: Some(3),
+            monthly_amount: None,
+            reason: "سبب تجريبي".to_owned(),
+            schedule_version: loan.schedule_version,
+        },
+    )
+    .await
+}
+
+/// Sends a calculated run for approval and lets the owner approve it (APPROVED, not locked).
+async fn approve_run(w: &World, run: Uuid) {
+    let reviewed = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    decide_all(
+        &w.payroll.attendance.approvals,
+        w,
+        reviewed.approval_request_id.unwrap(),
+        &[&w.owner],
+    )
+    .await;
+    drain(w).await;
+}
+
+/// The month of the earliest SCHEDULED installment.
+fn first_open(loan: &Loan) -> String {
+    loan.installments
+        .iter()
+        .filter(|i| i.status == InstallmentStatus::Scheduled)
+        .map(|i| i.due_month.clone())
+        .min()
+        .unwrap()
+}
+
+async fn run_status(w: &World, run: Uuid) -> RunStatus {
+    payroll::runs::get(&w.payroll, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .status
+}
+
+/// The refusal of a stale run: `run`/`LOANS_CHANGED` + the senior (LN01) as `LOAN_CHANGED`.
+fn assert_loans_changed(error: &kernel::AppError) {
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let details: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        details,
+        vec![("run", "LOANS_CHANGED"), ("employee:LN01", "LOAN_CHANGED")]
+    );
+}
+
+/// Recalculates, approves and locks `run`; returns the senior's loan line of it.
+async fn recalculate_and_lock(w: &World, run: Uuid) -> Option<i64> {
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    approve_run(w, run).await;
+    let locked = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    payslip_line(w, run, w.senior, "LOAN_INSTALLMENT").await
+}
+
+/// T-0164 (s394-2): February is calculated (the loan starts in March: nothing held), then HR
+/// moves the schedule to start in February (still open). The stale run cannot be locked: 409
+/// `LOANS_CHANGED`, back to CALCULATED. Recalculated it locks with the installment, and March
+/// takes one installment, not two. The other employee (no loan) is untouched throughout.
+#[tokio::test]
+async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductions() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let february = calculated_run(&w, "2027-02").await;
+    assert_eq!(
+        payslip_line(&w, february, w.senior, "LOAN_INSTALLMENT").await,
+        None
+    );
+    let moved = reschedule_from(&w, &loan, "2027-02").await.unwrap();
+    assert_eq!(first_open(&moved), "2027-02");
+    assert_balanced(&moved);
+
+    approve_run(&w, february).await;
+    let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap_err();
+    assert_loans_changed(&error);
+    assert_eq!(run_status(&w, february).await, RunStatus::Calculated);
+    let still = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert!(
+        still
+            .installments
+            .iter()
+            .all(|i| i.status != InstallmentStatus::Deducted),
+        "nothing deducted by the refused lock"
+    );
+
+    assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));
+    assert_eq!(
+        payslip_line(&w, february, w.junior, "LOAN_INSTALLMENT").await,
+        None
+    );
+    let march = calculated_run(&w, "2027-03").await;
+    assert_eq!(
+        payslip_line(&w, march, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0164: an APPROVED month counts as closed for loan changes, like a LOCKED one.
+#[tokio::test]
+async fn a_loan_change_against_an_approved_month_is_refused() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let february = calculated_run(&w, "2027-02").await;
+    approve_run(&w, february).await;
+    assert_eq!(run_status(&w, february).await, RunStatus::Approved);
+
+    let error = reschedule_from(&w, &loan, "2027-02").await.unwrap_err();
+    assert_eq!(code(&error), "LOCKED_MONTH");
+    let after = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(after.schedule_version, loan.schedule_version);
+    // The approved run locks as before: it holds nothing of this loan, nothing changed.
+    let locked = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    w.db.drop_database().await;
+}
+
+/// T-0164 (s394-1): a loan change and a payroll transition of the same month at the same moment,
+/// in both orders. Every transition holds its run `FOR UPDATE` for its whole transaction (as
+/// below); the change's month check meets that lock.
+/// - Transition first: the change is refused at once (409 `PAYROLL_BUSY`), nothing moved.
+/// - Change first: the approval waits for the change to commit, and the lock then sees it
+///   (`LOANS_CHANGED`). After recalculation: one installment in February, one in March.
+#[tokio::test]
+async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
+    use loans::PayrollMonths;
+
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let february = calculated_run(&w, "2027-02").await;
+    let tenant = *w.tenant.tenant_id.as_uuid();
+
+    // Transition first: a payroll transaction holds the February run.
+    let mut payroll_tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tenant)
+        .bind(february)
+        .execute(&mut *payroll_tx)
+        .await
+        .unwrap();
+    let error = reschedule_from(&w, &loan, "2027-02").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(code(&error), "PAYROLL_BUSY");
+    payroll_tx.commit().await.unwrap();
+    let after = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(after.schedule_version, loan.schedule_version);
+    assert_eq!(first_open(&after), "2027-03");
+
+    // Change first: the change's month check (February is REVIEWED: open) and its write, not yet
+    // committed, while the approval decision arrives.
+    let reviewed = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    let mut change_tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let closed = payroll::time_locks::LockedMonths
+        .locked(&mut change_tx, w.entity, date(2027, 2, 1))
+        .await
+        .unwrap();
+    assert!(!closed);
+    // As a reschedule writes it: the free row is cancelled and a new one is added (a row never
+    // moves earlier).
+    sqlx::query(
+        "UPDATE loan_installments SET status = 'CANCELLED', cancel_reason = 'RESCHEDULED', closed_at = now() \
+         WHERE tenant_id = $1 AND loan_id = $2 AND seq = 3",
+    )
+    .bind(tenant)
+    .bind(loan.id)
+    .execute(&mut *change_tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, schedule_version) \
+         VALUES ($1, $2, 4, '2027-02-01', 100000, $3)",
+    )
+    .bind(tenant)
+    .bind(loan.id)
+    .bind(loan.schedule_version + 1)
+    .execute(&mut *change_tx)
+    .await
+    .unwrap();
+    decide_all(
+        &w.payroll.attendance.approvals,
+        &w,
+        reviewed.approval_request_id.unwrap(),
+        &[&w.owner],
+    )
+    .await;
+    let mut approval = Box::pin(drain(&w));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(500), &mut approval)
+            .await
+            .is_err(),
+        "the approval waits for the loan change"
+    );
+    change_tx.commit().await.unwrap();
+    approval.await;
+    assert_eq!(run_status(&w, february).await, RunStatus::Approved);
+    let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap_err();
+    assert_loans_changed(&error);
+
+    // Neither lost nor doubled.
+    assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));
+    let march = calculated_run(&w, "2027-03").await;
+    assert_eq!(
+        payslip_line(&w, march, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
+}

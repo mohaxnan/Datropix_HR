@@ -538,6 +538,11 @@ pub(crate) async fn apply_decision(
             };
             match apply_approved(tx, months, loan_id, kind, &payload, by).await {
                 Ok(()) => (LoanChangeStatus::Applied, None),
+                // T-0164: a payroll run of that month is being processed right now. Transient, so
+                // the job is retried later instead of recording NOT_APPLIED for good.
+                Err(error) if error.details.iter().any(|d| d.code == crate::PAYROLL_BUSY) => {
+                    return Err(error);
+                }
                 Err(error) if !error.is_server_error() => {
                     sqlx::query("ROLLBACK TO SAVEPOINT loan_change")
                         .execute(&mut **tx)

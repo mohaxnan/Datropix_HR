@@ -1064,9 +1064,23 @@ pub async fn lock(
             "NOT_APPROVED",
         ));
     }
-    if let Some(refused) = penalties_changed(&mut tx, &run).await? {
+    // T-0164: checked under the run's row lock (taken above), which every loan change of this
+    // month also meets (`time_locks::LockedMonths`): no change can slip in before the commit.
+    let penalty_refusal = penalties_changed(&mut tx, &run).await?;
+    let loan_refusal = loans_changed(&mut tx, &run).await?;
+    if let Some(refused) = either_refusal(penalty_refusal, loan_refusal) {
         // The run goes back to CALCULATED (as after a rejected approval) so it can be
         // recalculated and sent again; the refusal itself is committed and audited.
+        let reason = refused
+            .details
+            .first()
+            .map_or("CHANGED", |d| d.code.as_str())
+            .to_owned();
+        let employees = refused
+            .details
+            .iter()
+            .filter(|d| d.field.starts_with("employee:"))
+            .count();
         sqlx::query(
             "UPDATE payroll_runs SET status = 'CALCULATED', approved_at = NULL \
              WHERE tenant_id = $1 AND id = $2",
@@ -1086,8 +1100,8 @@ pub async fn lock(
                 entity_id: Some(run_id),
                 before: Some(json!({ "status": run.status })),
                 after: Some(json!({
-                    "status": RunStatus::Calculated, "reason": "PENALTIES_CHANGED",
-                    "employees": refused.details.len().saturating_sub(1),
+                    "status": RunStatus::Calculated, "reason": reason,
+                    "employees": employees,
                 })),
             },
         )
@@ -1184,6 +1198,89 @@ async fn penalties_changed(
     Ok(Some(error))
 }
 
+/// One refusal for the lock: penalties first (its shape is unchanged for the web), the loan
+/// details appended when both changed.
+fn either_refusal(penalties: Option<AppError>, loan: Option<AppError>) -> Option<AppError> {
+    match (penalties, loan) {
+        (Some(mut first), Some(second)) => {
+            first.details.extend(second.details);
+            Some(first)
+        }
+        (first, second) => first.or(second),
+    }
+}
+
+/// T-0164 (s394-1, s394-2): a loan change after the calculation (an installment moved into or out
+/// of the month, a new loan paid out, a schedule replaced) would make the run deduct the wrong
+/// installments when locked: one missed here and taken twice by the next run. The run's held
+/// installments cannot move, so the run is stale exactly when the free installments due in or
+/// before its month differ from what its payslips carried forward (per employee and line code).
+/// The refusal: 409 `LOANS_CHANGED` (field `run`) plus one `employee:<code>` / `LOAN_CHANGED`
+/// detail per affected employee; the user recalculates, sends it again, then locks (by hand).
+async fn loans_changed(tx: &mut TenantTx, run: &PayrollRun) -> Result<Option<AppError>, AppError> {
+    let slips: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT employee_id, employee_code, facts FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payslip facts"))?;
+    let ids: Vec<Uuid> = slips.iter().map(|(id, _, _)| *id).collect();
+    let mut free = loans::payroll::due_not_held(tx, run.period_start.as_naive(), &ids).await?;
+    let mut changed = Vec::new();
+    for (employee, code, facts) in slips {
+        let carried: Vec<CarriedLine> = facts
+            .get("carried_forward")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?
+            .unwrap_or_default();
+        let carried: Vec<loans::payroll::Deduction> = carried
+            .into_iter()
+            .filter(|line| loans::payroll::is_line_code(&line.code))
+            .map(|line| (line.code, line.amount))
+            .collect();
+        let now = free.remove(&employee).unwrap_or_default();
+        if !same_lines(&carried, &now) {
+            changed.push(code);
+        }
+    }
+    if changed.is_empty() {
+        return Ok(None);
+    }
+    let mut error = conflict(
+        "A loan installment changed after this run was calculated. The run is back to CALCULATED: recalculate it, send it for approval again, then lock it.",
+        "run",
+        "LOANS_CHANGED",
+    );
+    for code in changed {
+        error.details.push(kernel::FieldError {
+            field: format!("employee:{code}"),
+            code: "LOAN_CHANGED".to_owned(),
+        });
+    }
+    Ok(Some(error))
+}
+
+/// The same amount per line code (order and zero lines do not matter).
+fn same_lines(a: &[(String, i64)], b: &[(String, i64)]) -> bool {
+    let sum = |lines: &[(String, i64)]| {
+        let mut out: Vec<(String, i64)> = Vec::new();
+        for (code, amount) in lines {
+            match out.iter_mut().find(|(c, _)| c == code) {
+                Some((_, total)) => *total += amount,
+                None => out.push((code.clone(), *amount)),
+            }
+        }
+        out.retain(|(_, total)| *total != 0);
+        out.sort();
+        out
+    };
+    sum(a) == sum(b)
+}
+
 /// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).
 /// No amount is part of the notification.
 async fn notify_payslips(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
@@ -1230,6 +1327,46 @@ mod tests {
             overtime_minutes: None,
             note: None,
         }
+    }
+
+    fn line(code: &str, amount: i64) -> (String, i64) {
+        (code.to_owned(), amount)
+    }
+
+    #[test]
+    fn loan_lines_compare_per_code() {
+        // Nothing carried, nothing free: unchanged (the common run).
+        assert!(same_lines(&[], &[]));
+        // Order and split lines do not matter, the sum per code does.
+        assert!(same_lines(
+            &[line("LOAN_INSTALLMENT", 100), line("ADVANCE_RECOVERY", 5)],
+            &[
+                line("ADVANCE_RECOVERY", 5),
+                line("LOAN_INSTALLMENT", 60),
+                line("LOAN_INSTALLMENT", 40)
+            ],
+        ));
+        // An installment moved into the month (free now, not carried then): changed.
+        assert!(!same_lines(&[], &[line("LOAN_INSTALLMENT", 100)]));
+        // A carried one moved out: changed (a later one may fit the budget now).
+        assert!(!same_lines(&[line("LOAN_INSTALLMENT", 100)], &[]));
+        // Same total, other kind: changed.
+        assert!(!same_lines(
+            &[line("LOAN_INSTALLMENT", 100)],
+            &[line("ADVANCE_RECOVERY", 100)]
+        ));
+    }
+
+    #[test]
+    fn both_refusals_become_one_with_penalties_first() {
+        let penalties = conflict("p", "run", "PENALTIES_CHANGED");
+        let loans = conflict("l", "run", "LOANS_CHANGED");
+        assert!(either_refusal(None, None).is_none());
+        let only = either_refusal(None, Some(loans.clone())).unwrap();
+        assert_eq!(only.details[0].code, "LOANS_CHANGED");
+        let both = either_refusal(Some(penalties), Some(loans)).unwrap();
+        let codes: Vec<&str> = both.details.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, vec!["PENALTIES_CHANGED", "LOANS_CHANGED"]);
     }
 
     #[test]

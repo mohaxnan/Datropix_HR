@@ -162,12 +162,19 @@ pub fn change_approval_type() -> BuiltinType {
     }
 }
 
+/// The 409 detail code of a loan change refused because a payroll run of the month it touches is
+/// being processed at that moment (T-0164). Transient: the same change succeeds a moment later.
+pub const PAYROLL_BUSY: &str = "PAYROLL_BUSY";
+
 /// The future a [`PayrollMonths`] port returns.
 pub type MonthsFuture<'a> = Pin<Box<dyn Future<Output = Result<bool, AppError>> + Send + 'a>>;
 
 /// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
-/// port; `payroll::time_locks::LockedMonths` implements it): is the month starting `month` LOCKED
-/// for `legal_entity_id`? A schedule change never puts an installment into a locked month.
+/// port; `payroll::time_locks::LockedMonths` implements it): is the month starting `month` closed
+/// for `legal_entity_id` (its run is APPROVED or LOCKED, T-0164)? A schedule change never puts an
+/// installment into a closed month. The check also takes a lock that every payroll transition of
+/// that month conflicts with; when a transition runs right now it refuses with 409
+/// [`PAYROLL_BUSY`] (try again) instead of waiting.
 pub trait PayrollMonths: Send + Sync {
     fn locked<'a>(
         &'a self,
