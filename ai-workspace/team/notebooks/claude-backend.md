@@ -17,9 +17,36 @@
   of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
   `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
   `legal_limits.rs` (PR on top, branch task/T-0170-limit-hints): hints above the special limits of Art. 91 and 92, never a refusal.
-  LESSONS: a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
+  LESSONS: an audit row keeps changed fields only, so a record is named by `entity_id`, never by a field that stays the same (`code`);
+  a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
   the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
   the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
+- 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
+  `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
+  `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
+  state (OPEN / CLOSED / FAILED). Not compiled locally, no migration.
+  LESSONS: a filtered list answers "empty" to a reader without reach; a summary that must say "closed" needs a function that refuses;
+  a list of schemas can be generated from the Rust structs with a small node script instead of typed by hand.
+- 2026-12-16 IN REVIEW T-0154 B2 custody server (branch task/T-0154-b2-custody-lifecycle, worktree `.claude/worktrees/be-t0154b2x`, migration 0049).
+  Crate README = the map. `lock_managed` = lock + right + not one's own item: every new officer action on an assignment starts with it.
+  Lock order assignment → asset → request. Open: B3 (damage, and the clearance of charged or waived items), W2, the task rules for custody.
+  LESSONS: a contract written from the Rust DTOs by a small script is exact: let it write the parts that already exist too, and an empty diff there
+  proves the script; a new permission needs both names in `packages/i18n/locales/*/roles.json` (web test), a new built-in request type its
+  facts in `approvals/src/request_names.rs`; `rustfmt` alone needs no build and finds syntax errors.
+- 2026-12-16 IN REVIEW T-0202 server part (branch task/T-0202-before-the-pay-month-server, worktree `.claude/worktrees/be-t0202`, no migration):
+  `payroll/src/month.rs`: `check` = the calculation in a transaction that is always rolled back, `state` = the steps of the month and whom each
+  waits for. A new warning of the calculation is in the check by itself; T-0150 calls `check`, it builds no second one. Not compiled locally.
+  `approvals::requests::waiting_for(ids)` tells whom requests wait for. Merges cleanly with #480 (T-0223).
+  LESSON: a check that must agree with a calculation runs it and rolls back; its price is the time and the row locks of a calculation.
+- 2026-12-16 IN REVIEW T-0223 (branch task/T-0223-lock-gap-and-leave-tasks, worktree `.claude/worktrees/T-0223`, no migration). Sending and
+  locking a run compare `audit::trail::committed_by_others` before the check and right before the commit, and start again when it moved.
+  RULE: whatever changes an input of the pay writes its audit row in the same transaction; the five decision jobs do it now
+  (`audit::record_decision`). Taking back a request (`record.state_changed` REQUEST, cancelled) ends tasks by `source_ref` and proves nothing.
+  LESSONS: no isolation level catches "read, then changed by another, then I commit": it is a valid serial order, also under SERIALIZABLE;
+  to stop a calculation after it has read its inputs, a test holds the stored payslips `FOR UPDATE` as the table owner. Not compiled locally.
+- 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
+  words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
+  A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
@@ -90,7 +117,6 @@
   `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
   LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
   a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
-- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0049 or the next free number (0048 = T-0221).
 - 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
   `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock

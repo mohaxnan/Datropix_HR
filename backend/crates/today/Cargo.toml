@@ -9,12 +9,13 @@ publish.workspace = true
 
 [features]
 # Derives utoipa schemas for the DTOs used in the published API contract.
-openapi = ["dep:utoipa", "kernel/openapi", "people/openapi", "leave/openapi", "approvals/openapi"]
+openapi = ["dep:utoipa", "kernel/openapi", "attendance/openapi", "people/openapi", "leave/openapi", "approvals/openapi"]
 
 [dependencies]
 access = { workspace = true }
 alerts = { workspace = true }
 approvals = { workspace = true }
+attendance = { workspace = true }
 chrono = { workspace = true }
 custody = { workspace = true }
 db = { workspace = true }
@@ -34,6 +35,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 access = { workspace = true, features = ["test-util"] }
+audit = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true }

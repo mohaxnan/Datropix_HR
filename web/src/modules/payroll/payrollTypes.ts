@@ -71,6 +71,8 @@ export interface RunEntry {
   note: string | null;
   /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
   file_count: number;
+  /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
+  unusable_file_count?: number;
   created_at: string;
 }
 
@@ -133,6 +135,8 @@ export interface PayLine {
   unit: LineUnit | null;
   /** Basis points: the GOSI rate; SICK_LEAVE_REDUCED: the share of the daily wage deducted. */
   rate_bp: number | null;
+  /** OVERTIME only: how the hour was priced. Missing from a payslip calculated before T-0218. */
+  overtime?: Schemas['OvertimeBasis'] | null;
 }
 
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';

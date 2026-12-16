@@ -1,8 +1,14 @@
-//! Layer 3 module `custody` (العهدة; architecture/module-boundaries.md). Card T-0124, migration 0022.
+//! Layer 3 module `custody` (العهدة; architecture/module-boundaries.md). Cards T-0124 (migration
+//! 0022) and T-0154 B2 (migration 0049).
 //!
-//! - [`assets`] — the company's asset catalog (laptop, phone, vehicle, card …): add, edit, retire;
-//! - [`assignments`] — hand an asset to an employee (condition out + signed acknowledgement), the
-//!   employee's own acknowledgement in the app, the return (condition in);
+//! - [`types`] — the company's item types and the undertaking text;
+//! - [`assets`] — the company's asset catalog (laptop, phone, vehicle, card …): add, edit, take out
+//!   for maintenance, retire;
+//! - [`requests`] — the employee asks for an item (approvals type `custody_request`, decided by the
+//!   worker through [`decision`]) or to give one back;
+//! - [`assignments`] — hand an asset to an employee (condition and accessories out), his
+//!   acknowledgement in the app or his objection, the return (condition in), the transfer;
+//! - [`receipts`] — the printed hand-over and return receipts and the clearance;
 //! - [`clearance`] — the outstanding (not returned) custody of an employee: the read the
 //!   end-of-service module calls ([`clearance::outstanding_of`]) and the clearance endpoint;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -13,15 +19,23 @@
 pub mod assets;
 pub mod assignments;
 pub mod clearance;
+pub mod decision;
 pub mod demo;
+mod notices;
+pub mod receipts;
+pub mod requests;
+pub mod types;
 
 use std::sync::Arc;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef, Target};
-use chrono::{Duration, NaiveDate};
+use approvals::Approvals;
+use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::config::BuiltinType;
+use chrono::NaiveDate;
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, Clock, FieldError};
-use people::directory::EmployeeFacts;
+use people::directory::{EmployeeFacts, PeopleDirectory};
 
 /// View the asset catalog.
 pub const ASSET_READ: Permission = Permission::new("custody.asset.read");
@@ -31,11 +45,19 @@ pub const ASSET_MANAGE: Permission = Permission::new("custody.asset.manage");
 pub const ASSIGNMENT_READ: Permission = Permission::new("custody.assignment.read");
 /// Assign custody and record returns for people in scope.
 pub const ASSIGNMENT_MANAGE: Permission = Permission::new("custody.assignment.manage");
+/// Request an item, or the return of one, for oneself (T-0154).
+pub const REQUEST_SUBMIT: Permission = Permission::new("custody.request.submit");
 
 const HR: &[DefaultRole] = &[DefaultRole::HrAdmin, DefaultRole::HrOfficer];
+const EVERYONE: &[DefaultRole] = &[
+    DefaultRole::HrAdmin,
+    DefaultRole::HrOfficer,
+    DefaultRole::Manager,
+    DefaultRole::Employee,
+];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0022.
+/// descriptions equal the catalog rows of migrations 0022 and 0049.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: ASSET_READ,
@@ -50,38 +72,78 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: ASSIGNMENT_READ,
         description: "View custody assignments and clearance of people in scope",
-        roles: &[
-            DefaultRole::HrAdmin,
-            DefaultRole::HrOfficer,
-            DefaultRole::Manager,
-            DefaultRole::Employee,
-        ],
+        roles: EVERYONE,
     },
     PermissionDef {
         permission: ASSIGNMENT_MANAGE,
         description: "Assign custody to people in scope and record returns",
         roles: HR,
     },
+    PermissionDef {
+        permission: REQUEST_SUBMIT,
+        description: "Request a custody item or its return for oneself",
+        roles: EVERYONE,
+    },
 ];
 
-/// Saudi Arabia is UTC+3 all year (no daylight saving).
-const SAUDI_OFFSET: Duration = Duration::hours(3);
+/// The approvals request type of an employee's request for an item (T-0154).
+pub const APPROVAL_TYPE_CODE: &str = "custody_request";
+/// The module name in the approvals events.
+pub const MODULE: &str = "custody";
+/// Outbox events other modules may subscribe to; payloads hold ids only.
+pub const ASSIGNMENT_ACKNOWLEDGED_EVENT: jobs::EventType =
+    jobs::EventType::from_static("custody.assignment.acknowledged");
+pub const ASSIGNMENT_RETURNED_EVENT: jobs::EventType =
+    jobs::EventType::from_static("custody.assignment.returned");
+pub const REQUEST_DECIDED_EVENT: jobs::EventType =
+    jobs::EventType::from_static("custody.request.decided");
 
-/// The module: database and clock.
+/// The built-in approvals type with the default chain: the direct manager (3 days, then escalate;
+/// spec 13 §14). A company edits it like any other path.
+pub fn approval_type() -> BuiltinType {
+    BuiltinType {
+        code: APPROVAL_TYPE_CODE,
+        module: MODULE,
+        name_ar: "طلب عهدة",
+        name_en: "Custody request",
+        default_steps: vec![StepSpec {
+            actor: StepActor::DirectManager,
+            membership_id: None,
+            role_code: None,
+            manager_level: Some(1),
+            sla_days: 3,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
+        }],
+    }
+}
+
+/// Seeds the approvals type `custody_request` the first time an item is requested. Runs in the
+/// caller's transaction; concurrent first uses are safe (ON CONFLICT).
+pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+}
+
+/// The module: database, clock and the approvals engine (with the people directory).
 #[derive(Clone)]
 pub struct Custody {
     pub database: Database,
     pub clock: Arc<dyn Clock>,
+    pub approvals: Approvals,
 }
 
 impl Custody {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
-        Custody { database, clock }
+        Custody {
+            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock.clone()),
+            database,
+            clock,
+        }
     }
 
     /// Today in Saudi Arabia.
     pub fn today(&self) -> NaiveDate {
-        (self.clock.now() + SAUDI_OFFSET).date_naive()
+        approvals::saudi_date(self.clock.now())
     }
 }
 
@@ -182,6 +244,11 @@ mod tests {
                 .iter()
                 .all(|def| def.permission.module() == "custody")
         );
+    }
+
+    #[test]
+    fn the_default_chain_is_valid() {
+        assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
     }
 
     #[test]

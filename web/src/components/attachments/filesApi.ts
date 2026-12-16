@@ -17,6 +17,8 @@ export interface FilesApi {
     options: { signal: AbortSignal; onProgress: (percent: number) => void },
   ): Promise<CallOutcome<FileRecord>>;
   remove(fileId: string): Promise<CallOutcome<true>>;
+  /** Only a file whose check could not be done starts again; any other comes back as it is. */
+  checkAgain(fileId: string): Promise<CallOutcome<FileRecord>>;
   /** Asks for a 60-second link of this person and fetches the file behind it at once. */
   open(fileId: string): Promise<CallOutcome<Blob>>;
 }
@@ -49,6 +51,7 @@ export function createFilesApi(client: ApiClient, ownerType: string): FilesApi {
         const { response, error } = await client.DELETE('/v1/files/{file_id}', { params: path(fileId) });
         return { response, error, data: response.ok ? (true as const) : undefined };
       }),
+    checkAgain: (fileId) => callApi(() => client.POST('/v1/files/{file_id}/check', { params: path(fileId) })),
     async open(fileId) {
       const link = await callApi(() => client.POST('/v1/files/{file_id}/links', { params: path(fileId) }));
       if (!link.ok) return link;

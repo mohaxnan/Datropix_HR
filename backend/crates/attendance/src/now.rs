@@ -1,0 +1,228 @@
+//! Where one employee is at this moment (T-0210, the first page of his file). The judged day
+//! ([`crate::report`]) ends yesterday; today is still running, so a missing check-in becomes an
+//! absence only when the working hours are over.
+//!
+//! "Today" is the Saudi calendar day: after midnight a night shift that began yesterday no longer
+//! counts here.
+
+use std::collections::BTreeSet;
+
+use access::Caller;
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use kernel::{AppError, Timestamp};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::book::{load_book, unit_chains};
+use crate::compute::{
+    DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day, day_window, local_instant,
+};
+use crate::punches::punches_between;
+use crate::report::approved_corrections;
+use crate::{ATTENDANCE_READ, Attendance, ensure_setup, require_on_employee};
+
+/// Where an employee is today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PresenceStatus {
+    /// Checked in and not out again, also on a day off.
+    AtWork,
+    /// Was at work today and checked out.
+    CheckedOut,
+    /// A work day without a check-in, and the working hours are not over.
+    NotCheckedIn,
+    /// The working hours are over without a check-in.
+    Absent,
+    /// Approved leave.
+    OnLeave,
+    /// A public holiday.
+    Holiday,
+    /// Not a work day of his pattern.
+    DayOff,
+    /// No work pattern applies, or it names no days.
+    NotScheduled,
+    /// Does not have to check in.
+    Exempt,
+    /// Before the first or after the last day of employment.
+    NotEmployed,
+}
+
+/// The employee's running day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttendanceNow {
+    pub status: PresenceStatus,
+    pub check_in: Option<Timestamp>,
+    pub check_out: Option<Timestamp>,
+    /// Scheduled start and end of a work day with fixed hours.
+    pub shift_start: Option<Timestamp>,
+    pub shift_end: Option<Timestamp>,
+}
+
+/// Needs `time.attendance.read` covering the employee.
+pub async fn of_employee(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<AttendanceNow, AppError> {
+    let today = module.today();
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
+    ensure_setup(&mut tx).await?;
+    let ids = [employee_id];
+    let book = load_book(&mut tx).await?;
+    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(&mut tx, today, today).await?;
+    let leaves = module
+        .calendar
+        .approved_leave(&mut tx, &ids, today, today)
+        .await?;
+    let mut units = unit_chains(&mut tx, std::slice::from_ref(&employee)).await?;
+    let midnight = local_instant(today, NaiveTime::MIN);
+    let punches = punches_between(
+        &mut tx,
+        &ids,
+        midnight - Duration::days(1),
+        midnight + Duration::days(2),
+    )
+    .await?
+    .remove(&employee_id)
+    .unwrap_or_default();
+    let corrections = approved_corrections(&mut tx, &ids, today, today).await?;
+    tx.commit().await?;
+
+    let chain = units.remove(&employee_id).unwrap_or_default();
+    let resolved = book.resolve(employee_id, &chain, today, false);
+    let plan = book.plan(&resolved, today, book.ramadan(employee_id, today));
+    let (from, to) = day_window(plan.as_ref(), today);
+    let punches: Vec<Punch> = punches
+        .into_iter()
+        .filter(|punch| punch.at >= from && punch.at < to)
+        .collect();
+    let result = compute_day(&DayFacts {
+        date: today,
+        employed: employee.hire_date <= today && employee.end_date.is_none_or(|end| today <= end),
+        holiday: holidays.contains(&today),
+        leave: !leaves.is_empty(),
+        exempt: book.exempt(employee_id, today),
+        plan: plan.as_ref(),
+        punches: &punches,
+        correction: corrections.get(&(employee_id, today)).copied(),
+    });
+    let shift = plan
+        .as_ref()
+        .filter(|plan| plan.work_day)
+        .and_then(|plan| plan.bounds(today));
+    let status = status_of(&result, &punches, shift.map(|(_, end)| end), module.now());
+    Ok(AttendanceNow {
+        status,
+        check_in: result.check_in.map(Timestamp::from_datetime),
+        check_out: result
+            .check_out
+            .filter(|_| status != PresenceStatus::AtWork)
+            .map(Timestamp::from_datetime),
+        shift_start: shift.map(|(start, _)| Timestamp::from_datetime(start)),
+        shift_end: shift.map(|(_, end)| Timestamp::from_datetime(end)),
+    })
+}
+
+fn status_of(
+    day: &DayResult,
+    punches: &[Punch],
+    shift_end: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> PresenceStatus {
+    let seen = !punches.is_empty() || day.check_in.is_some() || day.check_out.is_some();
+    match day.status {
+        DayStatus::NotEmployed => PresenceStatus::NotEmployed,
+        DayStatus::OnLeave => PresenceStatus::OnLeave,
+        _ if seen && still_in(day, punches) => PresenceStatus::AtWork,
+        _ if seen => PresenceStatus::CheckedOut,
+        DayStatus::Holiday => PresenceStatus::Holiday,
+        DayStatus::Weekend => PresenceStatus::DayOff,
+        DayStatus::NotScheduled if day.exempt => PresenceStatus::Exempt,
+        DayStatus::NotScheduled => PresenceStatus::NotScheduled,
+        DayStatus::Present | DayStatus::Absent if shift_end.is_some_and(|end| now >= end) => {
+            PresenceStatus::Absent
+        }
+        DayStatus::Present | DayStatus::Absent => PresenceStatus::NotCheckedIn,
+    }
+}
+
+/// The last punch tells. A device that only ever sends IN is read as in, out, as the judged day does.
+fn still_in(day: &DayResult, punches: &[Punch]) -> bool {
+    let Some(last) = punches.last() else {
+        // Only an approved correction gave the times.
+        return day.check_out.is_none();
+    };
+    last.direction == PunchDirection::In
+        && (punches.len() == 1 || punches.iter().any(|p| p.direction == PunchDirection::Out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compute::ShiftRule;
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 13).unwrap()
+    }
+
+    fn at(hour: u32) -> DateTime<Utc> {
+        local_instant(day(), NaiveTime::from_hms_opt(hour, 0, 0).unwrap())
+    }
+
+    fn punch(hour: u32, direction: PunchDirection) -> Punch {
+        Punch {
+            at: at(hour),
+            direction,
+        }
+    }
+
+    /// The status at `hour` o'clock on a work day from 08:00 to 17:00.
+    fn status(punches: &[Punch], hour: u32) -> PresenceStatus {
+        let rule = ShiftRule::single(
+            NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+            NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            15,
+            vec![1, 2, 3, 4, 5, 6, 7],
+        );
+        let plan = rule.plan(day(), false);
+        let result = compute_day(&DayFacts {
+            date: day(),
+            employed: true,
+            holiday: false,
+            leave: false,
+            exempt: false,
+            plan: Some(&plan),
+            punches,
+            correction: None,
+        });
+        status_of(&result, punches, Some(at(17)), at(hour))
+    }
+
+    #[test]
+    fn a_missing_check_in_is_an_absence_only_after_the_working_hours() {
+        assert_eq!(status(&[], 7), PresenceStatus::NotCheckedIn);
+        assert_eq!(status(&[], 16), PresenceStatus::NotCheckedIn);
+        assert_eq!(status(&[], 17), PresenceStatus::Absent);
+    }
+
+    #[test]
+    fn the_last_punch_tells_whether_he_is_still_there() {
+        use PunchDirection::{In, Out};
+        assert_eq!(status(&[punch(8, In)], 9), PresenceStatus::AtWork);
+        assert_eq!(
+            status(&[punch(8, In), punch(12, Out)], 12),
+            PresenceStatus::CheckedOut
+        );
+        let back = [punch(8, In), punch(12, Out), punch(13, In)];
+        assert_eq!(status(&back, 14), PresenceStatus::AtWork);
+        assert_eq!(
+            status(&[punch(8, In), punch(17, In)], 18),
+            PresenceStatus::CheckedOut
+        );
+    }
+}

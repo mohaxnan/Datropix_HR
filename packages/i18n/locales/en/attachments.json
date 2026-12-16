@@ -21,6 +21,8 @@
   "clear": "Dismiss",
   "choose_again": "Choose the file again",
   "check_now": "Check now",
+  "check_again": "Check again",
+  "checking_again": "Sending to the check…",
   "progress": "Upload progress of {{name}}",
   "size": {
     "mb": "{{n}} MB",
@@ -53,7 +55,7 @@
   },
   "advice": {
     "harmful": "Remove it and attach a clean copy.",
-    "check_failed": "It will not be checked again. Attach another copy. If that one cannot be checked either, file checking is probably down: tell the system administrator, and attach the file when checking works again.",
+    "check_failed": "Press “Check again”; there is no need to upload the file again. If it still cannot be checked, file checking is probably down: tell the system administrator, and check again when it works. If only this file cannot be checked, attach another copy.",
     "incomplete": "Choose the same file again to finish the upload, or remove it."
   },
   "problem": {
@@ -71,7 +73,8 @@
     "SERVICE_UNAVAILABLE": "The file service is busy or not responding right now. Try again shortly.",
     "SESSION": "Your session has ended. Sign in, then try again.",
     "FORBIDDEN": "You do not have permission to attach a file here.",
-    "RECORD_CLOSED": "The record is locked, so its files cannot be changed.",
+    "RUN_CLOSED": "The payroll run was sent for approval or locked, so its files can no longer be changed or checked again.",
+    "NOT_UPLOADED": "This file never reached the system, so there is nothing to check.",
     "CONFLICT": "The system did not accept this change. Check the record's current state, then try again.",
     "LEGAL_HOLD": "The file is kept for a legal reason and cannot be removed.",
     "NOT_REMOVED": "The file was not removed. Try removing it again.",
@@ -85,6 +88,7 @@
     "ready": "{{name}} is ready to open.",
     "harmful": "{{name}} is harmful and will not be opened.",
     "check_failed": "{{name}} could not be checked and cannot be opened.",
+    "checking_again": "{{name}} is being checked again.",
     "check_paused": "{{name}} is still being checked.",
     "cancelled": "Cancelled the upload of {{name}}.",
     "removed": "Removed {{name}}.",

@@ -103,10 +103,14 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
  */
 const nowAfter = (last: string | null | undefined) => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
 
-/** The files of an entry that can be opened or are still being checked. */
-const filesOf = (db: PayrollDb, entry: RunEntry) =>
-  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
-const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
+/** How many files of an entry are in one of these states. */
+const filesOf = (db: PayrollDb, entry: RunEntry, ...states: string[]) =>
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && states.includes(record.status)).length;
+const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({
+  ...entry,
+  file_count: filesOf(db, entry, 'QUARANTINED', 'CLEAN'),
+  unusable_file_count: filesOf(db, entry, 'INFECTED', 'SCAN_FAILED'),
+});
 
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
 export function createPayrollDb({
@@ -264,8 +268,26 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     }
     if (overtimeMinutes > 0) {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
-      const total = contract.basic_salary + contract.housing_allowance + contract.other_allowances;
-      earn('OVERTIME', round(((total + contract.basic_salary / 2) / 240) * (overtimeMinutes / 60)), overtimeMinutes, 'MINUTES');
+      const halves = monthly * 2 + contract.basic_salary;
+      lines.push({
+        code: 'OVERTIME',
+        kind: 'EARNING',
+        amount: round((halves * overtimeMinutes) / (2 * 240 * 60)),
+        quantity: overtimeMinutes,
+        unit: 'MINUTES',
+        rate_bp: null,
+        overtime: {
+          day_rule: 'EIGHT_OR_CONTRACT',
+          month_days: 30,
+          day_minutes: 480,
+          monthly_wage: monthly,
+          monthly_basic: contract.basic_salary,
+          hourly_wage: round(monthly / 240),
+          hourly_basic: round(contract.basic_salary / 240),
+          premium_bp: 5000,
+          hour_amount: round(halves / 480),
+        },
+      });
     }
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);

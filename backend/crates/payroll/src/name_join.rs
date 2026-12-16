@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::company_names::{CompanyEntryName, lock_names, lock_open_runs, one};
+use crate::company_names::{CompanyEntryName, id_of, lock_names, lock_open_runs, one};
 use crate::runs::RunStatus;
 use crate::{Payroll, RUN_MANAGE, conflict, invalid, query_failed};
 
@@ -111,7 +111,7 @@ pub async fn preview(
 
 /// Needs `payroll.run.manage`. The refusals of [`preview`], and 409 `check` CHANGED when the effect is no
 /// longer the one that was shown. The same join again changes nothing and answers 0 moved entries.
-/// Audited (codes, counts and runs; no name).
+/// Audited (the id of the name that goes, the code of the other one, counts and runs; no name).
 pub async fn join(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -192,6 +192,7 @@ pub async fn join(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("join entry names"))?;
+    let name_id = id_of(&mut tx, code).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -199,10 +200,12 @@ pub async fn join(
         AuditEvent {
             action: ENTRY_NAMES_JOINED,
             entity_type: "payroll_entry_name",
-            entity_id: None,
-            before: Some(json!({ "code": code, "stopped": shown.from.stopped_at.is_some() })),
+            entity_id: Some(name_id),
+            before: Some(
+                json!({ "joined_into": null, "stopped": shown.from.stopped_at.is_some() }),
+            ),
             after: Some(json!({
-                "code": code, "joined_into": shown.into.code, "moved_entries": moved,
+                "joined_into": shown.into.code, "stopped": true, "moved_entries": moved,
                 "staying_entries": shown.staying_entries, "moved_runs": moving_runs,
             })),
         },
