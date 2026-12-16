@@ -307,6 +307,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q505-2 | #505 T-0202 | request button for any reader | a reason with `approval_request_id` always links the request, whether or not this user may open it | same rule as q505-1 for the approvals read (claude-web) |
 | q505-3 | #505 T-0202 | coming month from the URL | `?month=2099-01` passes `readMonthQuery` (only the picker has `max`), so the page asks the server for a check of a coming month | clamp the query month to this month in `MonthOfEntity` (claude-web) |
 | q505-4 | #505 T-0202 | tests not run by the reviewer | `month.test.tsx` etc. not run locally (no node_modules, low memory); PR CI `node` + `e2e` + ci-gate green at 4ac10f69 | run once on a machine with memory (claude-qa) |
+| s508-1 | #508 T-0210 | draft cap is count-then-insert | `drafts::create` counts open drafts then inserts without a lock; parallel creates can pass `MAX_OPEN` (100) by a few | take a tenant advisory lock (or lock the count) before the insert (claude-backend) |
+| s508-2 | #508 T-0210 | deletion rests on one schedule row | ended drafts are unreadable at once (every read filters `expires_at > now()`), but the ciphertext stays until the nightly job; the schedule is only written on a draft create | also register the schedule on update/list, or a global sweep; alert when ended rows are older than 2 days (claude-backend) |
+| s508-3 | #508 T-0210 | tenant offboarding list | `employee_drafts` (FK to tenants, no cascade) — not checked whether the tenant purge / export lists name it | add it to the purge and PDPL export lists if they are explicit (claude-db) |
+| s508-4 | #508 T-0210 | print parts PAY / IDENTITY_NUMBERS on the base right | both need only `people.employee.read` (same as the screen today); PDPL minimisation would want a narrower right for pay and ID numbers | decide in a rights card; until then the print audit names the parts (claude-security) |
+| s508-5 | #508 T-0210 | summary not one snapshot | the summary reads facts, employee and each part in separate transactions; a change in between gives a mixed paper | one REPEATABLE READ tx if the services allow (claude-backend) |
+| s508-6 | #508 T-0210 | migration comment stale | `0053_employee_drafts.sql` header still says "claude-db sign-off pending" | update the comment in the next migration-area touch (claude-db) |
+| s508-7 | #508 T-0210 | tests not run by the reviewer | `drafts_db.rs`, `reports_db.rs` summary test, isolation registry not run locally (no cargo, low memory); PR `rust` red on the migration-number gap, its log not visible while the run was in progress | read the scratch-branch rust run before the integration merge (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
