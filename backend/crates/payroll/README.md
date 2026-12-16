@@ -87,6 +87,18 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
 
+## Did it arrive (src/receipts.rs, T-0150 slice 2, migration 0058)
+`POST /v1/me/payslips/{run_id}/receipt` (`payroll.payslip.read_own`, the caller's own salary only), `POST …/payments/received` and
+`…/received/undo` (`payroll.run.manage`): the sheet the employee signed.
+- Statuses RECEIVED (by him or by the sheet, `receipt_via`) and NOT_RECEIVED. A received salary is paid; one that did not arrive has its own sum
+  and keeps the month open. Silence does not, and never becomes "received".
+- HR cannot take his "received" back, and after his "not received" only a sheet signed on that day or later counts. Taking a sheet back
+  returns the payment to what it was, also to NOT_RECEIVED.
+- Notices: SALARY_PAID, one SALARY_RECEIPT_REMINDER (`unanswered`, daily scan of `today`, setting `payroll.receipt_reminder_days`),
+  SALARY_NOT_RECEIVED to everybody who can record payments, SALARY_RECORD_UNDONE only to who was told SALARY_PAID.
+- `announce` publishes `record.state_changed` of the run for the task engine: LOCKED at the lock and when a paid month opens again, PAID when
+  nobody is due and nobody says that nothing arrived.
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ

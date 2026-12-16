@@ -292,8 +292,18 @@ pub(crate) async fn finish(
     save: &Save,
 ) -> Result<RunPayments, AppError> {
     let shown = rows_now(&mut tx, caller, run, Some(&save.payslips)).await?;
-    let changed: Vec<Uuid> = shown.items.iter().map(|i| i.employee.employee_id).collect();
-    announce(&mut tx, run, &shown.summary, &changed).await?;
+    let open: Vec<Uuid> = shown
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item.status,
+                SalaryPaymentStatus::Due | SalaryPaymentStatus::NotReceived
+            )
+        })
+        .map(|item| item.employee.employee_id)
+        .collect();
+    announce(&mut tx, run, &shown.summary, &open).await?;
     tx.commit().await?;
     Ok(shown)
 }

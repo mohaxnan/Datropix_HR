@@ -6,11 +6,11 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slice 1, server) |
-| Status | ACTIVE: slice 1 server built, waits for CI, claude-db (migration 0056) and claude-qa; then claude-web |
+| Status | ACTIVE: slice 1 server in PR #509 (0056 signed off, waits for CI and claude-qa), slice 2 server built on top; then claude-web |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) |
+| Branch | task/T-0150-spec (part 0) · task/T-0150-s1-payments (slice 1, server) · task/T-0150-s2-receipt (slice 2, server) |
 | Created / Started / Done | 2026-12-15 / 2026-12-17 / — |
 
 ## Goal
@@ -131,3 +131,18 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
     lists close d509-3 (a payment recorded while the file is made).
   - Slice 5 (hold, return): the date of the return is written while closing.
   - A correction paid at once is not only widening: the open index, the amount check and the event numbering are replaced.
+- 2026-12-17 claude-backend: slice 2, server, on top of slice 1. Migration 0058, `payroll/src/receipts.rs`, 3 operations, 4 notices, setting
+  `payroll.receipt_reminder_days` (1–30, default 3), task rule `payroll_pay`. Decisions, where the spec leaves room:
+  1. A sheet that is taken back returns to "not received" when the employee had said so (spec move 7 says "paid"): otherwise HR could remove his
+     denial by recording a sheet and undoing it.
+  2. Two refusals the spec does not name: SHEET_BEFORE_PAYMENT (signed before the payment date) and RECEIPT_RECORDED (a payment with a signed sheet
+     is undone only after the sheet).
+  3. The employee's answer has no `idempotency_key`: the same answer again changes nothing.
+  4. Catalog event PAYROLL_RUN_LOCKED replaces PAYROLL_RUN_APPROVED, which was never published: after the approval comes the lock, after the lock the
+     payment. The rule is seeded and on for every company, pool HR admin, 2 days; a run locked before this release opens no task.
+  5. A paid month that opens again gets a new task. It names the employee when only one is open.
+  6. Lines that come after another task are refused for this event (NOT_ALLOWED): they are decided on the facts of a request.
+  7. The words of the task and of its event in `packages/i18n` (ar, en) are changed here, because the old ones said "lock the run". The words of the
+     notices, the setting and the new statuses belong to the web part.
+  Known and accepted: the task engine reads its events one by one; if "paid" is handled before "locked" of the same run, that task stays
+  open until somebody closes it without proof. The payments page is right in any case.

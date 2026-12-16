@@ -1381,12 +1381,12 @@ pub async fn record(
 /// Tells the task engine when the payment of a run is complete, or open again after it was. The caller holds
 /// the run's row lock, so `run.payment` is what stood before the change.
 ///
-/// A run that opens again gets a new task: it names the person when only one of `changed` employees is it.
+/// A run that opens again gets a new task: it names the person when only one is open (`open`).
 pub(crate) async fn announce(
     tx: &mut TenantTx,
     run: &PayrollRun,
     now: &RunPaymentSummary,
-    changed: &[Uuid],
+    open: &[Uuid],
 ) -> Result<(), AppError> {
     let was_done = run
         .payment
@@ -1394,7 +1394,7 @@ pub(crate) async fn announce(
     match (was_done, now.state == RunPaymentState::Done) {
         (false, true) => publish_state(tx, run, "PAID", None, None).await,
         (true, false) => {
-            let person = match changed {
+            let person = match open {
                 [one] => Some(*one),
                 _ => None,
             };
