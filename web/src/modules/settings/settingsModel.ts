@@ -149,6 +149,7 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   'display.digits': { i18n: 'digits', values: ['WESTERN', 'ARABIC_INDIC'] },
   'security.mfa_policy': { i18n: 'mfa', values: ['ADMINS', 'ALL_USERS'] },
   'payroll.late_deduction': { i18n: 'late', values: ['NONE', 'MINUTE_RATE'] },
+  'payroll.overtime_day_hours': { i18n: 'overtime_day', values: ['EIGHT_OR_CONTRACT', 'CONTRACT'] },
   // The monthly attendance sheet (T-0149, spec ux/15 §8). UNSET deducts nothing and is not the same as NONE.
   'payroll.attendance_source': { i18n: 'attendance_source', values: ['CONFIRMED_SHEET', 'LIVE', 'NONE'] },
   'payroll.early_leave_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'MINUTE_RATE'] },
@@ -163,6 +164,9 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   },
   'time.late_rounding_minutes': { i18n: 'late_rounding', values: [0, 5, 10, 15] },
 };
+
+/** The hours of a day when the overtime hour is priced (T-0218). */
+export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
 
 /** Deductions from pay: choosing MINUTE_RATE asks to check the legal basis first (spec ux/15 §8). */
 export const DEDUCTION_KEYS: ReadonlySet<string> = new Set([
