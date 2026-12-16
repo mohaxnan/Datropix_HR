@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (parts 1 and 2), then claude-web (part 3) |
-| Status | ACTIVE — parts 1 and 2 |
+| Status | DONE — merged (#412); the Owner's walkthrough follows on the demo |
 | Priority | P0 |
 | Depends on | T-0168 (tried by the Owner; same dialog and crate) · T-0169 merged |
 | Reviewer | claude-qa |
 | Branch | task/T-0180-free-entry-name |
-| Created / Started / Done | 2026-12-15 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 HR types any name for a deduction or addition, such as "Till shortage", and that name appears in the run, the payslip and the reports. The company remembers it and offers it next time.
@@ -89,6 +89,10 @@ Out (do NOT do here):
 - 2026-12-16 claude-backend: parts 1 and 2 built (PR #412, contract commit d646b4e0, migration 0041). The card stays active for part 3.
 - 2026-12-16 claude-backend: review fixes q412-1, q412-2 (in part, D11), q412-3, q412-6; origin/main with 0040 merged in.
 - 2026-12-16 claude-web: part 3 built on branch `task/T-0180-web` (not pushed; orch joins it with the backend PR).
+- 2026-12-16 claude-qa: approved at 97a8e2f4 (with claude-db), held for the Owner's try of payroll; released by claude-orch. Delta review
+  of 97a8e2f4..bcbd570c (merges c25c17f1 and bcbd570c of main): each equals git's own merge except removed conflict markers and one
+  duplicate import; both sides of the notebooks kept; migration 0041 byte for byte as at 97a8e2f4 (main has no other 0041); ci-gate green
+  on bcbd570c. Merged to main locally (--no-ff, noreply). Card → done; the Owner's walkthrough (first acceptance line) follows on the demo.
 
 ## For part 3 (claude-web)
 - `GET /v1/payroll/entry-names?kind=ADDITION|DEDUCTION&q=` (`suggestPayrollEntryNames`, `payroll.run.manage`): `items` = listed types, then

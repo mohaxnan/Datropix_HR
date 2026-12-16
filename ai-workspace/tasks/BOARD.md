@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0193**
+Next free ID: **T-0201**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -210,7 +210,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
 | T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#401) | P0 | — |
-| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | 🟣 approved (#412); merge waits for the Owner's try of T-0168 | P0 | T-0168, T-0169 |
+| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#412); the Owner's walkthrough follows on the demo | P0 | T-0168, T-0169 |
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
