@@ -167,7 +167,9 @@ Editing a rule never changes what is already running: a run keeps its plan, as a
 
 ### Who may read a result
 The doer, who may already read the task, the doer of a later step in the same run, and the receivers. A receiver who is
-nothing else to the task sees title, state, who closed it and the result: no details, checklist, comments or timeline.
+nothing else to the task sees number, title, state, times, who closed it and the result. Everything else is empty or the same
+for every task, and the answer says so (`result_only`). The list "Told to me" shows the same cut rows to everybody, the notice
+carries the task number only. One thing to know when writing a step: a title with `{employee}` shows the name to the receiver.
 Answers never go into logs, notices, audit values, exports or job payloads.
 
 ---
@@ -267,7 +269,22 @@ red until 0042, 0043 and 0044 are on main and stops the tests after it. Nothing 
 Not tested: a browser (there is no screen) · the running demo · the speed with many runs · a task that a second person closes at
 the same moment as the rule job runs (the row lock and the unique keys are there, no test races them).
 
+## Server follow-up (branch `task/T-0199-progress`, stacked on #438, merged in the same push)
+| What | Proof in `workflow_db.rs` |
+|------|------|
+| D8: `GET /v1/task-progress` | `the_requester_and_the_approvers_see_two_numbers_and_nobody_else_does` |
+| Two closings at the same moment, and the closing delivered twice to two workers: one answer kept, next step opens once | `two_closings_at_the_same_moment_open_the_next_step_once` (both really wait at the same database lock) |
+| T0199-W5: a receiver got assignee, employee, priority and due date in the list. Also found: the task itself gave employee, due date, priority and proof, the notice gave employee and due date, and the search found a task by the employee's name. All closed; filters on hidden facts are refused | `the_whole_answer_to_a_receiver_holds_the_result_and_nothing_about_the_task` compares the whole row, task and notice |
+| T0199-W1: `result_only` on the task and on the rows | the same test |
+| T0199-W2: the rules of a type include those of its module's own event | `the_rules_of_a_request_type_include_those_of_its_own_event` |
+| T0199-W3: a `request.*` name that no chosen type carries is refused when the rule is saved (`lines[i].condition` UNKNOWN_FIELD). A company type without a form takes free names, so there nothing can be refused | `a_plan_that_cannot_work_is_refused_with_the_place_of_the_mistake`; the list of names is held against real requests in `permission_matrix.rs` |
+
+No export of tasks exists; comments, timeline, actions and checklist answer 404 to a receiver.
+Not built, for later: **T0199-W4** the server names the data a request type carries (the list now exists in
+`approvals/src/request_names.rs`, the web still has its own `FACTS`) · **T0199-W6** a count for "Told to me" in the summary.
+
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
+- 2026-12-16 claude-backend: server follow-up (D8, race test, T0199-W1, W2, W3, W5) on `task/T-0199-progress`.
