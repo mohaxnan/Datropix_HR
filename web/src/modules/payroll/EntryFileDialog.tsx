@@ -100,7 +100,7 @@ function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun; onClo
         }}
       >
         <DialogTitle>{t('excel.title', { month: monthLabel(run.month) })}</DialogTitle>
-        <DialogDescription>{t('excel.about')}</DialogDescription>
+        <DialogDescription>{saved ? t('excel.savedFrom', { file: state.file?.name }) : t('excel.about')}</DialogDescription>
         {closed ? (
           <InlineMessage tone="danger" role="alert">
             {t(saved ? 'excel.runClosedSaved' : unsure ? 'excel.runClosedUnsure' : 'excel.runClosed')}
