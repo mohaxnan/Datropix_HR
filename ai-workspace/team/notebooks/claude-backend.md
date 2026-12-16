@@ -18,9 +18,10 @@
   LESSONS: two bases are in force (part month / calendar days, single day / 30): never derive an amount from day counts; a new line code the
   calculation writes = `SYSTEM_LABELS` + the doc of `PayLine.code`.
 - 2026-12-16 PRs #440 → #441 → #442 (stacked): T-0198 payroll work table, server (branches task/T-0198-payslips-pdf, -bulk-entry,
-  -row-facts; worktrees `be-t0198a`, `be-t0198b`). No migration. One PDF for chosen people or a whole run (max 200: 1.53 MB of 2 MB
-  with 8 extra lines each); one entry for up to 500 people, keys derived by `bulk_keys`; `employees` in the payslip list. Open:
-  item 3 (edit an entry) needs UPDATE on `payroll_run_entries`, so a migration number. Item 4 = T-0198d (branch task/T-0198d-work-days).
+  -row-facts; worktrees `be-t0198a`, `be-t0198b`), then #450 (edit an entry, on T-0198d, worktree `be-t0198c`). No migration of its own. One PDF for chosen people or a whole run (max 200: 1.53 MB of 2 MB
+  with 8 extra lines each); one entry for up to 500 people, keys derived by `bulk_keys`; `employees` in the payslip list.
+  Several payslips in one file: 2 at a time per server, 1 per company (`payslip_pdf::place`, 429 BUSY). Edit = `runs::update_entry`:
+  `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
   LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
   a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
 - PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0047.

@@ -1099,17 +1099,10 @@ pub async fn update_entry(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    if stored.version != change.expected_version {
-        return Err(conflict(
-            "Someone else changed this entry. Read it again.",
-            "expected_version",
-            "STALE_VERSION",
-        ));
-    }
     let row = sqlx::query(concat!(
         "UPDATE payroll_run_entries SET code = $4, name_ar = $5, name_en = $6, amount = $7, \
          overtime_minutes = $8, days = $9, note = $10, version = version + 1 \
-         WHERE tenant_id = $1 AND run_id = $2 AND id = $3 RETURNING ",
+         WHERE tenant_id = $1 AND run_id = $2 AND id = $3 AND version = $11 RETURNING ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1122,9 +1115,17 @@ pub async fn update_entry(
     .bind(wanted.overtime_minutes)
     .bind(wanted.days)
     .bind(note_of(&wanted))
-    .fetch_one(&mut *tx)
+    .bind(change.expected_version)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(query_failed("update payroll entry"))?;
+    .map_err(query_failed("update payroll entry"))?
+    .ok_or_else(|| {
+        conflict(
+            "Someone else changed this entry. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        )
+    })?;
     let entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
     // The note is for HR only: it changes no payslip.
     if !same_pay {
