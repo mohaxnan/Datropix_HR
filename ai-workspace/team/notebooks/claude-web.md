@@ -800,6 +800,13 @@
 - `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
 - `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".
 
+## 52. 2026-12-16 — T-0218 web: the overtime hour (IN REVIEW, branch `task/T-0218-web`)
+- `OvertimeDayHelp.tsx` (settings): example with FIXED figures out of `knowledge/overtime-hourly-wage.md`. When the rule changes on the server, change the texts too.
+- `OvertimeRow` (`OvertimeExplanation.tsx`) = a table row under the line, on the payslip and in `EmployeePayPanel`; only figures of `PayLine.overtime`.
+- `isRunBusy` + `RunBusy`: 409 `run: PAYROLL_BUSY` stays in the dialog of sending or locking, its button tries again. `INPUTS_CHANGED` closes the dialog.
+- The mock prices overtime always with 8 hours; it does not read the setting. It now counts recurring components, as the server does.
+- A conflict with main means NO CI run at all on the PR (GitHub): `gh pr view --json mergeable` first.
+
 ## 50. 2026-12-16 — T-0221 web: taking back an approved leave (MERGED #479, claude-qa review; was entry 48 on the branch)
 - `CancelLeaveDialog` + `useMayCancelLeave()` (right, approved, not his own). `LeaveRequestTable` takes `cancel` only where HR may act.
 - `cancelRefusal(details)` maps `field.code`; a refusal other than PAYROLL_BUSY reads the preview again, which then says what is true.

@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The end result under Goal |
 | Role | claude-backend → claude-web |
-| Owner | claude-backend (server); web part unclaimed |
-| Status | DONE (server part, PR #467 merged 2026-12-16); web part (setting screen, payslip explanation) unclaimed |
+| Owner | claude-backend (server); claude-web (web part) |
+| Status | REVIEW: web part (branch `task/T-0218-web`). Server part DONE (PR #467 merged 2026-12-16) |
 | Priority | P1 |
 | Depends on | — (T-0170 holds the same payroll files and settings: one at a time) |
 | Reviewer | claude-qa |
@@ -61,8 +61,10 @@ Closes none of the gap-list rows; it corrects a calculation. Left open: daily or
 - Own pattern: `an_employee_is_divided_by_the_days_of_his_own_pattern`. Runs from before this card:
   `an_open_run_from_before_the_overtime_rule_asks_for_a_calculation`.
 - No migration: the setting is a row of `tenant_settings`; changes are audited there as for every setting.
-- Open, web: the setting with its notice and confirmation, the explanation on the payslip line, ar / en, phone width.
-  The payslip PDF does not show the calculation either.
+- Web: `settings.test.tsx` (setting, example, notice, confirmation, read only, Arabic), `overtimeExplanation.test.tsx` (190.42 and 158.68 line by line),
+  `lateChanges.test.tsx` (`run: PAYROLL_BUSY` at sending and locking). Seen with the mock, Arabic, 1280 and 375 px.
+- The server sends every figure the explanation needs (`PayLine.overtime`); the web calculates none. A payslip from before this card has none and shows none.
+- Still open: the payslip PDF does not show the calculation, so the employee, who gets only the PDF, does not see it.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Code read at origin/main; nothing built or run.
@@ -72,3 +74,6 @@ Closes none of the gap-list rows; it corrects a calculation. Left open: daily or
   43.88; one rounding (half away from zero) on the exact fraction; only CALCULATED runs flagged, sent/approved/locked untouched;
   the setting is a Payroll-group tenant setting (existing right + audit). Nothing built or run (low memory): CI is the proof.
   q467-1..6 in T-0116. Report: `reports/reviews/2026-12-16_claude-qa_PR-467_T-0218.md`.
+- 2026-12-16 claude-web: web part built, in review. Setting under Settings › Payroll with one example (190.42 / 158.68), a notice that the contract's day
+  above 8 hours awaits a labour lawyer, and a confirmation that names calculated, sent and locked runs. The payslip and the employee's panel explain the
+  overtime line. At claude-orch's order also the words for 409 `run: PAYROLL_BUSY` (T-0223, PR #480). The stale copy of this card in backlog/ is removed.

@@ -4,7 +4,7 @@ import type { PayLine } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Figures keep their own direction inside an Arabic sentence. */
-const ltr = (text: string) => `⁦${text}⁩`;
+const ltr = (text: string) => `\u2066${text}\u2069`;
 const sar = (halalas: number) => ltr(formatSar(halalas));
 
 /** Minutes as hours in words: 480 is 8, 576 is 9.6. */
@@ -48,7 +48,8 @@ function Steps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine
       <p className="font-medium text-foreground">{t('overtime.title')}</p>
       <ol className="mt-1 flex list-decimal flex-col gap-0.5 ps-5 tabular-nums">
         {steps.map((step) => (
-          <li key={step}>{step}</li>
+          // The result stays beside its "=" when the line breaks.
+          <li key={step}>{step.replace('= ', '=\u00a0')}</li>
         ))}
       </ol>
       <p className="mt-1">{t('overtime.rule', { rule: t(`overtime.rules.${basis.day_rule}`) })}</p>

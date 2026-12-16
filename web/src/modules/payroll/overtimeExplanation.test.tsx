@@ -30,7 +30,7 @@ function show(line: PayLine, locale: 'ar' | 'en' = 'en') {
   );
 }
 /** Without the marks that keep a figure left to right. */
-const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent?.replace(/[⁦⁩]/g, ''));
+const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent?.replace(/[\u2066\u2069]/g, '').replace('\u00a0', ' '));
 
 describe('how an overtime line was calculated', () => {
   it('says it with the figures of the server', async () => {
