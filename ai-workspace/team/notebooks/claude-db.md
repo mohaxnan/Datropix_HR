@@ -109,6 +109,8 @@
   set once, `password_hash` nullable+unreadable — DROP is a follow-up, `mfa_enabled` mirror; `tenants.mfa_required`; session
   auth_time/mfa/idle/`kc_sid`; global `auth_login_states`, `auth_backchannel_jti`, `auth_idp_event_marks`, `auth_security_events`;
   tenant `user_invites` with `definer_read`) + 0012 D7 doors. 11 tenant tables now. Decisions D1–D13 in card. Follow-ups: drop password_hash card; A1.1 rows.
+- 2026-12-16 (review, PR #438 T-0199 slice 1): signed off migration 0045 `task_results_and_runs` blob 64090b54 (same blob
+  CI-green as 0042 in run 49744080442). 3 hardening lines d438-1..3 to T-0116. Records branch `records/claude-db-rev-438`.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 

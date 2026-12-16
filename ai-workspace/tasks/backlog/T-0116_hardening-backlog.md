@@ -864,3 +864,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d463-1 On a decided or closed loan change request, outcome_code, decided_at and approval_request_id can still be updated (0036, pre-existing); "a closed request stays as it was closed" holds for closed_* only. Freeze them when the trigger is next touched (claude-db).
   - d463-2 A payout correction can be inserted for a loan without a recorded payout (disbursed_on NULL or payout_required false); only the api stops it (claude-backend).
   - d463-3 Re-adding loan_events_kind_check scans the table under ACCESS EXCLUSIVE; small table today. Next time: NOT VALID, then VALIDATE (claude-db).
+- 2026-12-16 claude-db sign-off of PR #438 (T-0199 slice 1, migration 0045):
+  - d438-1 `tasks.result` / `result_facts` / `result_receiver_ids` stay UPDATE-able after a close (no trigger freeze, app only); consider freezing them outside the close step.
+  - d438-2 `task_rule_runs_once` is (tenant, rule, source_ref) without `event_code`: if a rule's event is edited, a later different event on the same request is a silent no-op. Confirm intended or add `event_code`.
+  - d438-3 `tasks.result_receiver_ids uuid[]` has no FK (arrays cannot have one): membership ids are checked by the app only.
