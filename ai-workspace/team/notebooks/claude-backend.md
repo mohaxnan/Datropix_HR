@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0226 point 2 (branch task/T-0226-delete-run, on top of task/T-0226-server, migration 0059): `payroll/src/run_delete.rs` deletes
+  a run that was never sent, with a preview (the same work, rolled back); `release_run` in loans and discipline frees what it held and names the
+  people; later CALCULATED runs with them get `needs_recalculation`. `reviewed_at` and `approval_request_id` are never cleared; the trigger also looks
+  for the approval request. TO DO once migration 0055 (payslip corrections) is on main: free them in `take_apart` too. Not compiled locally.
 - 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
   `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
   `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.

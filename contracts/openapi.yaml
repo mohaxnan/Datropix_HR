@@ -6849,6 +6849,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayrollRun
+      description: |-
+        Deletes a run that was never sent for approval (DRAFT or CALCULATED, `reviewed_at` and
+        `approval_request_id` null), with its entries, their files and its payslips. The loan instalments,
+        penalties and refunds it held are free for the next run, and the month can be started again. A later
+        run that was calculated with somebody for whom something became free asks for a new calculation
+        (`needs_recalculation`); one that was already sent is refused when it is locked, when the pay differs.
+        Show `previewPayrollRunDeletion` first.
+        Needs `payroll.run.manage`. 404 unknown run, also when it was deleted a moment ago; 409 `status`
+        RUN_NOT_OPEN when it is sent, approved or locked, WAS_SENT when it is open again but was sent before.
+        Audited (month, legal entity, status, number of people, totals).
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted, with its entries, their files and its payslips.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/deletion:
+    get:
+      tags:
+        - payroll
+      operationId: previewPayrollRunDeletion
+      description: |-
+        What deleting this run would take away and set free, to show before the confirmation. Nothing is changed.
+        The same right and the same 404 / 409 as `deletePayrollRun`.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: What deleting the run would take away and set free.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunDeletion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/calculate:
     post:
       tags:
@@ -21859,6 +21917,90 @@ components:
           type: integer
           format: int32
           description: Payslips with at least one warning.
+    PayrollRunDeletion:
+      type: object
+      description: What deleting a run takes away and sets free.
+      required:
+        - run_id
+        - legal_entity_id
+        - month
+        - status
+        - people
+        - entries
+        - files
+        - loan_installments
+        - penalties
+        - refunds
+        - later_runs
+      properties:
+        entries:
+          type: integer
+          format: int64
+          description: One-off entries typed into the run. They are gone for good.
+        files:
+          type: integer
+          format: int64
+          description: "Files of these entries, also those still being checked."
+        later_runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/LaterRun"
+          description: |-
+            The runs of later months, not locked, with a payslip of somebody for whom something becomes
+            free: oldest first. A CALCULATED one must be calculated again; one that was sent or approved is
+            refused when it is locked, when the pay is different then.
+        legal_entity_id:
+          type: string
+          format: uuid
+        loan_installments:
+          type: integer
+          format: int64
+          description: Loan and advance installments that are free for the next run.
+        month:
+          type: string
+          description: "`YYYY-MM`"
+        penalties:
+          type: integer
+          format: int64
+          description: Penalties that are free for the next run.
+        people:
+          type: integer
+          format: int64
+          description: People with a payslip in the run; 0 for a draft.
+        refunds:
+          type: integer
+          format: int64
+          description: Refunds after an objection that are owed again.
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+    LaterRun:
+      type: object
+      description: A run of a later month that the deletion touches.
+      required:
+        - run_id
+        - legal_entity_id
+        - month
+        - status
+        - people
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`"
+        people:
+          type: integer
+          format: int64
+          description: People in it for whom something becomes free.
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
     PayrollRunInput:
       type: object
       description: A new run.
