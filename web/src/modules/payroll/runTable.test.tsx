@@ -74,7 +74,7 @@ describe('adding from the row of an employee', () => {
     await user.type(within(dialog).getByLabelText(/^ملاحظة/), 'باتفاق مكتوب');
     await user.click(within(dialog).getByRole('button', { name: 'احفظ الحسم' }));
 
-    expect(await within(row).findByText('لم يُحسب بعد')).toHaveTextContent('+75.00 لم يُحسب بعد');
+    expect((await within(row).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('+75.00 لم يُحسب بعد');
     expect(api.db.entries[0]).toMatchObject({ employee_id: api.person.id, kind: 'DEDUCTION', name_ar: 'كسر جهاز', amount: 7_500, note: 'باتفاق مكتوب' });
     expect(button).toHaveFocus();
     const pending = await waitFor(() => bar()!);
@@ -136,7 +136,7 @@ describe('adding from the row of an employee', () => {
     api.show();
     const head = within(await rowOf(api)).getByRole('rowheader');
     expect(within(head).getAllByRole('button')).toHaveLength(3);
-    expect(await within(head).findByText(/لم يُحسب بعد/)).toHaveTextContent('حسم +50.00 لم يُحسب بعد');
+    expect((await within(head).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('حسم +50.00 لم يُحسب بعد');
     // Once, not again in the column off the screen.
     expect(screen.getAllByText('+50.00')).toHaveLength(1);
   });
@@ -155,7 +155,7 @@ describe('the bar', () => {
     expect(await screen.findByText('لم يُحسب بعد: بند محذوف واحد')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'الموظفون' }));
     const row = await rowOf(api);
-    expect(within(row).getByText('لم يُحسب بعد')).toHaveTextContent('-50.00 لم يُحسب بعد');
+    expect(within(row).getByText('لم يُحسب بعد').parentElement).toHaveTextContent('-50.00 لم يُحسب بعد');
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     await waitFor(() => expect(within(row).queryByText('لم يُحسب بعد')).toBeNull());
     expect(row).toBeInTheDocument();

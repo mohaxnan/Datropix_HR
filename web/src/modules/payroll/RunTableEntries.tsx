@@ -1,9 +1,9 @@
-import { CalculatorIcon, ClockIcon, PlusIcon } from 'lucide-react';
+import { CalculatorIcon, PlusIcon } from 'lucide-react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import type { ApiFailure } from '@/lib/apiResult';
-import { Badge } from '@/modules/approvals/approvalsUi';
+import { cn } from '@/lib/utils';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { formatHours, formatSar } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayrollRun } from './payrollTypes';
@@ -47,10 +47,18 @@ export function UncalculatedMarks({
         { key: 'removed', sign: '-', amount: cell.removed },
       ].map(({ key, sign, amount }) =>
         amount > 0 ? (
-          <Badge key={key} tone="warning" icon={ClockIcon}>
-            {named ? <>{t(`kind.${kind}`)} </> : null}
-            <bdi dir="ltr" className="font-semibold tabular-nums">{`${sign}${value(amount)}`}</bdi> {t('row.uncalculated')}
-          </Badge>
+          // In a column on two lines, so that the first mark does not widen the table under the hand.
+          <span
+            key={key}
+            className={cn(
+              'inline-flex rounded-badge border border-warning-border bg-warning-bg px-2 py-0.5 text-xs whitespace-nowrap text-warning-fg',
+              named ? 'items-center gap-1.5' : 'flex-col items-end',
+            )}
+          >
+            {named ? <span>{t(`kind.${kind}`)} </span> : null}
+            <bdi dir="ltr" className="text-sm font-semibold tabular-nums">{`${sign}${value(amount)}`}</bdi>{' '}
+            <span>{t('row.uncalculated')}</span>
+          </span>
         ) : null,
       )}
     </>
@@ -111,7 +119,7 @@ export function UncalculatedBar({
     changes.removed > 0 ? t('bar.removed', { count: changes.removed }) : null,
   ].filter(Boolean);
   return (
-    <div className="sticky bottom-0 z-20 mt-4 border-t border-warning-border bg-background pt-2 pb-3">
+    <div className="sticky bottom-0 z-20 mt-4 bg-background pt-2 pb-3">
       <section
         aria-label={t('bar.label')}
         className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg shadow-md"

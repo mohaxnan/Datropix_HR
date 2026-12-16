@@ -732,7 +732,9 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
                 <tr key={employee.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>
                     {name}
-                    <bdi dir="ltr" className="block text-start font-mono text-xs font-normal text-muted-foreground">{employee.employee_code}</bdi>
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
+                    </span>
                     {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onAdd={onAdd(employee.id, name)} />}
                   </th>
                   {wide
