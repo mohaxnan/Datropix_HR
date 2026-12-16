@@ -260,6 +260,42 @@ export function validateAdjust(values: AdjustValues): Errors<'leave_type_code' |
   return errors;
 }
 
+// --- taking back an approved leave (T-0221) --------------------------------------------------------
+
+export const CANCEL_REASON_MIN = 10;
+export const CANCEL_REASON_MAX = 300;
+
+/** The reason as the server counts it: trimmed, in characters (not UTF-16 units). */
+export function cancelReasonError(reason: string): string | null {
+  const length = [...reason.trim()].length;
+  if (length === 0) return 'leave:form.required';
+  return length < CANCEL_REASON_MIN || length > CANCEL_REASON_MAX ? 'leave:takeBack.refused.LENGTH' : null;
+}
+
+const REFUSALS = {
+  'leave_request_id.OWN_LEAVE': 'OWN_LEAVE',
+  'status.NOT_APPROVED': 'NOT_APPROVED',
+  'pay_run.PAYROLL_LOCKED': 'PAYROLL_LOCKED',
+  'month.PAYROLL_BUSY': 'PAYROLL_BUSY',
+  'balance.DAYS_NOT_COUNTED': 'DAYS_NOT_COUNTED',
+} as const;
+export type CancelRefusal = (typeof REFUSALS)[keyof typeof REFUSALS];
+
+/** Why the server refused to take the leave back; null when it is another failure. */
+export function cancelRefusal(details: ReadonlyArray<{ field: string; code: string }>): CancelRefusal | null {
+  for (const { field, code } of details) {
+    const known = REFUSALS[`${field}.${code}` as keyof typeof REFUSALS];
+    if (known) return known;
+  }
+  return null;
+}
+
+/** The `YYYY-MM` of a period that is exactly one calendar month, else null. */
+export function wholeMonth(start: string, end: string): string | null {
+  const range = monthRange(monthOf(start));
+  return range.from === start && range.to === end ? monthOf(start) : null;
+}
+
 // --- holidays ------------------------------------------------------------------------------------
 
 export interface HolidayValues {

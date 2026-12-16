@@ -1,16 +1,18 @@
-import { createContext, type ReactNode, useContext, useId } from 'react';
+import { createContext, type ReactNode, useContext, useId, useState } from 'react';
 import { LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import type { EmployeeRef } from '@/modules/approvals/approvalsTypes';
-import { NotSet, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
+import { Notice, NotSet, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
+import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
 import { dayWords, leaveFacts, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import { LEAVE_APPROVAL_TYPE_CODE } from './leaveTypes';
-import { LeaveStatusBadge, useLeaveTypes } from './leaveUi';
+import { LEAVE_APPROVAL_TYPE_CODE, type LeaveRequest } from './leaveTypes';
+import { CancellationNote, LeaveStatusBadge, useLeaveTypes } from './leaveUi';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 /** True for an approvals request that a leave request created. */
@@ -60,7 +62,8 @@ function EmployeeRecordName({ id }: { id: string }) {
 
 /**
  * Request detail: the leave behind an approvals request — employee, type, dates in both calendars,
- * counted days, pay, note. Shown to the requester, the approvers and HR.
+ * counted days, pay, note. Shown to the requester, the approvers and HR. HR can take an approved one back
+ * here (T-0221); the approval itself stays approved, so the note says what became of the leave.
  */
 export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveRequestId: string; employee?: EmployeeRef | null }) {
   const { t } = useLeaveTranslation();
@@ -68,7 +71,11 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
   const dates = useDateFormatters();
   const leaveTypes = useLeaveTypes();
   const headingId = useId();
-  const { state } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
+  const person = usePersonLabel();
+  const mayCancel = useMayCancelLeave();
+  const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { state, reload } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
 
   let body: ReactNode;
   if (state.status === 'loading') body = <LoadingState lines={3} />;
@@ -90,14 +97,26 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
       { label: t('request.field.note'), value: request.note },
     ];
     body = (
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
-        {items.map(({ label, value }) => (
-          <div key={label} className="flex flex-col gap-1">
-            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-            <dd className="text-sm">{value ?? <NotSet />}</dd>
-          </div>
-        ))}
-      </dl>
+      <>
+        {request.cancellation ? (
+          <InlineMessage tone="warning" className="mb-4">
+            <CancellationNote cancellation={request.cancellation} />
+          </InlineMessage>
+        ) : null}
+        <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+          {items.map(({ label, value }) => (
+            <div key={label} className="flex flex-col gap-1">
+              <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+              <dd className="text-sm">{value ?? <NotSet />}</dd>
+            </div>
+          ))}
+        </dl>
+        {mayCancel(request) ? (
+          <Button type="button" variant="outline" className="mt-4" onClick={() => setCancelling(request)}>
+            {t('takeBack.action')}
+          </Button>
+        ) : null}
+      </>
     );
   }
 
@@ -106,7 +125,24 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
       <h2 id={headingId} className="mb-4 text-base font-semibold">
         {t('approval.title')}
       </h2>
+      <Notice text={notice} />
       {body}
+      {cancelling ? (
+        <CancelLeaveDialog
+          request={cancelling}
+          employeeName={employee ? person(employee) : undefined}
+          leaveTypes={leaveTypes}
+          onClose={(stale) => {
+            setCancelling(null);
+            if (stale) reload();
+          }}
+          onCancelled={(message) => {
+            setCancelling(null);
+            setNotice(message);
+            reload();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

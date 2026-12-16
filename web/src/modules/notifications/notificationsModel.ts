@@ -50,6 +50,8 @@ export const KNOWN_KINDS = [
   'LOAN_CARRIED',
   'LOAN_COMPLETED',
   'LOAN_CHANGE_DECIDED',
+  // T-0221: HR took back an approved leave of his (its first day only; the reason stays on the leave).
+  'LEAVE_CANCELLED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -106,6 +108,9 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'LOAN':
       // Loan notices go to the borrower: his own loans.
       return LOANS_PATHS.mine;
+    case 'LEAVE_REQUEST':
+      // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
+      return '/leave/mine';
     default:
       return null;
   }
@@ -184,6 +189,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CARRIED':
     case 'LOAN_COMPLETED':
     case 'LOAN_CHANGE_DECIDED':
+    case 'LEAVE_CANCELLED':
       return { key: `kind.${n.kind}` };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'

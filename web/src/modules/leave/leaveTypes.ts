@@ -8,6 +8,10 @@ export type BalanceList = Schemas['BalanceList'];
 export type BalanceAdjustmentInput = Schemas['BalanceAdjustmentInput'];
 export type LeaveRequest = Schemas['LeaveRequest'];
 export type LeaveRequestInput = Schemas['LeaveRequestInput'];
+/** T-0221: what taking back an approved leave would do, and how it was taken back. */
+export type LeaveCancellationPreview = Schemas['LeaveCancellationPreview'];
+export type LeaveCancellation = Schemas['LeaveCancellation'];
+export type LeavePayRun = Schemas['LeavePayRun'];
 export type LeaveStatus = Schemas['LeaveStatus'];
 export type Holiday = Schemas['Holiday'];
 export type HolidayInput = Schemas['HolidayInput'];

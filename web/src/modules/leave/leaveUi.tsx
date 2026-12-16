@@ -1,10 +1,11 @@
 import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, ClockIcon, type LucideIcon } from 'lucide-react';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { Badge, usePick } from '@/modules/approvals/approvalsUi';
+import { useDateFormatters } from '@/lib/date';
+import { Badge, useMemberLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { dayWords, formatDaysX100 } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import type { LeaveBalance, LeaveStatus, LeaveType } from './leaveTypes';
+import type { LeaveBalance, LeaveCancellation, LeaveStatus, LeaveType } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 export const leaveThClasses = 'px-4 py-3 text-start font-medium';
@@ -25,6 +26,24 @@ export function LeaveStatusBadge({ status }: { status: LeaveStatus }) {
     <Badge tone={look.tone} icon={look.icon}>
       {t(`status.${status}`)}
     </Badge>
+  );
+}
+
+/** T-0221: who took the approved leave back, when and why. The API names no person, so it is HR, or you. */
+export function CancellationNote({ cancellation }: { cancellation: LeaveCancellation }) {
+  const { t } = useLeaveTranslation();
+  const dates = useDateFormatters();
+  const member = useMemberLabel();
+  return (
+    <>
+      <p>
+        {t('takeBack.record', {
+          when: dates.instant(cancellation.cancelled_at),
+          who: member(cancellation.cancelled_by_membership_id, null, t('takeBack.hr')),
+        })}
+      </p>
+      <p className="wrap-anywhere">{t('takeBack.recordReason', { reason: cancellation.reason })}</p>
+    </>
   );
 }
 

@@ -287,5 +287,54 @@
     "unavailable": "Could not load the leave details.",
     "pay": "Pay",
     "payTier": "{{days}} days at {{pay}}% pay"
+  },
+  "takeBack": {
+    "action": "Cancel approved leave",
+    "actionRow": "Cancel approved leave: {{type}} from {{from}}",
+    "title": "Cancel an approved leave",
+    "titleFor": "Cancel an approved leave: {{name}}",
+    "hint": "For a leave that was entered by mistake. Check the effect first, then write the reason and confirm.",
+    "keep": "Keep the leave",
+    "confirm": "Confirm cancellation",
+    "saving": "Cancelling…",
+    "loading": "Working out the effect…",
+    "balanceBefore": "Available balance now",
+    "balanceAfter": "Available balance after cancelling",
+    "balanceAsOf": "Counted for {{date}}",
+    "noBalance": "This type has no balance, so no balance changes.",
+    "balanceLess": "The balance grows by less than the days of the leave, because the carry-over limit also applies to days that return to a finished service year.",
+    "runs": "Payroll runs with days of this leave",
+    "noRuns": "No payroll run has a day of this leave.",
+    "period": "{{from}} to {{to}}",
+    "runStatus": {
+      "DRAFT": "Draft",
+      "CALCULATED": "Calculated",
+      "REVIEWED": "Awaiting approval",
+      "APPROVED": "Approved",
+      "LOCKED": "Locked"
+    },
+    "runNext": {
+      "DRAFT": "It will be calculated without this leave.",
+      "CALCULATED": "It must be calculated again after the cancellation.",
+      "REVIEWED": "It must be calculated again after the cancellation, then sent for approval again.",
+      "APPROVED": "It must be calculated again after the cancellation, then approved again before it is locked.",
+      "LOCKED": "Its figures do not change."
+    },
+    "absence": "After the cancellation, every working day of this leave without a punch counts as absence.",
+    "reason": "Reason for cancelling",
+    "reasonHint": "{{min}} to {{max}} characters. The employee can read the reason.",
+    "done": "The approved leave was cancelled.",
+    "doneRuns": "The approved leave was cancelled. Calculate the payroll run again.",
+    "record": "Cancelled after approval on {{when}}. Cancelled by: {{who}}.",
+    "recordReason": "Reason: {{reason}}",
+    "hr": "HR",
+    "refused": {
+      "OWN_LEAVE": "This is your own leave. Nobody cancels their own approved leave; ask another HR administrator.",
+      "NOT_APPROVED": "This leave is not approved now, so it cannot be cancelled here. Close this window to see its current status.",
+      "PAYROLL_LOCKED": "This leave cannot be cancelled, because one of its days is in a locked payroll run. Record the correction as an entry in next month's run.",
+      "PAYROLL_BUSY": "The payroll run is being processed now. Nothing was cancelled; try again shortly.",
+      "DAYS_NOT_COUNTED": "The days of this leave are not in the used days of the balance (leave imported from the previous system), so it cannot be cancelled here. Nothing changed.",
+      "LENGTH": "Write the reason in {{min}} to {{max}} characters."
+    }
   }
 }
