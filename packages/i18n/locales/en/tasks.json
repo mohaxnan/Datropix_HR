@@ -245,7 +245,7 @@
     "NEEDS_CHECKLIST": "This task is done when its checklist is complete, so tick its items.",
     "STATE_CHANGED": "The task just changed, so it was reloaded. Check it and try again.",
     "REMINDED_RECENTLY": "A reminder was sent in the last 24 hours; one every 24 hours.",
-    "NOT_REOPENABLE": "A task proven by its record can't be reopened; the record decides its state.",
+    "NOT_REOPENABLE": "This task can't be reopened: its record closed it, the next step is already open, or it was closed more than 30 days ago.",
     "EDIT_WINDOW_PASSED": "The comment is older than 15 minutes and can no longer be edited.",
     "OUT_OF_REACH": "You can't assign the task to this person or role. Pick someone in your team, or yourself.",
     "generic": "The action could not be completed. Try again."
@@ -495,7 +495,8 @@
     "refused": {
       "needs_proof": "This task can't be closed by hand; it closes when the action is completed on the linked record.",
       "needs_checklist": "This task is done when its checklist is complete; open it and tick the items.",
-      "not_allowed": "The task can't be moved to this column."
+      "not_allowed": "The task can't be moved to this column.",
+      "items_first": "Tick every checklist item first, then mark the task done and write the answers."
     }
   },
   "bulk": {
@@ -727,5 +728,21 @@
     "more_other": "Only the first {{count}} tasks are shown.",
     "due": "Due on {{date}}",
     "settings": "What opens after this type is approved?"
+  },
+  "answers": {
+    "result": "Result of the task",
+    "before_reopen": "The earlier answer, before it was reopened",
+    "by": "Answered by {{person}}",
+    "earlier": "From the earlier steps",
+    "none": "No answer was written.",
+    "asks": "Closing it asks for:",
+    "items_first": "Tick every checklist item first, then mark the task done and write the answers.",
+    "hint": "Asks for answers when done",
+    "prefilled": "These are the answers from last time. Correct what changed, then mark the task done.",
+    "not_yours": "Only the assignee can mark this task done and write its answers.",
+    "closed_meanwhile": "This task was closed a moment ago. Its page shows the answers that were saved.",
+    "told": "You see this task because its result is sent to you.",
+    "told_open": "The result of this task is sent to you. It was reopened; the result appears here once it is done.",
+    "take_first": "This task belongs to a role and nobody has taken it yet. Open it and take it, then mark it done."
   }
 }

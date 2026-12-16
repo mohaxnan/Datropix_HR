@@ -231,6 +231,40 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
   return db;
 }
 
+const asked = (key: string, field_type: Schemas['FormField']['field_type'], label_ar: string, label_en: string, more: Partial<Schemas['FormField']> = {}) =>
+  ({ key, field_type, label_ar, label_en, required: true, ...more }) as Schemas['FormField'];
+
+export const COVER_TASK = taskId(51);
+export const HANDOVER_TASK = taskId(52);
+
+/** Two steps of one plan: the first is done and named the cover person, the second asks for its own answers. */
+export function seedAnswerTasks(db: TasksDb): void {
+  const employee = db.assignees.people.find((one) => one.employee)?.employee ?? null;
+  const cover = [asked('f1', 'SHORT_TEXT', 'اسم من يغطي العمل', 'Who covers the work', { max_length: 100 })];
+  const rule = { id: '7c000000-0000-4000-8000-000000000009', name_ar: 'تسليم العمل قبل الإجازة', name_en: 'Handover before leave' };
+  const first = blankTask(db, 51, {
+    title: 'تحديد من يغطي العمل', source: 'REQUEST', creator: null, rule, subject: employee, state: 'DONE', closed_as: 'SELF',
+    closed_at: `${db.today}T08:30:00Z`, closed_by: member(MOCK_OTHER, employee), assignee: member(MOCK_OTHER, employee),
+    result_fields: cover, result: { f1: 'خالد من فريق الدعم' } as unknown as Task['result'],
+  });
+  const second = blankTask(db, 52, {
+    title: 'تسليم الأجهزة والصلاحيات', source: 'REQUEST', creator: null, rule, subject: employee, due_on: addDays(db.today, 2),
+    result_fields: [
+      asked('f1', 'YES_NO', 'هل سُلّمت الأجهزة؟', 'Were the devices handed over?'),
+      asked('f2', 'DATE', 'تاريخ التسليم', 'Handover date'),
+      asked('f3', 'LONG_TEXT', 'ملاحظات', 'Notes', { required: false, max_length: 500 }),
+    ],
+    previous_results: [
+      { task_id: first.id, number: first.number, title: first.title, closed_by: first.closed_by, closed_at: first.closed_at, result_fields: cover, result: first.result! },
+    ],
+  });
+  for (const task of [first, second]) {
+    db.tasks.push(task);
+    db.events.set(task.id, []);
+    db.comments.set(task.id, []);
+  }
+}
+
 /** A task an approval opened (demo + tests of the request page). */
 export function addOpenedTask(
   db: TasksDb,
@@ -258,6 +292,9 @@ export function addOpenedTask(
 function notFound() {
   return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
 }
+function invalid(details: Array<{ field: string; code: string }>) {
+  return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details } }, { status: 422 });
+}
 function conflict(code: string) {
   return HttpResponse.json({ error: { code, message: code, request_id: null, details: [] } }, { status: 409 });
 }
@@ -270,7 +307,8 @@ const LIST_FIELDS = [
 
 /** A list row carries only the `TaskListItem` fields (no details, comments or checklist text). */
 function listItem(task: Task): Schemas['TaskListItem'] {
-  return Object.fromEntries(LIST_FIELDS.map((key) => [key, task[key]])) as Schemas['TaskListItem'];
+  const row = Object.fromEntries(LIST_FIELDS.map((key) => [key, task[key]])) as Schemas['TaskListItem'];
+  return { ...row, asks_result: (task.result_fields?.length ?? 0) > 0 };
 }
 
 function event(db: TasksDb, task: Task, kind: Schemas['TaskEventKind'], extra: Partial<TaskEvent> = {}) {
@@ -295,11 +333,11 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
     return task.assignee?.membership_id === MOCK_ME || (task.in_pool && task.pool_role?.id === FINANCE_ROLE_ID);
   };
 
-  function act(id: string, run: (task: Task, body: { reason?: string | null; version?: number | null }) => Response | void) {
+  function act(id: string, run: (task: Task, body: Schemas['TaskDoneInput']) => Response | void) {
     return async ({ request }: { request: Request }) => {
       const task = find(id);
       if (!task) return notFound();
-      const body = (await request.json().catch(() => ({}))) as { reason?: string | null; version?: number | null };
+      const body = (await request.json().catch(() => ({}))) as Schemas['TaskDoneInput'];
       if (typeof body.version === 'number' && body.version !== task.version) return conflict('STATE_CHANGED');
       const refused = run(task, body);
       if (refused) return refused;
@@ -515,14 +553,24 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
           case 'done':
             if (task.proof_mode === 'RECORD') return conflict('NEEDS_PROOF');
             if (task.proof_mode === 'CHECKLIST') return conflict('NEEDS_CHECKLIST');
+            if (task.result_fields?.length) {
+              if (task.checklist.some((item) => !item.done)) return conflict('NEEDS_CHECKLIST');
+              const missing = task.result_fields.filter((field) => field.required && !field.show_if && !(field.key! in (body.result ?? {})));
+              if (missing.length) return invalid(missing.map((field) => ({ field: `result.${field.key}`, code: 'REQUIRED' })));
+              task.result = body.result ?? {};
+            }
             task.state = 'DONE';
             task.closed_as = 'SELF';
+            task.closed_at = new Date().toISOString();
+            task.closed_by = member(MOCK_ME);
             event(db, task, 'DONE');
             return;
           case 'reopen':
             if (task.closed_as === 'PROVEN') return conflict('NOT_REOPENABLE');
             task.state = 'OPEN';
             task.closed_as = null;
+            task.closed_at = null;
+            task.closed_by = null;
             event(db, task, 'REOPENED', { reason: body.reason ?? null });
             return;
           case 'cancel':

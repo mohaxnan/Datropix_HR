@@ -241,10 +241,15 @@ export type MoveOutcome =
   | { kind: 'start' }
   | { kind: 'wait' }
   | { kind: 'done'; confirmUnticked: boolean }
-  | { kind: 'refused'; reason: 'needs_proof' | 'needs_checklist' | 'not_allowed' }
+  /** The task asks for a result: its form opens first (T-0199). */
+  | { kind: 'answer' }
+  | { kind: 'refused'; reason: 'needs_proof' | 'needs_checklist' | 'items_first' | 'not_allowed' }
   | { kind: 'none' };
 
-export function moveOutcome(task: Pick<TaskListItem, 'state' | 'proof_mode' | 'checklist_total' | 'checklist_done'>, to: BoardColumn): MoveOutcome {
+export function moveOutcome(
+  task: Pick<TaskListItem, 'state' | 'proof_mode' | 'checklist_total' | 'checklist_done' | 'asks_result'>,
+  to: BoardColumn,
+): MoveOutcome {
   if (task.state === to) return { kind: 'none' };
   if (!isOpenState(task.state)) return { kind: 'refused', reason: 'not_allowed' };
   switch (to) {
@@ -255,6 +260,7 @@ export function moveOutcome(task: Pick<TaskListItem, 'state' | 'proof_mode' | 'c
     case 'DONE':
       if (task.proof_mode === 'RECORD') return { kind: 'refused', reason: 'needs_proof' };
       if (task.proof_mode === 'CHECKLIST') return { kind: 'refused', reason: 'needs_checklist' };
+      if (task.asks_result) return task.checklist_done < task.checklist_total ? { kind: 'refused', reason: 'items_first' } : { kind: 'answer' };
       return { kind: 'done', confirmUnticked: task.checklist_done < task.checklist_total };
     default:
       // Back to «جديدة» is not an action of the contract.

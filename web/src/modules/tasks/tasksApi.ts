@@ -2,6 +2,7 @@ import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
   NewTaskInput,
   TaskBulkInput,
+  TaskDoneInput,
   TaskPriority,
   TaskProofMode,
   TaskRecordType,
@@ -67,6 +68,10 @@ export const tasksApi = {
         return client.POST('/v1/tasks/{task_id}/remind', options);
     }
   },
+  /** Closing with the answers the task asks for (T-0199). */
+  close: (client: ApiClient, taskId: string, body: { version: number; result: Record<string, unknown> }) =>
+    // The generated type of a free object is `Record<string, never>`.
+    client.POST('/v1/tasks/{task_id}/done', { ...id(taskId), body: body as TaskDoneInput }),
   reassign: (
     client: ApiClient,
     taskId: string,

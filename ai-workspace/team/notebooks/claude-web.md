@@ -693,3 +693,11 @@
 - The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
+
+## 42. 2026-12-16 — T-0199 web PR 1: answers when closing a task (IN REVIEW, branch `task/T-0199w-answers`, stacked on #449)
+- `tasks/TaskAnswers.tsx`: form, result, earlier steps. The task page and the board use the same `AnswerDialog`; the board reads the task first
+  because a row carries only `asks_result`.
+- A row replaced by a `Task` loses `asks_result`: `updated()` in `TasksPage.tsx` sets it again. Do the same wherever a row is replaced.
+- `serverAnswerErrors(details, 'result')` maps `result.f1`. Free objects are `Record<string, never>` in the client: cast in the api file.
+- An employee code beside a date changes places in Arabic: put each in its own `bdi`.
+- Next: PR 2 = the tab "After approval" (`LineFields.tsx`, `ruleModel.ts`, `RuleList.tsx`), PR 3 = log and "Told to me".

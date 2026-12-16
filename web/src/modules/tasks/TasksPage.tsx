@@ -158,7 +158,9 @@ export function TasksPage() {
   }
 
   function updated(task: Task) {
-    list.update((items) => items.map((item) => (item.id === task.id ? task : item)));
+    // A row says only whether the task asks for answers; the task itself carries the fields.
+    const row = { ...task, asks_result: (task.result_fields?.length ?? 0) > 0 };
+    list.update((items) => items.map((item) => (item.id === task.id ? row : item)));
     summary.reload();
     window.dispatchEvent(new Event(TASKS_CHANGED_EVENT));
   }
@@ -398,6 +400,10 @@ export function TasksPage() {
             olderHref={`/tasks${filtersToSearch({ ...filters, layout: 'list', state: 'DONE' })}`}
             onUpdated={(task) => {
               updated(task);
+              done.reload();
+            }}
+            onStale={() => {
+              list.reload();
               done.reload();
             }}
             onMessage={setMessage}

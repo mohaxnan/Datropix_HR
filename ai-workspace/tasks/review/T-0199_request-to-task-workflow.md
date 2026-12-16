@@ -7,7 +7,7 @@
 | Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19 (for HR; others: D8). Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1, server; the screens of section 8 are not built) |
+| Status | REVIEW (slice 1, server; screens: web PR 1 of 3 in review) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
 | Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (on main), 0042 (#415), 0043 (T-0198d) and 0044 (T-0170) on main before the gapless-number test of this PR can be green |
 | Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
@@ -266,7 +266,28 @@ red until 0042, 0043 and 0044 are on main and stops the tests after it. Nothing 
 Not tested: a browser (there is no screen) · the running demo · the speed with many runs · a task that a second person closes at
 the same moment as the rule job runs (the row lock and the unique keys are there, no test races them).
 
+## Web evidence (claude-web, section 8)
+**PR 1 of 3: points 1 and 2** (branch `task/T-0199w-answers`, stacked on #449 with this card's branch merged in).
+
+| What | Where, and the test in `web/src/modules/tasks/answers.test.tsx` |
+|------|------|
+| "Done" opens the form; missing answer refused on the screen; refusal of the server shown at its field | `TaskAnswers.tsx` `AnswerDialog` · tests 1, 2 |
+| Task changed meanwhile: new state read, typed answers kept | test 3 |
+| Earlier answers filled in after a reopening | test 4 |
+| Checklist not complete: no "Done" button, a sentence says why | test 5 |
+| Result of a closed task, box "From the earlier steps" | tests 1, 6 |
+| A told person sees the result and nothing else | test 6 |
+| Board: same form, also for a card that was moved before; not the assignee: a sentence | tests 7, 8 |
+
+Checked: types, lint, web tests of tasks (47), i18n (32). Looked at with mock data: Arabic on a desktop and a phone. Not checked: the
+real server, English screens, screen reader, dark theme.
+
+Open with the server:
+- T0199-W1: the answer of `GET /v1/tasks/{id}` does not say that the caller is only told the result. The web recognizes it by "no
+  assignee and no role". A field (for example `relation`) would be safer.
+
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
+- 2026-12-16 claude-web: web PR 1 (answer form, result, earlier answers) to review. Next: the tab "After approval".

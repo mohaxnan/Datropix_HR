@@ -19,7 +19,7 @@ import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers, linkTaskRules } from './taskRulesMock';
-import { createTasksDb, createTasksHandlers } from './tasksHandlers';
+import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -59,6 +59,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const tasks = createTasksDb({ people });
+  seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
   const handlers: RequestHandler[] = [

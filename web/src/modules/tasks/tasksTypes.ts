@@ -23,6 +23,7 @@ export type TaskCommentPage = Schemas['TaskCommentPage'];
 export type TaskEvent = Schemas['TaskEvent'];
 export type TaskEventKind = Schemas['TaskEventKind'];
 export type TaskEventPage = Schemas['TaskEventPage'];
+export type TaskDoneInput = Schemas['TaskDoneInput'];
 export type NewTaskInput = Schemas['NewTaskInput'];
 export type TaskUpdateInput = Schemas['TaskUpdateInput'];
 export type TaskRepeatInput = Schemas['TaskRepeatInput'];
