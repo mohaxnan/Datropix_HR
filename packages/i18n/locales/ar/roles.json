@@ -78,6 +78,7 @@
     "custody_asset_manage": "إضافة العهد وتعديلها وإخراجها من الخدمة",
     "custody_assignment_read": "عرض عهد الموظفين وإخلاء الطرف",
     "custody_assignment_manage": "تسليم العهد واستلامها",
+    "custody_request_submit": "طلب عهدة أو إعادتها لنفسه",
     "discipline_violation_read": "عرض جدول المخالفات ومخالفات الموظفين",
     "discipline_violation_record": "تسجيل المخالفات وإرسال الجزاء للاعتماد",
     "discipline_rule_manage": "إدارة جدول المخالفات والجزاءات",

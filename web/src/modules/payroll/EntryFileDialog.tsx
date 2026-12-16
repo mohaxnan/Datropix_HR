@@ -247,7 +247,7 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
       <p className="text-sm">{t('excel.result', { file: state.file?.name })}</p>
       {state.changed ? (
         <InlineMessage tone="warning" role="alert">
-          {t('excel.changed')}
+          {t(`excel.${state.changed}`)}
         </InlineMessage>
       ) : null}
       {allSaved ? (
