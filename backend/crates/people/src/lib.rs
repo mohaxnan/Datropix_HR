@@ -20,6 +20,7 @@ pub mod demo;
 pub mod dependants;
 pub mod directory;
 pub mod documents;
+pub mod drafts;
 pub mod emergency;
 pub mod employees;
 pub mod employment_changes;

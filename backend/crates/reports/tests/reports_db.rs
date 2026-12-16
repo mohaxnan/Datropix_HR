@@ -1446,3 +1446,118 @@ async fn the_employee_list_downloads_the_filtered_people_and_the_chosen_columns(
         .unwrap();
     assert_eq!(empty.row_count, 0);
 }
+
+/// T-0210: the printed summary follows the reader's rights and is audited; opening private data is
+/// audited as on the screen.
+#[tokio::test]
+async fn a_printed_summary_needs_the_right_to_every_part_and_is_audited() {
+    use access::{AccessControl, Grants, GrantsFuture, Permission};
+    use reports::person_summary::{self, PersonSummaryInput, SummaryPart};
+
+    /// The right to the file, without the one to private data.
+    struct FileOnly;
+    impl AccessControl for FileOnly {
+        fn grants<'a>(
+            &'a self,
+            _tx: &'a mut db::TenantTx,
+            _principal: &'a Principal,
+            permission: Permission,
+        ) -> GrantsFuture<'a> {
+            let allowed = permission == people::EMPLOYEE_READ;
+            Box::pin(async move {
+                Ok(if allowed {
+                    Grants::new([DataScope::All])
+                } else {
+                    Grants::none()
+                })
+            })
+        }
+    }
+
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let keyring = secrets::Keyring::new(Arc::new(secrets::LocalKek::for_tests(7)));
+    let hr = caller(&c.hr);
+    let ctx = people::Ctx {
+        database: db.app_user(),
+        keyring: Some(&keyring),
+        caller: &hr,
+    };
+    let choose = |parts: &[SummaryPart]| PersonSummaryInput {
+        parts: parts.to_vec(),
+        language: None,
+    };
+    let all = [
+        SummaryPart::Personal,
+        SummaryPart::IdentityNumbers,
+        SummaryPart::Job,
+        SummaryPart::Contact,
+        SummaryPart::Contract,
+        SummaryPart::Pay,
+        SummaryPart::Documents,
+        SummaryPart::Qualifications,
+        SummaryPart::Home,
+        SummaryPart::Emergency,
+        SummaryPart::Dependants,
+    ];
+    let file = person_summary::pdf(&module, &ctx, &meta(), c.staff, &choose(&all))
+        .await
+        .unwrap();
+    assert!(file.bytes.starts_with(b"%PDF-"));
+    assert_eq!(file.file_name, "employee-STAFF.pdf");
+
+    // Without the right to private data: the open parts print, one private part refuses the paper.
+    let narrow = Caller {
+        principal: c.hr,
+        access: &FileOnly,
+    };
+    let narrow = people::Ctx {
+        caller: &narrow,
+        ..ctx
+    };
+    let open = choose(&[SummaryPart::Job, SummaryPart::Contract]);
+    person_summary::pdf(&module, &narrow, &meta(), c.staff, &open)
+        .await
+        .unwrap();
+    let private = choose(&[SummaryPart::Job, SummaryPart::Home]);
+    let refused = person_summary::pdf(&module, &narrow, &meta(), c.staff, &private)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let manager = caller(&c.manager);
+    let reader = people::Ctx {
+        caller: &manager,
+        ..ctx
+    };
+    let refused = person_summary::pdf(&module, &reader, &meta(), c.staff, &open)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let unknown = person_summary::pdf(&module, &ctx, &meta(), Uuid::now_v7(), &open)
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let log: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, after_data::text FROM audit_events WHERE tenant_id = $1 AND entity_id = $2 \
+         AND action IN ('people.employee.print', 'people.personal.view') ORDER BY occurred_at, id",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .bind(c.staff)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let views = log.iter().filter(|(a, _)| a == "people.personal.view");
+    assert_eq!(views.count(), 3);
+    let prints: Vec<&String> = log
+        .iter()
+        .filter(|(a, _)| a == "people.employee.print")
+        .map(|(_, after)| after)
+        .collect();
+    assert_eq!(prints.len(), 2);
+    assert!(prints[0].contains("DEPENDANTS") && prints[0].contains("PAY"));
+    assert!(prints[1].contains("JOB") && !prints[1].contains("HOME"));
+}

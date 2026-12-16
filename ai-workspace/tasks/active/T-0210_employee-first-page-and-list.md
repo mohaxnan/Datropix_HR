@@ -76,6 +76,23 @@ Decided here (routine, the safest simple answer):
   follow a person to another computer.
 - Nationality stands as its three-letter code in the file, because the server has no country names yet.
 
+## Spec, slice 3: finish later, and the printed summary (server built, migration 0051)
+**A person in steps.** `/v1/people/employee-drafts`: list, start, open, save, discard; `…/{id}/finish` makes the employee, and his first contract
+when it is filled in, through the checks of entering him at once, all or nothing.
+- A draft is not an employee. It has its own table that only `people::drafts` reads, so payroll, lists, reports, alerts and headcount cannot meet it.
+- **Who sees it**: everybody who may enter employees (`people.employee.write`, whole company), so that a colleague can finish it. Nobody else.
+- **Protection**: the whole content is one ciphertext (names, numbers, IBAN, pay). The audit log names the changed fields, never a value.
+- **End**: 30 days after the last save nobody can open it; a nightly job deletes the row for good. At most 100 open drafts in a company.
+- While saving, nothing is required and only the size is checked. `finish` names every missing or wrong field at once; those of the contract
+  begin with `contract.`. Two people saving the same draft: the second gets 409 `DRAFT_CHANGED`.
+- The fields are those of a new employee. The step is a text of the web's own; the server only keeps it.
+
+**The printed summary.** `POST /v1/people/employees/{id}/summary/pdf` with `parts` (in the order of the paper) and `language`.
+- Parts: PERSONAL, IDENTITY_NUMBERS, JOB, CONTACT, CONTRACT, PAY, DOCUMENTS, QUALIFICATIONS, HOME, EMERGENCY, DEPENDANTS.
+- Without pay = leave PAY out: salary and IBAN stand nowhere else; identity numbers stand only in IDENTITY_NUMBERS.
+- The last three need `people.personal.read`. One chosen part without its right refuses the paper: a gap nobody sees would mislead.
+- Every print is audited (who, whom, which parts). Opening private parts is audited as on the screen.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -103,6 +120,8 @@ Decided here (routine, the safest simple answer):
   `tasks_db.rs::the_open_tasks_about_a_person_need_the_right_on_him`, unit tests in `people::overview` and `attendance::now`, the permission
   matrix and the contract check. The speed with 1,000 people is NOT measured.
 - Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
+- Slice 3, server: `people/tests/drafts_db.rs`, `reports_db.rs::a_printed_summary_needs_the_right_to_every_part_and_is_audited`, unit tests in
+  `drafts.rs` and `person_summary.rs`. Nobody looked at the paper by eye yet.
 - Test command + result:
 - Screenshots / logs:
 
@@ -111,3 +130,5 @@ Decided here (routine, the safest simple answer):
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
 - 2026-12-16 claude-backend: spec and server of slice 2 (branch …-s2, on top of s1). Also locked: `backend/crates/reports` (new file `employee_list.rs`).
+- 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0051. Also locked: the table lists of `crates/db/tests`,
+  `tests/isolation` and the restore drill (one entry each for the new table).

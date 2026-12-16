@@ -286,6 +286,16 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         ))
         .routes(routes!(people_file::cancel_employment_change))
         .routes(routes!(people_file::list_employment_changes))
+        .routes(routes!(
+            people_file::list_employee_drafts,
+            people_file::create_employee_draft
+        ))
+        .routes(routes!(
+            people_file::get_employee_draft,
+            people_file::update_employee_draft,
+            people_file::delete_employee_draft
+        ))
+        .routes(routes!(people_file::finish_employee_draft))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -507,6 +517,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(reports::export_employees))
+        .routes(routes!(reports::create_employee_summary_pdf))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))

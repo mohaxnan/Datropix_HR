@@ -249,6 +249,12 @@ fn registry(
         people::employment_changes::ApplyHandler,
         JobOptions::default(),
     )?;
+    // Half-entered people (T-0210): deleted 30 days after the last save (daily per company, idempotent).
+    registry.register_job(
+        people::drafts::CLEAN_JOB,
+        people::drafts::CleanHandler,
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

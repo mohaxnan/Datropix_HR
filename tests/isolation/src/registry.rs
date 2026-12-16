@@ -233,6 +233,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM e"
         ),
     },
+    // T-0210: a half-entered person (nothing of him is in clear).
+    TenantTable {
+        name: "public.employee_drafts",
+        insert: with_params!(
+            "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) SELECT tenant_id, membership_id FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employee_emergency_contacts",
         insert: with_params!(
@@ -1654,6 +1661,11 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.employee_emergency_contacts.employee_emergency_contacts_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) VALUES ($2, $1::uuid, 1, 'SIBLING')",
+    },
+    FkProbe {
+        constraint: "public.employee_drafts.employee_drafts_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($2, $1::uuid)",
     },
     FkProbe {
         constraint: "public.employee_dependants.employee_dependants_employee_fk",

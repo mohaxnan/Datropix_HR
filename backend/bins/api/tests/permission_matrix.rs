@@ -140,6 +140,15 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
+/// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
+/// 2xx here. Every role, a colleague and another company are in crates/people tests/drafts_db.rs.
+const DRAFT_OWNED: [(&str, &str); 4] = [
+    ("GET", "/v1/people/employee-drafts/{draft_id}"),
+    ("PUT", "/v1/people/employee-drafts/{draft_id}"),
+    ("DELETE", "/v1/people/employee-drafts/{draft_id}"),
+    ("POST", "/v1/people/employee-drafts/{draft_id}/finish"),
+];
+
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
 /// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
 /// (every default role), so a member without a role is refused everywhere.
@@ -2280,6 +2289,25 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees?q=synth&status=ACTIVE".into(),
             None,
         ),
+        // T-0210: half-entered people, and the printed summary with a private part.
+        case(
+            "GET",
+            "/v1/people/employee-drafts",
+            "/v1/people/employee-drafts".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employee-drafts",
+            "/v1/people/employee-drafts".into(),
+            Some(json!({"first_name_en": "Synthetic"})),
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/summary/pdf",
+            format!("/v1/people/employees/{employee}/summary/pdf"),
+            Some(json!({"parts": ["JOB", "EMERGENCY"]})),
+        ),
         case(
             "GET",
             "/v1/people/employees/xlsx",
@@ -3645,6 +3673,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SHEET_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(DRAFT_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

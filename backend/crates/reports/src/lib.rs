@@ -19,6 +19,7 @@
 //! PDF to print or an Excel workbook, never JSON. The files of the monthly attendance sheet
 //! ([`month_sheet`], T-0149) carry the sheet's own permission and audit event. The download of the
 //! employee list ([`employee_list`], T-0210) carries the list's permission and the export's audit event.
+//! The printed summary of one person's file is [`person_summary`] (T-0210).
 
 pub mod attendance;
 pub mod discipline;
@@ -31,6 +32,7 @@ pub mod leave;
 pub mod loans;
 pub mod month_sheet;
 pub mod payroll;
+pub mod person_summary;
 pub mod xlsx;
 
 use std::collections::BTreeMap;
