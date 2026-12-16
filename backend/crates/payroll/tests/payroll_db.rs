@@ -218,10 +218,12 @@ async fn world() -> World {
     .execute(&mut *tx)
     .await
     .unwrap();
-    // Late minutes are deducted at the minute wage (company setting).
+    // Late minutes are deducted at the minute wage (company setting); attendance is read live, as before
+    // the confirmed sheet (its own tests: sheet_pay_db.rs, T-0149).
     sqlx::query(
         "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
-         VALUES ($1, 'payroll.late_deduction', 'string', '\"MINUTE_RATE\"')",
+         VALUES ($1, 'payroll.late_deduction', 'string', '\"MINUTE_RATE\"'), \
+                ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
     )
     .bind(t)
     .execute(&mut *tx)

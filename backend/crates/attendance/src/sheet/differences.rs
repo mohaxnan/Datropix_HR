@@ -552,8 +552,8 @@ pub async fn decide_difference(
         ),
     )
     .await?;
-    // Nobody is told: payroll does not read the sheet yet, so a notice would promise a pay effect. Part 3
-    // sends `AttendanceDifferenceAdded` (T-0149, issue 2026-12-16_0430 point 7).
+    // The employee is told when the pay run that takes it is locked (`payroll::attendance_difference`): until
+    // then the salary can still be calculated without it.
     let names = names_of(&mut tx, &[by]).await?;
     tx.commit().await?;
     Ok(wire(&row, &person, &names, None))

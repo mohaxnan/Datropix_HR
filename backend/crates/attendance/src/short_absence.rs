@@ -3,8 +3,8 @@
 //! transaction; the decision comes back through [`crate::decision`].
 //!
 //! - Approved: the monthly sheet does not count those hours as late, early leave or short hours
-//!   ([`crate::compute::Away`]). On a confirmed day that becomes a difference. Payroll reads the sheet
-//!   in T-0149 part 3; until then nothing here changes pay ([`crate::report::ComputedDay::result`]).
+//!   ([`crate::compute::Away`]). On a confirmed day that becomes a difference. Payroll reads both
+//!   the same way (T-0149 part 3, [`crate::report::ComputedDay::settled`]).
 //! - A whole day is a leave, not a short absence. A day without a single punch stays an absence,
 //!   whatever was approved.
 //! - The company sets a limit of minutes per month, which warns or stops. Requests that wait count.

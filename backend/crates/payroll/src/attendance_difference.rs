@@ -1,0 +1,503 @@
+//! Differences of an earlier attendance month in the salary of a later one (card T-0149 part 3, spec
+//! ux/15 §7.5): a day changed after its sheet was confirmed, and HR added the change to a salary.
+//!
+//! - **Priced** by calculating the earlier month twice, as it was settled before and as it is with these
+//!   differences, with the policy of its sheet and the wages of its own payslip. The gap is ONE line per
+//!   month, [`line_code`], whose name says the month. Social insurance does not move.
+//! - **Only against a payslip that used that very sheet.** A month paid from live attendance (the release
+//!   before, or the source LIVE) may have counted the change already, so nothing is paid or taken: the
+//!   warning [`NOT_PAID`] tells HR to settle it by hand.
+//! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
+//!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
+//!   what a payslip of any run holds.
+//! - Against the employee HR decided it alone, for this day. It is a deduction like one entered by hand: not
+//!   cut, and it counts for the warning MANUAL_DEDUCTIONS_OVER_HALF_WAGE.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use attendance::compute::DayStatus;
+use attendance::sheet::{AddedDifference, SheetDayValue};
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use serde::{Deserialize, Serialize};
+use tenancy::settings::SheetPolicy;
+use uuid::Uuid;
+
+use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
+use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
+use crate::payslip_pdf::{PayslipLanguage, month_name};
+use crate::payslips::payslips_of;
+use crate::query_failed;
+use crate::runs::PayrollRun;
+
+/// Warning: a difference was added to this salary, but the month it is from was not paid from its sheet.
+pub const NOT_PAID: &str = "ATTENDANCE_DIFFERENCE_NOT_PAID";
+
+/// The line code is this and the month, so each month is an item of its own in the run and the reports.
+const LINE_PREFIX: &str = "ATTENDANCE_DIFFERENCE";
+
+/// `2026-11` → `ATTENDANCE_DIFFERENCE_2026_11`.
+pub fn line_code(month: &str) -> String {
+    format!("{LINE_PREFIX}_{}", month.replace('-', "_"))
+}
+
+/// A line this module writes: such a code is never entered by hand.
+pub fn is_line_code(code: &str) -> bool {
+    code.starts_with(LINE_PREFIX)
+}
+
+/// Names the lines of this module after their month.
+pub(crate) fn name_lines(lines: &mut [PayLine]) {
+    for line in lines {
+        let Some(month) = line
+            .code
+            .strip_prefix(LINE_PREFIX)
+            .and_then(|rest| rest.strip_prefix('_'))
+        else {
+            continue;
+        };
+        let month = month.replace('_', "-");
+        line.name_ar = Some(format!(
+            "فرق حضور {}",
+            month_name(&month, PayslipLanguage::Ar)
+        ));
+        line.name_en = Some(format!(
+            "Attendance difference, {}",
+            month_name(&month, PayslipLanguage::En)
+        ));
+    }
+}
+
+/// The differences of one attendance month that a payslip settles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PaidDifference {
+    /// `YYYY-MM`: the month of the changed days.
+    pub month: String,
+    /// The attendance sheet of that month.
+    pub sheet_id: Uuid,
+    /// Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
+    pub amount: i64,
+    /// `/v1/time/sheet-differences/{id}`.
+    pub difference_ids: Vec<Uuid>,
+}
+
+/// What the differences of one person do, for the warnings about entries by hand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Effect {
+    /// They pay overtime.
+    pub overtime: bool,
+    /// They pay a day back.
+    pub day_given: bool,
+    /// They take a day.
+    pub day_taken: bool,
+    /// One of them cannot be priced.
+    pub not_paid: bool,
+}
+
+/// What a run settles, by employee.
+#[derive(Debug, Default)]
+pub(crate) struct DueDifferences {
+    paid: HashMap<Uuid, Vec<PaidDifference>>,
+    effects: HashMap<Uuid, Effect>,
+}
+
+impl DueDifferences {
+    pub(crate) fn of(&self, employee: Uuid) -> Vec<PaidDifference> {
+        self.paid.get(&employee).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn effect(&self, employee: Uuid) -> Effect {
+        self.effects.get(&employee).copied().unwrap_or_default()
+    }
+
+    /// (line code, amount ≥ 0) of the months whose signed amount is `wanted`.
+    pub(crate) fn lines(&self, employee: Uuid, wanted: fn(i64) -> bool) -> Vec<(String, i64)> {
+        self.paid
+            .get(&employee)
+            .into_iter()
+            .flatten()
+            .filter(|difference| wanted(difference.amount))
+            .map(|difference| (line_code(&difference.month), difference.amount.abs()))
+            .collect()
+    }
+}
+
+/// What `run` settles for `employees`.
+pub(crate) async fn due(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    employees: &[Uuid],
+) -> Result<DueDifferences, AppError> {
+    let month = run.period_start.as_naive();
+    let mut added =
+        attendance::sheet::added_differences(tx, run.legal_entity_id, month, employees).await?;
+    let mut out = DueDifferences::default();
+    if added.is_empty() {
+        return Ok(out);
+    }
+    let held = held_elsewhere(tx, run.id, employees).await?;
+    let passed = locked_months(tx, run.legal_entity_id, month).await?;
+    added.retain(|difference| {
+        !held.contains(&difference.id)
+            && (difference.salary_month == month || passed.contains(&difference.salary_month))
+    });
+    // One line per person and month; a month has one confirmed version in force.
+    let mut groups: BTreeMap<(Uuid, NaiveDate, Uuid), Vec<AddedDifference>> = BTreeMap::new();
+    for difference in added {
+        groups
+            .entry((difference.employee, difference.month, difference.version))
+            .or_default()
+            .push(difference);
+    }
+    if groups.is_empty() {
+        return Ok(out);
+    }
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    for ((employee, of_month, version), differences) in groups {
+        let ids: Vec<Uuid> = differences.iter().map(|d| d.id).collect();
+        let rates = rates_of(tx, employee, of_month, version).await?;
+        let corrected = attendance::sheet::corrected_month(tx, version, employee, &ids).await?;
+        let effect = out.effects.entry(employee).or_default();
+        let (Some(rates), Some(mut corrected)) = (rates, corrected) else {
+            // Told in the run HR added it to; a later run does not repeat it.
+            effect.not_paid |= differences.iter().any(|d| d.salary_month == month);
+            continue;
+        };
+        // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
+        for (date, value) in &corrected.after {
+            if value.status == DayStatus::OnLeave {
+                corrected
+                    .before
+                    .entry(*date)
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        let shares = sick_shares(
+            tx,
+            employee,
+            &corrected.before,
+            &corrected.after,
+            &unpaid_types,
+        )
+        .await?;
+        let taken = |days: &Days| Taken::of(&corrected.policy, days, &unpaid_types, &shares);
+        let (before, after) = (taken(&corrected.before), taken(&corrected.after));
+        effect.overtime |= after.overtime > before.overtime;
+        effect.day_given |= after.days() < before.days();
+        effect.day_taken |= after.days() > before.days();
+        let policy = &corrected.policy;
+        out.paid.entry(employee).or_default().push(PaidDifference {
+            month: of_month.format("%Y-%m").to_string(),
+            sheet_id: differences[0].sheet,
+            amount: after.pay(policy, &rates) - before.pay(policy, &rates),
+            difference_ids: ids,
+        });
+    }
+    Ok(out)
+}
+
+type Days = HashMap<NaiveDate, SheetDayValue>;
+
+/// What attendance moves in one month.
+#[derive(Debug, Default)]
+struct Taken {
+    absent: i64,
+    unpaid_leave: i64,
+    /// Sick days by the share of the wage they lose (basis points).
+    sick: BTreeMap<i32, i64>,
+    minutes: Vec<[i64; 3]>,
+    overtime: i64,
+}
+
+impl Taken {
+    fn of(
+        policy: &SheetPolicy,
+        days: &Days,
+        unpaid_types: &HashSet<String>,
+        sick_shares: &HashMap<NaiveDate, i32>,
+    ) -> Self {
+        let mut taken = Taken::default();
+        for (date, day) in days {
+            match day.status {
+                DayStatus::Absent if !day.absence_excused => taken.absent += 1,
+                DayStatus::OnLeave if is_unpaid(day, unpaid_types) => taken.unpaid_leave += 1,
+                DayStatus::OnLeave => {
+                    if let Some(share) = sick_shares.get(date) {
+                        *taken.sick.entry(*share).or_default() += 1;
+                    }
+                }
+                _ => {}
+            }
+            taken.minutes.push(deducted_minutes(policy, day));
+            taken.overtime += day.overtime_accepted_minutes;
+        }
+        taken
+    }
+
+    /// Days without any pay.
+    fn days(&self) -> i64 {
+        self.absent + self.unpaid_leave
+    }
+
+    /// What a full month with these days pays: the arithmetic of every payslip.
+    fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> i64 {
+        let (late_minutes, minutes) =
+            within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
+        calculate(&EmployeeMonth {
+            days_in_period: 30,
+            employed_days: 30,
+            basic: rates.monthly_basic,
+            housing: 0,
+            other: rates.monthly_wage - rates.monthly_basic,
+            recurring: Vec::new(),
+            weekly_hours: rates.weekly_hours,
+            work_days_per_week: rates.work_days_per_week,
+            absent_days: self.absent,
+            late_minutes,
+            unpaid_leave_days: self.unpaid_leave,
+            sick_reduced: self
+                .sick
+                .iter()
+                .map(|(share, days)| SickReduction {
+                    days: *days,
+                    deducted_bp: *share,
+                })
+                .collect(),
+            overtime_minutes: self.overtime,
+            days_added: 0,
+            days_deducted: 0,
+            additions: Vec::new(),
+            deductions: Vec::new(),
+            gosi: None,
+            late_rule: late_rule_of(policy),
+            overtime_day: rates.overtime_day,
+            minutes,
+        })
+        .net
+    }
+}
+
+fn is_unpaid(day: &SheetDayValue, unpaid_types: &HashSet<String>) -> bool {
+    day.leave_type_code
+        .as_ref()
+        .is_some_and(|code| unpaid_types.contains(code))
+}
+
+/// The unpaid share of each leave day below full pay that stands on one side only; a day that is the
+/// same leave on both sides changes nothing.
+async fn sick_shares(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    before: &Days,
+    after: &Days,
+    unpaid_types: &HashSet<String>,
+) -> Result<HashMap<NaiveDate, i32>, AppError> {
+    let on_leave = |days: &Days, date: &NaiveDate| {
+        days.get(date)
+            .filter(|day| day.status == DayStatus::OnLeave && !is_unpaid(day, unpaid_types))
+            .and_then(|day| day.leave_type_code.clone())
+    };
+    let dates: BTreeSet<NaiveDate> = before.keys().chain(after.keys()).copied().collect();
+    let mut shares = HashMap::new();
+    for date in dates {
+        if on_leave(before, &date) == on_leave(after, &date) {
+            continue;
+        }
+        let tiers = leave::payroll::sick_reduced_days(tx, &[(employee, date, date)]).await?;
+        if let Some(tier) = tiers.get(&employee).and_then(|tiers| tiers.first()) {
+            shares.insert(date, leave::law::FULL_PAY_BP - tier.pay_bp);
+        }
+    }
+    Ok(shares)
+}
+
+/// The wages the payslip of `employee` for `month` used, when it was calculated from `version`.
+async fn rates_of(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+    version: Uuid,
+) -> Result<Option<AttendanceRates>, AppError> {
+    let rates: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT p.facts->'attendance'->'rates' FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
+           AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
+         ORDER BY r.created_at LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month)
+    .bind(serde_json::json!([{ "version_id": version }]))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the wages of an earlier payslip"))?;
+    rates
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| AppError::internal())
+}
+
+/// The differences a payslip of another run settles.
+async fn held_elsewhere(
+    tx: &mut TenantTx,
+    run: Uuid,
+    employees: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT held.id::uuid FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.settled->'difference_ids') AS held(id) \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND p.run_id <> $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the differences other runs settle"))?;
+    Ok(held.into_iter().collect())
+}
+
+/// The months before `month` whose run is locked.
+async fn locked_months(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    month: NaiveDate,
+) -> Result<HashSet<NaiveDate>, AppError> {
+    let months: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+         AND status = 'LOCKED' AND period_start < $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read locked payroll months"))?;
+    Ok(months.into_iter().collect())
+}
+
+/// Tells everybody whose payslip in the locked `run` settles a difference, once per attendance month:
+/// now it is in his salary. No amount, no day and no reason is part of the notice.
+pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid) -> Result<(), AppError> {
+    let payslips = payslips_of(tx, run, None).await?;
+    let settled: Vec<(Uuid, &PaidDifference)> = payslips
+        .iter()
+        .filter_map(|payslip| Some((payslip.employee_id, payslip.facts.attendance.as_ref()?)))
+        .flat_map(|(employee, kept)| kept.differences.iter().map(move |d| (employee, d)))
+        .filter(|(_, difference)| difference.amount != 0)
+        .collect();
+    if settled.is_empty() {
+        return Ok(());
+    }
+    let employees: Vec<Uuid> = settled.iter().map(|(employee, _)| *employee).collect();
+    let memberships = people::directory::memberships_of(tx, &employees).await?;
+    for (employee, difference) in settled {
+        let Some(membership) = memberships.get(&employee) else {
+            continue;
+        };
+        let notice = alerts::Notice::new(
+            alerts::NotificationKind::AttendanceDifferenceAdded,
+            alerts::EntityType::AttendanceSheet,
+            difference.sheet_id,
+        )
+        .about(Some(employee))
+        .with(alerts::NotificationParams {
+            period: Some(difference.month.clone()),
+            ..alerts::NotificationParams::default()
+        })
+        .once_per(run.simple().to_string());
+        alerts::notify(tx, &notice, &[*membership]).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tenancy::settings::{OvertimeDayRule, SheetDeductionRule};
+
+    use super::*;
+    use crate::attendance_month::tests::{day, policy};
+    use crate::calc::{LineKind, line};
+
+    /// 5 000 basic + 1 000 housing, 40 hours over 5 days: a day = 200.00, an hour = 25.00.
+    const RATES: AttendanceRates = AttendanceRates {
+        monthly_wage: 600_000,
+        monthly_basic: 500_000,
+        weekly_hours: 40,
+        work_days_per_week: 5,
+        overtime_day: OvertimeDayRule::EightOrContract,
+    };
+
+    fn pay(days: &[SheetDayValue]) -> i64 {
+        let days: Days = days
+            .iter()
+            .enumerate()
+            .map(|(n, day)| {
+                let date = NaiveDate::from_ymd_opt(2026, 11, u32::try_from(n).unwrap() + 1);
+                (date.unwrap(), day.clone())
+            })
+            .collect();
+        let unpaid = HashSet::from(["unpaid".to_owned()]);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+    }
+
+    #[test]
+    fn a_difference_is_the_gap_of_two_calculations() {
+        let absent = day(DayStatus::Absent);
+        let present = day(DayStatus::Present);
+        let mut excused = absent.clone();
+        excused.absence_excused = true;
+        let gap = |before: &SheetDayValue, after: &SheetDayValue| {
+            pay(std::slice::from_ref(after)) - pay(std::slice::from_ref(before))
+        };
+        assert_eq!(gap(&absent, &present), 20_000);
+        assert_eq!(gap(&present, &absent), -20_000);
+        assert_eq!(gap(&excused, &present), 0);
+        let mut overtime = present.clone();
+        overtime.overtime_accepted_minutes = 120;
+        // 2 hours at 25.00 + half of 20.83.
+        assert_eq!(gap(&present, &overtime), 7_083);
+        // An absence that turned out to be an unpaid leave costs the same day.
+        let mut leave = day(DayStatus::OnLeave);
+        leave.leave_type_code = Some("unpaid".to_owned());
+        assert_eq!(gap(&absent, &leave), 0);
+        assert_eq!(gap(&present, &leave), -20_000);
+        leave.leave_type_code = Some("annual".to_owned());
+        assert_eq!(gap(&absent, &leave), 20_000);
+    }
+
+    #[test]
+    fn the_allowance_of_the_month_counts_once() {
+        // 30 late minutes a month are free. 20 + 20 cost 10; without the second day nothing.
+        let mut late = day(DayStatus::Present);
+        late.late_minutes = 20;
+        let punctual = day(DayStatus::Present);
+        let before = pay(&[late.clone(), late.clone()]);
+        let after = pay(&[late, punctual]);
+        // 10 minutes at 25.00 an hour.
+        assert_eq!(after - before, 417);
+    }
+
+    #[test]
+    fn a_line_is_named_after_its_month() {
+        let code = line_code("2026-11");
+        assert!(crate::is_code(&code));
+        assert!(is_line_code(&code));
+        let mut lines = [
+            line(&code, LineKind::Earning, 100),
+            line("BONUS", LineKind::Earning, 100),
+        ];
+        name_lines(&mut lines);
+        assert_eq!(lines[0].name_ar.as_deref(), Some("فرق حضور نوفمبر 2026"));
+        assert_eq!(
+            lines[0].name_en.as_deref(),
+            Some("Attendance difference, November 2026")
+        );
+        assert_eq!(lines[1].name_ar, None);
+    }
+}

@@ -103,7 +103,7 @@
     "TASK_CANCELLED": "أُلغيت مهمة: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
     "ATTENDANCE_CONFIRMED": "أُكّد كشف حضورك لشهر {{period}}.",
-    "ATTENDANCE_DIFFERENCE_ADDED": "سُجّل فرق في حضورك لشهر {{period}} لراتب لاحق. تسجيله لا يغيّر راتبك الآن.",
+    "ATTENDANCE_DIFFERENCE_ADDED": "دخل فرق في حضورك لشهر {{period}} في راتبك. تفاصيله في قسيمة راتبك.",
     "SCHEDULE_PUBLISHED": "نُشر جدول دوامك. راجع أيامك وأوقاتك.",
     "LOAN_DISBURSED": "صُرفت سلفتك.",
     "LOAN_SHIFTED": "تغيّر موعد أول قسط من سلفتك إلى {{period}}.",

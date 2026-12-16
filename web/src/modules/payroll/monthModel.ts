@@ -36,8 +36,9 @@ export const REASON_CODES = [
 ] as const;
 export const reasonKey = (code: string): string => ((REASON_CODES as readonly string[]).includes(code) ? code : 'OTHER');
 
-/** The two notes about the whole month. */
-export const isMonthNote = (code: string): boolean => code === 'ATTENDANCE_PARTIAL' || code === 'NO_ATTENDANCE_RECORDED';
+/** The notes about the whole month that have words. */
+const MONTH_NOTES = ['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED', 'ATTENDANCE_NOT_CONFIRMED', 'ATTENDANCE_SOURCE_CHANGED'];
+export const isMonthNote = (code: string): boolean => MONTH_NOTES.includes(code);
 
 /** Where a button leads, and the key of its words (`payMonth.fix.*`). */
 export interface Fix {

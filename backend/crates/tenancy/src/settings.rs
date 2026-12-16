@@ -150,11 +150,11 @@ pub const SHEET_CLOSE_DAYS: [&str; 10] = [
 /// Whether money may be taken back in a later salary for an attendance difference (T-0149):
 /// `ONE_BY_ONE` (default: HR decides each one) or `OFF`. Owner question O2.
 pub const ATTENDANCE_DIFFERENCE_RECOVERY: &str = "payroll.attendance_difference_recovery";
-/// Where payroll takes attendance from (T-0149, spec ux/15 §8): `CONFIRMED_SHEET` (default), `LIVE`
-/// or `NONE`. Payroll follows it from part 3 of the card on; until then it computes live.
+/// Where payroll takes attendance from (T-0149, spec ux/15 §8): `CONFIRMED_SHEET` (default: a run is not
+/// sent before the sheet of its month is confirmed), `LIVE` (as it is at the calculation) or `NONE`.
 pub const ATTENDANCE_SOURCE: &str = "payroll.attendance_source";
 /// Early leave and short hours: `UNSET` (default: the company has not chosen, nothing is deducted),
-/// `NONE` or `MINUTE_RATE`. Payroll follows both from part 3 on.
+/// `NONE` or `MINUTE_RATE`. Payroll follows both when it reads the sheet, never with the source LIVE.
 pub const EARLY_LEAVE_DEDUCTION: &str = "payroll.early_leave_deduction";
 pub const SHORT_HOURS_DEDUCTION: &str = "payroll.short_hours_deduction";
 /// A missing punch: `UNSET` (default) or `NONE`. No deducting value until an official source allows

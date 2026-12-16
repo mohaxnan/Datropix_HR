@@ -5,7 +5,7 @@
 //! [`unpaid_days`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp //! no sick tiers) that fall inside the period. [`sick_reduced_days`] gives the sick days paid below the
 //! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Days, NaiveDate};
 use db::TenantTx;
@@ -37,6 +37,19 @@ pub async fn unpaid_days(
     .await
     .map_err(query_failed("read unpaid leave days"))?;
     Ok(rows.into_iter().collect())
+}
+
+/// The codes of the leave types that pay nothing, as [`unpaid_days`] counts them (T-0149).
+pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, AppError> {
+    let codes: Vec<String> = sqlx::query_scalar(
+        "SELECT code FROM (SELECT DISTINCT ON (code) code, pay_bp, pay_tiers FROM leave_types \
+         WHERE tenant_id = $1 ORDER BY code, effective_from DESC) t WHERE pay_bp = 0 AND pay_tiers IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read unpaid leave types"))?;
+    Ok(codes.into_iter().collect())
 }
 
 /// (employee, type code, start, end, counted days, day count, tiers) of one approved request.

@@ -86,8 +86,8 @@ pub enum NotificationKind {
     AttendanceOpenDays,
     /// Your attendance month was confirmed (`period`, T-0149).
     AttendanceConfirmed,
-    /// A day of yours that changed after the confirmation was added to a later salary (`period` =
-    /// the attendance month). Not sent before payroll reads the sheet (T-0149 part 3).
+    /// A day of yours that changed after the confirmation is in a later salary (`period` = the attendance
+    /// month). Sent when the pay run that takes it is locked (T-0149).
     AttendanceDifferenceAdded,
     /// HR took back an approved leave of yours (`due_date` = its first day, T-0221).
     LeaveCancelled,

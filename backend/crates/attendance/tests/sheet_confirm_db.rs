@@ -1509,7 +1509,7 @@ async fn everybody_reads_his_own_month() {
         "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
     )
     .await;
-    assert_eq!(told, 0, "not before payroll reads the sheet");
+    assert_eq!(told, 0, "payroll tells him when the salary is locked");
 
     let unlinked = member_with_role(
         w.db.migrator(),

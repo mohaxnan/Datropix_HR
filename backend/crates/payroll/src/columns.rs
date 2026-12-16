@@ -152,6 +152,7 @@ mod tests {
                 .collect(),
             facts: PayslipFacts {
                 employment: None,
+                attendance: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

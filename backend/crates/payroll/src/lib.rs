@@ -4,6 +4,10 @@
 //!   from people) + recurring components (transport, …) kept here, effective-dated;
 //! - [`gosi`] — GOSI contribution rates as effective-dated DATA per regime (seeded per tenant on
 //!   first use with the commonly published rates, flagged "verify before production");
+//! - `attendance_month` — where a run takes attendance from: the confirmed sheet, live or not at all, and
+//!   whether the sheet is still the one the run used (T-0149 part 3);
+//! - `attendance_difference` — days that changed after the confirmation, in a later salary (T-0149);
+//! - [`run_attendance`] — the attendance block of a run page (T-0149);
 //! - [`calc`] — the pure arithmetic of one employee's month (proration, absence, late rule, unpaid
 //!   leave, overtime Art. 107, one-off entries, GOSI);
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
@@ -33,6 +37,8 @@
 //! leave data come only through those crates (`people::payroll`, `attendance::report`,
 //! `leave::payroll`).
 
+pub mod attendance_difference;
+pub mod attendance_month;
 pub mod calc;
 pub mod columns;
 pub mod company_names;
@@ -52,6 +58,7 @@ mod overtime;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;
+pub mod run_attendance;
 pub mod runs;
 pub mod stand_in;
 pub mod time_locks;
