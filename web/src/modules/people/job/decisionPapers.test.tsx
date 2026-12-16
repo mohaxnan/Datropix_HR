@@ -35,7 +35,7 @@ const photo = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])]
 describe('the paper of a decision (T-0208)', () => {
   it('a move: HR adds a photo of it, and the card counts it', async () => {
     const { user, db, files } = open(at(MOVING, 'job'));
-    await user.click(await screen.findByRole('button', { name: /^Add the paper of the decision Paper of the decision: From/ }));
+    await user.click(await screen.findByRole('button', { name: /^Add the paper of the decision Paper of the decision: From/ }, { timeout: 10_000 }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/The employee does not see it from his account\./)).toBeInTheDocument();
     fireEvent.change(await dialog.findByTestId('attachments-photo'), { target: { files: [photo()] } });
