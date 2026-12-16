@@ -28,7 +28,7 @@
   the end. (The product stores integer halalas: QUALITY.md §B.)
 - C2. "Month = 30 days" comes from the law (Art. 2, HIGH). Daily wage = monthly wage / 30.
 - C3. Hourly wage = monthly wage / 30 / 8 (= / 240) for an 8-hour-day schedule. This divisor is
-  practice, **not** text (MEDIUM). See open question Q3.
+  not in the law, but the ministry's 2025 awareness guide uses it: see `overtime-hourly-wage.md` (MEDIUM).
 - C4. Partial years of service are expressed as a fraction (for example 3 years 6 months = 3.5). The
   exact method (days/365, or years + months/12 + days/365) is open question Q8.
 - C5. Every example uses invented employees. Holiday dates marked "hypothetical" are invented for the test
@@ -82,7 +82,7 @@ Notes on the sources:
 | R-WH-09 | Exceptions (inventory, preventing accidents, abnormal work pressure, seasons): still capped at **10 hours/day or 60 hours/week**. Annual overtime cap **720 hours**; more only with the worker's consent | Art. 106; Reg. Art. 22 | S1, S5 | HIGH |
 | R-WH-10 | Exempt from Arts. 98/101: senior managers with employer authority; preparatory/complementary work (max 30 min/day added: 15 + 15); intermittent work (10 h/day, 8 h in Ramadan; 48 h/week, 36 h in Ramadan for Muslims); guards and cleaners (12 h/day, 10 h in Ramadan; 48/36 per week) | Art. 108; Reg. Art. 23 | S1, S5 | HIGH |
 | R-OT-01 | **Overtime rate** (amended by M/44): hourly wage **plus 50% of the basic wage** (أجر الساعة مضافاً إليه 50% من أجره الأساسي) | Art. 107(1) | S1, S2 | HIGH |
-| R-OT-02 | **"Hourly wage" base**: the law does not define it. The official unified contract template (Annex 5, clause 11.4) says the overtime pay equals the hourly rate of the **total wage (الأجر الإجمالي)** plus 50% of the **basic hourly wage**. So: OT hour = (total monthly wage / divisor) + 0.5 × (basic monthly wage / divisor) | Art. 107(1); Annex 5 cl. 11.4 | S5 | MEDIUM (divisor is practice: C3, Q3) |
+| R-OT-02 | **"Hourly wage" base**: the law does not define it. The official unified contract template (Annex 5, clause 11.4) says the overtime pay equals the hourly rate of the **total wage (الأجر الإجمالي)** plus 50% of the **basic hourly wage**. So: OT hour = (total monthly wage / divisor) + 0.5 × (basic monthly wage / divisor) | Art. 107(1); Annex 5 cl. 11.4 | S5 | MEDIUM (divisor from the ministry's guide, not the law: C3, `overtime-hourly-wage.md`) |
 | R-OT-03 | Weekly standard: hours above the weekly standard are overtime | Art. 107(2) | S1 | HIGH |
 | R-OT-04 | **All hours worked on holidays and Eids (أيام العطل والأعياد) are overtime** | Art. 107(3) | S1 | HIGH |
 | R-OT-05 | **Compensatory leave instead of OT pay** (new in 2025): only with the worker's consent; at least **1.5 hours of leave per OT hour**; the employer may schedule it within **60 days** of the OT work unless agreed otherwise; at most **30 days** of compensatory leave per year; unused compensatory leave is **paid on exit** | Art. 107(1); Reg. Art. 22 bis | S1, S5 | HIGH |
@@ -279,7 +279,7 @@ Consequences for implementation:
 | R-DD-02 | **Overall cap: deductions may never exceed half (50%) of the wage due**, unless the labor court allows more; and if the court finds the worker needs more than half, he is given **no more than 3/4** of his wage | Art. 93 | S1 | HIGH |
 | R-DD-03 | Damage to employer property by the worker's fault: deduct the repair cost, **max 5 days' wage per month**; grievance window 15 working days | Art. 91 | S1 | HIGH |
 | R-DD-04 | Unlawful deduction or late wages: court may order repayment and fine the employer up to **double** the amount | Art. 94 | S1 | HIGH |
-| R-DD-05 | **Wage for unexcused absence**: the penalty schedule (Annex 1) adds "in addition to deducting the wage of the absence period" to every absence row. There is no separate article that sets the formula; daily wage = actual wage / 30 (C2) | Annex 1 schedule; Art. 2 | S5 | MEDIUM |
+| R-DD-05 | **Wage for unexcused absence**: the penalty schedule (Annex 1) adds "in addition to deducting the wage of the absence period" to the continuous-absence rows 12–14 (not to row 11, one day). There is no separate article that sets the formula; daily wage = actual wage / 30 (C2) | Annex 1 schedule; Art. 2 | S5 | MEDIUM |
 | R-DD-06 | Whether the unpaid absence wage counts toward the Art. 93 50% cap (it is arguably non-payment, not a deduction) is not stated | — | — | Q10 |
 
 **Correction to the reference-map notes (private):** they cite "Articles 91 and 93" as the
@@ -321,12 +321,12 @@ read from a text extraction of a right-to-left table; a human should compare aga
 | 11 | Absence 1 day without written permission or accepted excuse | 50% | 1 day | 2 days | 3 days |
 | 12 | Continuous absence 2–6 days | 2 days | 3 days | 4 days | Defer promotion or withhold raise once |
 | 13 | Continuous absence 7–10 days | 4 days | 5 days | Defer promotion or withhold raise once | Dismissal **with** award if total absence ≤ 30 days |
-| 14 | Continuous absence 11–14 days | 5 days + dismissal warning | Dismissal under Art. 80 | — | — |
+| 14 | Continuous absence 11–14 days | 5 days | Defer promotion or withhold raise once, with a dismissal warning under Art. 80 | Dismissal under Art. 80 | — |
 | 15 | Interrupting work > 15 consecutive days | Dismissal without award or compensation, after a written warning at 10 days (Art. 80) | | | |
 | 16 | Intermittent absence > 30 days in one contract year | Dismissal without award or compensation, after a written warning at 20 days (Art. 80) | | | |
 
-Rows 6–9 and 11–14 add "plus deducting the wage of the late minutes / hours / absence period". Exactly which
-rows the "minutes" note covers is unclear in the extraction (Q12). Repeats are counted within the 180-day
+Row 6 adds "plus deducting the wage of the late minutes", row 7 the late hours, rows 8–9 the time away, rows
+12–14 the absence period. Rows 1–5 and 11 add nothing (page checked by eye, 2026-12-16). Repeats are counted within the 180-day
 window of R-DP-05 (Annex 1 Arts. 61–62). The schedule continues with work-organisation and conduct violations
 (not copied here; out of scope for payroll).
 
@@ -532,9 +532,8 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
    extending the leave, and that Qiwa's unified contract offers "working day" for annual leave as an
    option. Which text prevails when the Arabic and English sides of the contract differ?
 2. Weekly rest days adjacent to (not inside) annual leave: confirm they are never charged.
-3. **Overtime divisor:** is the hourly wage = monthly / 30 / 8 even for a 5-day, 40-hour week, or monthly /
-   (actual monthly scheduled hours)? Is the "hourly wage" the total wage (Annex 5) or the actual wage
-   including variable items?
+3. **Overtime divisor:** answered for an 8-hour day (/ 240, ministry guide). Still open: a day longer than 8
+   hours; and whether variable items count in the hourly wage. See `overtime-hourly-wage.md`.
 4. Ramadan: for Muslims on 6-hour days, is the hourly rate still monthly / 240, or monthly / 180?
 5. Is Ramadan's 6-hour limit applied to non-Muslims in practice at the client (law says Muslims only)?
 6. The 30-day entitlement: from the exact 5-year anniversary (pro-rata within the year) or from the next
@@ -546,8 +545,8 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
    when the parties agreed nothing.
 10. Does the unpaid wage for absence days count toward the 50% deduction cap of Art. 93?
 11. Penalty fines "% of daily wage": basic or actual daily wage?
-12. Annex 1 schedule: which rows carry "plus deduct the wage of the late minutes/hours" (rows 6–7 only, or
-    all lateness rows)? Please confirm the table values against the PDF.
+12. Answered 2026-12-16: only rows 6 and 7 among the lateness rows. Still open: may a company deduct the
+    minutes of rows 1–5?
 13. Fines above the monthly 5-day cap: carried to the next month, or lost?
 14. GOSI minimum contributory wage for Saudis and non-Saudis; in-kind housing valuation (2 months' basic per
     year → basic / 6 per month?) under the old law.
