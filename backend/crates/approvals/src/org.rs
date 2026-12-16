@@ -72,6 +72,30 @@ pub trait OrgDirectory: Send + Sync {
         Box::pin(async { Ok(HashMap::new()) })
     }
 
+    /// [`Self::subject`] of many references at once; an unknown one is left out (T-0206).
+    fn subjects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        refs: &'a [Uuid],
+    ) -> OrgFuture<'a, HashMap<Uuid, Subject>> {
+        Box::pin(async move {
+            let mut found = HashMap::new();
+            for reference in refs {
+                if let Some(subject) = self.subject(&mut *tx, *reference).await? {
+                    found.insert(*reference, subject);
+                }
+            }
+            Ok(found)
+        })
+    }
+
+    /// The subject references of the people whose name or employee code contains `text` (T-0206).
+    /// No permission check: the caller only narrows rows the reader may already see. Default:
+    /// nobody has a name.
+    fn matching<'a>(&'a self, _tx: &'a mut TenantTx, _text: &'a str) -> OrgFuture<'a, Vec<Uuid>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Every ACTIVE person submissions may be about, as audience candidates; `only` = just that
     /// subject (empty when he is not active). Default: active memberships, without org data.
     fn audience_candidates<'a>(

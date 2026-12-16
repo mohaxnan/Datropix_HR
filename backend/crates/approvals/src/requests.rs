@@ -334,6 +334,10 @@ pub struct RequestDetail {
     pub answers: Option<Value>,
     /// The field definitions of `form_version` (labels in both languages); empty without a form.
     pub form_fields: Vec<FormField>,
+    /// Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+    /// right to see pay, loans or penalties (T-0206).
+    #[serde(default)]
+    pub facts_withheld: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -858,7 +862,10 @@ pub async fn cancel(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let view = named(engine, &mut tx, &after).await?;
+    let mut view = named(engine, &mut tx, &after).await?;
+    if !requester_may {
+        withhold_pay(engine, &mut tx, caller, &after, &mut view).await?;
+    }
     tx.commit().await?;
     Ok(view)
 }
@@ -1042,6 +1049,14 @@ pub async fn get(
         .await?
         .ok_or_else(AppError::not_found)?;
     let sees_answers = sees_answers(engine, &mut tx, caller, &request).await?;
+    // A party to the request sees its amounts; anyone else needs the module's right (T-0206).
+    let me = caller.principal.membership_id;
+    let involved = request.requester == me
+        || request.subject_membership == Some(me)
+        || acted_on(&mut tx, id, me).await?
+        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
+            .await?
+            .is_some();
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
             let fields =
@@ -1067,6 +1082,11 @@ pub async fn get(
     .map_err(query_failed("read history"))?;
     let mut history = rows.iter().map(to_entry).collect::<Result<Vec<_>, _>>()?;
     let mut view = to_api(&request);
+    let facts_withheld = if involved {
+        false
+    } else {
+        withhold_pay(engine, &mut tx, caller, &request, &mut view).await?
+    };
     crate::names::fill(
         engine,
         &mut tx,
@@ -1082,7 +1102,39 @@ pub async fn get(
         history,
         answers,
         form_fields,
+        facts_withheld,
     })
+}
+
+/// Leaves the amounts out of `view` for a reader who is no party to the request and lacks the module's
+/// right to them (T-0206): seeing that a request exists is not seeing what somebody is paid.
+async fn withhold_pay(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+    view: &mut ApprovalRequest,
+) -> Result<bool, AppError> {
+    let Some(pay) = crate::money::pay_facts(&request.type_code) else {
+        return Ok(false);
+    };
+    let target = if pay.company_wide {
+        Target::Tenant
+    } else {
+        subject_target(engine, tx, request).await?
+    };
+    let sees = caller
+        .access
+        .grants(tx, &caller.principal, pay.permission)
+        .await?
+        .covers(&caller.principal, &target);
+    if sees {
+        return Ok(false);
+    }
+    let mut facts = request.facts.clone();
+    let withheld = pay.take_from(&mut facts);
+    view.facts = Value::Object(facts);
+    Ok(withheld)
 }
 
 /// Does the caller see what the form of this request was answered with, and open its files? The

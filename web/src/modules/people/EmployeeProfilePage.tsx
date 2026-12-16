@@ -73,8 +73,6 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const { pick, other, otherLang } = useBilingual();
   const { state, reload, setData } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
   const contact = useApiLoad(() => fileApi.getContact(client, id), [client, id]);
-  const job = useApiLoad(() => jobApi.listChanges(client, id), [client, id]);
-  const qualifications = useApiLoad(() => fileApi.listQualifications(client, id), [client, id]);
   // `?tab=documents` etc. opens that tab (links from notifications); anything else → the summary.
   const search = useLocationSearch();
   const [tab, setTab] = useState<Tab>(() => initialTab(search));
@@ -170,13 +168,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.List>
         <Tabs.Content value="overview" className={cn('rounded-card', focusRingClasses)}>
           <FileOverview
-            employee={employee}
+            employeeId={employee.id}
             mayWrite={mayWrite}
-            contact={contact.state}
-            job={job.state}
-            qualifications={qualifications.state}
             onOpen={openSection}
-            onAddContact={() => setEditingContact(true)}
           />
         </Tabs.Content>
         <Tabs.Content value="personal" className={cn('flex flex-col gap-8 rounded-card', focusRingClasses)}>
@@ -184,15 +178,10 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <PrivateParts employeeId={employee.id} />
         </Tabs.Content>
         <Tabs.Content value="job" className={cn('rounded-card', focusRingClasses)}>
-          <JobTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} state={job.state} reload={job.reload} />
+          <LoadedJobTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} />
         </Tabs.Content>
         <Tabs.Content value="qualifications" className={cn('rounded-card', focusRingClasses)}>
-          <QualificationsTab
-            employeeId={employee.id}
-            mayWrite={mayWrite}
-            state={qualifications.state}
-            reload={qualifications.reload}
-          />
+          <LoadedQualificationsTab employeeId={employee.id} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="documents" className={cn('rounded-card', focusRingClasses)}>
           <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
@@ -244,6 +233,18 @@ export function EmployeeProfilePage({ id }: { id: string }) {
       ) : null}
     </>
   );
+}
+
+function LoadedJobTab(props: { employee: Employee; mayWrite: boolean; mayChangePapers: boolean }) {
+  const client = useApiClient();
+  const changes = useApiLoad(() => jobApi.listChanges(client, props.employee.id), [client, props.employee.id]);
+  return <JobTab {...props} state={changes.state} reload={changes.reload} />;
+}
+
+function LoadedQualificationsTab(props: { employeeId: string; mayWrite: boolean }) {
+  const client = useApiClient();
+  const qualifications = useApiLoad(() => fileApi.listQualifications(client, props.employeeId), [client, props.employeeId]);
+  return <QualificationsTab {...props} state={qualifications.state} reload={qualifications.reload} />;
 }
 
 function DeactivateDialog({

@@ -834,6 +834,15 @@
 - `contracts/tools check` starts cargo; `generate` does not.
 - `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.
 
+## 54. 2026-12-17 — T-0202 web: the payroll month page (IN REVIEW, branch `task/T-0202-web`, stands on #485)
+- `/payroll/month`: `monthModel.ts` = where each reason is repaired (`fixOf`) and where the next step leads (`nextAction`); `MonthSteps`, `MonthCheckList`.
+- The check costs a calculation: `useMonthCheck(entity, month, atOnce)` asks once per opening of the list, never by a timer; the answers of the visit
+  stay in memory, and the card on the payroll page (`MonthCard`) shows them without asking.
+- A new reason code: add it to `REASON_CODES` and its words to `payMonth.reason` and `payMonth.short`; a test fails otherwise. An unknown one reads as a general sentence.
+- `leaveForRow(run, employee)` before a link to a run opens its table at that person. `?field=iban` on the employee form puts the focus there;
+  `?new=YYYY-MM` on the payroll page opens the dialog of a new run.
+- `node_modules` was moved from `web-t0201` (pushed) to `web-t0202`.
+
 ## 53. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
 - `AttachmentQueue.checkAgain`: only from `check_failed`, `busy` stops the second press; a lost answer is safe to repeat (the server changes nothing the second time).
 - `hasFiles(entry)` (EntryFiles) = usable or not; use it instead of `file_count > 0`. Both counts travel with an edited or new entry.
@@ -859,3 +868,10 @@
 - `DecisionPapers`: `papersOfEvent` leads a history line of a move to the papers of the move; a raise has them at its own line.
 - `useMyEmployee` asks the server each time it is used: once per page or list, never in a row.
 - Mock: `fileCounts`, `linkLoanPapers`, `linkDecisionPapers`. Saving a contract in the mock now writes its history line.
+## 54. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
+- `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
+- `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
+- `people/listModel.ts`: filters from the address (checked), columns kept per membership. A new filter goes into `NO_FILTERS` and `VALID`.
+- `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
+- The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
+- A date field sends 0002, 0020, … while the year is typed: check before asking the server.
