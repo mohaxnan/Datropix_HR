@@ -749,8 +749,9 @@
 
 ## 7z17. 2026-12-17 — PR #504 T-0154 own hand-over + 404 parity; PR #501 T-0150 spec (fast lane, reviewer + merger)
 - #504 APPROVE @ 945ef773 (ci-gate green). `refuse_own` on assign (incl. request_id path → `complete_issue`) and on transfer
-  receiver; every other move via `lock_managed`; `require_on_record` = 404 unless read-reach, reach before row lock. Main had no code
-  change since base → merged code = tested head. Card conflict only (kept both). Backlog s504-1 (employee-keyed routes 403/404).
+  receiver; every other move via `lock_managed`; `require_on_record` = 404 unless read-reach, reach before row lock. Main had moved (#497,
+  T-0206 matrix rows); auto-merged, independent by reading, not compiled together. Card conflict only (kept both). Backlog s504-1 (employee-keyed routes 403/404).
 - #501 docs only, no private content; merged.
 - Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
-  own allowed worktree for diffs (`HEAD...origin/main`).
+  own allowed worktree for diffs (`HEAD...origin/main`) — and with root pathspecs (`:/backend`): the shell cwd had drifted into a
+  subfolder and a relative pathspec silently gave an empty diff ("main changed no code"), which was false.
