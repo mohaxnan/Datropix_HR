@@ -1931,10 +1931,7 @@ mod tests {
         assert!(check_entry(&overtime).is_err());
         overtime.amount = None;
         overtime.overtime_minutes = Some(90);
-        assert_eq!(
-            check_entry(&overtime).unwrap(),
-            (code("OVERTIME"), None, Some(90))
-        );
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         let mut bad = entry(EntryKind::Deduction);
         bad.code = Some("advance".to_owned());
         bad.amount = Some(Money::from_halalas(0));
@@ -1962,18 +1959,17 @@ mod tests {
                     assert_eq!(error.details[0].code, "REQUIRED");
                 }
                 input.note = Some("Keys".to_owned());
-                let (item, amount, _) = check_entry(&input).unwrap();
-                assert_eq!((item, amount), (code(expected), Some(100)));
+                assert_eq!(check_entry(&input).unwrap(), code(expected));
             }
             let mut named = entry(kind);
             named.code = Some("TRAFFIC_FINE".to_owned());
-            assert_eq!(check_entry(&named).unwrap().0, code("TRAFFIC_FINE"));
+            assert_eq!(check_entry(&named).unwrap(), code("TRAFFIC_FINE"));
         }
         let mut overtime = entry(EntryKind::Overtime);
         overtime.code = None;
         overtime.amount = None;
         overtime.overtime_minutes = Some(60);
-        assert_eq!(check_entry(&overtime).unwrap().0, code("OVERTIME"));
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         // The defaults are valid codes and none is a code the calculation writes.
         for code in [OTHER_ADDITION, OTHER_DEDUCTION] {
             assert!(crate::is_code(code));
