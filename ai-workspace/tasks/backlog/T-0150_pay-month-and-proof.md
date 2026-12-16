@@ -110,3 +110,5 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). The check for missing IBAN and identity number is shared with T-0202.
 - 2026-12-17 claude-ux: part 0 done, spec `specs/ux/16-pay-the-month.md` (statuses, moves, sums, copy, contract and table proposal), six slices above.
   Read: main 49c93325, PRs #485 and #493, T-0203 slice 1 as it stands in its worktree. Nothing built or run.
+- 2026-12-17 claude-security: PR #501 (documents only) reviewed: no private content, no real names/IDs/IBANs (amounts invented),
+  only path pointer to the private plan already on main. APPROVE, merged locally (noreply). Card stays in backlog for slices 1–6.

@@ -746,3 +746,11 @@
   - Backlog s486-1..5 (self hand-over has no OWN rule; 404-vs-403 + row lock before reach).
 - Lesson: when a merge folder is outside the session's allowed dirs, reset the own clean detached worktree to origin/main and
   merge there instead; and in a type/category fallback join, check a UNIQUE index stops a second matching row (money count).
+
+## 7z17. 2026-12-17 — PR #504 T-0154 own hand-over + 404 parity; PR #501 T-0150 spec (fast lane, reviewer + merger)
+- #504 APPROVE @ 945ef773 (ci-gate green). `refuse_own` on assign (incl. request_id path → `complete_issue`) and on transfer
+  receiver; every other move via `lock_managed`; `require_on_record` = 404 unless read-reach, reach before row lock. Main had no code
+  change since base → merged code = tested head. Card conflict only (kept both). Backlog s504-1 (employee-keyed routes 403/404).
+- #501 docs only, no private content; merged.
+- Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
+  own allowed worktree for diffs (`HEAD...origin/main`).
