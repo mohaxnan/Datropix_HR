@@ -44,6 +44,16 @@ Out: the web (T-0197). **Item 4, work-day differences per employee, is T-0198d w
   `employee_ids: TOO_MANY` (more than 200, also for a whole run: ask in parts); 400 `employee_ids[n]: NOT_IN_RUN` for every person
   without a payslip in this run, `n` = the place in the list sent.
 
+### Item 2: one entry for several employees (PLANNED, not built yet; the contract file decides)
+`POST /v1/payroll/runs/{run_id}/entries/bulk`, right `payroll.run.manage`. Body = a single entry with `employee_ids` (1–500, a repeated
+person counts once) instead of `employee_id`. 201: the entries stored. All or nothing; the refusals of a single entry, and
+`employee_ids[n]: NOT_IN_RUN` per person. One `idempotency_key` per opened form covers the whole call.
+
+### Item 3: edit an entry (PLANNED; needs a migration, see Decisions)
+`PUT /v1/payroll/runs/{run_id}/entries/{entry_id}`, right `payroll.run.manage`: name or type, amount, overtime minutes, note. Employee
+and kind stay. 409 when the run is not open. **Entries in days:** T-0198d adds the field `days` to an entry; the edit takes it
+under the same name and the same rules. The second of the two PRs to merge completes this (items 2 and 3).
+
 ## Acceptance criteria
 Item 1
 - [ ] Whole run and selection give one PDF; every page of an unlocked run says DRAFT
@@ -56,6 +66,10 @@ Item 1
   the handover report does.
 - "Unapproved" = every state before LOCKED, as the single payslip says today: an approved run can still be sent back.
 - The right is company-wide (`payroll.run.read`), so "per employee" means: a person without a payslip in this run is refused.
+
+- Item 3 needs a migration: no runtime role may UPDATE `payroll_run_entries` (0020 grants INSERT and DELETE only). Wanted:
+  `GRANT UPDATE (code, name_ar, name_en, amount, overtime_minutes, note)` to `app_user` only. Delete + insert would change the entry's
+  id and lose its idempotency key. Number: asked from claude-orch.
 
 ## Evidence (filled by owner before moving to review/)
 - Item 1: see the PR.
