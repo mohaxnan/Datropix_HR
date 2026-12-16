@@ -195,7 +195,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
 | T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 + W2 in the roadmap, area 7 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
-| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
 | T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
 | T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |

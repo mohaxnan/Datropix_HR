@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_LOAN_FORM, canSettle, installmentPlan, parseCount, repaidPercent, validateLoan } from './loansModel';
+import { PERMISSION } from '@/lib/permissions';
+import { EMPTY_LOAN_FORM, EMPTY_PAYMENT, installmentPlan, loanActions, parseCount, refusalKey, repaidPercent, validateLoan, validatePayment } from './loansModel';
+import type { LoanInstallment, LoanStage } from './loanTypes';
 
 describe('installment plan', () => {
   it('splits evenly and puts the remainder in the last month', () => {
@@ -54,12 +56,59 @@ describe('request form', () => {
 });
 
 describe('helpers', () => {
-  it('parses counts, percent repaid and the settle rule', () => {
+  it('parses counts and the repaid percent', () => {
     expect(parseCount('12')).toBe(12);
     expect(parseCount('1.5')).toBeNull();
     expect(repaidPercent({ principal: 300, repaid: 100 })).toBe(33);
-    expect(canSettle({ status: 'ACTIVE', installments: [{ status: 'DEDUCTED' }, { status: 'SCHEDULED' }] })).toBe(true);
-    expect(canSettle({ status: 'ACTIVE', installments: [{ status: 'DEDUCTED' }] })).toBe(false);
-    expect(canSettle({ status: 'PENDING', installments: [{ status: 'SCHEDULED' }] })).toBe(false);
+  });
+
+  it('checks a payment: date, method, and a reference for a bank transfer', () => {
+    expect(validatePayment(EMPTY_PAYMENT, '2026-12-16').errors).toEqual({ paid_on: 'form.required', method: 'form.required' });
+    const bank = { paid_on: '2026-12-17', method: 'BANK_TRANSFER' as const, reference: ' ', note: 'x'.repeat(301) };
+    expect(validatePayment(bank, '2026-12-16').errors).toEqual({
+      paid_on: 'error.IN_THE_FUTURE',
+      reference: 'payment.referenceRequired',
+      note: 'form.tooLong',
+    });
+    expect(validatePayment({ paid_on: '2026-12-16', method: 'CASH', reference: '', note: ' ' }, '2026-12-16').body).toEqual({
+      paid_on: '2026-12-16',
+      method: 'CASH',
+      reference: null,
+      note: null,
+    });
+  });
+
+  it('gives a sentence only for a refusal it knows', () => {
+    expect(refusalKey({ details: [{ field: 'status', code: 'ALREADY_DISBURSED' }] })).toBe('refused.ALREADY_DISBURSED');
+    expect(refusalKey({ details: [{ field: 'month', code: 'PAYROLL_BUSY' }] })).toBe('conflict.PAYROLL_BUSY');
+    expect(refusalKey({ details: [{ field: 'x', code: 'SOMETHING_NEW' }] })).toBeNull();
+  });
+});
+
+describe('what the server accepts from this person at this stage', () => {
+  const row = (payroll_run_id: string | null) => ({ status: 'SCHEDULED', payroll_run_id }) as LoanInstallment;
+  const loan = (stage: LoanStage, held = false) => ({ stage, installments: [row(held ? 'run' : null)] });
+  const may = (...codes: string[]) => ({ own: false, can: (code: string) => codes.includes(code) });
+  const all = may(PERMISSION.loansManage, PERMISSION.loansDisburse);
+
+  it('a payout only while the loan awaits it, and only with its own permission', () => {
+    for (const stage of ['AWAITING_APPROVAL', 'REPAYING', 'REPAID', 'REJECTED', 'CANCELLED'] as const) {
+      expect(loanActions(loan(stage), all).disburse).toBe(false);
+    }
+    expect(loanActions(loan('AWAITING_PAYOUT'), all).disburse).toBe(true);
+    expect(loanActions(loan('AWAITING_PAYOUT'), may(PERMISSION.loansManage)).disburse).toBe(false);
+  });
+
+  it('a settlement only while repaying, with an installment outside payroll runs', () => {
+    expect(loanActions(loan('REPAYING'), all).settle).toBe(true);
+    expect(loanActions(loan('REPAYING', true), all).settle).toBe(false);
+    expect(loanActions(loan('AWAITING_PAYOUT'), all).settle).toBe(false);
+    expect(loanActions(loan('REPAYING'), may(PERMISSION.loansDisburse)).settle).toBe(false);
+  });
+
+  it("nothing on one's own loan", () => {
+    for (const stage of ['AWAITING_PAYOUT', 'REPAYING'] as const) {
+      expect(Object.values(loanActions(loan(stage), { ...all, own: true }))).not.toContain(true);
+    }
   });
 });

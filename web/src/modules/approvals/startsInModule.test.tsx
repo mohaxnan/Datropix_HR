@@ -83,14 +83,13 @@ describe('built-in requests start from their module (T-0188)', () => {
     ['payroll_run', /sent for approval from its own page, after it is calculated/, '/payroll/runs'],
     ['eos_settlement', /settlement is sent for approval from its own page/, '/eos/settlements'],
     ['discipline_penalty', /when the violation is recorded/, '/discipline/violations'],
-    ['loan_change', /no page here yet/, null],
+    ['loan_change', /starts on the page of the loan itself/, '/loans/mine'],
   ])('a direct link to %s says where it starts', async (code, text, href) => {
     open(setup(), `/requests/new/${code}`);
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Review request' })).not.toBeInTheDocument();
     const link = screen.queryByRole('link', { name: 'Open the page' });
-    if (href) expect(link).toHaveAttribute('href', href);
-    else expect(link).not.toBeInTheDocument();
+    expect(link).toHaveAttribute('href', href);
   });
 
   it('gives no link to a page the person may not open', async () => {

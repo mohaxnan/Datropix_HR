@@ -1117,3 +1117,10 @@
 - 2026-12-16: fast lane #430 (T-0191w departments of the entity, payroll run notices, web) → APPROVE, merged locally (noreply)
   with the records branch demo-walk-4; q430-1..4; card done, BOARD row ✅ (#430). Lesson: for "a late answer cannot overwrite",
   check that the stale answer is mapped to `loading` (not just hidden), since the "department gone" effect fires only on `ready`.
+- 2026-12-16: fast lane #432 (T-0154 W1 loans web) → CHANGES REQUESTED, not merged: (1) the settle dialog's "no longer deducted from
+  salary" sentence shows for a part payment too; (2) the header "Early settlement" before the change requests load records a payment
+  without the approved request's id, so its "Record payment" button can record the same money twice. q432-3..5 in T-0116. Lessons: a
+  dialog description written for one choice must follow the choice; when a payment can "answer" a request, check what happens if the
+  request list has not loaded (an empty list must not mean "no request").
+- 2026-12-16: second look #432 @ 7dbd6614 → APPROVE, merged locally (noreply). Both items fixed; q432-6..7. Lesson: for "wait until
+  loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
