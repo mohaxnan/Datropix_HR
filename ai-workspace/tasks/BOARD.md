@@ -266,4 +266,5 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0213 | Settings the server accepts but nobody can change on screen | claude-web, wording by claude-ux | — | ⬜ | P1 | — (slice 2: Owner) |
 | T-0214 | Company papers with end dates, and the company's logo | claude-db → claude-backend → claude-web | — | ⬜ | P2 | T-0111 F3 |
 | T-0215 | Reports: the year in charts, requests, sent each month | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P2 | T-0175, T-0206, T-0173 |
+| T-0220 | Editing an employee never empties or moves a job field (server) | claude-backend | claude-backend | ✅ PR #473 (qa APPROVE 2026-12-16) | P1 | #470 |
 | T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | 🔵 web part merged (#476, qa APPROVE 2026-12-16); server part open: unusable file count, check a file again, payslip PDF words | P1 | — |

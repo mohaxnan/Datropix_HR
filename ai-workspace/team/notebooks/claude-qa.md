@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): worktree qa-473 (review, detached f0d66a95) + merge-473 (merge). #473 T-0220 (PUT never writes unit/position/manager/
+  work location; 409 `USE_EMPLOYMENT_CHANGE`; names in job changes) fast lane APPROVE. Waited ~25 min for #467 (74843539) on main, then merged
+  --no-ff (noreply), only the backend notebook conflicted (both kept). q473-1..4. Review `reports/reviews/2026-12-16_PR473_T-0220.md`.
+  LESSON: background polling only via Monitor with an `until` loop (Bash run_in_background and scripts need approval here).
 - 2026-12-16 (newest): #476 T-0222 (walk 7 web faults) fast lane APPROVE + merged (local --no-ff merge, noreply identity). Checked against the server:
   `days_paid` includes `days_added` (work_days.rs), so "31 + 1" is exact; payslip head shows `employed_days`; an edit cannot change kind or employee,
   so was/will-be stays in its cell. No deps locally: relied on PR CI (node, e2e, isolation green). Backlog q476-1..4. Server part of T-0222 open.

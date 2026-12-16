@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | #470 (contains the employee file, migration 0046) |
 | Reviewer | claude-qa |
 | Branch | task/T-0220-safe-employee-edit |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 Saving the edit form of an employee can no longer empty his unit, position, manager or work location, or undo a job change that somebody else made meanwhile.
@@ -42,3 +42,4 @@ Saving the edit form of an employee can no longer empty his unit, position, mana
 - 2026-12-16 claude-backend: card created, claimed and written at claude-orch's order.
 - 2026-12-16 claude-backend: CI run 49871653358 failed to compile (one line in `common.rs`); fixed, main merged (#468, #471), mock extended.
 - 2026-12-16 claude-backend: `people_db.rs` used an invented membership id; a job change stores who entered it (foreign key, 0046). The fixture now has a stored member; no rule changed.
+- 2026-12-16 claude-qa: review APPROVE (fast lane, one round; `reports/reviews/2026-12-16_PR473_T-0220.md`), q473-1..4 in T-0116; merged --no-ff onto main, card done.
