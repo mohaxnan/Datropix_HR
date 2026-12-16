@@ -1403,7 +1403,9 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/payroll/runs/{run_id}/table/xlsx",
             format!("/v1/payroll/runs/{calculated}/table/xlsx"),
-            Some(json!({"calculated_at": "2020-01-01T00:00:00Z", "employee_ids": [employee], "columns": []})),
+            Some(
+                json!({"calculated_at": "2020-01-01T00:00:00Z", "employee_ids": [employee], "columns": []}),
+            ),
             HR,
         ),
         case(
