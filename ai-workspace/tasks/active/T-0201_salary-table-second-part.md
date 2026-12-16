@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | P14, P15, P16, P17, P35, P41 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-web (slice 1) |
+| Status | ACTIVE: slice 1 in review, slices 2 and 3 not started |
 | Priority | P0 |
 | Depends on | T-0197 and T-0198 merged (same files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0201-salary-table-second-part |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | task/T-0201-columns-filters (slice 1) |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
 HR works the whole month in the salary table: he shows only the columns and people he needs, opens any amount to see what it is made of, postpones a loan instalment on the row, and downloads exactly what he sees.
@@ -30,6 +30,22 @@ HR works the whole month in the salary table: he shows only the columns and peop
 | 1 | Choose, order and sort columns, remembered per user; filter by department, job title, nationality and way of payment; totals follow the filter | claude-web, small read in claude-backend |
 | 2 | Press an amount: its parts in a side panel (days, hours, rate, source) without leaving the table. Download what is shown as Excel | claude-backend → claude-web |
 | 3 | Postpone a loan instalment from the row, with the rules and rights of the loan page. "What happened on this run": who, what, when | claude-backend → claude-web |
+
+### Slice 1: spec (claude-web, 2026-12-16; role exception of claude-orch for the small server read)
+Where: the employees table of a calculated run. Above it two buttons, "Filter" and "Columns"; one panel open at a time.
+
+| Function | What it does | Decision |
+|----------|--------------|----------|
+| Filter | department, job title, nationality, way of payment; one value each, all must match, together with search and the two boxes | Only values the people of this run have, plus "non-Saudis" and "not recorded". Two departments with the same names are one value. Not remembered: nobody is hidden on the next visit without knowing it. A value that leaves the run after a recalculation is dropped |
+| Totals | last row = sum of the rows shown, called "Total of those shown (n)" | Exact sums of the integer halalas the server sent. The boxes on top stay the whole run, and the page says so. On a phone the net total stands under its name |
+| Columns | show, hide, move with two arrows (mouse, finger, keyboard); each item of the run can be a column of its own | The employee always stays first. Hidden means hidden on screen only: amounts and net do not change |
+| Sorting | press a column head: words from the first letter, amounts from the largest; again: the other way; a third time: employee number | Empty values last. Hiding the sorted column ends the sorting. On a phone a choice above the table |
+| Remembered | columns, order and sorting per membership (person in one company), in this browser | Column ids only, no names and no amounts. Another computer starts with the standard table. The old choice per browser is dropped once |
+| Item not in this run | left out, with a note; it stays remembered | |
+| Everybody shown | the box in the head ticks the filtered people, for one entry or the payslips | Payslips print by employee number, however the table is sorted |
+
+Server: `employees[]` of the payslip list also has `nationality` (ISO alpha-3), under the same right as before (`payroll.run.read`). No migration, no new call.
+Not in slice 1: filters before the first calculation (that table comes from the employee list, which has no names of departments and no way of payment); several values in one filter; a view saved on the server.
 
 Out (do NOT do here):
 - People missing from the run, hold and payment status (T-0150).
@@ -68,8 +84,11 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Slice 1, 2026-12-16, run locally one file at a time: `tableView` 10, `runSelection` 17, `payroll` 20, `freeNames` 15, `runTable` 13, `employeePanel` 5, `cellEntries` 6, `lateChanges` 8, `returnedRun` 19, i18n 32: all pass.
+  `editEntry`: 11 of 12; the one that fails ("the way back from the payslip") fails on main too and is repaired by `fix/editentry-after-panel`.
+- Seen in a browser with invented data: Arabic at 1280 px (beside a side menu, the standard table needs no sideways scrolling) and at 375 px, English at 1280 px (there "Columns" wraps to a second line).
+- Not tested: the Rust test (no cargo here, CI runs it), the real server, several hundred people, a screen reader, the steps on the demo by a first-time user.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-16 claude-web: claimed for slice 1; spec written above before the build.

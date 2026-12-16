@@ -1,3 +1,4 @@
+import { nationalityName } from '@/modules/people/nationalities';
 import type { PayslipEmployee } from './payrollTypes';
 
 /** One PDF of payslips holds this many people (contract `PayslipsPdfInput`). */
@@ -20,7 +21,7 @@ export function peopleAt(details: ReadonlyArray<{ field: string; code: string }>
 }
 
 /** What can be a column of the run's table; `workDays` is read from the payslip, the rest from the employee. */
-export const ROW_FACTS = ['department', 'jobTitle', 'payment', 'workDays'] as const;
+export const ROW_FACTS = ['department', 'jobTitle', 'nationality', 'payment', 'workDays'] as const;
 export type RowFact = (typeof ROW_FACTS)[number];
 
 /** One fact as text; null when it is not recorded. `pick` chooses the language. */
@@ -32,26 +33,7 @@ export function factText(
 ): string | null {
   if (!person || fact === 'workDays') return null;
   if (fact === 'payment') return t(`facts.method.${person.payment_method}`);
+  if (fact === 'nationality') return person.nationality ? pick(nationalityName(person.nationality, 'ar'), nationalityName(person.nationality, 'en')) : null;
   const [ar, en] = fact === 'department' ? [person.org_unit_name_ar, person.org_unit_name_en] : [person.job_title_ar, person.job_title_en];
   return pick(ar ?? en ?? '', en ?? ar ?? '') || null;
-}
-
-const COLUMNS_KEY = 'datropix.payroll.run-columns';
-
-/** The columns chosen last time in this browser; storage may be blocked. */
-export function loadShownFacts(): RowFact[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(COLUMNS_KEY) ?? '[]');
-    return Array.isArray(stored) ? ROW_FACTS.filter((fact) => stored.includes(fact)) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveShownFacts(shown: readonly RowFact[]): void {
-  try {
-    window.localStorage.setItem(COLUMNS_KEY, JSON.stringify(shown));
-  } catch {
-    // Without storage the choice lasts as long as the page.
-  }
 }

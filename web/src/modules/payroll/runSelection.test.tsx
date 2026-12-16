@@ -13,6 +13,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
+import { saveView, viewKey } from './tableView';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -367,11 +368,11 @@ describe('facts in the row', () => {
     // Every row has the same number of cells, the total too.
     const widths = within(screen.getByRole('table')).getAllByRole('row').map((one) => one.children.length);
     expect(new Set(widths).size).toBe(1);
-    expect(JSON.parse(window.localStorage.getItem('datropix.payroll.run-columns')!)).toEqual(['department', 'payment']);
+    expect(JSON.parse(window.localStorage.getItem(viewKey(undefined))!).columns.slice(0, 3)).toEqual(['department', 'payment', 'basic']);
   });
 
   it('on a phone there are no columns to choose: the facts stay under the name, with a missing bank account', async () => {
-    window.localStorage.setItem('datropix.payroll.run-columns', '["department","payment"]');
+    saveView(undefined, { columns: ['department', 'payment'], sort: null });
     vi.mocked(window.matchMedia).mockImplementation(
       (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
     );
@@ -385,7 +386,7 @@ describe('facts in the row', () => {
     expect(screen.getAllByText('لا حساب بنكي مسجل').length).toBeGreaterThan(0);
   });
 
-  it('a server without the facts and the days: no columns to choose, and the table works', async () => {
+  it('a server without the facts and the days: nothing to filter by, and only the amounts are columns', async () => {
     const page = await setup();
     page.unmount();
     const bare = http.get('*/v1/payroll/runs/:runId/payslips', () =>
@@ -395,7 +396,8 @@ describe('facts in the row', () => {
       client: createMockApiClient([bare, ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
       permissions: HR,
     });
-    expect(await screen.findByRole('button', { name: 'طباعة كل القسائم' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'الأعمدة' })).toBeNull();
+    await page.user.click(await screen.findByRole('button', { name: 'الأعمدة' }));
+    expect(screen.queryByRole('checkbox', { name: 'القسم' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تصفية' })).toBeNull();
   });
 });

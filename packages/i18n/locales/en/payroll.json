@@ -185,7 +185,7 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
-    "openHint": "Press “Allowances and additions” or “Deductions” in the table header to see one column per item.",
+    "openHint": "Press a column name to sort the table by it. Press the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
     "byItem": "item by item",
     "itemOf": {
       "allowances": "Of allowances and additions:",
@@ -195,7 +195,8 @@
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
-    "emptyDraft": "Change the search."
+    "emptyDraft": "Change the search.",
+    "totalShown": "Total of those shown ({{n}})"
   },
   "diff": {
     "NEW": "New this month",
@@ -924,6 +925,37 @@
     "method": {
       "BANK_TRANSFER": "Bank transfer",
       "NO_BANK_ACCOUNT": "No bank account on file"
-    }
+    },
+    "nationality": "Nationality"
+  },
+  "view": {
+    "filter": "Filter",
+    "all": "All",
+    "nonSaudi": "Non-Saudis",
+    "notRecorded": "Not recorded",
+    "active": "Current filters",
+    "remove": "Remove filter:",
+    "clear": "Clear search and filters",
+    "partNote": "The total at the end of the table is for those shown only. The amounts at the top of the page are for the whole run.",
+    "sortBy": "Sort by",
+    "byCode": "Employee number",
+    "up": "Ascending",
+    "down": "Descending",
+    "columnsHint": "Choose what the table shows and move a column with its arrows. Your choice is kept for you in this browser.",
+    "reset": "Back to the standard table",
+    "isReset": "The standard table is back.",
+    "shown": "Shown columns in their order",
+    "hidden": "Hidden columns",
+    "itemsOf": {
+      "allowances": "Items of allowances and additions",
+      "deductions": "Items of deductions"
+    },
+    "earlier": "Move {{name}} earlier",
+    "later": "Move {{name}} later",
+    "movedTo": "{{name}}: column {{n}} of {{of}}",
+    "shownNow": "Column {{name}} is shown",
+    "hiddenNow": "Column {{name}} is hidden",
+    "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
+    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
   }
 }
