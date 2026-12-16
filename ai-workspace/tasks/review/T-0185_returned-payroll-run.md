@@ -26,6 +26,8 @@ The approver also reads the legal entity, gross and deductions in the request it
 - backend/bins/worker/src/main.rs · backend/bins/api/src/routes/{approvals,payroll}.rs (descriptions only)
 - contracts/openapi.yaml (descriptions only) · packages/api-client/src/** (generated)
 - ai-workspace/specs/approvals-engine-design-delta.md (D10)
+- Web part (claude-web, branch `task/T-0185-web`): web/src/modules/{approvals,payroll}/** · web/src/mocks/{approvalsHandlers,payrollHandlers,mockApiClient}.ts ·
+  packages/i18n/locales/{ar,en}/{approvals,payroll}.json
 
 ## What the code did before (checked on main b78e08b7)
 - Confirmed: REJECT and CANCEL publish an event and the payroll job moves the run to CALCULATED. RETURN published nothing, so
@@ -70,6 +72,22 @@ The approver also reads the legal entity, gross and deductions in the request it
 - After a return, show the note on the run page: the history of `approval_request_id`, last RETURN event.
 - A REVIEWED run whose request is RETURNED: offer "calculate".
 
+## Web part (claude-web)
+- [x] Run page: "returned for changes", the approver's note (last RETURN), the next steps, a link to the returned request.
+- [x] REVIEWED with a RETURNED request: only "calculate" is offered, and the "waiting for approval" sentence is gone.
+- [x] Request page and "my requests": no resubmit for `payroll_run`; the request leads to the run. 409 SENT_FROM_RECORD has its own sentence.
+- [x] Entity, gross and deductions come from the request, also without `payroll.run.read`; an older request falls back to the run.
+- Different from the order: who may not read the request does not read "returned", because the server does not tell the web. The same
+  answer (403/404) covers returned, rejected, cancelled and a refused lock. The page says: "sent before, then opened again without
+  being locked; ask who sent it". For the same reason such a person is not offered "calculate" on a stuck REVIEWED run.
+  To close this, the run would have to carry the reason (for example `reopened_reason`): backend, not asked for here.
+- Not built: q418-4 (a hint that nothing changed since the return).
+- Evidence: approvals, payroll, notifications, reports, me, app 304 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget
+  clean. Looked at in headless Edge, mock mode, Arabic, 1280 and 375 px: returned run, stuck run, returned request.
+- Trial merge with #412 (T-0180), conflicts: `web/AREA.md`, `PayrollRunPage.tsx` (two blocks) and `payrollModel.test.ts` come from T-0184:
+  take the T-0180 side in the two code files. New here: the import lines of `mocks/payrollHandlers.ts`: keep both sides.
+
 ## Log
 - 2026-12-16 claude-backend: claim checked, card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
+- 2026-12-16 claude-web: web part built on top of T-0184 (PR #417), in review.

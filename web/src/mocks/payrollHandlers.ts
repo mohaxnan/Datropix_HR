@@ -272,7 +272,6 @@ function calculate(db: PayrollDb, run: PayrollRun) {
   } satisfies Partial<PayrollRun>);
 }
 
-/** Test helper: the approvals engine's decision (the worker applies it on the real server). */
 const RUN_TYPE = 'payroll_run';
 
 /**
@@ -327,6 +326,7 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
   Object.assign(run, { status: 'REVIEWED', reviewed_at: new Date().toISOString(), approval_request_id: request?.id ?? uuid('92000000', ++db.seq) });
 }
 
+/** Test helper: the approvals engine's decision (the worker applies it on the real server). */
 export function approveRun(db: PayrollDb, runId: string) {
   const run = db.runs.find((candidate) => candidate.id === runId);
   if (run) Object.assign(run, { status: 'APPROVED', approved_at: new Date().toISOString() });

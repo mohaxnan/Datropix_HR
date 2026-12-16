@@ -593,3 +593,10 @@
   apply this yet" hints in `admin.json` (after part 3).
 - Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
 - Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
+
+## 32. 2026-12-16 — T-0185 web: a payroll run returned for changes (IN REVIEW, branch `task/T-0185-web`, on top of T-0184)
+- `payroll/ReturnedRun.tsx`: `useRunReturn(run)` reads the run's request only while the run is CALCULATED or REVIEWED; `returnOf(history)` =
+  the last event that is not CANCEL is RETURN. `unreadable` (403/404) is not "returned": the web cannot know, so it does not say so.
+- `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
+- Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
+- Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
