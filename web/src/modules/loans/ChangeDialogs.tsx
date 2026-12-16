@@ -44,6 +44,7 @@ export function CancelLoanDialog({ loan, onClose, onSaved, onRefused }: DialogPr
       onSubmit={submit}
       submitLabel={t('cancel.confirm')}
       submitVariant="destructive"
+      dismissLabel={t('cancel.keep')}
     >
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
       <Refused text={refused} />

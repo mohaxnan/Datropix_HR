@@ -231,7 +231,8 @@
     "title": "Cancel an approved loan",
     "hint": "The loan and all its installments are cancelled before payout. This cannot be undone; the employee needs a new request if they still want the loan later.",
     "confirm": "Cancel this loan for good",
-    "done": "The loan is cancelled. No installment will be deducted."
+    "done": "The loan is cancelled. No installment will be deducted.",
+    "keep": "Keep the loan"
   },
   "change": {
     "reason": "Reason",

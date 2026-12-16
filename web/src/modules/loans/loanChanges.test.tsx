@@ -27,6 +27,8 @@ describe('HR cancels an approved loan before its payout', () => {
     await user.click(await button('Cancel the loan'));
     const dialog = await dialogOf('Cancel an approved loan');
     await user.type(dialog.getByLabelText(/^Reason/), 'too short');
+    // Two buttons that both say "cancel" would be read as one another.
+    expect(dialog.getByRole('button', { name: 'Keep the loan' })).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Cancel this loan for good' }));
     expect(dialog.getByText('Write a reason of 10 to 300 characters.')).toBeInTheDocument();
     expect(api.db.loans[AWAITING_PAYOUT]!.stage).toBe('AWAITING_PAYOUT');
