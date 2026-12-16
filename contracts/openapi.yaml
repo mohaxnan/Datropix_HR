@@ -5823,6 +5823,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries/bulk:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollEntries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntriesInput"
+        required: true
+      responses:
+        "201":
+          description: "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries/{entry_id}:
     delete:
       tags:
@@ -5843,7 +5874,7 @@ paths:
             format: uuid
       responses:
         "204":
-          description: Deleted.
+          description: Deleted, with its files.
         default:
           description: Any error, in the standard error format.
           content:
@@ -5935,7 +5966,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited."
+          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited."
           content:
             application/pdf:
               schema:
@@ -17852,6 +17883,53 @@ components:
             deducted for them; the counts are in `facts`, T-0169),
             NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
             pay, T-0182).
+    PaymentMethod:
+      type: string
+      description: How a person can be paid, as far as the system knows it (T-0198).
+      enum:
+        - BANK_TRANSFER
+        - NO_BANK_ACCOUNT
+    PayslipEmployee:
+      type: object
+      description: |-
+        A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+        by `employee_id`.
+      required:
+        - employee_id
+        - employee_code
+        - org_unit_name_ar
+        - org_unit_name_en
+        - job_title_ar
+        - job_title_en
+        - payment_method
+      properties:
+        employee_code:
+          type: string
+          description: The employee number today.
+        employee_id:
+          type: string
+          format: uuid
+        job_title_ar:
+          type:
+            - string
+            - "null"
+          description: The job title; null when none is set.
+        job_title_en:
+          type:
+            - string
+            - "null"
+        org_unit_name_ar:
+          type:
+            - string
+            - "null"
+          description: The department (org unit); null when none is set.
+        org_unit_name_en:
+          type:
+            - string
+            - "null"
+        payment_method:
+          $ref: "#/components/schemas/PaymentMethod"
+          description: Never with a bank number.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -17920,6 +17998,11 @@ components:
         - items
         - page
       properties:
+        employees:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipEmployee"
+          description: "The people of `items`, by employee code: what the payroll table shows next to the amounts."
         items:
           type: array
           items:
@@ -18037,6 +18120,68 @@ components:
         run_id:
           type: string
           format: uuid
+    RunEntriesInput:
+      type: object
+      description: The same entry for several employees of the run.
+      required:
+        - employee_ids
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: halalas for each employee, > 0."
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+            empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+            once, and a repeat answers with them (also when the run has closed since). The key with other
+            content or other employees, for another run, or when one of the entries was deleted since: 409
+            `idempotency_key` KEY_REUSED.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        note:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput; stored with each entry.
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: 1–20000 minutes for each employee."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
     RunEntry:
       type: object
       description: A one-off entry of an employee in a run.
@@ -18049,6 +18194,7 @@ components:
         - amount
         - overtime_minutes
         - note
+        - file_count
         - created_at
       properties:
         amount:
@@ -18063,6 +18209,12 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: |-
+            Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+            `payroll_run_entry`).
         id:
           type: string
           format: uuid
@@ -23204,7 +23356,7 @@ components:
           description: SHA-256 of the bytes, 64 lower-case hex characters.
     FileRecord:
       type: object
-      description: One file of a record (never its content or its hash).
+      description: One file of a record (never its content).
       required: [id, owner_type, owner_id, file_name, content_type, size_bytes, status, uploaded_by_membership_id, uploaded_at, created_at]
       properties:
         id:
@@ -23232,6 +23384,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        sha256:
+          type: [string, "null"]
+          description: |-
+            The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+            person who registered the file: after a lost answer his screen finds this registration again.
         created_at:
           $ref: "#/components/schemas/Timestamp"
     FileList:

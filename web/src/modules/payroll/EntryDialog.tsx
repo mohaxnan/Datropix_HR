@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { AttachmentsSummary } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -6,6 +7,7 @@ import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
+import { EntryFilesField } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
@@ -22,6 +24,7 @@ import {
   validateEntry,
 } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type EntryName, type PayrollRun, type RunEntry, type RunEntryInput } from './payrollTypes';
+import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { useEntryNames } from './useEntryNames';
 import { useLineLabel } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
@@ -35,12 +38,17 @@ interface LostSave {
   before: ReadonlySet<string>;
 }
 
+const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0, checkFailed: 0 };
+
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
 /**
  * Add one addition / deduction / overtime to a run. Used on the run page (any employee of the run)
  * and in the employee's file (`EmployeeEntryDialog`: fixed employee, chosen month). What was typed
  * stays after any refusal. An addition or a deduction takes any name (T-0180).
+ *
+ * Files (T-0111 F3) need the entry's id: the entry is saved first, then the dialog stays open with the
+ * files only, and closes by itself when all of them have arrived. A file never undoes the save.
  */
 export function EntryDialog({
   run,
@@ -57,6 +65,8 @@ export function EntryDialog({
   onRefused,
   onClose,
   onSaved,
+  people,
+  onSavedMany,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -78,7 +88,10 @@ export function EntryDialog({
   /** `unsure`: a save got no answer, so the screen behind must read the entries again. */
   onClose: (unsure: boolean) => void;
   /** `run` as it stands after the save: it may have been calculated since the dialog opened. */
-  onSaved: (entry: RunEntry, run: PayrollRun) => void;
+  onSaved?: (entry: RunEntry, run: PayrollRun) => void;
+  /** The same entry for all of these (id → name) instead of one employee: one call, all or nothing (T-0197). */
+  people?: ReadonlyMap<string, string>;
+  onSavedMany?: (entries: RunEntry[]) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -86,7 +99,8 @@ export function EntryDialog({
   const lineLabel = useLineLabel();
   const [values, setValues] = useState<EntryValues>({
     ...EMPTY_ENTRY,
-    employee_id: employeeId ?? '',
+    // The form checks one employee; `submitMany` sends the whole group.
+    employee_id: employeeId ?? people?.keys().next().value ?? '',
     kind: initialKind ?? EMPTY_ENTRY.kind,
   });
   const [errors, setErrors] = useState<EntryErrors>({});
@@ -98,6 +112,20 @@ export function EntryDialog({
   const [found, setFound] = useState<RunEntry | null>(null);
   /** One key per new item: every retry sends it again, so the server stores the item once. */
   const [entryKey, setEntryKey] = useState(newEntryKey);
+  const [files, setFiles] = useState(NO_FILES);
+  /** The same, for the code that runs after a save was answered. */
+  const filesNow = useRef(NO_FILES);
+  /** The stored entry while its files are on their way; `files` = how many were chosen. */
+  const [saved, setSaved] = useState<{ entry: RunEntry; run: PayrollRun; files: number } | null>(null);
+  const uploading = saved !== null && files.pending > 0;
+  const [group, setGroup] = useState(() => [...(people?.keys() ?? [])]);
+  /** Who of the group the server does not pay in this month. */
+  const [outside, setOutside] = useState<string[]>([]);
+  /** KEY_REUSED: an earlier try with other content is stored after all. */
+  const [storedBefore, setStoredBefore] = useState(false);
+  /** A group save got no answer. */
+  const [unsure, setUnsure] = useState(false);
+  const tooMany = group.length > MAX_PEOPLE_AN_ENTRY;
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
   useClearedErrors(values, setErrors, { kind: ['code', 'name', 'amount', 'hours', 'note'], code: ['note'] });
@@ -128,14 +156,75 @@ export function EntryDialog({
     return { entry: findSameEntry(others, save.body, lineLabel) };
   }
 
-  async function finish(entry: RunEntry, saved: PayrollRun) {
+  async function leave(entry: RunEntry, target: PayrollRun) {
     setSaving(true);
     // Someone may have calculated the run while the dialog was open: the message follows its state now.
-    const fresh = await callApi(() => payrollApi.getRun(client, saved.id));
-    onSaved(entry, fresh.ok ? fresh.data : saved);
+    const fresh = await callApi(() => payrollApi.getRun(client, target.id));
+    const { loaded, attached, checkFailed } = filesNow.current;
+    onSaved?.(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
   }
 
+  /**
+   * One call for the whole group. The key stays the same for every try of this form, so a save whose
+   * answer was lost is never stored twice, and no search for it is needed.
+   */
+  async function submitMany(item: RunEntryInput, target: PayrollRun): Promise<boolean> {
+    if (tooMany) return false;
+    setSaving(true);
+    setFailure(null);
+    setRefusal(null);
+    setOutside([]);
+    const { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note } = item;
+    const body = { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note, employee_ids: group, idempotency_key: entryKey };
+    const outcome = await callApi(() => payrollApi.addEntries(client, target.id, body));
+    if (outcome.ok) {
+      onSavedMany?.(outcome.data.items);
+      return false;
+    }
+    setSaving(false);
+    const { details } = outcome.failure;
+    const refusedPeople = peopleAt(details, group);
+    const refused = entryRefusalOf(details);
+    const shown = entryServerErrors(details.filter((detail) => !detail.field.startsWith('employee_ids')));
+    if (details.some((detail) => detail.code === 'KEY_REUSED')) {
+      setStoredBefore(true);
+      setUnsure(true);
+    } else if (refusedPeople.length > 0) setOutside(refusedPeople);
+    else if (refused) {
+      setRefusal({ reason: refused, runId: target.id });
+      onRefused?.(refused);
+    } else if (Object.keys(shown).length > 0) {
+      setErrors(shown);
+      if (shown.name) set('code', '');
+      return true;
+    } else {
+      if (['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code)) setUnsure(true);
+      setFailure(outcome.failure);
+    }
+    return false;
+  }
+
+  async function finish(entry: RunEntry, target: PayrollRun) {
+    if (filesNow.current.pending === 0) return leave(entry, target);
+    setSaved({ entry, run: target, files: filesNow.current.pending });
+    setSaving(false);
+  }
+
+  // Every chosen file arrived. One that was refused, cancelled or not sent keeps the dialog open.
+  const allArrived = saved !== null && files.loaded && files.pending === 0 && files.notUploaded === 0 && files.attached >= saved.files;
+  const leaveNow = useRef(leave);
+  useEffect(() => {
+    leaveNow.current = leave;
+  });
+  useEffect(() => {
+    if (allArrived && saved) void leaveNow.current(saved.entry, saved.run);
+  }, [allArrived, saved]);
+
   async function submit() {
+    if (saved) {
+      await leave(saved.entry, saved.run);
+      return false;
+    }
     const checked = validateEntry({ ...values, code, name_en: asksEnglish ? values.name_en : '' });
     setErrors(checked.errors);
     if (!checked.body) return true;
@@ -143,6 +232,7 @@ export function EntryDialog({
       onMissingRun?.();
       return false;
     }
+    if (people) return submitMany(checked.body, run);
     setSaving(true);
     setFailure(null);
     setRefusal(null);
@@ -207,12 +297,11 @@ export function EntryDialog({
   else if (run && !overtime && shownName && amount !== null) {
     preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: shownName });
   }
-  const duplicate =
-    !!preview &&
+  const sameFor = (employee_id: string) =>
     findSameEntry(
       existing,
       {
-        employee_id: values.employee_id,
+        employee_id,
         kind: values.kind,
         code: overtime ? null : code || null,
         name_ar: overtime || code ? null : shownName,
@@ -221,159 +310,263 @@ export function EntryDialog({
       },
       lineLabel,
     ) !== null;
+  const twice = !preview ? [] : people ? group.filter(sameFor) : sameFor(values.employee_id) ? [values.employee_id] : [];
+  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join('، ');
 
   return (
     <FormDialog
       title={title(values.kind)}
-      description={description}
-      saving={saving}
+      description={saved ? undefined : description}
+      saving={saving || uploading}
+      savingLabel={uploading ? t('files.uploading') : undefined}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
-      onClose={() => onClose(lost !== null)}
+      // The entry is stored: closing is not a cancel any more.
+      onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
+      hideCancel={saved !== null}
       onSubmit={submit}
-      submitLabel={found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
+      submitLabel={saved ? t('files.done') : found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
       stickyActions
     >
-      {lost && found ? (
-        <InlineMessage tone="warning" role="alert">
-          <p>
-            {t('lost.found', {
-              month: monthLabel(lost.run.month),
-              item:
-                found.kind === 'OVERTIME'
-                  ? `${t('kind.OVERTIME')} ${formatHours(found.overtime_minutes ?? 0)}`
-                  : `${lineLabel(found)} ${formatSar(found.amount ?? 0)}`,
-            })}
-          </p>
-          <Button type="button" size="sm" className="mt-2 max-sm:h-11 max-sm:w-full" disabled={saving} onClick={() => void finish(found, lost.run)}>
-            {t('lost.keep')}
-          </Button>
-        </InlineMessage>
-      ) : lost && failure ? (
-        <InlineMessage tone="warning" role="status">
-          {t('lost.unsure')}
-        </InlineMessage>
-      ) : null}
-      {refusal?.reason === 'closed' ? (
-        <InlineMessage tone="danger" role="alert">
-          {t(monthField ? 'err.closed' : 'err.closedRun')}
-        </InlineMessage>
-      ) : null}
-      {monthField?.(notInRun ? 'notInRun' : null)}
-      {notInRun && !monthField && !employees ? (
-        <InlineMessage tone="danger" role="alert">
-          {t('err.notInRun', { month })}
-        </InlineMessage>
-      ) : null}
-      {employees ? (
-        <Field
-          label={t('col.employee')}
-          required
-          error={errors.employee_id ? t(errors.employee_id) : notInRun ? t('err.notInRun', { month }) : undefined}
-        >
-          {(control) => (
-            <EmployeeSelect
-              control={control}
-              employees={employees}
-              value={values.employee_id}
-              onChange={(id) => {
-                set('employee_id', id);
-                setRefusal(null);
-              }}
-              placeholder={t('entries.pickEmployee')}
-            />
-          )}
-        </Field>
-      ) : null}
-      {fixedKind ? null : (
-        <Field label={t('entries.kindLabel')} required>
-          {(control) => (
-            <Select
-              {...control}
-              value={values.kind}
-              // Another kind has other names: a picked one is cleared, a typed one stays.
-              onChange={(event) => {
-                const kind = event.target.value as EntryKind;
-                setValues((prev) => ({ ...prev, kind, code: '', name: prev.code ? '' : prev.name }));
-              }}
-            >
-              {ENTRY_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`kind.${kind}`)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      )}
-      {!overtime ? (
+      {saved ? null : (
         <>
-          <Field
-            label={t('entries.typeLabel')}
-            hint={t(`entries.nameHint.${values.kind}`)}
-            required
-            error={errors.name ? t(errors.name) : undefined}
-          >
-            {(control) => (
-              <EntryNameField
-                control={control}
-                value={values.name}
-                items={names.items}
-                labelOf={labelOf}
-                onType={typeName}
-                onPick={(item) => {
-                  typeName(labelOf(item));
-                  set('code', item.code);
-                }}
-              />
-            )}
-          </Field>
-          <div role="status" aria-live="polite" className="flex flex-col gap-2 empty:hidden">
-            {names.otherKind && !code ? (
-              <InlineMessage tone="warning">
-                {t(`entries.otherKind.${names.otherKind.kind}`, { name: labelOf(names.otherKind) })}
-              </InlineMessage>
-            ) : isNew && !errors.name ? (
-              <p className="text-xs text-muted-foreground">{t('entries.newName')}</p>
-            ) : null}
-          </div>
-          {asksEnglish ? (
-            <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
+          {lost && found ? (
+            <InlineMessage tone="warning" role="alert">
+              <p>
+                {t('lost.found', {
+                  month: monthLabel(lost.run.month),
+                  item:
+                    found.kind === 'OVERTIME'
+                      ? `${t('kind.OVERTIME')} ${formatHours(found.overtime_minutes ?? 0)}`
+                      : `${lineLabel(found)} ${formatSar(found.amount ?? 0)}`,
+                })}
+              </p>
+              <Button type="button" size="sm" className="mt-2 max-sm:h-11 max-sm:w-full" disabled={saving} onClick={() => void finish(found, lost.run)}>
+                {t('lost.keep')}
+              </Button>
+            </InlineMessage>
+          ) : lost && failure ? (
+            <InlineMessage tone="warning" role="status">
+              {t('lost.unsure')}
+            </InlineMessage>
+          ) : null}
+          {people ? (
+            <GroupMessages
+              outside={namesOf(outside)}
+              rest={outside.length > 0 ? group.length - outside.length : 0}
+              onDropOutside={() => {
+                setGroup((prev) => prev.filter((id) => !outside.includes(id)));
+                setOutside([]);
+              }}
+              tooMany={tooMany}
+              storedBefore={storedBefore}
+              retry={unsure && !!failure}
+              month={month}
+            />
+          ) : null}
+          {refusal?.reason === 'closed' ? (
+            <InlineMessage tone="danger" role="alert">
+              {t(monthField ? 'err.closed' : 'err.closedRun')}
+            </InlineMessage>
+          ) : null}
+          {monthField?.(notInRun ? 'notInRun' : null)}
+          {notInRun && !monthField && !employees ? (
+            <InlineMessage tone="danger" role="alert">
+              {t('err.notInRun', { month })}
+            </InlineMessage>
+          ) : null}
+          {employees ? (
+            <Field
+              label={t('col.employee')}
+              required
+              error={errors.employee_id ? t(errors.employee_id) : notInRun ? t('err.notInRun', { month }) : undefined}
+            >
               {(control) => (
-                <Input {...control} dir="ltr" lang="en" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />
+                <EmployeeSelect
+                  control={control}
+                  employees={employees}
+                  value={values.employee_id}
+                  onChange={(id) => {
+                    set('employee_id', id);
+                    setRefusal(null);
+                  }}
+                  placeholder={t('entries.pickEmployee')}
+                />
               )}
             </Field>
           ) : null}
+          {fixedKind ? null : (
+            <Field label={t('entries.kindLabel')} required>
+              {(control) => (
+                <Select
+                  {...control}
+                  value={values.kind}
+                  // Another kind has other names: a picked one is cleared, a typed one stays.
+                  onChange={(event) => {
+                    const kind = event.target.value as EntryKind;
+                    setValues((prev) => ({ ...prev, kind, code: '', name: prev.code ? '' : prev.name }));
+                  }}
+                >
+                  {ENTRY_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {t(`kind.${kind}`)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
+          {!overtime ? (
+            <>
+              <Field
+                label={t('entries.typeLabel')}
+                hint={t(`entries.nameHint.${values.kind}`)}
+                required
+                error={errors.name ? t(errors.name) : undefined}
+              >
+                {(control) => (
+                  <EntryNameField
+                    control={control}
+                    value={values.name}
+                    items={names.items}
+                    labelOf={labelOf}
+                    onType={typeName}
+                    onPick={(item) => {
+                      typeName(labelOf(item));
+                      set('code', item.code);
+                    }}
+                  />
+                )}
+              </Field>
+              <div role="status" aria-live="polite" className="flex flex-col gap-2 empty:hidden">
+                {names.otherKind && !code ? (
+                  <InlineMessage tone="warning">
+                    {t(`entries.otherKind.${names.otherKind.kind}`, { name: labelOf(names.otherKind) })}
+                  </InlineMessage>
+                ) : isNew && !errors.name ? (
+                  <p className="text-xs text-muted-foreground">{t('entries.newName')}</p>
+                ) : null}
+              </div>
+              {asksEnglish ? (
+                <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
+                  {(control) => (
+                    <Input {...control} dir="ltr" lang="en" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />
+                  )}
+                </Field>
+              ) : null}
+            </>
+          ) : null}
+          {overtime ? (
+            <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
+              {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
+            </Field>
+          ) : (
+            <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
+              {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
+            </Field>
+          )}
+          <Field
+            label={t('col.note')}
+            hint={other ? t('entries.noteOtherHint') : t('entries.noteHint')}
+            required={other}
+            error={errors.note ? t(errors.note) : undefined}
+          >
+            {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
+          </Field>
         </>
-      ) : null}
-      {overtime ? (
-        <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
-          {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
-        </Field>
-      ) : (
-        <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
-          {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
-        </Field>
       )}
-      <Field
-        label={t('col.note')}
-        hint={other ? t('entries.noteOtherHint') : t('entries.noteHint')}
-        required={other}
-        error={errors.note ? t(errors.note) : undefined}
-      >
-        {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
-      </Field>
+      {/* A file belongs to one entry: a group save has no files (T-0197 + T-0111 F3). */}
+      {people ? null : (
+        <EntryFilesField
+          entryId={saved?.entry.id ?? null}
+          onSummaryChange={(summary) => {
+            filesNow.current = summary;
+            setFiles(summary);
+          }}
+        />
+      )}
+      {people ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {t('many.who', { n: group.length })}
+          </summary>
+          <p className="text-muted-foreground">{namesOf(group)}</p>
+        </details>
+      ) : null}
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
-        {preview ? (
+        {saved ? (
+          <InlineMessage tone={uploading || allArrived ? 'success' : 'warning'}>
+            {t(uploading || allArrived ? 'files.savedUploading' : 'files.savedNotUploaded')}
+          </InlineMessage>
+        ) : preview ? (
           <InlineMessage tone="info">
             <p className="font-semibold">{t('add.before')}</p>
             <p>{preview}</p>
+            {people ? (
+              <p className="font-semibold">
+                {t('many.each', { count: group.length })}{' '}
+                {amount !== null && !overtime ? t('many.total', { amount: formatSar(amount * group.length) }) : null}
+              </p>
+            ) : null}
           </InlineMessage>
         ) : null}
-        {duplicate ? <InlineMessage tone="warning">{t('pre.dup')}</InlineMessage> : null}
+        {twice.length > 0 && !saved ? (
+          <InlineMessage tone="warning">{people ? t('many.dup', { names: namesOf(twice) }) : t('pre.dup')}</InlineMessage>
+        ) : null}
       </div>
     </FormDialog>
+  );
+}
+
+/** What stops an entry for a group. Nothing was stored for anybody then, except with `storedBefore`. */
+function GroupMessages({
+  outside,
+  rest,
+  onDropOutside,
+  tooMany,
+  storedBefore,
+  retry,
+  month,
+}: {
+  /** The names the server refused; '' = nobody. */
+  outside: string;
+  /** How many of the group are left without them. */
+  rest: number;
+  onDropOutside: () => void;
+  tooMany: boolean;
+  storedBefore: boolean;
+  retry: boolean;
+  month: string;
+}) {
+  const { t } = usePayrollTranslation();
+  return (
+    <>
+      {tooMany ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('many.tooMany', { max: MAX_PEOPLE_AN_ENTRY })}
+        </InlineMessage>
+      ) : null}
+      {outside ? (
+        <InlineMessage tone="danger" role="alert">
+          <p>{t('many.outside', { month, names: outside })}</p>
+          {rest > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={onDropOutside}>
+              {t('many.drop', { count: rest })}
+            </Button>
+          ) : null}
+        </InlineMessage>
+      ) : null}
+      {storedBefore ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('many.stored')}
+        </InlineMessage>
+      ) : retry ? (
+        <InlineMessage tone="warning" role="status">
+          {t('many.retry')}
+        </InlineMessage>
+      ) : null}
+    </>
   );
 }
 
@@ -419,7 +612,7 @@ export function DeleteEntryDialog({
   return (
     <FormDialog
       title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
-      description={t('del.text')}
+      description={entry.file_count > 0 ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
       failure={closed ? null : failure}
       hasErrors={false}

@@ -27,6 +27,12 @@ export function uncalculatedChanges(entries: readonly RunEntry[], deleted: reado
   const removed = deleted.flatMap((item) =>
     item.calculatedAt === calculatedAt && !isUncalculated(item.entry, calculatedAt) ? [item.entry] : [],
   );
+  const inside = new Map<string, number>();
+  for (const entry of entries) {
+    if (isUncalculated(entry, calculatedAt)) continue;
+    const key = cellKey(entry.employee_id, entry.kind);
+    inside.set(key, (inside.get(key) ?? 0) + valueOf(entry));
+  }
   const cells = new Map<string, Uncalculated>();
   const cell = (entry: RunEntry) => {
     const key = cellKey(entry.employee_id, entry.kind);
@@ -40,6 +46,8 @@ export function uncalculatedChanges(entries: readonly RunEntry[], deleted: reado
     added: added.length,
     removed: removed.length,
     of: (employeeId: string, kind: EntryKind) => cells.get(cellKey(employeeId, kind)) ?? null,
+    /** What was entered for this cell and is already in the calculation. */
+    calculated: (employeeId: string, kind: EntryKind) => inside.get(cellKey(employeeId, kind)) ?? 0,
   };
 }
 

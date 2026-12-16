@@ -10,7 +10,7 @@
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
 //! second layer: the status trigger of migration 0037).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -28,6 +28,7 @@ use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
     monthly_penalty_cap,
 };
+use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
@@ -215,6 +216,9 @@ pub struct RunEntry {
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+    /// `payroll_run_entry`).
+    pub file_count: i64,
     pub created_at: Timestamp,
 }
 
@@ -418,7 +422,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
-async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
+pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
     sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -454,7 +458,7 @@ fn entries_changed() -> AppError {
     )
 }
 
-fn not_open() -> AppError {
+pub(crate) fn not_open() -> AppError {
     conflict(
         "The payroll run is no longer open for changes.",
         "status",
@@ -511,12 +515,7 @@ pub async fn add_entry(
     run_id: Uuid,
     input: &RunEntryInput,
 ) -> Result<RunEntry, AppError> {
-    let (item, amount, minutes) = check_entry(input)?;
-    let note = input
-        .note
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty());
+    let item = check_entry(input)?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -524,15 +523,13 @@ pub async fn add_entry(
     caller.require(&mut tx, RUN_MANAGE).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
-        if let Some(stored) = entry_with_key(&mut tx, key).await? {
-            let same = stored.run_id == run_id
-                && stored.employee_id == input.employee_id
-                && stored.kind == input.kind
-                && stored.amount.map(|a| a.halalas()) == amount
-                && stored.overtime_minutes == minutes
-                && stored.note.as_deref() == note
-                && is_item(&stored, &item);
-            return if same { Ok(stored) } else { Err(key_reused()) };
+        if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
+            count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
+            return if is_same(&stored, run_id, input, &item) {
+                Ok(stored)
+            } else {
+                Err(key_reused())
+            };
         }
         if is_deleted_key(&mut tx, key).await? {
             return Err(key_reused());
@@ -552,11 +549,209 @@ pub async fn add_entry(
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
-    let (code, name_ar, name_en) = match item {
+    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let created = insert_entry(&mut tx, caller, meta, run_id, input, &item).await?;
+    mark_stale(&mut tx, &run).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// The same entry for several employees of the run.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntriesInput {
+    /// 1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+    /// empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+    pub employee_ids: Vec<Uuid>,
+    pub kind: EntryKind,
+    /// As in RunEntryInput.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
+    pub code: Option<String>,
+    /// As in RunEntryInput.
+    pub name_ar: Option<String>,
+    /// As in RunEntryInput.
+    pub name_en: Option<String>,
+    /// ADDITION / DEDUCTION: halalas for each employee, > 0.
+    pub amount: Option<Money>,
+    /// OVERTIME: 1–20000 minutes for each employee.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
+    pub overtime_minutes: Option<i32>,
+    /// As in RunEntryInput; stored with each entry.
+    pub note: Option<String>,
+    /// One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+    /// once, and a repeat answers with them (also when the run has closed since). The key with other
+    /// content or other employees, for another run, or when one of the entries was deleted since: 409
+    /// `idempotency_key` KEY_REUSED.
+    pub idempotency_key: Option<Uuid>,
+}
+
+/// Employees one call of [`add_entries`] takes.
+pub const MAX_BULK_EMPLOYEES: usize = 500;
+
+/// The entry keys of one call with `key`: the key itself for the first employee (the smallest id), so a
+/// reuse for other people always meets it, and one derived from both ids for each other.
+fn bulk_keys(key: Uuid, employees: &BTreeSet<Uuid>) -> Vec<Uuid> {
+    employees
+        .iter()
+        .enumerate()
+        .map(|(index, employee)| match index {
+            0 => key,
+            _ => Uuid::from_u128(key.as_u128() ^ employee.as_u128()),
+        })
+        .collect()
+}
+
+/// How many entries of the run one call with `key` stored: a repeat for fewer people is not the same.
+async fn stored_with_bulk_key(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    key: Uuid,
+) -> Result<usize, AppError> {
+    let stored: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT employee_id, idempotency_key FROM payroll_run_entries \
+         WHERE tenant_id = $1 AND run_id = $2 AND idempotency_key IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payroll entry keys"))?;
+    Ok(stored
+        .iter()
+        .filter(|(employee, stored)| {
+            *stored == key || stored.as_u128() == key.as_u128() ^ employee.as_u128()
+        })
+        .count())
+}
+
+/// Needs `payroll.run.manage`. [`add_entry`] for several employees in one transaction: every entry or
+/// none (T-0198). The refusals of a single entry, and see [`RunEntriesInput`]. Each entry is audited.
+pub async fn add_entries(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntriesInput,
+) -> Result<RunEntryList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    if input.employee_ids.is_empty() {
+        return Err(invalid("employee_ids", "REQUIRED"));
+    }
+    if input.employee_ids.len() > MAX_BULK_EMPLOYEES {
+        return Err(invalid("employee_ids", "TOO_MANY"));
+    }
+    let employees: BTreeSet<Uuid> = input.employee_ids.iter().copied().collect();
+    let keys = input.idempotency_key.map(|key| bulk_keys(key, &employees));
+    let wanted: Vec<RunEntryInput> = employees
+        .iter()
+        .enumerate()
+        .map(|(index, employee)| RunEntryInput {
+            employee_id: *employee,
+            kind: input.kind,
+            code: input.code.clone(),
+            name_ar: input.name_ar.clone(),
+            name_en: input.name_en.clone(),
+            amount: input.amount,
+            overtime_minutes: input.overtime_minutes,
+            note: input.note.clone(),
+            idempotency_key: keys.as_ref().map(|keys| keys[index]),
+        })
+        .collect();
+    let item = check_entry(&wanted[0])?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if let Some(keys) = &keys {
+        let mut stored = Vec::with_capacity(keys.len());
+        let mut used = false;
+        for (key, one) in keys.iter().zip(&wanted) {
+            match entry_with_key(&mut tx, *key).await? {
+                Some(entry) if is_same(&entry, run_id, one, &item) => stored.push(entry),
+                Some(_) => used = true,
+                None => used |= is_deleted_key(&mut tx, *key).await?,
+            }
+        }
+        if !used
+            && stored.len() == wanted.len()
+            && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
+        {
+            return Ok(RunEntryList { items: stored });
+        }
+        if used || !stored.is_empty() {
+            return Err(key_reused());
+        }
+    }
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    let paid: BTreeSet<Uuid> = people::payroll::employees_for_period(
+        &mut tx,
+        run.legal_entity_id,
+        run.period_start.as_naive(),
+        run.period_end.as_naive(),
+        None,
+    )
+    .await?
+    .iter()
+    .map(|employee| employee.id)
+    .collect();
+    let refused: Vec<_> = input
+        .employee_ids
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| !paid.contains(*id))
+        .map(|(index, _)| field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
+        .collect();
+    if !refused.is_empty() {
+        return Err(AppError::validation(refused));
+    }
+    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let mut items = Vec::with_capacity(wanted.len());
+    for one in &wanted {
+        items.push(insert_entry(&mut tx, caller, meta, run_id, one, &item).await?);
+    }
+    mark_stale(&mut tx, &run).await?;
+    tx.commit().await?;
+    Ok(RunEntryList { items })
+}
+
+/// The note as it is stored: trimmed, `None` when nothing is left.
+fn note_of(input: &RunEntryInput) -> Option<&str> {
+    input
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+}
+
+/// `stored` has the content of `input` (a repeat of the same save).
+fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryItem) -> bool {
+    stored.run_id == run_id
+        && stored.employee_id == input.employee_id
+        && stored.kind == input.kind
+        && stored.amount == input.amount
+        && stored.overtime_minutes == input.overtime_minutes
+        && stored.note.as_deref() == note_of(input)
+        && is_item(stored, item)
+}
+
+/// (code, name, English name) an entry is stored with. A typed name is remembered.
+type StoredItem = (String, Option<String>, Option<String>);
+
+async fn stored_item(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    kind: EntryKind,
+    item: EntryItem,
+) -> Result<StoredItem, AppError> {
+    Ok(match item {
         EntryItem::Name { name_ar, name_en } => {
             let (code, name_ar, name_en) = entry_names::remember(
-                &mut tx,
-                input.kind,
+                tx,
+                kind,
                 &name_ar,
                 name_en.as_deref(),
                 caller.principal.membership_id,
@@ -565,13 +760,25 @@ pub async fn add_entry(
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) if entry_names::is_remembered(&code) => {
-            let (code, name_ar, name_en) = entry_names::find(&mut tx, input.kind, &code)
+            let (code, name_ar, name_en) = entry_names::find(tx, kind, &code)
                 .await?
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) => (code, None, None),
-    };
+    })
+}
+
+/// Stores one checked entry of an open run and audits it. The caller holds the run's row lock.
+async fn insert_entry(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntryInput,
+    (code, name_ar, name_en): &StoredItem,
+) -> Result<RunEntry, AppError> {
+    let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
          note, created_by_membership_id, name_ar, name_en, idempotency_key) \
@@ -582,15 +789,15 @@ pub async fn add_entry(
     .bind(run_id)
     .bind(input.employee_id)
     .bind(input.kind.db_value())
-    .bind(&code)
+    .bind(code)
     .bind(amount)
-    .bind(minutes)
-    .bind(note)
+    .bind(input.overtime_minutes)
+    .bind(note_of(input))
     .bind(caller.principal.membership_id)
     .bind(name_ar)
     .bind(name_en)
     .bind(input.idempotency_key)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
         // The key went to another run at the same moment (the same run waits on the run's lock).
@@ -603,9 +810,8 @@ pub async fn add_entry(
         }
     })?;
     let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
-    mark_stale(&mut tx, &run).await?;
     audit::record(
-        &mut tx,
+        tx,
         &Actor::from_principal(&caller.principal),
         meta,
         AuditEvent {
@@ -615,12 +821,11 @@ pub async fn add_entry(
             before: None,
             after: Some(json!({
                 "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
-                "amount": amount, "overtime_minutes": minutes,
+                "amount": amount, "overtime_minutes": input.overtime_minutes,
             })),
         },
     )
     .await?;
-    tx.commit().await?;
     Ok(created)
 }
 
@@ -679,8 +884,8 @@ fn key_reused() -> AppError {
 pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
 pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
-/// (what it is, amount, minutes) of a valid entry.
-fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<i32>), AppError> {
+/// What a valid entry is; its amount fits its kind.
+fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     let mut problems = Vec::new();
     let item = entry_names::item_of(
         input.kind,
@@ -689,7 +894,7 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
         input.name_en.as_deref(),
     )
     .map_err(|found| problems.extend(found));
-    let (amount, minutes) = match input.kind {
+    match input.kind {
         EntryKind::Overtime => {
             if input.amount.is_some() {
                 problems.push(field_error("amount", "NOT_ALLOWED"));
@@ -698,7 +903,6 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
                 Some(m) if (1..=20_000).contains(&m) => {}
                 _ => problems.push(field_error("overtime_minutes", "OUT_OF_RANGE")),
             }
-            (None, input.overtime_minutes)
         }
         EntryKind::Addition | EntryKind::Deduction => {
             if input.overtime_minutes.is_some() {
@@ -708,9 +912,8 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
                 Some(a) if (1..=MAX_AMOUNT).contains(&a.halalas()) => {}
                 _ => problems.push(field_error("amount", "OUT_OF_RANGE")),
             }
-            (input.amount.map(Money::halalas), None)
         }
-    };
+    }
     if input
         .note
         .as_deref()
@@ -724,7 +927,7 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
         problems.push(field_error("note", "REQUIRED"));
     }
     match item {
-        Ok(item) if problems.is_empty() => Ok((item, amount, minutes)),
+        Ok(item) if problems.is_empty() => Ok(item),
         _ => Err(AppError::validation(problems)),
     }
 }
@@ -743,12 +946,14 @@ pub async fn list_entries(
     load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let items = entries_of(&mut tx, run_id).await?;
+    let mut items = entries_of(&mut tx, run_id).await?;
+    count_files(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(RunEntryList { items })
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. Audited.
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
+/// in the same transaction. Audited.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -795,6 +1000,15 @@ pub async fn delete_entry(
         .map_err(query_failed("keep deleted entry key"))?;
     }
     mark_stale(&mut tx, &run).await?;
+    files::lifecycle::remove_of_record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        Some(caller.principal.membership_id),
+        meta,
+        ENTRY_OWNER_TYPE,
+        entry_id,
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -872,6 +1086,8 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         amount: amount.map(Money::from_halalas),
         overtime_minutes: row.try_get("overtime_minutes")?,
         note: row.try_get("note")?,
+        // Not a column: filled by `count_files` where an entry is shown.
+        file_count: 0,
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -1733,10 +1949,7 @@ mod tests {
         assert!(check_entry(&overtime).is_err());
         overtime.amount = None;
         overtime.overtime_minutes = Some(90);
-        assert_eq!(
-            check_entry(&overtime).unwrap(),
-            (code("OVERTIME"), None, Some(90))
-        );
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         let mut bad = entry(EntryKind::Deduction);
         bad.code = Some("advance".to_owned());
         bad.amount = Some(Money::from_halalas(0));
@@ -1764,18 +1977,17 @@ mod tests {
                     assert_eq!(error.details[0].code, "REQUIRED");
                 }
                 input.note = Some("Keys".to_owned());
-                let (item, amount, _) = check_entry(&input).unwrap();
-                assert_eq!((item, amount), (code(expected), Some(100)));
+                assert_eq!(check_entry(&input).unwrap(), code(expected));
             }
             let mut named = entry(kind);
             named.code = Some("TRAFFIC_FINE".to_owned());
-            assert_eq!(check_entry(&named).unwrap().0, code("TRAFFIC_FINE"));
+            assert_eq!(check_entry(&named).unwrap(), code("TRAFFIC_FINE"));
         }
         let mut overtime = entry(EntryKind::Overtime);
         overtime.code = None;
         overtime.amount = None;
         overtime.overtime_minutes = Some(60);
-        assert_eq!(check_entry(&overtime).unwrap().0, code("OVERTIME"));
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         // The defaults are valid codes and none is a code the calculation writes.
         for code in [OTHER_ADDITION, OTHER_DEDUCTION] {
             assert!(crate::is_code(code));
@@ -1814,6 +2026,7 @@ mod tests {
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
             note: None,
+            file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
         };
         let entries = [

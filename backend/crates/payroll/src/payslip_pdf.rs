@@ -3,10 +3,12 @@
 //! (tenancy), typeset by the `documents` crate with the layout `payslip.typ`. Nothing is stored:
 //! the PDF is rendered on demand from the frozen payslip, so it always equals the JSON payslip.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use chrono::NaiveDate;
 use db::TenantTx;
 use documents::RenderError;
-use kernel::AppError;
+use kernel::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -425,23 +427,33 @@ pub async fn render(
 /// the transaction is closed (T-0156: the connection is not held during the Typst compile).
 pub struct Prepared {
     inputs: serde_json::Value,
-    tagged: bool,
+    count: usize,
     file_name: String,
 }
 
 impl Prepared {
     /// The Typst compile on a blocking thread; no database access.
     pub async fn render(self) -> Result<PayslipPdf, AppError> {
+        self.render_holding(None).await
+    }
+
+    /// [`Self::render`] that gives `place` back when the compile ends. A request that is dropped does not
+    /// stop the compile, so the place goes with the work and not with the request.
+    pub(crate) async fn render_holding(self, place: Option<Place>) -> Result<PayslipPdf, AppError> {
         let Prepared {
             inputs,
-            tagged,
+            count,
             file_name,
         } = self;
-        let bytes = tokio::task::spawn_blocking(move || render_file(&inputs, tagged))
+        let work = move || {
+            let _place = place;
+            render_file(&inputs, count <= TAGGED_PAYSLIPS)
+        };
+        let bytes = tokio::task::spawn_blocking(work)
             .await
             .map_err(|_| AppError::internal())?
             .map_err(|error| match error {
-                RenderError::TooLarge => too_many(),
+                RenderError::TooLarge if count > 1 => too_many(),
                 // The kind only: never the inputs (personal data).
                 error => {
                     tracing::error!(error = %error, "payslip render failed");
@@ -457,6 +469,66 @@ fn render_file(inputs: &Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
         documents::render_pdf(LAYOUT, inputs)
     } else {
         documents::render_pdf_untagged(LAYOUT, inputs)
+    }
+}
+
+/// Files with several payslips this server makes at the same time (q440-1). One per company.
+const MAX_FILES_AT_ONCE: usize = 2;
+
+/// The companies whose file is being made.
+static RUNNING: Places = Places(Mutex::new(Vec::new()));
+
+struct Places(Mutex<Vec<Uuid>>);
+
+/// The right to make one file with several payslips; given back when dropped.
+#[derive(Debug)]
+pub struct Place {
+    places: &'static Places,
+    tenant: Uuid,
+}
+
+impl Places {
+    fn companies(&self) -> MutexGuard<'_, Vec<Uuid>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take(&'static self, tenant: Uuid) -> Option<Place> {
+        let mut companies = self.companies();
+        if companies.len() >= MAX_FILES_AT_ONCE || companies.contains(&tenant) {
+            return None;
+        }
+        companies.push(tenant);
+        Some(Place {
+            places: self,
+            tenant,
+        })
+    }
+}
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Places")
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.places.companies().retain(|t| *t != self.tenant);
+    }
+}
+
+/// A place for a file of the company `tenant`. 429 `employee_ids` BUSY while the company's last file is
+/// still being made or the server makes [`MAX_FILES_AT_ONCE`].
+pub fn place(tenant: &Uuid) -> Result<Place, AppError> {
+    RUNNING.take(*tenant).ok_or_else(busy)
+}
+
+/// 429: try again in a moment.
+pub(crate) fn busy() -> AppError {
+    AppError {
+        code: ErrorCode::RateLimited,
+        message: "Another file of payslips is being made. Try again in a moment.".to_owned(),
+        details: vec![crate::field_error("employee_ids", "BUSY")],
     }
 }
 
@@ -502,7 +574,7 @@ pub async fn prepare_file(
     };
     Ok(Prepared {
         inputs: file_inputs(slips, run, language),
-        tagged: payslips.len() <= TAGGED_PAYSLIPS,
+        count: payslips.len(),
         file_name,
     })
 }
@@ -849,6 +921,21 @@ mod tests {
             assert_eq!(locked["draft"], "");
         }
         assert!(LAYOUT.contains("header: if sys.inputs.draft != \"\""));
+    }
+
+    #[test]
+    fn one_file_per_company_and_few_per_server() {
+        static PLACES: Places = Places(Mutex::new(Vec::new()));
+        let [a, b, c] = [1, 2, 3].map(Uuid::from_u128);
+        let first = PLACES.take(a).unwrap();
+        assert!(PLACES.take(a).is_none(), "one per company");
+        let second = PLACES.take(b).unwrap();
+        assert!(PLACES.take(c).is_none(), "the server is full");
+        drop(first);
+        assert!(PLACES.take(b).is_none(), "b still makes one");
+        let third = PLACES.take(c).unwrap();
+        drop((second, third));
+        assert!(PLACES.companies().is_empty());
     }
 
     /// The limits hold: the longest files stay under `documents::MAX_PDF_BYTES` (a larger one is

@@ -12,10 +12,22 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
+  `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
+  LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
+  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
+  `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.
 - 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
   `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
   stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo
   walk 5 (notices that stay open) is analysed in the card, not built.
+- 2026-12-16 PRs #440 → #441 → #442 (stacked): T-0198 payroll work table, server (branches task/T-0198-payslips-pdf, -bulk-entry,
+  -row-facts; worktrees `be-t0198a`, `be-t0198b`). No migration. One PDF for chosen people or a whole run (max 200: 1.53 MB of 2 MB
+  with 8 extra lines each); one entry for up to 500 people, keys derived by `bulk_keys`; `employees` in the payslip list. Open:
+  item 3 (edit an entry) needs UPDATE on `payroll_run_entries`, so a migration number. Item 4 = T-0198d (branch task/T-0198d-work-days).
+  LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
+  a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0047.
 - 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
   task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
   and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by
