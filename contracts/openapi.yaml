@@ -1941,6 +1941,191 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeDrafts
+      description: "Needs `people.employee.write` for the whole company. People whose entry was not finished. They are not employees and count nowhere. Everybody with this right sees the drafts of the whole company."
+      responses:
+        "200":
+          description: "The people your company has not finished entering, last saved first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraftList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Saves a half-entered person, encrypted. Nothing is required and nothing is checked but the size (400 `data` TOO_LONG above 16 KB). 409 `drafts` LIMIT_REACHED at 100 open drafts. Audited with the names of the fields, without values."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftData"
+        required: true
+      responses:
+        "201":
+          description: "The saved draft. It is not an employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. 404 for an unknown draft and for one that has ended."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The draft with everything entered so far."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Full replace. 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The saved draft; its 30 days start again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeDraft"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Deleted for good."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/finish:
+    post:
+      tags:
+        - people
+      operationId: finishEmployeeDraft
+      description: "Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeDraftFinish"
+        required: true
+      responses:
+        "201":
+          description: "The new employee; the draft is gone."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/summary/pdf:
+    post:
+      tags:
+        - people
+      operationId: createEmployeeSummaryPdf
+      description: "Needs `people.employee.read` for the whole company; the parts HOME, EMERGENCY and DEPENDANTS also `people.personal.read`. Without the right to one chosen part the whole paper is refused (403). Pay and IBAN stand only in PAY, identity numbers only in IDENTITY_NUMBERS. Audited with the parts; opening private parts is audited as on the screen."
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonSummaryInput"
+        required: true
+      responses:
+        "200":
+          description: "The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}:
     get:
       tags:
@@ -15878,6 +16063,230 @@ components:
           $ref: "#/components/schemas/OverviewRequests"
         tasks:
           $ref: "#/components/schemas/OverviewTasks"
+    EmployeeDraftContract:
+      type: object
+      description: "The first contract of a half-entered person. Nothing is required before the person is finished."
+      properties:
+        contract_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ContractType"
+        start_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        probation_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        weekly_hours:
+          type: [integer, "null"]
+          format: int32
+        basic_salary:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        housing_allowance:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "Left out = 0."
+        other_allowances:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "Left out = 0."
+      additionalProperties: false
+    EmployeeDraftData:
+      type: object
+      description: "What is entered so far: the fields of a new employee and his first contract, all optional. They are stored as typed and checked when the person is finished."
+      properties:
+        step:
+          type: [string, "null"]
+          description: "Where the form was left; the server only keeps it."
+        employee_code:
+          type: [string, "null"]
+        first_name_ar:
+          type: [string, "null"]
+        second_name_ar:
+          type: [string, "null"]
+        third_name_ar:
+          type: [string, "null"]
+        family_name_ar:
+          type: [string, "null"]
+        first_name_en:
+          type: [string, "null"]
+        second_name_en:
+          type: [string, "null"]
+        third_name_en:
+          type: [string, "null"]
+        family_name_en:
+          type: [string, "null"]
+        national_id:
+          type: [string, "null"]
+        iqama_number:
+          type: [string, "null"]
+        passport_number:
+          type: [string, "null"]
+        iban:
+          type: [string, "null"]
+        nationality:
+          type: [string, "null"]
+        gender:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Gender"
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+        mobile:
+          type: [string, "null"]
+        hire_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        position_id:
+          type: [string, "null"]
+          format: uuid
+        manager_id:
+          type: [string, "null"]
+          format: uuid
+        contract:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeDraftContract"
+              description: "Left out = the person is finished without a contract."
+      additionalProperties: false
+    EmployeeDraftUpdate:
+      type: object
+      description: "Full replace of a draft's content."
+      required:
+        - version
+        - data
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "The version the change is based on; 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+        data:
+          $ref: "#/components/schemas/EmployeeDraftData"
+      additionalProperties: false
+    EmployeeDraftFinish:
+      type: object
+      description: "Makes the employee from the draft."
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "The version that was read; 409 `version` DRAFT_CHANGED when somebody saved meanwhile."
+      additionalProperties: false
+    EmployeeDraft:
+      type: object
+      description: "A draft with its content."
+      required:
+        - id
+        - version
+        - created_by
+        - created_at
+        - updated_at
+        - expires_at
+        - data
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+        created_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: "Who started it; null when that user has no employee record."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When it was last saved."
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When it ends unless somebody saves it again (30 days after the last save)."
+        data:
+          $ref: "#/components/schemas/EmployeeDraftData"
+    EmployeeDraftItem:
+      type: object
+      description: "A draft in the list: enough to recognise the person, no identity number and no pay."
+      required:
+        - id
+        - employee_code
+        - name_ar
+        - name_en
+        - created_by
+        - updated_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_code:
+          type: [string, "null"]
+        name_ar:
+          type: [string, "null"]
+          description: "First and family name as far as entered."
+        name_en:
+          type: [string, "null"]
+        created_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmployeeDraftList:
+      type: object
+      description: "The open drafts of the company, last saved first (at most 100)."
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeDraftItem"
+    SummaryPart:
+      type: string
+      description: "A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers."
+      enum: [PERSONAL, IDENTITY_NUMBERS, JOB, CONTACT, CONTRACT, PAY, DOCUMENTS, QUALIFICATIONS, HOME, EMERGENCY, DEPENDANTS]
+    PersonSummaryInput:
+      type: object
+      description: "What to print."
+      required:
+        - parts
+      properties:
+        parts:
+          type: array
+          description: "At least one, each once, in the order of the paper. 400 `parts` REQUIRED or DUPLICATE."
+          items:
+            $ref: "#/components/schemas/SummaryPart"
+        language:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: "Default AR."
+      additionalProperties: false
     EmploymentFieldChange:
       type: object
       description: |-

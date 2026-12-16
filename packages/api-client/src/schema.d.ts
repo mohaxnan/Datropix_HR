@@ -3007,6 +3007,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employee-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. People whose entry was not finished. They are not employees and count nowhere. Everybody with this right sees the drafts of the whole company. */
+        get: operations["listEmployeeDrafts"];
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Saves a half-entered person, encrypted. Nothing is required and nothing is checked but the size (400 `data` TOO_LONG above 16 KB). 409 `drafts` LIMIT_REACHED at 100 open drafts. Audited with the names of the fields, without values. */
+        post: operations["createEmployeeDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company. 404 for an unknown draft and for one that has ended. */
+        get: operations["getEmployeeDraft"];
+        /** @description Needs `people.employee.write` for the whole company. Full replace. 409 `version` DRAFT_CHANGED when somebody saved meanwhile. */
+        put: operations["updateEmployeeDraft"];
+        post?: never;
+        /** @description Needs `people.employee.write` for the whole company. Audited. */
+        delete: operations["deleteEmployeeDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited. */
+        post: operations["finishEmployeeDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees": {
         parameters: {
             query?: never;
@@ -3314,6 +3368,23 @@ export interface paths {
         put: operations["updateQualification"];
         post?: never;
         delete: operations["deleteQualification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/summary/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.read` for the whole company; the parts HOME, EMERGENCY and DEPENDANTS also `people.personal.read`. Without the right to one chosen part the whole paper is refused (403). Pay and IBAN stand only in PAY, identity numbers only in IDENTITY_NUMBERS. Audited with the parts; opening private parts is audited as on the screen. */
+        post: operations["createEmployeeSummaryPdf"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7170,6 +7241,97 @@ export interface components {
             /** @description 1–6 digits; needs a work phone. */
             work_phone_extension?: string | null;
         };
+        /** @description A draft with its content. */
+        EmployeeDraft: {
+            created_at: components["schemas"]["Timestamp"];
+            created_by: null | components["schemas"]["EmployeeRef"];
+            data: components["schemas"]["EmployeeDraftData"];
+            /** @description When it ends unless somebody saves it again (30 days after the last save). */
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description When it was last saved. */
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The first contract of a half-entered person. Nothing is required before the person is finished. */
+        EmployeeDraftContract: {
+            basic_salary?: null | components["schemas"]["Money"];
+            contract_type?: null | components["schemas"]["ContractType"];
+            end_date?: null | components["schemas"]["CivilDate"];
+            housing_allowance?: null | components["schemas"]["Money"];
+            other_allowances?: null | components["schemas"]["Money"];
+            probation_end_date?: null | components["schemas"]["CivilDate"];
+            start_date?: null | components["schemas"]["CivilDate"];
+            /** Format: int32 */
+            weekly_hours?: number | null;
+        };
+        /** @description What is entered so far: the fields of a new employee and his first contract, all optional. They are stored as typed and checked when the person is finished. */
+        EmployeeDraftData: {
+            birth_date?: null | components["schemas"]["RecordedDate"];
+            contract?: null | components["schemas"]["EmployeeDraftContract"];
+            employee_code?: string | null;
+            family_name_ar?: string | null;
+            family_name_en?: string | null;
+            first_name_ar?: string | null;
+            first_name_en?: string | null;
+            gender?: null | components["schemas"]["Gender"];
+            hire_date?: null | components["schemas"]["CivilDate"];
+            iban?: string | null;
+            iqama_number?: string | null;
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            /** Format: uuid */
+            manager_id?: string | null;
+            mobile?: string | null;
+            national_id?: string | null;
+            nationality?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            passport_number?: string | null;
+            /** Format: uuid */
+            position_id?: string | null;
+            second_name_ar?: string | null;
+            second_name_en?: string | null;
+            /** @description Where the form was left; the server only keeps it. */
+            step?: string | null;
+            third_name_ar?: string | null;
+            third_name_en?: string | null;
+        };
+        /** @description Makes the employee from the draft. */
+        EmployeeDraftFinish: {
+            /**
+             * Format: int32
+             * @description The version that was read; 409 `version` DRAFT_CHANGED when somebody saved meanwhile.
+             */
+            version: number;
+        };
+        /** @description A draft in the list: enough to recognise the person, no identity number and no pay. */
+        EmployeeDraftItem: {
+            created_by: null | components["schemas"]["EmployeeRef"];
+            employee_code: string | null;
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description First and family name as far as entered. */
+            name_ar: string | null;
+            name_en: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The open drafts of the company, last saved first (at most 100). */
+        EmployeeDraftList: {
+            items: components["schemas"]["EmployeeDraftItem"][];
+        };
+        /** @description Full replace of a draft's content. */
+        EmployeeDraftUpdate: {
+            data: components["schemas"]["EmployeeDraftData"];
+            /**
+             * Format: int32
+             * @description The version the change is based on; 409 `version` DRAFT_CHANGED when somebody saved meanwhile.
+             */
+            version: number;
+        };
         /** @description Home data of an employee; every part may be unknown (null). */
         EmployeeHome: {
             home_country_address: null | components["schemas"]["HomeCountryAddress"];
@@ -10500,6 +10662,12 @@ export interface components {
             date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
         };
+        /** @description What to print. */
+        PersonSummaryInput: {
+            language?: null | components["schemas"]["PayslipLanguage"];
+            /** @description At least one, each once, in the order of the paper. 400 `parts` REQUIRED or DUPLICATE. */
+            parts: components["schemas"]["SummaryPart"][];
+        };
         /** @description One placeholder a template may use. */
         Placeholder: {
             description: string;
@@ -12698,6 +12866,11 @@ export interface components {
          * @enum {string}
          */
         SubmitMode: "SELF" | "ON_BEHALF" | "BOTH";
+        /**
+         * @description A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers.
+         * @enum {string}
+         */
+        SummaryPart: "PERSONAL" | "IDENTITY_NUMBERS" | "JOB" | "CONTACT" | "CONTRACT" | "PAY" | "DOCUMENTS" | "QUALIFICATIONS" | "HOME" | "EMERGENCY" | "DEPENDANTS";
         SwitchRequest: {
             /**
              * Format: uuid
@@ -20972,6 +21145,198 @@ export interface operations {
             };
         };
     };
+    listEmployeeDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people your company has not finished entering, last saved first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraftList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftData"];
+            };
+        };
+        responses: {
+            /** @description The saved draft. It is not an employee. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft with everything entered so far. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description The saved draft; its 30 days start again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDraft"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted for good. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    finishEmployeeDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDraftFinish"];
+            };
+        };
+        responses: {
+            /** @description The new employee; the draft is gone. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmployees: {
         parameters: {
             query?: {
@@ -22073,6 +22438,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeSummaryPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonSummaryInput"];
+            };
+        };
+        responses: {
+            /** @description The chosen parts of the employee's file as an A4 PDF (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

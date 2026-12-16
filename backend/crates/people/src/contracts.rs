@@ -143,11 +143,25 @@ pub async fn create(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let contract = create_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(contract)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.employee.write` (also used to
+/// finish a draft, T-0210).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &ContractInput,
+) -> Result<Contract, AppError> {
     validate(input)?;
-    ensure_exists(&mut tx, employee_id).await?;
-    let contract = insert(&mut tx, employee_id, input).await?;
+    ensure_exists(tx, employee_id).await?;
+    let contract = insert(tx, employee_id, input).await?;
     record(
-        &mut tx,
+        tx,
         ctx,
         meta,
         CONTRACT_CREATE,
@@ -156,7 +170,6 @@ pub async fn create(
         Some(snapshot(&contract)),
     )
     .await?;
-    tx.commit().await?;
     Ok(contract)
 }
 
