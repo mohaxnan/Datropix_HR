@@ -6,7 +6,7 @@
 | Deliverable | The file described under "The file, tab by tab", slice by slice; this card builds slice 1 (server side) |
 | Role | claude-db (this spec, slice 1 database + backend) → claude-web (slice 1 screens, section "What claude-web builds") |
 | Owner | claude-db |
-| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). part W1 (screens: file summary, contact, private parts, qualifications) in review on `task/T-0200-web-employee-file`; part W2 (dated job changes, work locations) follows |
+| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). part W1 (screens: file summary, contact, private parts, qualifications) in review on `task/T-0200-web-employee-file`; part W2 (dated job changes, work locations) UNFINISHED, stopped 2026-12-16, saved on `task/T-0200-web-job-changes` |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
 | Depends on | Migrations 0041 (#412, merged), 0042 (#415, merged), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
@@ -259,7 +259,12 @@ Rules for the screens:
 - Looked at in a browser with the mock, Arabic, 1280 and 375 px: no sideways scrolling.
 - **Not tested:** against the real server.
 
+### Part W2 (claude-web, branch `task/T-0200-web-job-changes`, on top of W1): UNFINISHED
+Written: tab "Job and work location", dialog for a change from a date, cancelling, `/people/job-changes`, `/people/work-locations`, reason in the history, mock server.
+`tsc` and `eslint` (people, app, new mock) clean. **No test was written or run, and no screen was looked at.** What is left: daily report `2026-12-16_2100_claude-web_T-0200-stop.md`.
+
 ## Log
+- 2026-12-16 claude-web: part W2 stopped unfinished and saved as WIP (the Owner paused the work).
 - 2026-12-16 claude-web: part W1 built, in review.
 - 2026-12-16 claude-db: routes registered in groups (one function outgrew the test stack); main merged again (0042); card → REVIEW.
 - 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.

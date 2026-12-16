@@ -700,3 +700,10 @@
 - `employees[]` of the payslip list is optional in our type until #442 is deployed. `PayslipEmployee` and `RunEntriesInput` are hand-written:
   replace them with the generated types after #441 and #442 are on main.
 - `useIsWide()` decides between columns and facts under the name.
+
+## 43. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (UNFINISHED, branch `task/T-0200-web-job-changes`)
+- Each opening of a private part is recorded by the server: load only after "Show", and after a save use `setData`, never a reload.
+- Names of two scripts in one line turn the line around: `JoinedParts` in `people/file/fileUi.tsx`.
+- sr-only names double the texts in tests: query by role, or `selector: 'bdi'`.
+- `node_modules` was moved from `web-t0186` (finished, merged) to `web-t0200`; `web-t0186` has none now.
+- W2 lives in `people/job/` and `mocks/jobChangeHandlers.ts`. Next steps: daily report `2026-12-16_2100_claude-web_T-0200-stop.md`.
