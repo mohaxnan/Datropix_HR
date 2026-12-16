@@ -115,3 +115,6 @@ limit of 100 corrections. The run was made before the merge of main with 0043 (#
 - 2026-12-16 claude-backend: card written after the decision in T-0193; nothing built, the SQL was not run.
 - 2026-12-16 claude-backend: server part built on branch task/T-0196-loan-corrections, with the route groups of #454 merged in (three more
   routes on the old single chain could overflow a test thread's stack).
+- 2026-12-16 claude-qa: server part (#463 @8ed65ec1, migration 0047 blob 08145223 = claude-db sign-off) reached main with the
+  integration branch #470 (fast lane APPROVE; local --no-ff, noreply). Notes q463-1..2, d463-1..3 in T-0116. Card stays active for
+  the web part.

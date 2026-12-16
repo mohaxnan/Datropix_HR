@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): worktree qa-int (review) + qa-int-merge (merge). #470 integration 0044–0047 (#448, #438+#469, #445, #463) and
+  #462 (absence 11–14 days, dismissal at the 3rd) fast lane APPROVE + merged with the four records branches; one push. q470-1..2,
+  q462-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-470-462.md`. Reading + git + CI only.
+  Lessons: "nothing lost" of a multi-merge = (a) each merge's 2nd parent equals the approved head, (b) `git diff <part head> HEAD`
+  on the part's files shows no removed line, (c) union of handler names = final names. Here, `sh script` and loops with `$var` need
+  approval: use single pipelines. Never `git add` in the same call as a fix that may be blocked (markers got committed once; amended
+  before the push).
 - 2026-12-16 (newest): worktree qa-merge466. #466 (T-0197 walk 6 faults) + #459 (T-0216 warnings) fast lane APPROVE + merged with
   #460 and records/qa-walk6 (documents). q466-1..5, q459-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-466-459.md`.
   Lesson: for "did the new e2e run", grep the CI job log for the test titles, not just the job's green.
