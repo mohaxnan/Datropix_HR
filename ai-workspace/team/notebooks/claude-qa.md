@@ -9,7 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 (newest): #416 T-0111 F2 (web attachment control) fast lane **APPROVE @ 424c212c + MERGED** (local --no-ff,
+- 2026-12-16 (newest): #418 T-0185 returned payroll run (backend) fast lane **APPROVE @ 4f17a6c5 + MERGED** (local
+  --no-ff, noreply id, clean merge; main gained only web/i18n since base). BOARD row added (backend ready, web open);
+  card stays in review. Backlog q418-1..5. Key check: decision job matches `approval_request_id` under row lock.
+- 2026-12-16: #416 T-0111 F2 (web attachment control) fast lane **APPROVE @ 424c212c + MERGED** (local --no-ff,
   noreply id, card conflict resolved keeping both entries, records on top); card stays active (F3). Backlog q416-1..6.
   Reading + CI only. Lesson: `git -C <merge worktree>` works for merge/commit; `cd X && git` and `VAR=...;` chains need approval.
 - 2026-12-16 (newest): #414 T-0111 demo files settings fast lane **APPROVE @ 3135ff5c + MERGED** (local --no-ff,
