@@ -1,4 +1,4 @@
-import { ArchiveIcon, PackageIcon, PencilIcon, PlusIcon, UndoIcon, UserPlusIcon } from 'lucide-react';
+import { ArchiveIcon, ArrowLeftRightIcon, PackageIcon, PencilIcon, PlusIcon, UndoIcon, UserPlusIcon, WrenchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -8,25 +8,27 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { FilterTabs, LoadMore, Ltr, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
+import { FilterTabs, LoadMore, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { useEmployeeDirectory } from '@/modules/time/timeUi';
-import { AssetDialog, AssignDialog, RetireDialog, ReturnDialog } from './CustodyDialogs';
+import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { AssetDialog, MaintenanceDialog, RetireDialog } from './CustodyDialogs';
+import { AssignDialog, ReturnDialog, TransferDialog } from './MovementDialogs';
 import { custodyApi } from './custodyApi';
-import type { Asset, AssetStatus, Assignment } from './custodyTypes';
-import { AssetStatusBadge, Money, RowButton, moneyClasses, tdClasses, thClasses } from './custodyUi';
+import { maintenanceOf, returnedText, stateOf } from './custodyModel';
+import type { Asset, AssetState, Assignment } from './custodyTypes';
+import { AssetStateBadge, ItemDetails, Money, RowButton, moneyClasses, tdClasses, thClasses } from './custodyUi';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
-type Filter = 'ALL' | AssetStatus;
-const FILTERS: Filter[] = ['ALL', 'AVAILABLE', 'ASSIGNED', 'RETIRED'];
+type Filter = 'ALL' | AssetState;
+const FILTERS: Filter[] = ['ALL', 'AVAILABLE', 'ASSIGNED', 'MAINTENANCE', 'LOST', 'RETIRED'];
 
 type Dialog =
   | { kind: 'add' }
   | { kind: 'edit'; asset: Asset }
   | { kind: 'assign'; asset: Asset }
-  | { kind: 'return'; assignment: Assignment }
-  | { kind: 'retire'; asset: Asset };
+  | { kind: 'return' | 'transfer'; assignment: Assignment }
+  | { kind: 'retire' | 'maintenance'; asset: Asset };
 
 /**
  * `/custody/assets` — the company's custody catalog (laptops, phones, vehicles, cards …) with the
@@ -39,11 +41,14 @@ export function AssetsPage() {
   const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
   const [filter, setFilter] = useState<Filter>('ALL');
-  const list = usePaged((cursor) => custodyApi.listAssets(client, { status: filter === 'ALL' ? undefined : filter, cursor }), [client, filter]);
+  const list = usePaged((cursor) => custodyApi.listAssets(client, { state: filter === 'ALL' ? undefined : filter, cursor }), [client, filter]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  // His own item: another officer takes it back (the server refuses OWN_CUSTODY).
+  const me = useMyEmployee();
+  const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
   const mayManageAssets = can(PERMISSION.custodyAssetManage);
   const mayAssign = can(PERMISSION.custodyAssignmentManage);
 
@@ -53,13 +58,19 @@ export function AssetsPage() {
     list.reload();
   };
 
-  async function openReturn(asset: Asset) {
+  /** A refused action means the list is out of date. */
+  const close = (stale?: boolean) => {
+    setDialog(null);
+    if (stale) list.reload();
+  };
+
+  async function openMovement(kind: 'return' | 'transfer', asset: Asset) {
     if (!asset.current_assignment_id) return;
-    setOpening(asset.id);
+    setOpening(`${kind}-${asset.id}`);
     setFailure(null);
     const outcome = await callApi(() => custodyApi.getAssignment(client, asset.current_assignment_id!));
     setOpening(null);
-    if (outcome.ok) setDialog({ kind: 'return', assignment: outcome.data });
+    if (outcome.ok) setDialog({ kind, assignment: outcome.data });
     else setFailure(outcome.failure);
   }
 
@@ -82,7 +93,7 @@ export function AssetsPage() {
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <FilterTabs
         label={t('assets.filter')}
-        tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('assets.all') : t(`assetStatus.${key}`) }))}
+        tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('assets.all') : t(`assetState.${key}`) }))}
         value={filter}
         onChange={setFilter}
       />
@@ -118,17 +129,11 @@ export function AssetsPage() {
                     <th scope="row" className={thClasses}>
                       {asset.name}
                       <span className="block text-xs text-muted-foreground">
-                        {t(`category.${asset.category}`)} · <Ltr>{asset.asset_code}</Ltr>
-                        {asset.serial_number ? (
-                          <>
-                            {' · '}
-                            <Ltr>{asset.serial_number}</Ltr>
-                          </>
-                        ) : null}
+                        <ItemDetails item={asset} />
                       </span>
                     </th>
                     <td className={tdClasses}>
-                      <AssetStatusBadge status={asset.status} />
+                      <AssetStateBadge state={stateOf(asset)} />
                     </td>
                     <td className={tdClasses}>
                       {asset.current_employee_id ? (
@@ -147,21 +152,35 @@ export function AssetsPage() {
                     <td className={moneyClasses}>{asset.value === null ? '—' : <Money halalas={asset.value} />}</td>
                     <td className={tdClasses}>
                       <div className="flex flex-wrap gap-2">
-                        {mayAssign && asset.status === 'AVAILABLE' ? (
+                        {mayAssign && stateOf(asset) === 'AVAILABLE' ? (
                           <RowButton icon={UserPlusIcon} label={t('assets.assign')} onClick={() => setDialog({ kind: 'assign', asset })} />
                         ) : null}
-                        {mayAssign && asset.status === 'ASSIGNED' ? (
-                          <RowButton
-                            icon={UndoIcon}
-                            label={opening === asset.id ? t('common.loading') : t('assets.return')}
-                            disabled={opening === asset.id}
-                            onClick={() => void openReturn(asset)}
-                          />
+                        {mayAssign && stateOf(asset) === 'ASSIGNED' ? (
+                          asset.current_employee_id === myId ? (
+                            <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p>
+                          ) : (
+                            (['return', 'transfer'] as const).map((kind) => (
+                              <RowButton
+                                key={kind}
+                                icon={kind === 'return' ? UndoIcon : ArrowLeftRightIcon}
+                                label={opening === `${kind}-${asset.id}` ? t('common.loading') : t(`assets.${kind}`)}
+                                disabled={opening !== null}
+                                onClick={() => void openMovement(kind, asset)}
+                              />
+                            ))
+                          )
                         ) : null}
-                        {mayManageAssets && asset.status !== 'RETIRED' ? (
+                        {mayManageAssets && stateOf(asset) !== 'RETIRED' ? (
                           <RowButton icon={PencilIcon} label={t('assets.edit')} onClick={() => setDialog({ kind: 'edit', asset })} />
                         ) : null}
-                        {mayManageAssets && asset.status === 'AVAILABLE' ? (
+                        {mayManageAssets && maintenanceOf(stateOf(asset)) ? (
+                          <RowButton
+                            icon={WrenchIcon}
+                            label={t(`maintenance.${maintenanceOf(stateOf(asset))!}.open`)}
+                            onClick={() => setDialog({ kind: 'maintenance', asset })}
+                          />
+                        ) : null}
+                        {mayManageAssets && !['ASSIGNED', 'RETIRED'].includes(stateOf(asset)) ? (
                           <RowButton icon={ArchiveIcon} label={t('assets.retire')} onClick={() => setDialog({ kind: 'retire', asset })} />
                         ) : null}
                       </div>
@@ -184,7 +203,7 @@ export function AssetsPage() {
       {dialog?.kind === 'assign' ? (
         <AssignDialog
           asset={dialog.asset}
-          onClose={() => setDialog(null)}
+          onClose={close}
           onSaved={(assignment) =>
             done(t('done.assigned', { name: assignment.asset_name, employee: directory.name(assignment.employee_id) || t('common.unknownEmployee') }))
           }
@@ -193,9 +212,19 @@ export function AssetsPage() {
       {dialog?.kind === 'return' ? (
         <ReturnDialog
           assignment={dialog.assignment}
-          onClose={() => setDialog(null)}
-          onSaved={(assignment) => done(t(assignment.condition_in === 'LOST' ? 'done.lost' : 'done.returned', { name: assignment.asset_name }))}
+          onClose={close}
+          onSaved={(assignment) => done(t(returnedText(assignment), { name: assignment.asset_name }))}
         />
+      ) : null}
+      {dialog?.kind === 'transfer' ? (
+        <TransferDialog
+          assignment={dialog.assignment}
+          onClose={close}
+          onSaved={(opened) => done(t('done.transferred', { name: opened.asset_name, employee: directory.name(opened.employee_id) || t('common.unknownEmployee') }))}
+        />
+      ) : null}
+      {dialog?.kind === 'maintenance' ? (
+        <MaintenanceDialog asset={dialog.asset} onClose={close} onSaved={(asset) => done(t(stateOf(asset) === 'AVAILABLE' ? 'done.inStock' : 'done.maintenance', { name: asset.name }))} />
       ) : null}
       {dialog?.kind === 'retire' ? (
         <RetireDialog asset={dialog.asset} onClose={() => setDialog(null)} onSaved={(asset) => done(t('done.retired', { name: asset.name }))} />

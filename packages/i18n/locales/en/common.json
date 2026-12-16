@@ -28,6 +28,7 @@
       "jobChanges": "Moves and changes",
       "expiring": "Expiring documents",
       "custody": "Custody",
+      "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
       "letters": "Employee letters"
     },

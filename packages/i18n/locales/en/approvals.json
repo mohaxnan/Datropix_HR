@@ -860,7 +860,8 @@
       "loan_change": "A change request starts on the page of the loan itself: open your loan from My loans, then choose Ask for a change.",
       "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR.",
       "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
-      "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page."
+      "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page.",
+      "custody_request_for": "Only the employee can send a custody request, from the My custody page. A custody officer can hand him an item directly from the Custody tab of his record."
     }
   },
   "fact": {
@@ -898,13 +899,19 @@
       "monthly_amount": "New monthly installment",
       "settle_amount": "Early payment amount",
       "settle_effect": "Effect of the payment",
-      "intended_on": "Day they plan to pay"
+      "intended_on": "Day they plan to pay",
+      "custody_kind": "Request",
+      "custody_category": "Category",
+      "custody_type": "Requested type",
+      "wanted_on": "Needed from",
+      "expected_return_on": "Expected return"
     },
     "record": {
       "note": "Note with the request",
       "purpose": "Purpose of the letter",
       "addressee": "Addressed to",
-      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision."
+      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision.",
+      "reason": "Reason for the request"
     },
     "value": {
       "letterType": {
@@ -969,13 +976,29 @@
         "FULL": "Pays all that is left outside calculated payroll runs",
         "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
         "SMALLER_INSTALLMENTS": "The same number at a lower amount"
+      },
+      "custodyKind": {
+        "ISSUE": "Request an item",
+        "RETURN": "Return an item"
+      },
+      "custodyCategory": {
+        "LAPTOP": "Laptop",
+        "PHONE": "Phone",
+        "VEHICLE": "Vehicle",
+        "ACCESS_CARD": "Access card",
+        "SIM_CARD": "SIM card",
+        "KEY": "Key",
+        "TOOL": "Tool",
+        "UNIFORM": "Uniform",
+        "OTHER": "Other"
       }
     },
     "sar": "SAR",
     "open": {
       "LOAN": "Open the loan",
       "EOS": "Open the end-of-service settlement",
-      "VIOLATION": "Open the violation case"
+      "VIOLATION": "Open the violation case",
+      "CUSTODY": "Open the custody requests"
     },
     "more_one": "The request has 1 more detail that can't be shown here. Ask the requester about it before you decide.",
     "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
@@ -997,7 +1020,8 @@
       "loan": "After that, submit a new loan request with the right amount and installments.",
       "loan_change": "After that, ask for the change again from the loan's page.",
       "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
-      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request."
+      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
+      "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
     "retry": "Try again"

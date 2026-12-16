@@ -64,6 +64,12 @@ describe('notification model', () => {
     expect(href({ kind: 'BANK_ACCOUNT_CHANGED', entity_type: 'EMPLOYEE', entity_id: 'x1' })).toBe('/people/employees/x1');
     expect(href({ kind: 'CUSTODY_ASSIGNED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe('/custody/mine');
     expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' })).toBe('/custody/mine');
+    // T-0154: an objection and a late return open the holder's custody, for who handles it; a request its list.
+    expect(href({ kind: 'CUSTODY_RETURN_DUE', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe('/custody/mine');
+    expect(href({ kind: 'CUSTODY_DISPUTED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(`/people/employees/${employee}?tab=custody`);
+    expect(href({ kind: 'CUSTODY_RETURN_OVERDUE', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(`/people/employees/${employee}?tab=custody`);
+    expect(href({ kind: 'CUSTODY_RETURN_OVERDUE', entity_type: 'CUSTODY_ASSIGNMENT' })).toBeNull();
+    expect(href({ kind: 'CUSTODY_REQUEST_WAITING', entity_type: 'CUSTODY_REQUEST' }, true)).toBe('/custody/requests');
     expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(
       `/people/employees/${employee}?tab=custody`,
     );

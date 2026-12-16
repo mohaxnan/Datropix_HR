@@ -110,7 +110,10 @@ const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) 
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
 const MyCustodyPage = lazy(() =>
-  import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.MyCustodyPage })),
+  import('@/modules/custody/MyCustodyPage').then((module) => ({ default: module.MyCustodyPage })),
+);
+const CustodyRequestsPage = lazy(() =>
+  import('@/modules/custody/RequestsPage').then((module) => ({ default: module.CustodyRequestsPage })),
 );
 const ViolationsPage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationsPage })),
@@ -241,6 +244,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/loans/manage': LoansPage,
   '/custody': AssetsPage,
   '/custody/assets': AssetsPage,
+  '/custody/requests': CustodyRequestsPage,
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
