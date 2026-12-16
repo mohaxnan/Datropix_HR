@@ -26,6 +26,9 @@ and Excel. Permission, reach, filters and audit event are the sheet's (`time.she
 `attendance::sheet`); this crate only lays the numbers out. An open sheet says «مسودة غير مؤكدة» on every page. Limit
 1,000 people; the same note about tags.
 
+The employee list as a file (`employee_list.rs`, T-0210): the right, the filters and the query of the list (`people::employees::matching`),
+with the columns the reader chose from a closed set. Limit 10,000 people, then refused.
+
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
 - No identity number, IBAN, birth date or mobile is read by any report.

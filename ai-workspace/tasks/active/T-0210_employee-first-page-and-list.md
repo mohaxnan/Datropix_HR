@@ -63,6 +63,19 @@ Decided here (routine, the safest simple answer):
 - A payroll run is never shown as a request about the person who sent it. No facts and no answers of a request stand on the page.
 - Knowing that an emergency contact is missing opens no private value, so it is not audited; opening the values still is.
 
+## Spec, slice 2: the list (server built)
+- **Filters** of `GET /v1/people/employees`, beside the old ones: `position_id`, `manager_id` (who reports to him directly), `work_location_id`,
+  `nationality`, `contract_end_from` / `contract_end_to` (the LATEST contract; somebody with an open-ended one is not found by them).
+- **Columns**: a row now also carries manager, work location, work e-mail, contract type and contract end. Everything stands under the right to the
+  list (`people.employee.read`); no pay, identity number, IBAN, mobile or birth date.
+- **Download**: `GET /v1/people/employees/xlsx` takes the same filters and `columns` = codes in the chosen order. List and file use one query
+  (`people::employees::matching`). Above 10,000 people it is refused, never cut. Audited with filters, columns and count; of a search only
+  that there was one, because the text may be a name or an identity number.
+- **Remembered view**: the browser keeps it, as the payroll run table already does (`modules/payroll/runSelectionModel.ts`), so no table and no
+  migration. claude-web puts the user and the company into the key, so that two people at one computer do not share a view. It does not
+  follow a person to another computer.
+- Nationality stands as its three-letter code in the file, because the server has no country names yet.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -89,6 +102,7 @@ Decided here (routine, the safest simple answer):
 - Slice 1, server: nothing was compiled or run locally (low memory). CI of the pull request is the test: `crates/today/tests/person_db.rs`,
   `tasks_db.rs::the_open_tasks_about_a_person_need_the_right_on_him`, unit tests in `people::overview` and `attendance::now`, the permission
   matrix and the contract check. The speed with 1,000 people is NOT measured.
+- Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
 - Test command + result:
 - Screenshots / logs:
 
@@ -96,3 +110,4 @@ Decided here (routine, the safest simple answer):
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
+- 2026-12-16 claude-backend: spec and server of slice 2 (branch …-s2, on top of s1). Also locked: `backend/crates/reports` (new file `employee_list.rs`).
