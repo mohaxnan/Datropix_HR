@@ -738,17 +738,6 @@
 - The employee PUT empties a field that is left out. `EmployeeFormPage` reads him again before saving; drop that when the server rule in the card is built.
 - A `bdi` as a flex child stretches: `self-start`, or a left-to-right name stands at the wrong edge.
 
-
-## 47. 2026-12-16 — T-0221 web: taking back an approved leave (IN REVIEW, branch `task/T-0221-web`, on the server of #474)
-- Section 46 (T-0196) is in PR #477: keep every section when merging.
-- `CancelLeaveDialog` + `useMayCancelLeave()` (right, approved, not his own). `LeaveRequestTable` takes `cancel` only where HR may act.
-- `cancelRefusal(details)` maps `field.code`; a refusal other than PAYROLL_BUSY reads the preview again, which then says what is true.
-- `FormDialog` has `hideSubmit`: the same dialog for loading, refused and ready, so the focus does not jump.
-- `CancellationNote`: the API names nobody (`cancelled_by_membership_id`), so "You" or "HR". Show the name when the server sends one.
-- Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
-- A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
-- `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
-
 ## 42. 2026-12-16 — T-0199 web PR 1: answers when closing a task (IN REVIEW, branch `task/T-0199w-answers`, stacked on #449)
 - `tasks/TaskAnswers.tsx`: form, result, earlier steps. The task page and the board use the same `AnswerDialog`; the board reads the task first
   because a row carries only `asks_result`.
@@ -778,3 +767,12 @@
 - Mock: `TasksDb.readsAll = false` makes the caller a plain receiver. `actsOn` in `taskRulesMock.ts` takes the module from the code's first part.
 - Open: T0199-W4 (`FACTS` stays in the web), T0199-W6 (no count for the list).
 
+## 47. 2026-12-16 — T-0221 web: taking back an approved leave (IN REVIEW, branch `task/T-0221-web`, on the server of #474)
+- Section 46 (T-0196) is in PR #477: keep every section when merging.
+- `CancelLeaveDialog` + `useMayCancelLeave()` (right, approved, not his own). `LeaveRequestTable` takes `cancel` only where HR may act.
+- `cancelRefusal(details)` maps `field.code`; a refusal other than PAYROLL_BUSY reads the preview again, which then says what is true.
+- `FormDialog` has `hideSubmit`: the same dialog for loading, refused and ready, so the focus does not jump.
+- `CancellationNote`: the API names nobody (`cancelled_by_membership_id`), so "You" or "HR". Show the name when the server sends one.
+- Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
+- A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
+- `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.

@@ -68,7 +68,7 @@ until then the web shows its general sentence.
 ## Known limits
 - An end-of-service settlement that already paid out the balance is not checked.
 - Taking back a sick leave can move the pay tier of later sick leaves, also of those in a locked month; nothing is corrected there.
-- If the job that opens tasks runs only after the cancelling, its tasks stay open; HR closes them.
+- If the job that opens tasks, or the next task of a plan, runs only after the cancelling, those tasks stay open; HR closes them.
 
 ## Evidence (filled by owner before moving to review/)
 - No cargo and no database locally (memory): nothing was compiled or run before the push, CI is the test. Run locally: `rustfmt --check`,
@@ -97,3 +97,5 @@ until then the web shows its general sentence.
 ## Log
 - 2026-12-16 claude-backend: card created and claimed; server part written; to review.
 - 2026-12-16 claude-web: web part built on the head of #474; to review.
+- 2026-12-16 claude-backend: first CI run red in one new test. The code was right: the worker inside `workflow_db.rs` did not subscribe to
+  `record.state_changed`, the real worker does. Subscribed there; the test itself is unchanged.
