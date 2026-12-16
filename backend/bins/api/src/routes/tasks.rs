@@ -16,10 +16,11 @@ use tasks::Tasks;
 use tasks::model::{
     NewTaskInput, Task, TaskActionInput, TaskAssigneeOptions, TaskBulkInput, TaskBulkResult,
     TaskChecklistInput, TaskChecklistTickInput, TaskComment, TaskCommentInput, TaskCommentPage,
-    TaskCommentUpdateInput, TaskDoneInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority, TaskProofMode,
-    TaskReassignInput, TaskRecordFact, TaskRecordLink, TaskRecordSummary, TaskRecordType,
-    TaskReport, TaskRule, TaskRuleInput, TaskRuleList, TaskRuleRunPage, TaskSeries, TaskSource, TaskState,
-    TaskSummary, TaskTemplate, TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
+    TaskCommentUpdateInput, TaskDoneInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority,
+    TaskProofMode, TaskReassignInput, TaskRecordFact, TaskRecordLink, TaskRecordSummary,
+    TaskRecordType, TaskReport, TaskRule, TaskRuleInput, TaskRuleList, TaskRuleRunPage, TaskSeries,
+    TaskSource, TaskState, TaskSummary, TaskTemplate, TaskTemplateInput, TaskTemplateList,
+    TaskUpdateInput, TaskView,
 };
 use tasks::records::{RecordFuture, RecordReader};
 use tasks::runs::RunFilter;
@@ -1093,12 +1094,7 @@ pub async fn list_task_rules(
 ) -> Result<ApiJson<TaskRuleList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        tasks::rules::list(
-            &module(&state),
-            &caller,
-            query.request_type_code.as_deref(),
-        )
-        .await?,
+        tasks::rules::list(&module(&state), &caller, query.request_type_code.as_deref()).await?,
     ))
 }
 
