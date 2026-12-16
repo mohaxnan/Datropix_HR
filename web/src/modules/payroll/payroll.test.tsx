@@ -344,7 +344,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     list.unmount();
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
     const table = await screen.findByRole('table', { name: /رواتب الموظفين/ });
-    expect(within(table).getAllByText(/^الصافي/, { selector: 'span' })).toHaveLength(5);
+    expect(within(table).getAllByText(/^الصافي/, { selector: 'span' })).toHaveLength(5 + 1); // and under the total
   });
 
   it('"required" goes away when the field is filled, not at the next save', async () => {

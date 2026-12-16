@@ -20916,6 +20916,7 @@ components:
         - org_unit_name_en
         - job_title_ar
         - job_title_en
+        - nationality
         - payment_method
       properties:
         employee_code:
@@ -20933,6 +20934,9 @@ components:
           type:
             - string
             - "null"
+        nationality:
+          type: string
+          description: ISO 3166-1 alpha-3 (card T-0201).
         org_unit_name_ar:
           type:
             - string

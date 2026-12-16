@@ -632,6 +632,7 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     org_unit_name_en: unit?.name_en ?? null,
     job_title_ar: position?.title_ar ?? null,
     job_title_en: position?.title_en ?? null,
+    nationality: employee?.nationality ?? 'SAU',
     payment_method: employee?.iban ? 'BANK_TRANSFER' : 'NO_BANK_ACCOUNT',
   };
 }

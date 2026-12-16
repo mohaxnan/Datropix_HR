@@ -169,6 +169,8 @@ pub struct PayrollRowFacts {
     pub org_unit: Option<(String, String)>,
     /// (Arabic, English) title of the position.
     pub job_title: Option<(String, String)>,
+    /// ISO 3166-1 alpha-3.
+    pub nationality: String,
     /// An IBAN is on file. Never the number itself.
     pub has_iban: bool,
 }
@@ -181,7 +183,7 @@ pub async fn row_facts(
 ) -> Result<Vec<PayrollRowFacts>, AppError> {
     let rows = sqlx::query(
         "SELECT e.id, e.employee_code, o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
-                e.iban_enc IS NOT NULL AS has_iban \
+                e.nationality, e.iban_enc IS NOT NULL AS has_iban \
          FROM employees e \
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
@@ -204,6 +206,7 @@ pub async fn row_facts(
                 employee_code: row.try_get("employee_code")?,
                 org_unit: pair("unit_ar", "unit_en")?,
                 job_title: pair("title_ar", "title_en")?,
+                nationality: row.try_get("nationality")?,
                 has_iban: row.try_get("has_iban")?,
             })
         })
