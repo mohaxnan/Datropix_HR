@@ -1,35 +1,46 @@
 import { type ReactNode, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
-import { type EntryRefusal, entryRefusalOf, hasSameEntry } from './entryMonth';
+import { sameName } from './entryName';
+import { EntryNameField } from './EntryNameField';
+import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
 import {
   EMPTY_ENTRY,
-  ENTRY_TYPES,
   type EntryErrors,
   type EntryValues,
+  entryServerErrors,
   formatHours,
   formatSar,
   isOtherEntryCode,
   parseOvertime,
   parseSar,
-  serverErrors,
   validateEntry,
 } from './payrollModel';
-import { ENTRY_KINDS, type EntryKind, type PayrollRun, type RunEntry } from './payrollTypes';
+import { ENTRY_KINDS, type EntryKind, type EntryName, type PayrollRun, type RunEntry, type RunEntryInput } from './payrollTypes';
+import { useEntryNames } from './useEntryNames';
 import { useLineLabel } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
+
+/** A save whose answer never came: the item may be stored although the form says it failed. */
+interface LostSave {
+  run: PayrollRun;
+  body: RunEntryInput;
+  /** The entries that were there before: an equal one among them is not this save. */
+  before: ReadonlySet<string>;
+}
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
 /**
  * Add one addition / deduction / overtime to a run. Used on the run page (any employee of the run)
  * and in the employee's file (`EmployeeEntryDialog`: fixed employee, chosen month). What was typed
- * stays after any refusal.
+ * stays after any refusal. An addition or a deduction takes any name (T-0180).
  */
 export function EntryDialog({
   run,
@@ -61,7 +72,9 @@ export function EntryDialog({
   monthField?: (refusal: EntryRefusal | null) => ReactNode;
   onMissingRun?: () => void;
   onRefused?: (refusal: EntryRefusal) => void;
-  onClose: () => void;
+  /** `unsure`: a save got no answer, so the screen behind must read the entries again. */
+  onClose: (unsure: boolean) => void;
+  /** `run` as it stands after the save: it may have been calculated since the dialog opened. */
   onSaved: (entry: RunEntry, run: PayrollRun) => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -77,14 +90,50 @@ export function EntryDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<{ reason: EntryRefusal; runId: string } | null>(null);
+  const [lost, setLost] = useState<LostSave | null>(null);
+  /** The equal item found in the run after a lost answer. */
+  const [found, setFound] = useState<RunEntry | null>(null);
+  /** One key per new item: every retry sends it again, so the server stores the item once. */
+  const [entryKey, setEntryKey] = useState(newEntryKey);
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
   useClearedErrors(values, setErrors, { kind: ['code', 'name', 'amount', 'hours', 'note'], code: ['note'] });
   // "Not paid in this month" is about one month only: choosing another month clears it.
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
 
+  // A picked name is in the field already, so the list offers everything again.
+  const names = useEntryNames(values.kind, values.code ? '' : values.name, lineLabel);
+  const labelOf = (item: EntryName) => (item.listed ? lineLabel(item.code) : lineLabel(item));
+  /** The offered name in the field: picked, or typed in full. Otherwise the text is a new name. */
+  const known = values.code ? null : sameName(names.items, values.name);
+  const code = values.code || known?.code || '';
+  const overtime = values.kind === 'OVERTIME';
+  const isNew = !overtime && !code && names.settled && values.name.trim() !== '';
+  // The English name is only useful beside a new Arabic one; a hidden field is never sent.
+  const asksEnglish = !overtime && !code && /\p{Script=Arabic}/u.test(values.name);
+
+  function typeName(name: string) {
+    setValues((prev) => ({ ...prev, name, code: '' }));
+    setErrors((prev) => ({ ...prev, name: undefined }));
+  }
+
+  /** After a lost answer: is the item in the run now? null = the entries could not be read. */
+  async function lookFor(save: LostSave): Promise<{ entry: RunEntry | null } | null> {
+    const entries = await callApi(() => payrollApi.listEntries(client, save.run.id));
+    if (!entries.ok) return null;
+    const others = entries.data.items.filter((entry) => !save.before.has(entry.id));
+    return { entry: findSameEntry(others, save.body, lineLabel) };
+  }
+
+  async function finish(entry: RunEntry, saved: PayrollRun) {
+    setSaving(true);
+    // Someone may have calculated the run while the dialog was open: the message follows its state now.
+    const fresh = await callApi(() => payrollApi.getRun(client, saved.id));
+    onSaved(entry, fresh.ok ? fresh.data : saved);
+  }
+
   async function submit() {
-    const checked = validateEntry(values);
+    const checked = validateEntry({ ...values, code, name_en: asksEnglish ? values.name_en : '' });
     setErrors(checked.errors);
     if (!checked.body) return true;
     if (!run) {
@@ -94,48 +143,81 @@ export function EntryDialog({
     setSaving(true);
     setFailure(null);
     setRefusal(null);
-    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, checked.body!));
-    setSaving(false);
+    // The answer to the last save was lost: look before saving again, so nothing is stored twice.
+    if (lost && !found) {
+      const seen = await lookFor(lost);
+      if (!seen || seen.entry) {
+        setSaving(false);
+        if (seen) setFound(seen.entry);
+        else setFailure(NETWORK_FAILURE);
+        return false;
+      }
+    }
+    const before = new Set([...existing.map((entry) => entry.id), ...(lost?.before ?? []), ...(found ? [found.id] : [])]);
+    // "Save another one like it" is a new item on purpose.
+    const key = found ? newEntryKey() : entryKey;
+    setEntryKey(key);
+    const body: RunEntryInput = { ...checked.body, idempotency_key: key };
+    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, body));
     if (outcome.ok) {
-      onSaved(outcome.data, run);
+      await finish(outcome.data, run);
       return false;
     }
+    setFound(null);
+    // KEY_REUSED: an earlier save with other content arrived after all; show that item.
+    const reused = outcome.failure.details.some((detail) => detail.code === 'KEY_REUSED');
+    if (reused || ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code)) {
+      const save: LostSave = reused && lost ? lost : { run, body, before };
+      setLost(save);
+      const seen = await lookFor(save);
+      setSaving(false);
+      if (seen?.entry) setFound(seen.entry);
+      else setFailure(outcome.failure);
+      return false;
+    }
+    setLost(null);
+    setSaving(false);
     const refused = entryRefusalOf(outcome.failure.details);
     if (refused) {
       setRefusal({ reason: refused, runId: run.id });
       onRefused?.(refused);
       return refused === 'notInRun';
     }
-    const { overtime_minutes: minutes, ...fields } = serverErrors(outcome.failure.details);
-    const shown: EntryErrors = { ...fields, ...(minutes ? { hours: 'entries.error.hours' } : {}) };
+    const shown = entryServerErrors(outcome.failure.details);
     if (Object.keys(shown).length > 0) {
       setErrors(shown);
+      // The picked name is gone: what stands in the field is then a typed name.
+      if (shown.name) set('code', '');
       return true;
     }
     setFailure(outcome.failure);
     return false;
   }
 
-  const overtime = values.kind === 'OVERTIME';
-  const other = !overtime && isOtherEntryCode(values.code);
-  const types: readonly string[] = values.kind === 'OVERTIME' ? [] : ENTRY_TYPES[values.kind];
+  const other = !overtime && isOtherEntryCode(code);
+  const shownName = known ? labelOf(known) : values.name.trim();
   const amount = parseSar(values.amount);
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
   let preview: string | null = null;
   if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
-  else if (run && !overtime && values.code && amount !== null) {
-    preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: lineLabel(values.code) });
+  else if (run && !overtime && shownName && amount !== null) {
+    preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: shownName });
   }
   const duplicate =
     !!preview &&
-    hasSameEntry(existing, {
-      employee_id: values.employee_id,
-      kind: values.kind,
-      code: overtime ? null : values.code,
-      amount: overtime ? null : amount,
-      overtime_minutes: overtime ? minutes : null,
-    });
+    findSameEntry(
+      existing,
+      {
+        employee_id: values.employee_id,
+        kind: values.kind,
+        code: overtime ? null : code || null,
+        name_ar: overtime || code ? null : shownName,
+        amount: overtime ? null : amount,
+        overtime_minutes: overtime ? minutes : null,
+      },
+      lineLabel,
+    ) !== null;
 
   return (
     <FormDialog
@@ -143,12 +225,32 @@ export function EntryDialog({
       description={description}
       saving={saving}
       failure={failure}
-      hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
+      hasErrors={Object.values(errors).some(Boolean)}
+      onClose={() => onClose(lost !== null)}
       onSubmit={submit}
-      submitLabel={submitLabel?.(values.kind)}
+      submitLabel={found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
       stickyActions
     >
+      {lost && found ? (
+        <InlineMessage tone="warning" role="alert">
+          <p>
+            {t('lost.found', {
+              month: monthLabel(lost.run.month),
+              item:
+                found.kind === 'OVERTIME'
+                  ? `${t('kind.OVERTIME')} ${formatHours(found.overtime_minutes ?? 0)}`
+                  : `${lineLabel(found)} ${formatSar(found.amount ?? 0)}`,
+            })}
+          </p>
+          <Button type="button" size="sm" className="mt-2 max-sm:h-11 max-sm:w-full" disabled={saving} onClick={() => void finish(found, lost.run)}>
+            {t('lost.keep')}
+          </Button>
+        </InlineMessage>
+      ) : lost && failure ? (
+        <InlineMessage tone="warning" role="status">
+          {t('lost.unsure')}
+        </InlineMessage>
+      ) : null}
       {refusal?.reason === 'closed' ? (
         <InlineMessage tone="danger" role="alert">
           {t(monthField ? 'err.closed' : 'err.closedRun')}
@@ -180,8 +282,11 @@ export function EntryDialog({
           <Select
             {...control}
             value={values.kind}
-            // Another kind has other types: the chosen type is cleared.
-            onChange={(event) => setValues((prev) => ({ ...prev, kind: event.target.value as EntryKind, code: '' }))}
+            // Another kind has other names: a picked one is cleared, a typed one stays.
+            onChange={(event) => {
+              const kind = event.target.value as EntryKind;
+              setValues((prev) => ({ ...prev, kind, code: '', name: prev.code ? '' : prev.name }));
+            }}
           >
             {ENTRY_KINDS.map((kind) => (
               <option key={kind} value={kind}>
@@ -192,18 +297,44 @@ export function EntryDialog({
         )}
       </Field>
       {!overtime ? (
-        <Field label={t('entries.typeLabel')} required error={errors.code ? t(errors.code) : undefined}>
-          {(control) => (
-            <Select {...control} value={values.code} onChange={(event) => set('code', event.target.value)}>
-              <option value="">{t('entries.pickType')}</option>
-              {types.map((code) => (
-                <option key={code} value={code}>
-                  {lineLabel(code)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <>
+          <Field
+            label={t('entries.typeLabel')}
+            hint={t(`entries.nameHint.${values.kind}`)}
+            required
+            error={errors.name ? t(errors.name) : undefined}
+          >
+            {(control) => (
+              <EntryNameField
+                control={control}
+                value={values.name}
+                items={names.items}
+                labelOf={labelOf}
+                onType={typeName}
+                onPick={(item) => {
+                  typeName(labelOf(item));
+                  set('code', item.code);
+                }}
+              />
+            )}
+          </Field>
+          <div role="status" aria-live="polite" className="flex flex-col gap-2 empty:hidden">
+            {names.otherKind && !code ? (
+              <InlineMessage tone="warning">
+                {t(`entries.otherKind.${names.otherKind.kind}`, { name: labelOf(names.otherKind) })}
+              </InlineMessage>
+            ) : isNew && !errors.name ? (
+              <p className="text-xs text-muted-foreground">{t('entries.newName')}</p>
+            ) : null}
+          </div>
+          {asksEnglish ? (
+            <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
+              {(control) => (
+                <Input {...control} dir="ltr" lang="en" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />
+              )}
+            </Field>
+          ) : null}
+        </>
       ) : null}
       {overtime ? (
         <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
@@ -277,7 +408,7 @@ export function DeleteEntryDialog({
 
   return (
     <FormDialog
-      title={t('del.title', { type: lineLabel(entry.code), month: monthLabel(month) })}
+      title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
       description={t('del.text')}
       saving={saving}
       failure={closed ? null : failure}

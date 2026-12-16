@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub const DAYS_PER_MONTH_BASIS: i128 = 30;
 
 /// Kind of a payslip line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LineKind {
@@ -61,6 +61,13 @@ pub struct PayLine {
     /// daily wage deducted (2500 = the day is paid at 75 %).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate_bp: Option<i32>,
+    /// The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
+    /// changes later. Not sent for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_ar: Option<String>,
+    /// The English name of `name_ar`. Not sent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_en: Option<String>,
 }
 
 /// One GOSI rate version as the calculation needs it.
@@ -201,6 +208,8 @@ fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         quantity: None,
         unit: None,
         rate_bp: None,
+        name_ar: None,
+        name_en: None,
     }
 }
 

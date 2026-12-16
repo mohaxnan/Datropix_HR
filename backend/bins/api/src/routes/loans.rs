@@ -256,7 +256,7 @@ pub async fn get_loan(
     params(LoanPath),
     request_body = Option<SettleInput>,
     responses(
-        (status = 200, description = "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited.", body = EarlySettlement),
+        (status = 200, description = "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited.", body = EarlySettlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

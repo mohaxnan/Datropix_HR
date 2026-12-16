@@ -49,6 +49,7 @@ export function SettleDialog({
   const [payment, setPayment] = useState<PaymentValues>(EMPTY_PAYMENT);
   const { saving, errors, setErrors, refused, failure, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused });
 
+  const reading = !answers && requests === 'loading';
   const unread = !answers && requests === 'failed';
 
   function submit() {
@@ -70,7 +71,7 @@ export function SettleDialog({
     <FormDialog
       title={t('settle.title')}
       description={t(amounts.part === 'all' ? 'settle.hint' : 'settle.hintPart')}
-      saving={saving || (!answers && requests === 'loading')}
+      saving={saving || reading}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
       onClose={onClose}
@@ -83,6 +84,7 @@ export function SettleDialog({
       <PaymentFields values={payment} errors={errors} today={today} onChange={(key, value) => setPayment((current) => ({ ...current, [key]: value }))} />
       <p className="text-sm text-muted-foreground">{t('settle.outside')}</p>
       <Refused text={refused} />
+      {reading ? <InlineMessage tone="info">{t('settle.reading')}</InlineMessage> : null}
       {unread ? (
         <InlineMessage tone="danger" role="alert">
           {t('settle.unread')}

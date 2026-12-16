@@ -1260,6 +1260,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/entry-names",
+            "/v1/payroll/entry-names?kind=DEDUCTION&q=till".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/columns",
+            format!("/v1/payroll/runs/{calculated}/columns"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/runs/{run_id}/comparison",
             format!("/v1/payroll/runs/{calculated}/comparison"),
             None,
@@ -1327,9 +1341,12 @@ async fn payroll_ids(
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: Some("BONUS".into()),
+            name_ar: None,
+            name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
             note: None,
+            idempotency_key: None,
         },
     )
     .await
@@ -3653,7 +3670,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     let change_request = send(
         "loan_change",
         change,
-        json!({"kind": "SETTLE", "loan_id": fixture.eos.loan}),
+        json!({"kind": "SETTLE", "loan_id": fixture.eos.loan, "settle_amount": 40_000, "effect": "FULL"}),
     )
     .await;
     let letter_request = send(
@@ -3692,7 +3709,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .unwrap();
     sqlx::query(
         "INSERT INTO loan_change_requests (id, tenant_id, loan_id, employee_id, kind, requested_by_membership_id, \
-           approval_request_id) VALUES ($1, $2, $3, $4, 'SETTLE', $5, $6)",
+           approval_request_id, payload) VALUES ($1, $2, $3, $4, 'SETTLE', $5, $6, $7)",
     )
     .bind(change)
     .bind(t)
@@ -3700,6 +3717,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .bind(fixture.employee_id)
     .bind(owner.membership_id)
     .bind(change_request)
+    .bind(json!({"facts": {"settle_amount": 40_000, "effect": "FULL"}}))
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -3753,7 +3771,10 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("leave", json!({"amount": 1, "days": 300})),
         ("letter", json!({"letter_type": "NOC"})),
         ("loan", json!({"first_month": "2027-02", "principal": 1})),
-        ("loan_change", json!({"kind": "POSTPONE"})),
+        (
+            "loan_change",
+            json!({"kind": "POSTPONE", "settle_amount": 1}),
+        ),
         ("payroll_run", json!({"net_total": -1})),
     ];
     let mut expected = BTreeMap::new();

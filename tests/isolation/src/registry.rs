@@ -579,6 +579,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
     },
     // T-0121 payroll tables: parents created in the same statement (legal entity + employee via
     // `employee_cte!`, a run next to them), so with B's id the FIRST insert is already refused by RLS.
+    // T-0180: a remembered entry name (the tag keeps the match key unique per attempt).
+    TenantTable {
+        name: "public.payroll_entry_names",
+        insert: with_params!(
+            "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) \
+             SELECT tenant_id, 'DEDUCTION', left(marker, 60), 'qa ' || tag FROM p"
+        ),
+    },
     TenantTable {
         name: "public.payroll_gosi_rates",
         insert: with_params!(
@@ -1504,6 +1512,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
                     effective_from) VALUES ($2, $1::uuid, 'PROBE', 'بدل', 'probe', 100, DATE '2026-01-01')",
+    },
+    FkProbe {
+        constraint: "public.payroll_entry_names.payroll_entry_names_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key, created_by_membership_id) \
+                    VALUES ($2, 'DEDUCTION', 'probe', 'probe', $1::uuid)",
     },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_legal_entity_fk",

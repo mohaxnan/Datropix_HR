@@ -12,6 +12,19 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
+  task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
+  and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by
+  code, never by name. New calculated line = add it to `SYSTEM_LABELS`, that also reserves its code and name.
+  LESSONS: a reserved migration number leaves the gapless test red and `cargo test` then stops before payroll: take the
+  evidence from a scratch branch with the number filled; `python` is a store stub here and hangs, use node;
+  isolation test sql7 runs every FK probe as app_user AND app_worker, so a new table needs those INSERT columns for both; a literal UUID
+  beside a name like `…_key` trips gitleaks: generate it in the test.
+- 2026-12-16 PR #434: T-0193 server gaps of loans (branch task/T-0193-loan-gaps, worktree `.claude/worktrees/be-t0193`). No migration.
+  `settle` without `change_request_id` is refused while an approved SETTLE request waits (`APPROVED_REQUEST_OPEN`); the decision locks the
+  loan and compares `payload.settlements_before` (`PAID_MEANWHILE`). Before the payout `outstanding` = 0, own optional fields
+  `awaiting_payout*`. Facts of a loan change are built in `check_request` and kept in `payload.facts` (the ops check compares them).
+  G4 (correct a payout) and G6 (close an unpaid approved request) are decided: card T-0196, waits for a migration number.
 - 2026-12-16 PR #431: T-0194 the approver sees for whom and what he decides, server part (branch task/T-0194-approver-sees, worktree
   `.claude/worktrees/be-t0194`). No migration. `subject` was already in the inbox, own list and detail: the web did not use it. New loan fact
   `first_month`; a loan's note and a letter's purpose are NOT facts (readers of a request may lack the right to the record).

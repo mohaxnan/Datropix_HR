@@ -356,6 +356,8 @@ mod tests {
             quantity: None,
             unit,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         };
         let days = Some(crate::calc::LineUnit::Days);
         let minutes = Some(crate::calc::LineUnit::Minutes);
