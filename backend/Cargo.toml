@@ -105,7 +105,7 @@ rust_xlsxwriter = { version = "0.105.0", default-features = false }
 # Reads an uploaded .xlsx (T-0170: the entries of a payroll run): rust_xlsxwriter only writes. MIT, pure
 # Rust, maintained; no default features (no chrono, no pictures). It returns saved values and never
 # evaluates a formula; the caller limits the size first (payroll `entry_file`).
-calamine = { version = "0.38.0", default-features = false }
+calamine = { version = "0.39.0", default-features = false }
 
 # Database (T-0009 decision: sqlx, not SeaORM — explicit SQL + explicit transactions, ADR-0002).
 # Runtime query API + embedded migrations; no compile-time `query!` macros yet (would need a live
