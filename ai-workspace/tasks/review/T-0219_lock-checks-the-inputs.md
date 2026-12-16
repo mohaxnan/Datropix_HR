@@ -55,3 +55,4 @@ at the lock as well as at the send.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
+- 2026-12-16 claude-web: web part, branch `task/T-0217-web-inputs-changed` (on top of #464): the same message at the lock; the run is read again after the refusal. `LOANS_CHANGED` / `PENALTIES_CHANGED` are gone from the web.

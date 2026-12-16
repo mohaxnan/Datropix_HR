@@ -97,16 +97,46 @@
     "point1": "No number or payslip in this run can be changed any more.",
     "point2": "Any later correction goes into next month's run.",
     "confirm": "Yes, lock the run",
-    "penaltiesChanged": "Not locked: an objection to a penalty changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
-    "loansChanged": "Not locked: a loan installment changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
-    "recalculateNow": "Recalculate now"
+    "refusedTitle": "The run was not locked and went back to Calculated."
   },
   "send": {
     "title": "Send this run for approval?",
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
-    "refused": "Its items changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+  },
+  "late": {
+    "refused_one": "The pay of 1 employee changed after the last calculation:",
+    "refused_other": "The pay of {{count}} employees changed after the last calculation:",
+    "refusedUnnamed": "Something that affects pay changed after the last calculation, so the numbers of this run are out of date.",
+    "nextSend": "Recalculate to see by how much the net changed, check the numbers, then send the run for approval again.",
+    "nextLock": "Recalculate to see by how much the net changed, then send the run for approval again. It can be locked after the new approval.",
+    "nextOther": "Someone who may manage payroll runs recalculates it and sends it for approval again. It can be locked after the new approval.",
+    "comparedTitle": "Recalculated. Check what changed before sending the run for approval.",
+    "compared": "What changed for each employee since the calculation before:",
+    "noDifference": "Nobody's net changed since the calculation before.",
+    "compareFailed": "The change per employee can't be shown. Check the numbers in the table.",
+    "total": "Net of the run",
+    "net": "Net",
+    "was": "was",
+    "is": "now",
+    "same": "unchanged:",
+    "notInRun": "not in the run",
+    "showAll": "Show all ({{n}})",
+    "reason": {
+      "EMPLOYEE_ADDED": "joined this run after the calculation",
+      "EMPLOYEE_REMOVED": "no longer in this run",
+      "EMPLOYMENT_DATES_CHANGED": "start or end date of employment changed",
+      "WAGE_CHANGED": "salary or allowances changed",
+      "ATTENDANCE_CHANGED": "absence or lateness changed",
+      "LEAVE_CHANGED": "unpaid or sick leave changed",
+      "LOAN_CHANGED": "loan installment changed",
+      "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
+      "GOSI_CHANGED": "GOSI contribution changed",
+      "PAY_CHANGED": "something else that affects pay changed",
+      "none": "net changed with the recalculation"
+    }
   },
   "returned": {
     "title": "The approver returned this run for changes.",
@@ -451,7 +481,7 @@
     "many_other": "Item saved for {{count}} employees."
   },
   "recalc": {
-    "need": "Items of the {{month}} run changed after it was calculated. Recalculate to include them; the run can't be sent for approval before that.",
+    "need": "Something that affects pay changed after the {{month}} run was calculated. Recalculate to include it; the run can't be sent for approval before that.",
     "now": "Recalculate the run now",
     "hint": "This recalculates every employee in the run."
   },
@@ -605,14 +635,14 @@
   },
   "bar": {
     "label": "Not calculated yet",
-    "changed": "Items of this run changed after it was calculated.",
+    "changed": "Something that affects pay changed after this run was calculated.",
     "added_one": "1 new item",
     "added_other": "{{count}} new items",
     "edited_one": "1 changed item",
     "edited_other": "{{count}} changed items",
     "removed_one": "1 deleted item",
     "removed_other": "{{count}} deleted items",
-    "stale": "The net and the totals don't include them. Recalculate before sending the run for approval.",
+    "stale": "The net and the totals don't include what changed. Recalculate before sending the run for approval.",
     "draft": "They enter the salaries when the run is calculated."
   },
   "closed": {

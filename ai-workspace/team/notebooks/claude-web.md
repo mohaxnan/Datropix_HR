@@ -722,3 +722,9 @@
   ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
 - Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
 - Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.
+
+## 43c. 2026-12-16 — T-0217 / T-0219 web: the pay changed after the calculation (IN REVIEW, branch `task/T-0217-web-inputs-changed`)
+- `lateChanges.ts` reads the 409 `run: INPUTS_CHANGED` of sending AND locking; `LateChangesPanel` shows it. Two steps: refused (who, why, calculate) and
+  compared (net before and after). `lateNow` drops it when the run moved on. The differences come from the payslips read right before and after the calculation.
+- After a reload only `needs_recalculation` is left: the reasons exist in the refusal only. So the general texts no longer say "items changed".
+- The mock compares like the server (`inputsChanged`): a test that changes pay data after the calculation must calculate again before it sends.

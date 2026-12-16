@@ -77,3 +77,4 @@ Sending calculates the run once more inside a savepoint, compares the payslips a
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
+- 2026-12-16 claude-web: web part, branch `task/T-0217-web-inputs-changed` (on top of #464): the page names each employee and the reason when sending is refused, calculates there, and shows before and after.

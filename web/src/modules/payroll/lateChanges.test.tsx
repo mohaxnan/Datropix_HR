@@ -1,0 +1,220 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiFailure } from '@/lib/apiResult';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from './PayrollRunPage';
+import { lateDifferences, latePeopleOf, lockRefusalOf } from './lateChanges';
+import { payrollApi } from './payrollApi';
+import type { Payslip } from './payrollTypes';
+
+// The pay changed after the calculation: sending (T-0217) and locking (T-0219) are refused with who and why.
+vi.setConfig({ testTimeout: 30_000 });
+
+const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunLock];
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+
+async function setup(extra: RequestHandler[] = []) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const run = db.runs.find((candidate) => candidate.month === monthOf(todayCivilDate()))!;
+  await payrollApi.calculate(client, run.id);
+  const slip = db.payslips.get(run.id)![0]!;
+  const person = people.employees.find((employee) => employee.id === slip.employee_id)!;
+  return {
+    db,
+    run,
+    person,
+    net: slip.net_amount,
+    netNow: () => db.payslips.get(run.id)!.find((one) => one.employee_id === person.id)!.net_amount,
+    /** An allowance of 300 is added to his pay: 300 more, without a new GOSI share. */
+    raise: () =>
+      payrollApi.addComponent(client, person.id, {
+        code: 'LATE_RAISE',
+        name_ar: 'بدل تجريبي',
+        name_en: 'Test allowance',
+        amount: 30_000,
+        effective_from: run.period_start,
+      }),
+    show: (permissions = ALL, locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale }),
+  };
+}
+
+type User = ReturnType<Awaited<ReturnType<typeof setup>>['show']>['user'];
+
+async function send(user: User) {
+  await user.click(await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+}
+
+async function lock(user: User) {
+  await user.click(await screen.findByRole('button', { name: 'Lock run' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, lock the run' }));
+}
+
+const refusal = (path: 'review' | 'lock', details: { field: string; code: string }[]) =>
+  http.post(`*/v1/payroll/runs/:runId/${path}`, () =>
+    HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details } }, { status: 409 }),
+  );
+
+const sar = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+describe('sending a run whose pay changed', () => {
+  it('names who and why, calculates right there, then shows by how much; after that it can be sent', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' });
+    await api.raise();
+    await send(user);
+
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent(`${api.person.full_name_ar} (${api.person.employee_code}): تغيّر الراتب أو البدلات`));
+    expect(alert).toHaveTextContent('لم يُرسل المسير للاعتماد.');
+    expect(alert).toHaveTextContent('تغيّر راتب موظف واحد بعد آخر حساب');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(api.run.status).toBe('CALCULATED');
+
+    // Sending again says the same, without asking first.
+    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(alert).toHaveFocus();
+
+    // One button on the page, inside the message.
+    expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);
+    await user.click(within(alert).getByRole('button', { name: 'أعد الحساب' }));
+    const title = await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للاعتماد.');
+    expect(api.netNow()).toBe(api.net + 30_000);
+    const row = await screen.findByText(/^الصافي كان/);
+    expect(row).toHaveTextContent(`كان ${sar(api.net)}، وصار ${sar(api.net + 30_000)} (+300.00 ر.س)`);
+    expect(title.closest('[role=status]')).toHaveFocus();
+
+    await send(user);
+    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    expect(screen.queryByText(/^الصافي كان/)).toBeNull();
+    expect(api.run.status).toBe('REVIEWED');
+  });
+
+  it('the payslips cannot be read: the calculation still counts, and the words say what is missing', async () => {
+    const changed = { field: 'employee:EMP-0001', code: 'LOAN_CHANGED' };
+    let refused = false;
+    const api = await setup([
+      http.post('*/v1/payroll/runs/:runId/review', () => {
+        refused = true;
+        api.run.needs_recalculation = true;
+        return HttpResponse.json(
+          { error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'run', code: 'INPUTS_CHANGED' }, changed] } },
+          { status: 409 },
+        );
+      }),
+      http.get('*/v1/payroll/runs/:runId/payslips', () => (refused ? HttpResponse.json({}, { status: 500 }) : undefined)),
+    ]);
+    const { user } = api.show();
+    await send(user);
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'أعد الحساب' }));
+    expect(await screen.findByText('تعذّر عرض الفرق لكل موظف. راجع الأرقام في الجدول.')).toBeInTheDocument();
+    expect(api.run.needs_recalculation).toBe(false);
+  });
+
+  it('many people: the first ten, then all of them', async () => {
+    const people = Array.from({ length: 12 }, (_, i) => ({ field: `employee:X-${i + 1}`, code: 'ATTENDANCE_CHANGED' }));
+    const api = await setup([refusal('review', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...people])]);
+    const { user } = api.show();
+    await send(user);
+    const alert = within(await screen.findByRole('alert'));
+    expect(alert.getByText('تغيّرت رواتب 12 موظفًا بعد آخر حساب:')).toBeInTheDocument();
+    expect(alert.getAllByRole('listitem')).toHaveLength(10);
+    await user.click(alert.getByRole('button', { name: 'اعرض الكل (12)' }));
+    expect(alert.getAllByRole('listitem')).toHaveLength(12);
+  });
+});
+
+describe('locking a run whose pay changed', () => {
+  it('names who and why, and the page shows the run back at Calculated, to be calculated and sent again', async () => {
+    const api = await setup();
+    approveRun(api.db, api.run.id);
+    const { user } = api.show(ALL, 'en');
+    await screen.findByRole('button', { name: 'Lock run' });
+    await api.raise();
+    await lock(user);
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent(`(${api.person.employee_code}): salary or allowances changed`));
+    expect(alert).toHaveTextContent('The run was not locked and went back to Calculated.');
+    expect(alert).toHaveTextContent('It can be locked after the new approval.');
+    expect(screen.queryByRole('button', { name: 'Lock run' })).toBeNull();
+    await user.click(within(alert).getByRole('button', { name: 'Recalculate' }));
+    expect(await screen.findByText(/^Net was/)).toHaveTextContent('(+300.00 SAR)');
+    expect(screen.getByRole('button', { name: 'Reviewed — send for approval' })).toBeEnabled();
+  });
+
+  it('who may lock but not calculate reads who does it', async () => {
+    const api = await setup();
+    await api.raise();
+    approveRun(api.db, api.run.id);
+    const { user } = api.show(grantedPermissions(READ), 'en');
+    await lock(user);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Someone who may manage payroll runs recalculates it');
+    expect(screen.queryByRole('button', { name: 'Recalculate' })).toBeNull();
+  });
+});
+
+describe('reading the refusal', () => {
+  const failure = (details: ApiFailure['details']): ApiFailure => ({ kind: 'error', code: 'CONFLICT', requestId: null, details });
+  const changed = { field: 'run', code: 'INPUTS_CHANGED' };
+
+  it('each person once with every reason; a reason we do not know is "another reason"', () => {
+    const people = latePeopleOf(
+      failure([
+        changed,
+        { field: 'employee:A', code: 'WAGE_CHANGED' },
+        { field: 'employee:B', code: 'EMPLOYEE_ADDED' },
+        { field: 'employee:A', code: 'LOAN_CHANGED' },
+        { field: 'employee:C', code: 'SOMETHING_NEW' },
+      ]),
+    );
+    expect(people).toEqual([
+      { code: 'A', reasons: ['WAGE_CHANGED', 'LOAN_CHANGED'] },
+      { code: 'B', reasons: ['EMPLOYEE_ADDED'] },
+      { code: 'C', reasons: ['PAY_CHANGED'] },
+    ]);
+  });
+
+  it('other refusals stay what they are; entries changed at the lock names nobody', () => {
+    const entries = failure([{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+    expect(latePeopleOf(entries)).toBeNull();
+    expect(lockRefusalOf(entries)).toEqual([]);
+    expect(lockRefusalOf(failure([{ field: 'status', code: 'NOT_APPROVED' }]))).toBeNull();
+    expect(lockRefusalOf(failure([changed]))).toEqual([]);
+  });
+
+  it('before and after: who came, who left, and who moved without being named', () => {
+    const slip = (employee_code: string, net_amount: number) => ({ employee_code, net_amount }) as Payslip;
+    expect(
+      lateDifferences(
+        [
+          { code: 'A', reasons: ['GOSI_CHANGED'] },
+          { code: 'B', reasons: ['EMPLOYEE_ADDED'] },
+          { code: 'C', reasons: ['EMPLOYEE_REMOVED'] },
+        ],
+        [slip('A', 100), slip('C', 300), slip('D', 400), slip('E', 500)],
+        [slip('A', 100), slip('B', 200), slip('D', 390), slip('E', 500)],
+      ),
+    ).toEqual([
+      { code: 'A', reasons: ['GOSI_CHANGED'], before: 100, after: 100 },
+      { code: 'B', reasons: ['EMPLOYEE_ADDED'], before: null, after: 200 },
+      { code: 'C', reasons: ['EMPLOYEE_REMOVED'], before: 300, after: null },
+      { code: 'D', reasons: [], before: 400, after: 390 },
+    ]);
+  });
+});
