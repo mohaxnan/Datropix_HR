@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW T-0207 slice 1, server (branch task/T-0207-short-absence-server, worktree `.claude/worktrees/T-0207`, migration 0053):
+  short absences, `attendance/src/short_absence.rs`. Approved hours live in `ComputedDay::with_absence`; only the sheet reads them. `result` is what
+  payroll reads: do not mix them before T-0149 part 3. The decision comes through the job of the corrections.
+  LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
+  `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
