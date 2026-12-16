@@ -30,7 +30,7 @@ import {
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
-import { isBuiltInType } from './requestFacts';
+import { isBuiltInType, isSentFromRecord } from './requestFacts';
 import { RequestFactsList } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -322,7 +322,7 @@ function Actions({
           </Button>
         </div>
       ) : null}
-      {mine && request.status === 'RETURNED' ? (
+      {mine && request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
         <Button type="button" onClick={() => onDialog({ kind: 'resubmit' })}>
           {t('requests.resubmit')}
         </Button>

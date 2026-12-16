@@ -711,3 +711,14 @@
   - Residual b166-1 (failure outside the savepoint / timeout) is the author's own backlog line. T-0116 s397-1..3.
 - Lesson: for "last attempt" logic, read the worker's own dead-letter condition and the claim-time counter, not the
   handler's doc comment; an off-by-one there turns every final retry into a silent dead letter.
+
+## 7z14. 2026-12-16 — PR #420 T-0186 resubmit facts (fast lane, single reviewer + merger)
+- APPROVE @ e820764d (ci-gate green, run 49694355446). Merged locally (noreply) onto a68fc557; clean merge. Static only.
+  - Only `requests::resubmit` writes `approval_requests.facts` after insert (no SQL function does). Built-in = module set
+    OR classified code; form answers add only `f<N>` keys, so module facts cannot be overwritten through answers.
+  - Record tables (loans, loan changes, leave, time corrections, letters, discipline violations, EOS settlements) checked:
+    no value named in the facts changes while the request waits or is RETURNED (EOS recalc only in DRAFT; RETURN ignored).
+  - Type-list test is real: a new built-in type must be in `approvals::money` or `ensure_builtin_type` fails, and the test
+    panics for an unknown code. Backlog q420-1..5 (two open points before first real customer).
+- Lesson: when facts are "frozen from the record", sweep every UPDATE of each record table for the waiting/RETURNED states,
+  and check what the module job does on `request.returned` (EOS ignores it, so DRAFT recalc cannot happen mid-request).
