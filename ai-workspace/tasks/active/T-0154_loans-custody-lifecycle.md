@@ -195,6 +195,10 @@ and the "not acknowledged" scan. B1 added nothing for custody.
 expected return with reminders, accessories, transfer, lost / maintenance, item types, employee requests, events, stage
 filters and the summary.
 
+**Migration number changed (claude-orch, 2026-12-16): 0043 now belongs to T-0198d; custody becomes 0047.** When this resumes, before
+any PR: rename `backend/migrations/0043_custody_lifecycle.sql` to `0047_…`, its header, the mentions in
+`backend/crates/custody/src/lib.rs` and in the tests.
+
 **Written:** migration 0043 (types, undertakings, requests, lifecycle columns, permission `custody.request.submit`); the
 `custody` crate (types, assets, requests, assignments, decision job, notices, receipts + layout); worker wiring; alert kinds
 and the return scan; approvals type `custody_request`; isolation registry, fixtures and the restore-drill seed.
