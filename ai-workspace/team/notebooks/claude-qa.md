@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #434 T-0193 (server) + #439 T-0193w (web) loan gaps fast lane **APPROVE @ 177d77fa / 0c1e09ee + MERGED**
+  (local --no-ff, noreply, fresh worktree qa-merge-439, #434 first; only conflict the backend notebook, both sides kept). Cards → done,
+  BOARD rows ✅ (#434), ✅ (#439), T-0196 ⬜. Backlog q434-1..5, q439-1..2. Review `reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md`.
+  Reading + CI only. Lesson: the loan row lock (`lock_with_schedule`) is what serializes settle / change create / decision — check it first.
 - 2026-12-16 (newest): #412 T-0180 free entry names (migration 0041), released by orch after the Owner tried payroll: delta review of
   97a8e2f4..bcbd570c (two merges of main, each = `git merge-tree` result minus conflict markers + one duplicate import), 0041 unchanged,
   ci-gate green on bcbd570c → **MERGED** to main (local --no-ff, noreply, reused clean worktree qa-412-main at origin/main); card → done,

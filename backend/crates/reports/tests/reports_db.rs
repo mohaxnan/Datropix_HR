@@ -512,7 +512,28 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
         .await
         .unwrap();
     assert_eq!(loans.loan_count, 1);
+    // Approved, not paid out: nothing is owed yet (T-0193).
+    assert_eq!(loans.outstanding_total.halalas(), 0);
+    assert_eq!(
+        loans.awaiting_payout_total.map(|m| m.halalas()),
+        Some(200_000)
+    );
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loans SET disbursed_on = CURRENT_DATE, disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    )
+    .bind(loans.items[0].loan_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let loans = reports::loans::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
     assert_eq!(loans.outstanding_total.halalas(), 200_000);
+    assert_eq!(loans.by_kind[0].outstanding.halalas(), 200_000);
+    assert_eq!(loans.awaiting_payout_total, None);
     assert_eq!(loans.items[0].employee.id, c.staff);
     assert_eq!(loans.items[0].next_due_month.as_deref(), Some("2027-01"));
 
