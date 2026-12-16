@@ -1,5 +1,5 @@
 import { todayCivilDate } from '@datropix/date-utils';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
@@ -527,6 +527,36 @@ describe('Payslip', () => {
 });
 
 describe('Pay tab', () => {
+  it('a late focus after a failed save does not pull the typing into the next field (T-0184)', async () => {
+    const { client, people } = mockApi();
+    const employee = people.employees[0]!;
+    const file = { id: employee.id, legal_entity_id: employee.legal_entity_id, name: employee.full_name_en, code: employee.employee_code };
+    const { user } = renderScreen(<PayTab employee={file} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Add allowance' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a monthly allowance' });
+    const nameAr = within(dialog).getByLabelText(/Name in Arabic/);
+    const frames: FrameRequestCallback[] = [];
+    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    const runFrames = () => act(() => frames.splice(0).forEach((frame) => frame(0)));
+
+    // Nobody moved: the first invalid field gets the focus.
+    await user.click(save);
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    runFrames();
+    expect(nameAr).toHaveFocus();
+
+    // The first letter came before the frame: the rest of the word stays in the same field.
+    await user.click(save);
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    await user.type(nameAr, 'ب');
+    runFrames();
+    await user.keyboard('دل');
+    expect(nameAr).toHaveValue('بدل');
+    expect(within(dialog).getByLabelText(/Name in English/)).toHaveValue('');
+    spy.mockRestore();
+  });
+
   it('shows contract components and adds then removes a monthly allowance', async () => {
     const { client, db, people } = mockApi();
     const employee = people.employees[0]!;

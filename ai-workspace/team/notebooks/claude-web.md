@@ -564,6 +564,8 @@
   this request (`approval_request_id` and net equal); otherwise the submitted facts with a note.
 - `approvalsUi`: `useRoleName` / `useRoleNamesFor` (never a role code), `useChainName` (the seeded `Default`).
 - `payroll/useClearedErrors` clears the error of a changed field; deletes the key, because `hasErrors` counts keys.
+- Trap: clearing errors while typing + "focus the first invalid field" in a frame = focus jumps to the NEXT field. `approvalsUi.FormDialog`
+  guards it; the other dialogs with their own `requestAnimationFrame` focus do not (only a problem if they clear errors on typing).
 - Day counts: plural keys. `dayWords(n)` in `leaveModel` for values with a minus or a fraction («-2» must not become «يومان»).
 - Nav: an employee-only user gets «الموافقات» from one inbox row; before the session is known the full menu is drawn (tests wait).
 - Looking: headless Edge over CDP with node's own `WebSocket` + `vite --mode mock --port 5199`; no Playwright needed.

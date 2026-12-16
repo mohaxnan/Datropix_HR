@@ -262,7 +262,14 @@ export function FormDialog({
     event.preventDefault();
     const invalid = await onSubmit();
     if (invalid) {
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      // The frame lets the errors render first. Someone already in another field by then stays there:
+      // a field loses its error as it is typed in, so "the first invalid one" may be the next field (T-0184).
+      const from = document.activeElement;
+      requestAnimationFrame(() => {
+        const form = formRef.current;
+        const moved = document.activeElement !== from && form?.contains(document.activeElement);
+        if (!moved) form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
     }
   }
 
