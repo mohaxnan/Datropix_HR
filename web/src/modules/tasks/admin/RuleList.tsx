@@ -1,10 +1,12 @@
-import { CircleCheckIcon, CircleMinusIcon, ClockIcon, PencilIcon } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { CircleCheckIcon, CircleMinusIcon, ClockIcon, HistoryIcon, PencilIcon } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
-import { PriorityText } from '../tasksUi';
 import { useTasksTranslation } from '../useTasksTranslation';
-import { type TaskEventDef, type TaskRule, isAvailable, isSkippedLine } from './ruleModel';
+import { RulePath } from './RulePath';
+import { RuleLogDrawer } from './RunLog';
+import { scopeOf, useRequestSources, wantedBy } from './conditionSources';
+import { type TaskEventDef, type TaskRule, isAvailable } from './ruleModel';
 import { type RuleLookups, useRuleText } from './useRuleLookups';
 
 /**
@@ -83,10 +85,12 @@ function RuleCard({
   const pick = usePick();
   const text = useRuleText(lookups);
   const headingId = useId();
+  const [log, setLog] = useState(false);
   const Heading = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
   const name = pick(rule.name_ar, rule.name_en);
   const codes = rule.condition?.request_type_codes ?? [];
   const conditions = text.conditions(rule);
+  const request = useRequestSources(scopeOf(rule.event_code, codes, lookups.types), wantedBy(rule.lines));
   const known = i18n.exists(`rule.event.${rule.event_code}`, { ns: 'tasks' });
   return (
     <article aria-labelledby={headingId} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
@@ -117,6 +121,10 @@ function RuleCard({
             <PencilIcon aria-hidden="true" />
             {t('rule.edit')}
           </Button>
+          <Button type="button" size="sm" variant="outline" aria-label={t('log.open_named', { name })} onClick={() => setLog(true)}>
+            <HistoryIcon aria-hidden="true" />
+            {t('log.open')}
+          </Button>
           {available || rule.enabled ? (
             <Button
               type="button"
@@ -146,24 +154,10 @@ function RuleCard({
           )}
         </Row>
         <Row label={t('rule.then')}>
-          <ol className="flex flex-col gap-2">
-            {rule.lines.map((line, index) => (
-              <li key={index} className="flex gap-2">
-                {rule.lines.length > 1 ? <span className="tabular-nums text-muted-foreground">{index + 1}.</span> : null}
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium">{text.title(line)}</span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-                    <span>{t('rule.for', { who: text.assignee(line) })}</span>
-                    <span>{line.due.days > 0 ? t('rule.due_in', { count: line.due.days }) : t('rule.due_same_day')}</span>
-                    {line.priority ? <PriorityText priority={line.priority} /> : null}
-                  </span>
-                  {isSkippedLine(line) ? <span className="text-muted-foreground">{t('rule.step_skipped')}</span> : null}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <RulePath lines={rule.lines} lookups={lookups} request={request} />
         </Row>
       </dl>
+      {log ? <RuleLogDrawer rule={rule} onClose={() => setLog(false)} /> : null}
     </article>
   );
 }

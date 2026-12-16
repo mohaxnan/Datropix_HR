@@ -23,6 +23,7 @@ export type TaskCommentPage = Schemas['TaskCommentPage'];
 export type TaskEvent = Schemas['TaskEvent'];
 export type TaskEventKind = Schemas['TaskEventKind'];
 export type TaskEventPage = Schemas['TaskEventPage'];
+export type TaskDoneInput = Schemas['TaskDoneInput'];
 export type NewTaskInput = Schemas['NewTaskInput'];
 export type TaskUpdateInput = Schemas['TaskUpdateInput'];
 export type TaskRepeatInput = Schemas['TaskRepeatInput'];
@@ -69,5 +70,6 @@ export const REPEAT_FREQUENCIES: readonly TaskRepeatFrequency[] = ['DAILY', 'WEE
 export const REPEAT_ENDS: readonly TaskRepeatEnd[] = ['NEVER', 'AFTER_COUNT', 'ON_DATE'];
 
 /** The list tabs of `/tasks` (spec 11 §1) — the contract's `view`. */
-export type TaskView = 'MINE' | 'GIVEN' | 'ALL';
-export const TASK_VIEWS: readonly TaskView[] = ['MINE', 'GIVEN', 'ALL'];
+/** RECEIVED = done tasks whose result is sent to the caller (T-0199). */
+export type TaskView = 'MINE' | 'GIVEN' | 'RECEIVED' | 'ALL';
+export const TASK_VIEWS: readonly TaskView[] = ['MINE', 'GIVEN', 'RECEIVED', 'ALL'];
