@@ -14,6 +14,7 @@ import { type ApprovalRequest, OPEN_STATUSES } from './approvalsTypes';
 import { FilterTabs, LoadMore, Ltr, StatusBadge, TableRegion, tdClasses, thClasses, usePick } from './approvalsUi';
 import { APPROVALS_PATHS } from './paths';
 import { usePaged } from './usePaged';
+import { isSentFromRecord } from './requestFacts';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'open' | 'closed';
@@ -112,7 +113,7 @@ export function MyRequestsPage() {
                           <StatusBadge status={request.status} />
                         </td>
                         <td className={tdClasses}>
-                          {request.status === 'RETURNED' ? (
+                          {request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
                             <Button
                               type="button"
                               size="sm"

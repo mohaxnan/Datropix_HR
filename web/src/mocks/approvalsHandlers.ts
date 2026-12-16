@@ -121,6 +121,8 @@ export interface ApprovalsDb {
   now: () => Date;
   /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
+  /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
+  onClosed?: (request: MockRequest) => void;
 }
 
 function member(id: string, roles: string[]): Member {
@@ -401,6 +403,9 @@ class MockError extends Error {
   }
 }
 
+/** Built-in types the server never resubmits (T-0185). */
+const SENT_AGAIN_AS_NEW: readonly string[] = ['payroll_run'];
+
 /** Submits a request into the mock engine (also used by the leave mock, like the real leave → approvals call). */
 export function submitMockRequest(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   return submit(db, requester, input, at);
@@ -474,6 +479,7 @@ function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor
   assignMock(request, null);
   request.assignee_role_code = null;
   request.step_due_at = null;
+  db.onClosed?.(request);
   return request;
 }
 
@@ -1004,6 +1010,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           step_due_at: null,
           activation: target.activation + 1,
         });
+        db.onClosed?.(target);
         return HttpResponse.json(summary(target));
       }),
     ),
@@ -1011,6 +1018,9 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(async () => {
         const target = find(params.id);
         if (target.status !== 'RETURNED') throw new MockError(409, 'CONFLICT');
+        if (SENT_AGAIN_AS_NEW.includes(target.request_type_code)) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'request_type_code', code: 'SENT_FROM_RECORD' }]);
+        }
         const body = (await request.json()) as {
           comment?: string | null;
           facts?: Record<string, unknown> | null;
