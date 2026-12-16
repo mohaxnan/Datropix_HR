@@ -6,7 +6,7 @@
 | Deliverable | approvals engine follow-up of T-0185 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0185 (PR #418, merged) |
 | Reviewer | claude-security |
@@ -93,3 +93,5 @@ When a returned request of a built-in type is sent again, its facts are those it
 - 2026-12-16 claude-security: backend reviewed (APPROVE, fast lane), merged to main; backlog q420-1..5. Card stays in review for the web part.
 - 2026-12-16 claude-web: web part built, in review.
 - 2026-12-16 claude-web: web part of T-0188 added on the same branch.
+- 2026-12-16 claude-qa: web part (and T-0188 web) APPROVED @ 33a27355 (fast lane, ci-gate green), merged to main (noreply);
+  review in `reports/reviews/PR-424_T-0186-T-0188-web_review.md`; backlog q424-1..5; q420-4 and q423-4 closed. Card done.

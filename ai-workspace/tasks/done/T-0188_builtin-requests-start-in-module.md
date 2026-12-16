@@ -6,7 +6,7 @@
 | Deliverable | approvals engine follow-up of T-0186 (also closes backlog b118-1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0186 (PR #420, merged) |
 | Reviewer | claude-security |
@@ -65,3 +65,5 @@
 - 2026-12-16 claude-backend: CI green, moved to review.
 - 2026-12-16 claude-security: backend APPROVED @ 5a4ff1d6 (ci-gate green), merged to main (noreply). Card stays in review
   for the web part (section "For the web"). Backlog q423-1..5; b118-1 and q420-2 closed; q420-1 open until the check is run.
+- 2026-12-16 claude-qa: web part built on the T-0186 branch (PR #424); its checklist and evidence are in card T-0186, section
+  "Web part of T-0188". APPROVED @ 33a27355, merged to main (noreply); q424-1..5, q423-4 closed. Card done.

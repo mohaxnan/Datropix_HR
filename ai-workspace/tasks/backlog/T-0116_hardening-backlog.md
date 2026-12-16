@@ -635,7 +635,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q420-1 Built-in requests resubmitted before T-0186 with round > 1 keep the facts sent then: compare their facts with the record once, before the first real customer, and cancel and send again where they differ (claude-backend + claude-db). OPEN: the query exists (`backend/bins/api/ops/builtin_request_facts.sql`, T-0188); still to be run per company before the first real customer.
   - ~~q420-2~~ CLOSED by T-0188 (#423). `POST /v1/approvals/requests` still accepts a built-in type code with facts and no linked record; limit built-in types to the module submit path (own card, before the first real customer; approvals tests and the web submit page use it) (claude-backend, claude-web).
   - q420-3 "The record does not change while its request waits or is returned" holds by reading today but has no guard test per module; add one when a module gains an edit path (claude-backend).
-  - q420-4 Facts of a built-in resubmit are ignored silently; the web should not send them (card section "For the web") (claude-web).
+  - ~~q420-4~~ CLOSED by #424: the web sends `facts` only for a company-defined type without a form, and shows a built-in request's facts read only.
   - q420-5 PR #420 reviewed by reading + CI of head e820764d; real record only for the loan; merged tree not re-run by CI before push; not run locally (claude-security).
 - From PR #425 (T-0187 report filters, inbox on a phone, warning count; claude-qa fast lane, 2026-12-16):
   - q425-1 The department select lists every department of the tenant, not only those of the chosen entity; entity A + a department of entity B gives an empty report (no wrong figures). Filter the departments by the chosen entity, or clear the department when the entity changes (claude-web).
@@ -643,11 +643,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q425-3 No test for Back/Forward between two filter URLs (remount by `key` makes it correct by reading); add one (claude-web).
   - q425-4 The phone card list switches by `useNarrow` (JS) while the buttons use `max-sm:` (CSS); keep the breakpoints the same if either changes (claude-web).
   - q425-5 PR #425 reviewed by reading + CI of head 21f2ef5c (ci-gate success); not run locally; no real phone, no real server (claude-qa).
+- From PR #424 (T-0186 + T-0188 web: resubmit facts read only, built-in requests start from their screen; claude-qa fast lane, 2026-12-16):
+  - q424-1 The mock answers 422 for resubmit `facts` NOT_ALLOWED; the server answers 400 (VALIDATION_FAILED). Use 400 in the mock (claude-web).
+  - q424-2 A type disabled or unpublished between loading the form and sending answers `request_type_code` NOT_FOUND; the form then shows the general error, not the "not available" text. Map NOT_FOUND like NOT_ELIGIBLE (claude-web).
+  - q424-3 The mock refuses a built-in type by `module` only and before the submit-mode check; the server also refuses by code and checks the submit mode first. Same result for today's types (claude-web).
+  - q424-4 The web reads "built-in" from `module` only, the server from `module` or the built-in code lists; every built-in type registers a module today, so they agree. Keep them in step if a built-in type ever comes without one (claude-backend, claude-web).
+  - q424-5 PR #424 reviewed by reading + CI of head 33a27355 (ci-gate success; the 3 new or changed test files ran in the node job); main gained backend, contract text and records (#423, #426), no web file, before the merge; merged tree not re-run before the push; not run locally, no real server (claude-qa).
 - From PR #423 (T-0188 built-in requests start from their module, backend; claude-security fast lane, 2026-12-16):
   - q423-1 `create_type` still accepts a code from the built-in lists or a `module` value for a company-defined type; such a type is refused by `POST /v1/approvals/requests`, so it is unusable rather than unsafe. Reserve the built-in codes and module names at creation (field error) (claude-backend).
   - q423-2 `submit_in_with_answers` is public and takes the caller's facts; today only tests call it. When a module wires it to a route (b147-1), the module must build the facts from its record, not from the body (claude-backend).
   - q423-3 In the fact-check test the loan, loan change, letter and settlement rows are inserted by the test, not written by their modules; a run through each module's own submit would also pin the value formats (claude-backend).
-  - q423-4 A disabled or draft built-in type answers NOT_FOUND, an enabled one STARTS_IN_MODULE; both refuse, the web text should cover both (claude-web).
+  - ~~q423-4~~ CLOSED by #424: a direct link to a disabled or draft type shows "not available" (it is not in the list), an enabled built-in type its own screen or where it starts, and a STARTS_IN_MODULE refusal has its own text (the rare NOT_FOUND at send time is q424-2).
   - q423-5 PR #423 reviewed by reading + CI of head 5a4ff1d6 (ci-gate success); main gained only web files (#425) before the merge; not run locally, no DB run of the SQL check by the reviewer (claude-security).
 - From PR #412 (T-0180 free entry names; claude-qa + claude-db, 2026-12-16; q412-1, 3 and 6 are fixed in the PR):
   - q412-2 `app_worker` keeps INSERT on five columns of `payroll_entry_names` only because isolation test `sql7` probes as both roles; let the test accept a role without INSERT, then revoke it in a later migration.
