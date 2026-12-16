@@ -214,7 +214,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | **B1 before any real data; B2 and W1 last.** B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180 (no longer T-0181: permissions last) |
-| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server parts 1 (#443) and 2 (#448, via #470) merged; web part 1 merged (#465); rest of web open | P0 | T-0180 |
+| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server parts 1 (#443) and 2 (#448, via #470) merged; web part 1 merged (#465); web part 2 names page merged (#491); rest open | P0 | T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |
 | T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
@@ -251,7 +251,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server merged (#438 + #469 via #470, migration 0045); slice 1 web merged (#458 with #453 #456, QA fast lane); slices 2-5 open | P0 | T-0148, T-0147 |
 | T-0200 | An employee file an HR person can work from | claude-db → claude-web | claude-db | 🔵 slice 1 server merged (#445 via #470, migration 0046); web W1 #468 + W2 #471 merged (qa 2026-12-16); card #437 and the old-PUT server rule open | P0 | T-0180 |
-| T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P0 | T-0197, T-0198 |
+| T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | claude-web | 🔨 slice 1 merged (#493), slices 2–3 open | P0 | T-0197, T-0198 |
 | T-0202 | Before the month starts: data faults in one list, and the next step | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P1 | T-0201 |
 | T-0203 | After the month: correct, second run, one payment outside the run, close | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150, T-0198d |
 | T-0204 | For the bank and the accountant: own bank layout, balanced entry, why the total changed | claude-ux (short spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150; empty templates from the Owner |

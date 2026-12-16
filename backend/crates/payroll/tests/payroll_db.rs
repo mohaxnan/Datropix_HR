@@ -4838,6 +4838,7 @@ async fn the_payslip_list_says_who_the_people_are() {
     assert_eq!(saudi.org_unit_name_en.as_deref(), Some("Finance"));
     assert_eq!(saudi.job_title_ar.as_deref(), Some("محاسب"));
     assert_eq!(saudi.job_title_en.as_deref(), Some("Accountant"));
+    assert_eq!(saudi.nationality, "SAU");
     assert_eq!(
         saudi.payment_method,
         payroll::payslips::PaymentMethod::BankTransfer
@@ -4845,6 +4846,7 @@ async fn the_payslip_list_says_who_the_people_are() {
     let expat = of(w.expat);
     assert_eq!(expat.org_unit_name_ar, None);
     assert_eq!(expat.job_title_en, None);
+    assert_eq!(expat.nationality, "EGY");
     assert_eq!(
         expat.payment_method,
         payroll::payslips::PaymentMethod::NoBankAccount
