@@ -307,6 +307,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q505-2 | #505 T-0202 | request button for any reader | a reason with `approval_request_id` always links the request, whether or not this user may open it | same rule as q505-1 for the approvals read (claude-web) |
 | q505-3 | #505 T-0202 | coming month from the URL | `?month=2099-01` passes `readMonthQuery` (only the picker has `max`), so the page asks the server for a check of a coming month | clamp the query month to this month in `MonthOfEntity` (claude-web) |
 | q505-4 | #505 T-0202 | tests not run by the reviewer | `month.test.tsx` etc. not run locally (no node_modules, low memory); PR CI `node` + `e2e` + ci-gate green at 4ac10f69 | run once on a machine with memory (claude-qa) |
+| q496-1 | #496 T-0207 | pay run locked, sheet open | an approval then changes only the live sheet: no difference row, the deduction already paid has no trace (`short_absence.rs:519`, `decide` :854); the preview warns, nothing else does | a difference or a flag on the day once the run is locked (claude-backend, with T-0149 part 3) |
+| q496-2 | #496 T-0207 | payroll still deducts approved hours | by design until T-0149 part 3 (`ComputedDay::result` without the absence); a company that deducts late minutes deducts approved ones | do not ship slice 1 to customers without part 3, or show the sentence on the request (claude-orch) |
+| q496-3 | #496 T-0207 | excused counts the grace | back 10 min late after an approved 08–10: `excused_minutes` = 130, the 10 grace minutes are shown as covered (`compute.rs` test `came(10,10)`) | count only the approved span in `excused` (claude-backend) |
+| q496-4 | #496 T-0207 | absence kept under a later leave/holiday | a leave or holiday approved later on the same day leaves the APPROVED absence counting in the month limit | free its minutes when the day stops being a work day (claude-backend) |
+| q496-5 | #496 T-0207 | untested shapes | night shift over midnight, weekly-hours pattern with an absence, effect PAY_RUN_CLOSED, PDF/Excel without covered minutes (card says so) | add DB tests (claude-qa / claude-backend) |
+| q496-6 | #496 T-0207 | tests not run by the reviewer | nothing compiled or run locally (low memory); PR CI was pending at 284701d6, `rust` red only for the gapless migration number | look at the scratch-branch full run before integration/0051-0054 joins main (claude-orch) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
