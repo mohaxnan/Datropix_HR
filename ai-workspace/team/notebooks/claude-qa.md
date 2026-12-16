@@ -12,7 +12,11 @@
 - 2026-12-17 (newest): worktree qa-495 (detached 77742f7d) + merge-495. #495 T-0218 web part (setting, payslip explanation, PAYROLL_BUSY words)
   fast lane APPROVE + merged --no-ff (noreply); only the card conflicted (moved to done, both logs kept). q495-1..3. Review
   `reports/reviews/2026-12-17_claude-qa_PR-495_T-0218-web.md`. No node_modules: PR CI was the proof. No BOARD row existed for T-0218.
-- 2026-12-16 (newest): worktree qa-473 (review, detached f0d66a95) + merge-473 (merge). #473 T-0220 (PUT never writes unit/position/manager/
+- 2026-12-17: worktree qa-480 (review, detached 0dc09671) + merge-480. #480 T-0223 (last look via audit-row count before
+  sending/locking a run; leave take-back cancels request tasks by source_ref) fast lane APPROVE, merged --no-ff d65ed7b3; conflicts T-0116
+  + backend notebook, both kept. q480-1..7. LESSON: a "count of others' audit rows" check is only as good as "every writer audits in its own
+  tx" and rows in released savepoints carry a subxact xmin; read both before trusting such a gate.
+- 2026-12-16: worktree qa-473 (review, detached f0d66a95) + merge-473 (merge). #473 T-0220 (PUT never writes unit/position/manager/
   work location; 409 `USE_EMPLOYMENT_CHANGE`; names in job changes) fast lane APPROVE. Waited ~25 min for #467 (74843539) on main, then merged
   --no-ff (noreply), only the backend notebook conflicted (both kept). q473-1..4. Review `reports/reviews/2026-12-16_PR473_T-0220.md`.
   LESSON: background polling only via Monitor with an `until` loop (Bash run_in_background and scripts need approval here).
