@@ -10,6 +10,8 @@ const CODES = {
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
   loanChange: ['POSTPONE', 'RESCHEDULE', 'SETTLE'],
+  custodyKind: ['ISSUE', 'RETURN'],
+  custodyCategory: ['LAPTOP', 'PHONE', 'VEHICLE', 'ACCESS_CARD', 'SIM_CARD', 'KEY', 'TOOL', 'UNIFORM', 'OTHER'],
   settleEffect: ['FULL', 'FEWER_INSTALLMENTS', 'SMALLER_INSTALLMENTS'],
   loanWarning: [
     'SERVICE_MONTHS',
@@ -124,6 +126,8 @@ export const FACT_LABELS = [
   'termination_type',
   'service_days',
   'net_amount',
+  'custody_kind',
+  'custody_category',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -194,6 +198,10 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'settle_amount', label: 'settle_amount', read: money, line: true },
     { key: 'effect', label: 'settle_effect', read: names('settleEffect') },
     { key: 'intended_on', label: 'intended_on', read: date },
+  ],
+  custody_request: [
+    { key: 'kind', label: 'custody_kind', read: names('custodyKind') },
+    { key: 'category', label: 'custody_category', read: names('custodyCategory'), line: true },
   ],
   discipline_penalty: [
     { key: 'violation_code', label: 'violation_code', read: violation },
