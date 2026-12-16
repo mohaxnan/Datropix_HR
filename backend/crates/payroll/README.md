@@ -43,6 +43,17 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+## Work days (src/work_days.rs, T-0198d, migration 0043)
+Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
+(`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
+from the stored lines and facts, never calculated again: a locked payslip keeps it. `facts.employment` (first day, last day, full
+wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an amount for days outside the employment.
+
+**Days by hand.** An entry may have `days` (whole, 1–31) instead of an amount: ADDITION → line `WORK_DAYS_ADDED`, DEDUCTION →
+`WORK_DAYS_DEDUCTED`, both reserved. Note required. The entry stores the days only; each calculation makes one line per direction at the
+daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
+`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
