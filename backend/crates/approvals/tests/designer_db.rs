@@ -905,6 +905,38 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
     .unwrap();
     assert_eq!(with_extra.form_version, Some(1));
     assert_eq!(with_extra.facts, json!({"days": 2}));
+    // Resubmitted (T-0186): the answers may be corrected, the module's facts may not.
+    approvals::requests::decide(
+        &w.engine(),
+        &w.caller(w.owner),
+        &RequestMeta::default(),
+        with_extra.id,
+        &approvals::requests::DecisionInput {
+            decision: approvals::requests::Decision::Return,
+            activation: with_extra.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+    let again = approvals::requests::resubmit(
+        &w.engine(),
+        &w.caller(w.manager),
+        &RequestMeta::default(),
+        with_extra.id,
+        &approvals::requests::ResubmitInput {
+            facts: Some(json!({"days": 1})),
+            comment: None,
+            answers: Some(json!({"f1": "SV-456"})),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.facts, json!({"days": 2}));
+    let detail = approvals::requests::get(&w.engine(), &w.caller(w.manager), with_extra.id)
+        .await
+        .unwrap();
+    assert_eq!(detail.answers.unwrap()["f1"], json!("SV-456"));
 }
 
 /// A timeout never approves a company-defined request unless that step says AUTO_APPROVE; built-in
