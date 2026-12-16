@@ -51,7 +51,7 @@ Notes for F1:
 ## Image and licence
 | Image | Version | Licence | Why this one |
 |-------|---------|---------|--------------|
-| `chrislusf/seaweedfs` (docker.io, about 300 MB to download) | 4.57, pinned by digest | Apache-2.0 (`LICENSE` at tag 4.57, read 2026-12-15) | T-0101 report: MinIO is AGPL-3.0 and archived, Garage is AGPL-3.0 |
+| `ghcr.io/chrislusf/seaweedfs` (the publisher's copy on GitHub, same digest as on Docker Hub, about 300 MB to download) | 4.57, pinned by digest | Apache-2.0 (`LICENSE` at tag 4.57, read 2026-12-15) | T-0101 report: MinIO is AGPL-3.0 and archived, Garage is AGPL-3.0 |
 
 It runs in SeaweedFS's single-process mode `mini`, with its own start-up bucket and key options, and these choices:
 - **Without keys SeaweedFS serves everyone**, so the container refuses to start when a key is missing.

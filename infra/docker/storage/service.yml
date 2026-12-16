@@ -4,7 +4,7 @@
 services:
   storage:
     # SeaweedFS, Apache-2.0 (T-0101; not MinIO). Pinned by tag + index digest; upgrade = change both here.
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: ghcr.io/chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
     # Without keys SeaweedFS serves EVERYONE (its "mini" default), so a missing key stops the container instead.
     entrypoint:
       - /bin/sh
