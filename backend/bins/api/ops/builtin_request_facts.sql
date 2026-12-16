@@ -67,6 +67,10 @@ WITH record AS (
            jsonb_build_object('violation_code', violation_code, 'occurrence', occurrence, 'penalty_kind', penalty_kind,
                               'deduction_amount', deduction_amount)
     FROM discipline_violations
+    UNION ALL
+    SELECT 'custody_request', r.id, r.approval_request_id, jsonb_build_object('kind', r.kind, 'category', t.category)
+    FROM custody_requests r
+    JOIN custody_types t ON t.tenant_id = r.tenant_id AND t.id = r.type_id
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'warnings'),

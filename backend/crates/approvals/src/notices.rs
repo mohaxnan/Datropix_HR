@@ -5,6 +5,8 @@
 //! - REQUEST_APPROVED / REQUEST_REJECTED when a round ends that way: to the requester and to the
 //!   subject (when he has a user). One per round.
 
+use std::collections::HashMap;
+
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use db::TenantTx;
 use kernel::AppError;
@@ -71,22 +73,38 @@ pub(crate) async fn approvers(
 ) -> Result<Vec<Uuid>, AppError> {
     let mut excluded = vec![request.requester];
     excluded.extend(request.subject_membership);
-    Ok(match assignee {
-        Assignee::Member(member) if !excluded.contains(member) => vec![*member],
-        Assignee::Member(_) => Vec::new(),
-        Assignee::Role(code) => sqlx::query_scalar(
-            "SELECT DISTINCT mr.membership_id FROM membership_roles mr JOIN user_memberships m \
-               ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
-             WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' AND m.status = 'active' \
-               AND m.id <> ALL($3)",
-        )
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(code)
-        .bind(&excluded)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(query_failed("find role members to notify"))?,
-    })
+    let mut members = match assignee {
+        Assignee::Member(member) => vec![*member],
+        Assignee::Role(code) => role_members(tx, std::slice::from_ref(code))
+            .await?
+            .remove(code)
+            .unwrap_or_default(),
+    };
+    members.retain(|member| !excluded.contains(member));
+    Ok(members)
+}
+
+/// The ACTIVE members holding each of the roles `codes` company-wide, by role code.
+pub(crate) async fn role_members(
+    tx: &mut TenantTx,
+    codes: &[String],
+) -> Result<HashMap<String, Vec<Uuid>>, AppError> {
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT mr.role_code, mr.membership_id FROM membership_roles mr JOIN user_memberships m \
+           ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+         WHERE mr.tenant_id = $1 AND mr.role_code = ANY($2) AND mr.scope = 'ALL' AND m.status = 'active' \
+         ORDER BY mr.role_code, mr.membership_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(codes)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the members of roles"))?;
+    let mut members: HashMap<String, Vec<Uuid>> = HashMap::new();
+    for (code, member) in rows {
+        members.entry(code).or_default().push(member);
+    }
+    Ok(members)
 }
 
 /// The step of `request` became active (activation number `activation`) with `assignee`.

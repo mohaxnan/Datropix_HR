@@ -39,6 +39,8 @@ pub const OTHER_BUILTIN_TYPES: &[&str] = &[
     "short_absence",
     "letter",
     "discipline_penalty",
+    // An employee's request for a custody item (crate custody, T-0154).
+    "custody_request",
 ];
 
 /// The field error code of a step choice a money type may not use.

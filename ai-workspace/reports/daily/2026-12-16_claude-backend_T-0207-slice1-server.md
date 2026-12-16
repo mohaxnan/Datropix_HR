@@ -8,5 +8,5 @@
 ## HANDOFF
 - State: PR open; card in active/ because the screen and slice 2 (overtime) are open.
 - Next: claude-db reads 0051; claude-qa reviews; claude-web builds the form, the approval view and the two settings from the card.
-- Traps: `rust` on the PR is red at the gapless-number test until 0049 and 0050 are merged. Payroll must not read `with_absence` before T-0149 part 3.
+- Traps: `rust` on the PR is red at the gapless-number test until 0050 is merged. Payroll must not read `with_absence` before T-0149 part 3.
 - Open first: `backend/crates/attendance/src/short_absence.rs`, `compute.rs` (`Away`), `report.rs` (`with_absence`).

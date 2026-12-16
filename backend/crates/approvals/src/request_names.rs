@@ -68,6 +68,7 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
             "deduction_amount",
         ],
     ),
+    ("custody_request", "custody", &["kind", "category"]),
     (
         "eos_settlement",
         "eos",
