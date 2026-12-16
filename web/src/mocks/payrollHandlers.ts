@@ -102,10 +102,14 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
  */
 const nowAfter = (last: string | null | undefined) => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
 
-/** The files of an entry that can be opened or are still being checked. */
-const filesOf = (db: PayrollDb, entry: RunEntry) =>
-  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
-const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
+/** How many files of an entry are in one of these states. */
+const filesOf = (db: PayrollDb, entry: RunEntry, ...states: string[]) =>
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && states.includes(record.status)).length;
+const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({
+  ...entry,
+  file_count: filesOf(db, entry, 'QUARANTINED', 'CLEAN'),
+  unusable_file_count: filesOf(db, entry, 'INFECTED', 'SCAN_FAILED'),
+});
 
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
 export function createPayrollDb({

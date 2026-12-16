@@ -8,7 +8,7 @@ import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
-import { EntryFilesField } from './EntryFiles';
+import { EntryFilesField, hasFiles } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
@@ -229,7 +229,7 @@ export function EntryDialog({
     const body: RunEntryUpdate = { ...change, expected_version: before.version ?? 0 };
     const outcome = await callApi(() => payrollApi.updateEntry(client, target.id, before.id, body));
     if (outcome.ok) {
-      onEdited?.(before, { ...outcome.data, file_count: outcome.data.file_count ?? before.file_count });
+      onEdited?.(before, { ...outcome.data, file_count: outcome.data.file_count ?? before.file_count, unusable_file_count: outcome.data.unusable_file_count ?? before.unusable_file_count });
       return false;
     }
     setSaving(false);
@@ -269,7 +269,7 @@ export function EntryDialog({
     // Someone may have calculated the run while the dialog was open: the message follows its state now.
     const fresh = await callApi(() => payrollApi.getRun(client, target.id));
     const { loaded, attached, checkFailed } = filesNow.current;
-    onSaved?.(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
+    onSaved?.(loaded ? { ...entry, file_count: attached - checkFailed, unusable_file_count: checkFailed } : entry, fresh.ok ? fresh.data : target);
   }
 
   async function finish(entry: RunEntry, target: PayrollRun) {
@@ -740,7 +740,7 @@ export function DeleteEntryDialog({
   return (
     <FormDialog
       title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
-      description={entry.file_count > 0 ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
+      description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
       failure={closed ? null : failure}
       hasErrors={false}

@@ -673,6 +673,7 @@
   },
   "files": {
     "count": "Files: {{n}}",
+    "unusable": "Files that can't be opened: {{n}}",
     "add": "Add a file",
     "title": "Files of “{{type}}”",
     "audience": "Everyone in the company who may view payroll runs can open these files, not only HR. The employee doesn't see them.",

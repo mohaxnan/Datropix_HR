@@ -25,7 +25,7 @@ export interface Attachment {
   /** 0–100 while uploading, when the browser reports it. */
   readonly percent: number | null;
   readonly problem: Problem | null;
-  readonly busy: 'opening' | 'removing' | null;
+  readonly busy: 'opening' | 'removing' | 'checking_again' | null;
   /** Downloaded in this session. */
   readonly opened: boolean;
 }
@@ -40,6 +40,7 @@ export type AnnouncementKind =
   | 'ready'
   | 'harmful'
   | 'check_failed'
+  | 'checking_again'
   | 'check_paused'
   | 'cancelled'
   | 'removed'
@@ -275,6 +276,40 @@ export class AttachmentQueue {
     void this.poll();
   }
 
+  /** Sends a file to the safety check again that could not be checked. It stays closed until it passed. */
+  async checkAgain(key: string): Promise<void> {
+    const item = this.find(key);
+    if (!item?.serverId || item.state !== 'check_failed' || item.busy) return;
+    item.busy = 'checking_again';
+    item.problem = null;
+    this.emit();
+    const outcome = await this.api.checkAgain(item.serverId);
+    this.changes += 1;
+    item.busy = null;
+    if (this.isGone(item) || this.stopped) return;
+    if (outcome.ok) {
+      const state = STATE_OF_STATUS[outcome.data.status];
+      if (state === 'checking') {
+        item.state = state;
+        this.announce('checking_again', item);
+        this.pollStep = 0;
+        this.checkPaused = false;
+        this.clearPoll();
+        this.resumePolling();
+      } else this.settle(item, state);
+    } else if (hasDetail(outcome.failure, 'HARMFUL')) {
+      this.settle(item, 'harmful');
+    } else if (outcome.failure.code === 'NOT_FOUND') {
+      // Somebody removed it meanwhile: the list says what is left.
+      void this.reload();
+    } else {
+      item.problem = problemOf(outcome.failure);
+      if (item.problem === 'NOT_UPLOADED') item.state = 'incomplete';
+      this.announce('problem', item);
+    }
+    this.emit();
+  }
+
   /** Removes a file, or cancels it while it is on its way. */
   async remove(key: string): Promise<void> {
     const item = this.find(key);
@@ -309,7 +344,7 @@ export class AttachmentQueue {
     } else {
       item.cancelled = false;
       const reason = outcome.ok ? 'OTHER' : problemOf(outcome.failure);
-      item.problem = reason === 'LEGAL_HOLD' || reason === 'RECORD_CLOSED' || reason === 'CONFLICT' ? reason : 'NOT_REMOVED';
+      item.problem = reason === 'LEGAL_HOLD' || reason === 'RUN_CLOSED' || reason === 'CONFLICT' ? reason : 'NOT_REMOVED';
       if (moving) {
         item.state = 'not_uploaded';
         item.maybeSent = true;
