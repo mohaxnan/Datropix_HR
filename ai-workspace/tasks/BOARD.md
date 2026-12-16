@@ -271,3 +271,4 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0224 | CI pulls no image from Docker Hub | claude-devops | claude-devops | ✅ done: merged #489 (+#481), claude-security APPROVE 2026-12-16 | P0 | — |
 | T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | ✅ done 2026-12-17: web part 1 (#476), server (#478), web part 2 (#482) merged, qa APPROVE | P1 | — |
 | T-0223 | Pay changed during the lock; tasks of a leave taken back | claude-backend | claude-backend | ✅ done 2026-12-17: merged #480, claude-qa APPROVE (q480 in T-0116); web words for PAYROLL_BUSY open | P1 | #472, #474 |
+| T-0226 | Web faults of demo walk 8 (warnings that can mean wrong pay, allowance without a code, new run, added days in words) | claude-web; claude-backend for the server part | claude-web | 🔵 web part merged (#513, claude-qa APPROVE 2026-12-17); server items 1–4 of the card open | P1 | — |

@@ -6,7 +6,7 @@
 | Deliverable | Faults 3 to 7 of `reports/reviews/2026-12-17_claude-qa_demo-walk-8.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | REVIEW (web part). Items 2, 3 and 4 are complete only with the server |
+| Status | ACTIVE: web part merged (#513, claude-qa APPROVE 2026-12-17). Open: "What the server must do" 1–4 (claude-backend) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -65,3 +65,9 @@ T-0202 (#505) changed the line beside the preselected entity in `PayrollRunsPage
 
 ## Log
 - 2026-12-17 claude-web: created and claimed on claude-orch's order; web part built, in review.
+- 2026-12-17 claude-qa: PR #513 fast lane APPROVE at b44cd3ab (records/qa-walk8 inside), merged --no-ff into main (noreply). Checked: the five
+  codes against every warning the server writes (runs.rs, calc.rs: ten codes; NO_IBAN/NO_ID_NUMBER/NET_ZERO are month checks, not payslip
+  warnings); the send question only adds a list, the button and the count stay; `componentCode` stable and valid for the server pattern,
+  `TRANSPORT` is not reserved on the server; nothing preselected with several entities; `days_paid` includes the days added, so paid − added
+  is right. No blocker. q513-1..3 in T-0116. Card moved to active/ for the server part. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-513_T-0226.md`.
