@@ -24,7 +24,7 @@ use crate::assignments::{
 };
 use crate::{
     ASSIGNMENT_READ, Custody, DAMAGE_DECIDED_EVENT, DAMAGE_MANAGE, clean_text, conflict, covers,
-    field_error, invalid, notices, own_employee, query_failed, refuse_own, require_on_employee,
+    field_error, notices, own_employee, query_failed, refuse_own, require_on_employee,
     require_on_record,
 };
 

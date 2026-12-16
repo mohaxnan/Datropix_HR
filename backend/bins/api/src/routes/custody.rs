@@ -28,12 +28,12 @@ use custody::damage::{
 use custody::objections::{CustodyObjectionAnswerInput, CustodyObjectionInput};
 use custody::receipts::{CustodyPdf, CustodyPrintLanguage, CustodyReceiptKind};
 use custody::requests::{
-    CustodyRequest, CustodyRequestFilter, CustodyRequestInput, CustodyRequestKind,
-    CustodyRequestPage, CustodyRequestStatus,
+    CustodyRequest, CustodyRequestCloseInput, CustodyRequestFilter, CustodyRequestInput,
+    CustodyRequestKind, CustodyRequestPage, CustodyRequestStatus,
 };
 use custody::types::{
     CustodyType, CustodyTypeInput, CustodyTypeList, CustodyTypeUpdate, CustodyUndertaking,
-    CustodyUndertakingInput,
+    CustodyUndertakingInput, CustodyUndertakingList,
 };
 use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
@@ -109,6 +109,12 @@ pub struct DamageCaseQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct UndertakingPath {
+    pub undertaking_id: Uuid,
 }
 
 /// Where an asset goes: to maintenance, or back into stock.
@@ -924,8 +930,9 @@ pub async fn get_custody_request(
     tag = "custody",
     operation_id = "cancelCustodyRequest",
     params(CustodyRequestPath),
+    request_body = Option<CustodyRequestCloseInput>,
     responses(
-        (status = 200, description = "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited.", body = CustodyRequest),
+        (status = 200, description = "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him; then the employee is told (CUSTODY_REQUEST_CLOSED) and reads the reason, if one was given, on the request. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited.", body = CustodyRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -934,10 +941,18 @@ pub async fn cancel_custody_request(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<CustodyRequestPath>,
+    OptionalApiJson(input): OptionalApiJson<CustodyRequestCloseInput>,
 ) -> Result<ApiJson<CustodyRequest>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        custody::requests::cancel(&module(&state), &caller, &meta, path.request_id).await?,
+        custody::requests::cancel(
+            &module(&state),
+            &caller,
+            &meta,
+            path.request_id,
+            &input.unwrap_or_default(),
+        )
+        .await?,
     ))
 }
 
@@ -1184,6 +1199,48 @@ pub async fn record_custody_payment(
     Ok(ApiJson(
         custody::damage::record_payment(&module(&state), &caller, &meta, path.case_id, &input)
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/undertakings",
+    tag = "custody",
+    operation_id = "listCustodyUndertakings",
+    responses(
+        (status = 200, description = "Every wording of the undertaking, newest first; the first one is in force. Needs `custody.asset.read`.", body = CustodyUndertakingList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_custody_undertakings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<CustodyUndertakingList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::types::undertakings(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/custody/undertakings/{undertaking_id}",
+    tag = "custody",
+    operation_id = "getCustodyUndertakingVersion",
+    params(UndertakingPath),
+    responses(
+        (status = 200, description = "One wording: the `undertaking_id` of an assignment is what the employee accepted with his receipt.", body = CustodyUndertaking),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_custody_undertaking_version(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<UndertakingPath>,
+) -> Result<ApiJson<CustodyUndertaking>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        custody::types::undertaking_by_id(&module(&state), &caller, path.undertaking_id).await?,
     ))
 }
 

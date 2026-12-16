@@ -107,10 +107,13 @@ pub enum NotificationKind {
     /// Your objection was answered or the charge was waived (`decision` = ACCEPTED / REDUCED /
     /// REJECTED / WAIVED, T-0154).
     CustodyChargeDecided,
+    /// HR closed your approved custody request (`due_date` = the day wanted; the reason stands on the
+    /// request, T-0154).
+    CustodyRequestClosed,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 44] = [
+    pub const ALL: [NotificationKind; 45] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -155,6 +158,7 @@ impl NotificationKind {
         NotificationKind::CustodyCharged,
         NotificationKind::CustodyChargeObjected,
         NotificationKind::CustodyChargeDecided,
+        NotificationKind::CustodyRequestClosed,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -203,6 +207,7 @@ impl NotificationKind {
             NotificationKind::CustodyCharged => "CUSTODY_CHARGED",
             NotificationKind::CustodyChargeObjected => "CUSTODY_CHARGE_OBJECTED",
             NotificationKind::CustodyChargeDecided => "CUSTODY_CHARGE_DECIDED",
+            NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
         }
     }
 
@@ -303,7 +308,7 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
-    /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return,
+    /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return,
     /// CUSTODY_CHARGED: the last day to object;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave.

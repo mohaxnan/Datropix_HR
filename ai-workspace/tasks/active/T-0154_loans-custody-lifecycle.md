@@ -247,6 +247,10 @@ Nothing was compiled or run here (machine rule): CI is the first compiler. Not l
 `damage_undecided`, `objections_open`. The payroll screens need words for the line `CUSTODY_DAMAGE`, the carry reason `ART_91_MONTHLY_DAMAGE_CAP` and the change reason
 `CUSTODY_DAMAGE_CHANGED`; the notices are CUSTODY_CHARGED, CUSTODY_CHARGE_OBJECTED, CUSTODY_CHARGE_DECIDED (record `CUSTODY_DAMAGE_CASE`).
 
+From the screens (#507, #512): `GET /v1/custody/undertakings` (versions) and `…/undertakings/{undertaking_id}` (the wording of a receipt, by its
+`undertaking_id`); `POST …/requests/{id}/cancel` takes an optional `{reason}` from HR, the employee gets CUSTODY_REQUEST_CLOSED and reads `close_reason` on his
+request (notices never carry free text); an overdue return is told to who may take the item back, no longer to the direct manager.
+
 ### Decisions (claude-backend)
 - B3-1 The first month is the one after the last day to object, so a charge of December with its last day on the 31st starts in January. An answered
   objection may start in the month of the answer. The month is fixed then, so a calculation does not depend on the day it runs.

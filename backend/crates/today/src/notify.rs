@@ -9,7 +9,7 @@
 //! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
 //! | CUSTODY_RETURN_DUE | an item is expected back within 7 days, then within 1 (T-0154) | the employee |
-//! | CUSTODY_RETURN_OVERDUE | the expected return has passed and the item is still out (T-0154) | HR + direct manager |
+//! | CUSTODY_RETURN_OVERDUE | the expected return has passed and the item is still out (T-0154) | who may take it back (`custody.assignment.manage` over him), not he himself |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
@@ -51,6 +51,8 @@ pub struct Scanned {
 struct Audience {
     hr: Holders,
     managers: Holders,
+    /// Who hands custody out and takes it back.
+    custody: Holders,
     subjects: HashMap<Uuid, Option<Subject>>,
 }
 
@@ -59,6 +61,7 @@ impl Audience {
         Ok(Audience {
             hr: Holders::of(tx, alerts::HR_ALERT_RECEIVE).await?,
             managers: Holders::of(tx, crate::BOARD_READ).await?,
+            custody: Holders::of(tx, custody::ASSIGNMENT_MANAGE).await?,
             subjects: HashMap::new(),
         })
     }
@@ -235,7 +238,7 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
 }
 
 /// CUSTODY_RETURN_DUE / CUSTODY_RETURN_OVERDUE: items expected back soon (the employee) or already
-/// late (HR and the direct manager, once per expected date).
+/// late (the custody officers over him, who can take them back or move the day; once per expected date).
 async fn custody_returns(
     tx: &mut TenantTx,
     today: chrono::NaiveDate,
@@ -257,15 +260,15 @@ async fn custody_returns(
         if !settings.is_enabled(kind) {
             continue;
         }
-        let recipients = if kind == NotificationKind::CustodyReturnOverdue {
-            audience.about(tx, item.employee_id).await?
+        let Some(subject) = audience.subject(tx, item.employee_id).await? else {
+            continue;
+        };
+        let recipients: Vec<Uuid> = if kind == NotificationKind::CustodyReturnOverdue {
+            let mut officers = audience.custody.covering(&subject);
+            officers.retain(|membership| Some(*membership) != subject.membership_id);
+            officers
         } else {
-            audience
-                .subject(tx, item.employee_id)
-                .await?
-                .and_then(|subject| subject.membership_id)
-                .into_iter()
-                .collect()
+            subject.membership_id.into_iter().collect()
         };
         let notice = Notice::new(kind, EntityType::CustodyAssignment, item.assignment_id)
             .about(Some(item.employee_id))

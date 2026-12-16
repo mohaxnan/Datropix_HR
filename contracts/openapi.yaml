@@ -8970,9 +8970,16 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CustodyRequestCloseInput"
+                - type: "null"
       responses:
         "200":
-          description: "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited."
+          description: "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him; then the employee is told (CUSTODY_REQUEST_CLOSED) and reads the reason, if one was given, on the request. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited."
           content:
             application/json:
               schema:
@@ -9293,6 +9300,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/undertakings:
+    get:
+      tags:
+        - custody
+      operationId: listCustodyUndertakings
+      responses:
+        "200":
+          description: Every wording of the undertaking, newest first; the first one is in force. Needs `custody.asset.read`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertakingList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/undertakings/{undertaking_id}:
+    get:
+      tags:
+        - custody
+      operationId: getCustodyUndertakingVersion
+      parameters:
+        - name: undertaking_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One wording: the `undertaking_id` of an assignment is what the employee accepted with his receipt."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertaking"
         default:
           description: Any error, in the standard error format.
           content:
@@ -20366,8 +20416,8 @@ components:
         approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
-        employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
-        direct manager), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED
+        employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the
+        custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED
         (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED /
         WAIVED).
       enum:
@@ -20415,6 +20465,7 @@ components:
         - CUSTODY_CHARGED
         - CUSTODY_CHARGE_OBJECTED
         - CUSTODY_CHARGE_DECIDED
+        - CUSTODY_REQUEST_CLOSED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -20467,7 +20518,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object."
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object."
         threshold_days:
           type: [ integer, "null" ]
           format: int32
@@ -24599,6 +24650,25 @@ components:
           $ref: "#/components/schemas/CivilDate"
           description: On or after the assignment date, not after today.
       additionalProperties: false
+    CustodyRequestCloseInput:
+      type: object
+      description: Close an approved request.
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: "HR only: up to 300 characters. The employee reads it on his request."
+      additionalProperties: false
+    CustodyUndertakingList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyUndertaking"
     CustodyDamageCase:
       type: object
       description: A damaged, lost or incomplete item and what it costs the employee.
@@ -25098,6 +25168,11 @@ components:
             - "null"
           format: uuid
           description: "RETURN: the assignment to give back."
+        close_reason:
+          type:
+            - string
+            - "null"
+          description: Why HR closed the approved request.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         custody_type:

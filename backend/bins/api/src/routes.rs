@@ -489,6 +489,8 @@ fn custody_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
 
 fn custody_damage_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
+        .routes(routes!(custody::list_custody_undertakings))
+        .routes(routes!(custody::get_custody_undertaking_version))
         .routes(routes!(
             custody::list_custody_damage_cases,
             custody::open_custody_damage_case

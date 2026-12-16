@@ -348,7 +348,7 @@ async fn switched_off_kinds_are_not_scanned() {
 }
 
 /// T-0154: the employee is told a week and a day before an item is expected back; once the day has
-/// passed, HR and the direct manager are.
+/// passed, who may take it back is: not the direct manager, who could do nothing about it.
 #[tokio::test]
 async fn an_expected_custody_return_is_told_before_and_after() {
     let w = world().await;
@@ -388,9 +388,9 @@ async fn an_expected_custody_return_is_told_before_and_after() {
         .collect();
     assert_eq!(due, [("2026-12-17".to_owned(), Some(7))]);
     assert!(!kinds(&staff).contains_key(&NotificationKind::CustodyReturnOverdue));
-    for who in [&w.hr, &w.manager] {
+    for (who, overdue) in [(&w.hr, Some(&1)), (&w.manager, None)] {
         let told = kinds(&inbox(&w, who).await);
-        assert_eq!(told.get(&NotificationKind::CustodyReturnOverdue), Some(&1));
+        assert_eq!(told.get(&NotificationKind::CustodyReturnOverdue), overdue);
         assert_eq!(told.get(&NotificationKind::CustodyReturnDue), None);
     }
     assert_eq!(scan(&w, now()).await.created, 0);

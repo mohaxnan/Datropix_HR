@@ -473,6 +473,8 @@ struct CustodyIds {
     undecided: Uuid,
     charged: Uuid,
     charged_too: Uuid,
+    /// T-0154: the first wording of the undertaking.
+    undertaking: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -2056,6 +2058,7 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         undecided,
         charged,
         charged_too,
+        undertaking,
     } = fixture.custody;
     let free_employee = fixture.eos.free_employee;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -2145,6 +2148,20 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
                 "text_ar": "تعهد تجريبي للمصفوفة", "text_en": "Synthetic matrix undertaking"
             })),
             HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/undertakings",
+            "/v1/custody/undertakings".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/undertakings/{undertaking_id}",
+            format!("/v1/custody/undertakings/{undertaking}"),
+            None,
+            EVERYONE,
         ),
         case(
             "GET",
@@ -2496,6 +2513,14 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let undertaking: Uuid = sqlx::query_scalar(
+        "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en) \
+         VALUES ($1, 1, 'تعهد تجريبي للمصفوفة', 'Synthetic matrix undertaking') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     let mut broken = Vec::new();
     for code in ["MX-7", "MX-8", "MX-9", "MX-10"] {
         let id: Uuid = sqlx::query_scalar(
@@ -2585,6 +2610,7 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
         undecided: cases[0],
         charged: cases[1],
         charged_too: cases[2],
+        undertaking,
     }
 }
 
@@ -3988,6 +4014,7 @@ fn the_matrix_lists_every_documented_operation() {
             undecided: Uuid::nil(),
             charged: Uuid::nil(),
             charged_too: Uuid::nil(),
+            undertaking: Uuid::nil(),
         },
         file: FileIds::default(),
         target: Principal {

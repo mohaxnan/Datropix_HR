@@ -6,8 +6,9 @@
 --     `deduct_month` on (held_amount / payroll_run_id while a run is open, deducted_total once it is locked).
 -- (2) custody_assignments: status SETTLED with `settled_as` / `settled_on`: an item that did not come back and was
 --     charged or waived on the confirmed end-of-service settlement. Before, it stayed OPEN for ever.
--- (3) indexes of review d486-1: requests over all statuses, assets by type, assignments by request.
--- (4) permission `custody.damage.manage`.
+-- (3) custody_requests: why HR closed an approved request; the employee is told and reads it there.
+-- (4) indexes of review d486-1: requests over all statuses, assets by type, assignments by request.
+-- (5) permission `custody.damage.manage`.
 -- Texts stay under RLS, are never logged and never enter a notification. Money: integer halalas.
 --
 -- Written by claude-backend (card T-0154 B3), claude-db sign-off pending.
@@ -184,6 +185,14 @@ ALTER TABLE custody_assignments
     ADD CONSTRAINT custody_assignments_settled CHECK (
         (status = 'SETTLED') = (settled_as IS NOT NULL) AND (settled_as IS NULL) = (settled_on IS NULL));
 GRANT UPDATE (settled_as, settled_on) ON custody_assignments TO app_user, app_worker;
+
+-- Why an approved request was closed ---------------------------------------------------------------
+
+ALTER TABLE custody_requests
+    ADD COLUMN close_reason text,
+    ADD CONSTRAINT custody_requests_close_reason CHECK (
+        close_reason IS NULL OR (status = 'CANCELLED' AND char_length(close_reason) BETWEEN 1 AND 300));
+GRANT UPDATE (close_reason) ON custody_requests TO app_user, app_worker;
 
 -- Review d486-1 ---------------------------------------------------------------------------------
 
