@@ -112,7 +112,8 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - PR 3: 10 new tests in `editEntry.test.tsx`. The payroll test files one at a time (not the full suite). After the merge with main: editEntry 10, runSelection 16, cellEntries 6, entryFiles 17, freeNames 15, runTable 13 passed; payroll 22 of 23, the one was an English text that expected the Arabic comma, corrected and passed alone. Before the merge only: employeePay 19, payrollModel 58, entryMonth 13, handover 11, returnedRun 19. i18n 32 passed. tsc and eslint (payroll and mocks) clean.
   Looked at in Edge, Arabic, mock data, 1280 and 375 px: work days entered, marks, recalculated, list, edit, edited mark, payslip page; no sideways page scroll. Production build and bundle budget clean.
 
-- PR 4: 5 new tests in `employeePanel.test.tsx`. @@RES@@
+- PR 4: 5 new tests in `employeePanel.test.tsx`. Passed one file at a time on the tree with #472: employeePanel 5, runTable 13, runSelection 17, cellEntries 6, editEntry 11, lateChanges 8, entryFiles 17, payroll 20, freeNames 15, handover 11, employeePay 19, returnedRun 19, i18n 32.
+  Seen in Edge with mock data at 1280 and 375 px.
 
 ## Not tested
 - PR 4: not against the real server. The source of a deduction for an advance is read from its code when its entry was deleted after the calculation.
