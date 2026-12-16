@@ -37,8 +37,11 @@
     "totalOutstanding": "Total outstanding",
     "seq": "No.",
     "month": "Month",
-    "totalIncludesUnpaid_one": "Includes one approved loan whose payout is not recorded yet",
-    "totalIncludesUnpaid_other": "Includes {{count}} approved loans whose payout is not recorded yet"
+    "toPayOut": "To pay out",
+    "totalToPayOut": "Total waiting for payout",
+    "inOutstanding": "In the total above",
+    "notPaidOut_one": "One approved loan whose payout is not recorded yet",
+    "notPaidOut_other": "{{count}} approved loans whose payout is not recorded yet"
   },
   "mine": {
     "title": "My loans",
@@ -110,7 +113,10 @@
     "inPayroll": "Of it, in a calculated payroll run",
     "next": "Next installment",
     "movedFrom": "Was due in {{month}}",
-    "replaced": "Installments replaced by a new plan"
+    "replaced": "Installments replaced by a new plan",
+    "toPayOut": "Amount to pay out",
+    "ownerUnknown": "We could not check whether this is your own loan, so no actions are shown.",
+    "ownerRetry": "Check again"
   },
   "settle": {
     "open": "Early settlement",
@@ -135,7 +141,8 @@
     "effect": {
       "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
       "SMALLER_INSTALLMENTS": "The same number at a lower amount"
-    }
+    },
+    "reading": "Reading the employee's requests: a payment is recorded on the approved request if there is one."
   },
   "conflict": {
     "PAYROLL_BUSY": "A payroll run for this month is being processed right now, so nothing was saved. Wait a moment, then try again.",
@@ -226,8 +233,9 @@
     "NOTHING_TO_RESCHEDULE": "Every remaining installment is in a calculated payroll run, so there is nothing to reschedule now.",
     "TOO_MANY_CHANGES": "This loan has been changed too many times and accepts no more changes.",
     "NOT_REPAYING": "The loan is no longer being repaid, so no change can be requested.",
-    "PENDING_REQUEST": "A change request for this loan is already waiting for approval. Wait for its decision before you send another.",
-    "REQUEST_NOT_APPROVED": "The employee's request is no longer waiting for a payment, so nothing was saved."
+    "PENDING_REQUEST": "An earlier change request for this loan is still open: it waits for approval or for its payment to be recorded. Wait until it is finished before you send another.",
+    "REQUEST_NOT_APPROVED": "The employee's request is no longer waiting for a payment, so nothing was saved.",
+    "APPROVED_REQUEST_OPEN": "The employee has an approved early-payment request that waits for its payment, so nothing was saved. The payment is recorded on that request: check the amount, then record it again."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -283,7 +291,8 @@
       "NOT_OPEN": "The schedule did not change: one of the requested installments was no longer open.",
       "NOTHING_TO_RESCHEDULE": "The schedule did not change: every remaining installment was in a calculated payroll run.",
       "PAYROLL_BUSY": "The schedule did not change: payroll was being processed when the decision was applied.",
-      "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR."
+      "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR.",
+      "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision."
     },
     "what": {
       "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",

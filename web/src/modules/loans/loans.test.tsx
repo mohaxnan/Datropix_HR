@@ -87,12 +87,14 @@ describe('HR loans list', () => {
     const { client, people } = mockApi();
     const { user } = renderScreen(<LoansPage />, { client, permissions: ALL });
     const table = await screen.findByRole('table', { name: 'سلف الموظفين' });
-    expect(within(table).getAllByRole('row')).toHaveLength(1 + 4 + 1);
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 4 + 2);
     expect(await within(table).findByRole('link', { name: people.employees[0]!.full_name_ar })).toBeInTheDocument();
-    // The total is the server's, over the whole list, and says that it counts a loan not paid out yet.
+    // The totals are the server's, over the whole list; a loan not paid out yet has its own.
     const total = (await within(table).findByRole('rowheader', { name: /^إجمالي المتبقي/ })).closest('tr')!;
-    expect(within(total).getByText('11,000.00')).toBeInTheDocument();
-    expect(within(total).getByText('منه سلفة معتمدة واحدة لم يُسجَّل صرفها بعد')).toBeInTheDocument();
+    expect(within(total).getByText('6,000.00')).toBeInTheDocument();
+    const unpaid = within(table).getByRole('rowheader', { name: /^إجمالي ما ينتظر الصرف/ }).closest('tr')!;
+    expect(within(unpaid).getByText('سلفة معتمدة واحدة لم يُسجَّل صرفها بعد')).toBeInTheDocument();
+    expect(within(unpaid).getByText('5,000.00')).toBeInTheDocument();
     expect(within(table).getByText('مسددة')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'بانتظار الاعتماد' }));
@@ -106,10 +108,41 @@ describe('HR loans list', () => {
     const { client, people } = mockApi([], HR);
     const { user } = renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Approved, awaiting payout (1)' }));
-    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Employee loans' })).getAllByRole('row')).toHaveLength(1 + 1 + 1));
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Employee loans' })).getAllByRole('row')).toHaveLength(1 + 1 + 2));
     const table = screen.getByRole('table', { name: 'Employee loans' });
+    expect(within(table).getByText(/^To pay out/)).toHaveTextContent('To pay out 5,000.00');
     expect(await within(table).findByRole('link', { name: people.employees[3]!.full_name_en })).toBeInTheDocument();
     expect(within(table).getByText('Approved, awaiting payout')).toBeInTheDocument();
+  });
+
+  it('reads well from a server without the figures of T-0193', async () => {
+    const { client, db } = mockApi(
+      [
+        http.get('*/v1/loans', () => {
+          const items = db.loans.map(({ awaiting_payout_amount: unpaid, ...loan }) => ({ ...loan, outstanding: unpaid ?? loan.outstanding }));
+          return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+        }),
+        http.get('*/v1/loans/summary', () =>
+          HttpResponse.json({
+            count: 4,
+            principal_total: 2_500_000,
+            repaid_total: 900_000,
+            outstanding_total: 1_100_000,
+            this_month_total: 200_000,
+            awaiting_payout: 1,
+            carried: 0,
+            ends_after_exit: 0,
+          }),
+        ),
+      ],
+      HR,
+    );
+    renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Employee loans' });
+    expect(within(table).getByText(/^To pay out/)).toHaveTextContent('To pay out 5,000.00');
+    expect((await within(table).findByRole('rowheader', { name: /^Total outstanding/ })).closest('tr')).toHaveTextContent('11,000.00');
+    // That server counts the loan in the total above: no second amount is made up here.
+    expect(within(table).getByRole('rowheader', { name: /^Total waiting for payout/ }).closest('tr')).toHaveTextContent('In the total above');
   });
 
   it('shows no total when the server does not give one', async () => {
@@ -281,6 +314,27 @@ describe('The payout of an approved loan (T-0154)', () => {
     expect(payout.getByText('TRX-778')).toBeInTheDocument();
     expect(screen.getByText('Repaying')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+  });
+
+  it('shows the amount to pay out, not an amount owed', async () => {
+    const api = mockApi([], HR);
+    open(api);
+    const label = await screen.findByText('Amount to pay out', { selector: 'dt' });
+    expect(label.nextElementSibling).toHaveTextContent('5,000.00 SAR');
+    expect(screen.queryByText('Outstanding', { selector: 'dt' })).toBeNull();
+  });
+
+  it('offers nothing when it cannot be checked whose loan it is, until a retry', async () => {
+    let broken = true;
+    const api = mockApi([http.get('*/v1/leave/me', () => (broken ? new HttpResponse(null, { status: 500 }) : undefined))], HR);
+    const { user } = open(api);
+    const retry = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.getByText(/^We could not check whether this is your own loan/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+    broken = false;
+    await user.click(retry);
+    expect(await screen.findByRole('button', { name: 'Record payout' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
   });
 
   it('shows the schedule that the server moved, and says so', async () => {

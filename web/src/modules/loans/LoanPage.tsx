@@ -5,6 +5,7 @@ import { Link, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
@@ -72,11 +73,12 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
 
   const name = directory.name(loan.employee_id) || t('common.unknownEmployee');
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
-  const known = me.state.status !== 'loading';
+  const known = me.state.status === 'ready';
   const own = me.state.status === 'ready' && me.state.data.employee_id === loan.employee_id;
   const actions = loanActions(loan, { own, can: permissions.can });
   // One open request at a time; until the requests are read, asking for another is not offered.
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
+  const mightAct = [true, false].some((mine) => Object.values(loanActions(loan, { own: mine, can: permissions.can })).some(Boolean));
   const staffList = !own && mayListRoute(LOANS_PATHS.manage, permissions.can);
   const close = () => setDialog(null);
 
@@ -151,7 +153,15 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         }
       />
       <Notice text={notice} />
-      {known ? <StageNote loan={loan} own={own} /> : null}
+      {me.state.status === 'failed' && mightAct ? (
+        <InlineMessage tone="warning" className="mb-4">
+          {t('detail.ownerUnknown')}{' '}
+          <button type="button" className="underline underline-offset-4" onClick={me.reload}>
+            {t('detail.ownerRetry')}
+          </button>
+        </InlineMessage>
+      ) : null}
+      {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} />
       <Schedule loan={loan} />
@@ -186,7 +196,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           onSettled={settled}
         />
       ) : null}
-      {dialog === 'requestChange' ? <ChangeRequestDialog {...dialogProps} onSent={() => done(t('change.sent'))} /> : null}
+      {dialog === 'requestChange' ? <ChangeRequestDialog {...dialogProps} mayPay={!approvedSettle} onSent={() => done(t('change.sent'))} /> : null}
     </>
   );
 }
