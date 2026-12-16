@@ -841,7 +841,15 @@
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
 
-## 54. 2026-12-17 — T-0154 W2a web: what people do with custody (IN REVIEW, branch `task/T-0154w2a-custody-people`)
+## 54. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
+- `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
+- `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
+- `people/listModel.ts`: filters from the address (checked), columns kept per membership. A new filter goes into `NO_FILTERS` and `VALID`.
+- `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
+- The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
+- A date field sends 0002, 0020, … while the year is typed: check before asking the server.
+
+## 55. 2026-12-17 — T-0154 W2a web: what people do with custody (IN REVIEW, branch `task/T-0154w2a-custody-people`)
 - `stateOf(asset)` and `stageOf(assignment)` (custodyModel), never `status`: it reads maintenance and lost as RETIRED.
 - `CustodyForm` + `useSave` (CustodyForm.tsx): a refusal of `REFUSALS` (`field.code`) replaces the form by a sentence; `onClose(true)` means "read the list again".
 - `AssignmentCard` is the phone form of `AssignmentsTable`, and the only form on `/custody/mine`.
@@ -849,7 +857,7 @@
 - Mock `custodyHandlers.ts`: `meEmployeeId` decides OWN_CUSTODY; `withRequests` for the demo. A request for an item stays PENDING: no approval is played.
 - A command longer than about 32,000 characters does not reach the shell here: write files with the Write tool.
 
-## 55. 2026-12-17 — T-0154 W2b web: what HR keeps in order (IN REVIEW, branch `task/T-0154w2b-custody-order`, on W2a)
+## 56. 2026-12-17 — T-0154 W2b web: what HR keeps in order (IN REVIEW, branch `task/T-0154w2b-custody-order`, on W2a)
 - `useAssignmentSteps(reload)` and `useAssetSteps(reload)` give `actions`, `dialogs`, `notice`: a new list of custody needs nothing else. A new step goes there.
 - `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
 - The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.

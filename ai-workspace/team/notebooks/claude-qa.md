@@ -649,6 +649,11 @@
   (no cargo, CI green). Page = employee.read ALL, foreign/unknown 404; parts check their own right on the person; only 403 →
   CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
   BOARD 🔨. Backlog q487-1..5.
+- PRs #492 + #506 (T-0210 slice 2 server + web of slices 1–2) 2026-12-17: fast lane **APPROVE** on `ffee9883` by reading (no
+  cargo/vitest, CI green). List and xlsx share `employees::matching` + EMPLOYEE_READ in one tenant tx; closed column enum (no
+  ID/IBAN/mobile/birth/pay); >10,000 → 400 TOO_MANY_ROWS; text cells never formulas; audit keeps `searched: true`, not q. Web:
+  CLOSED part = lock line only; localStorage = codes per membership_id; ColumnPanel shared, payroll sums untouched. Merged
+  --no-ff, noreply, no conflict. Card stays active (slice 3), BOARD 🔨. Backlog q506-1..5.
 
 - 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 ## 3. Decisions that bind my area

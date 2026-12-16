@@ -1012,3 +1012,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
   - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
   - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.
+- PRs #492 + #506 review (T-0210 slice 2 server + web, claude-qa 2026-12-17, APPROVE, merged):
+  - q506-1 `TOO_MANY_ROWS` is reported on field `columns`; it is about the filters. Use a request-level detail (or `q`) so the web can say "narrow the filters".
+  - q506-2 The export loads up to 10,001 summaries in memory and renders in the request; measure time/memory at 10,000 people (joins the 1,000-person speed point of the card).
+  - q506-3 The info sheet names a position/manager/location filter from the first person found; with nobody found it stays empty. Read the name by id instead.
+  - q506-4 Contract-end filters use the latest contract by `start_date`; a person without a contract or with an open-ended one is never found by a date range (by design?). Say it in the UI hint.
+  - q506-5 Not checked by qa: no cargo, vitest, build or browser (low memory); CI ci-gate at ffee9883 is the proof. Payroll sum row after the ColumnPanel move checked by reading only (sums still use `view.columns`; `tableView.test.tsx` green in CI).

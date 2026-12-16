@@ -1747,6 +1747,47 @@ paths:
             enum:
               - ACTIVE
               - INACTIVE
+        - name: position_id
+          in: query
+          description: Only employees with this position.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          description: Only employees who report directly to this employee.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          description: Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          description: Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -1792,6 +1833,107 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/xlsx:
+    get:
+      tags:
+        - people
+      operationId: exportEmployees
+      description: |-
+        The employee list as an Excel workbook: exactly the people `listEmployees` finds with the same filters, with
+        the columns you chose, in your order. Needs `people.employee.read`. At most 10,000 people (400
+        `TOO_MANY_ROWS` on `columns` above that). Audited with the filters, the columns and the number of
+        people; of a search only that there was one.
+      parameters:
+        - name: q
+          in: query
+          description: Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly.
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: The unit and every unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ACTIVE, INACTIVE]
+        - name: position_id
+          in: query
+          description: Only employees with this position.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          description: Only employees who report directly to this employee.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          description: Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          description: Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: columns
+          in: query
+          description: |-
+            Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
+            `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
+            `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
+            `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
+            repeated one 400 `DUPLICATE`.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The filtered employee list as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
         default:
           description: Any error, in the standard error format.
           content:
@@ -14378,6 +14520,30 @@ components:
         - position_title_en
         - manager_id
       properties:
+        manager_name_ar:
+          type: [string, "null"]
+          description: Always sent.
+        manager_name_en:
+          type: [string, "null"]
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+        work_location_name_ar:
+          type: [string, "null"]
+        work_location_name_en:
+          type: [string, "null"]
+        work_email:
+          type: [string, "null"]
+        contract_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ContractType"
+              description: Of the latest contract; null without one.
+        contract_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+              description: The end of the latest contract; null for an open-ended one or without a contract.
         employee_code:
           type: string
         end_date:
