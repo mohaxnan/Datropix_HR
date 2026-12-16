@@ -62,7 +62,12 @@ On behalf of an employee: no screen is missing. Gaps around them:
 5. Extra form fields HR adds to a built-in type have no screen that fills them (b147-1).
 
 ## Evidence
-- approvals, loans, letters, leave, people, app and time.test: 312 passed (one worker); tsc, eslint clean.
+- approvals, loans, letters, leave, people, app and time.test: 312 passed (one worker, before merging main, which brought no web source); i18n 32.
+  tsc, eslint, stylelint, build and budget clean after the merge.
+- Edge, mock mode, Arabic, whole app: the picker's links, the direct link to leave, the leave panel, the loan request and the attendance month at
+  1280 px, the letter request at 375 px.
+- Seen, not changed: the leave panel's content touches the edge of the panel (no inner space).
+- Not tested: the real server and its roles, English by eye, a screen reader, a real phone.
 
 ## Log
 - 2026-12-16 claude-web: card created, built, in review.

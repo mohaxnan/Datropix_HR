@@ -622,3 +622,10 @@
   line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
 - Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
 - Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
+
+## 35. 2026-12-16 — T-0190: on behalf of an employee (IN REVIEW, branch `task/T-0190-on-behalf`)
+- `approvals/ownScreen.ts`: each module has `mine`, `forEmployee(id)` and the permission `onBehalf`. `startScreen(type, subject, can)` is the one
+  place that decides; with a subject it never returns `mine`.
+- `people/ForChosenEmployee.tsx`: wrap a staff screen's request dialog in it to open the screen with `?for=<employee>`. It renders nothing until the name is known.
+- After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
+- The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
