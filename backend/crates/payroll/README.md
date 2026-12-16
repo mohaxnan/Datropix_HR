@@ -63,6 +63,20 @@ without names and note text. A late repeat of the original save finds other cont
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
 first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
 
+## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
+Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
+1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
+2. `POST …/entries-excel/check` (raw bytes): every filled row as READY, REFUSED (with `problems`) or ALREADY_SAVED, and `check`.
+3. `POST …/entries-excel?check=…` with the same bytes: saves all READY rows in one transaction under the run's row lock. When the
+   READY rows are no longer those that were shown: 409 `check: CHANGED`, nothing saved.
+4. `POST …/entries-excel/refused` with the same bytes: the REFUSED rows as a file with the reason in Arabic, to correct and send alone.
+
+- A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
+  Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
+- Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
+  filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.

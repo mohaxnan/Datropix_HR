@@ -2261,6 +2261,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/entries-excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
+         *     rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
+         *     them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
+         *     answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
+         *     `checkPayrollEntryFile` does.
+         */
+        post: operations["savePayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
+         *     file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
+         *     header, in any order; formulas are never calculated (the value saved in the file counts).
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
+         *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
+         *     REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
+         */
+        post: operations["checkPayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/refused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
+         *     the last column. Corrected, it is checked and saved like any other file. Send the file before or after
+         *     saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        post: operations["downloadRefusedPayrollEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
+         *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
+         *     row may be copied for a second entry of the same employee.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        get: operations["downloadPayrollEntryTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/entries/{entry_id}": {
         parameters: {
             query?: never;
@@ -5921,6 +6015,70 @@ export interface components {
         };
         /** @enum {string} */
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
+        /** @description What saving this file would do now. */
+        EntryFileCheck: {
+            /** Format: int64 */
+            already_saved: number;
+            /** @description Send it back as `check` to save exactly the READY rows. Null when there is none. */
+            check: string | null;
+            /** Format: int64 */
+            ready: number;
+            /** @description Sum of the READY additions. */
+            ready_additions: components["schemas"]["Money"];
+            /** @description Sum of the READY deductions. */
+            ready_deductions: components["schemas"]["Money"];
+            /** Format: int64 */
+            refused: number;
+            /** @description In the order of the file. */
+            rows: components["schemas"]["EntryFileRow"][];
+        };
+        /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
+        EntryFileRow: {
+            amount: components["schemas"]["Money"] | null;
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null: no employee of the run has this number.
+             */
+            employee_id: string | null;
+            employee_name_ar: string | null;
+            employee_name_en: string | null;
+            kind: components["schemas"]["EntryKind"] | null;
+            /** @description The name the entry gets: of a listed type, of a remembered name, or as typed. */
+            name_ar: string;
+            name_en: string | null;
+            /** @description The company does not know this name yet; saving the file remembers it. */
+            new_name: boolean;
+            note: string | null;
+            /** Format: int32 */
+            overtime_minutes: number | null;
+            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row. */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            /**
+             * @description The run already holds an entry of this employee with this name, with another amount or note: show
+             *     it as a warning. The row is saved as one more entry; nothing is replaced.
+             */
+            same_name_in_run: boolean;
+            status: components["schemas"]["EntryRowStatus"];
+        };
+        /** @description What was saved. */
+        EntryFileSaved: {
+            /** Format: int64 */
+            already_saved: number;
+            /** Format: int64 */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Entries added now; 0 when the same file had been saved before.
+             */
+            saved: number;
+        };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
         /** @description A name an addition or a deduction can be saved with. */
@@ -5942,6 +6100,12 @@ export interface components {
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
         };
+        /**
+         * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
+         *     saved, `problems` says why. ALREADY_SAVED: the run already holds this entry, it is not saved again.
+         * @enum {string}
+         */
+        EntryRowStatus: "READY" | "REFUSED" | "ALREADY_SAVED";
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
@@ -16734,6 +16898,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEntry"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    savePayrollEntryFile: {
+        parameters: {
+            query: {
+                /** @description `check` of the answer that showed the rows. */
+                check: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The READY rows are entries of the run, all of them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileSaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkPayrollEntryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description What saving this file would do, row by row. Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRefusedPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The refused rows of this file as an Excel file, each with its reason in Arabic (attachment, not cached). Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayrollEntryTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Excel template of an open run: one row per employee, the company's names as a list (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

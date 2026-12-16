@@ -124,6 +124,14 @@ const FILE_OWNED: [(&str, &str); 7] = [
     ("GET", "/v1/files/links/{token}"),
 ];
 
+/// T-0170: the three calls that carry an Excel file (raw bytes, not JSON): every default role, another
+/// company and a member without a role are in tests/payroll_entry_file_api.rs.
+const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/check"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
+];
+
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
 /// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
 /// (every default role), so a member without a role is refused everywhere.
@@ -1268,6 +1276,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs/{run_id}/entries/bulk",
             format!("/v1/payroll/runs/{draft}/entries/bulk"),
             Some(json!({"employee_ids": [employee], "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries-excel/template",
+            format!("/v1/payroll/runs/{draft}/entries-excel/template"),
+            None,
             ADMINS,
         ),
         case(
@@ -3269,6 +3284,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(FILE_OWNED.iter())
+        .chain(ENTRY_FILE_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

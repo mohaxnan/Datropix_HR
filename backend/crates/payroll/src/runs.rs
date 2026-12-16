@@ -18,7 +18,7 @@ use attendance::compute::AttendanceTotals;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, FieldError, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -188,7 +188,7 @@ impl EntryKind {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -453,7 +453,7 @@ pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRu
 /// T-0168: an entry of a calculated run changed, so its payslips no longer match its entries. Called
 /// under the run's row lock ([`lock_status`]), in the transaction that changes the entry: whoever
 /// waits for that lock (review, lock, calculate) then reads the flag together with the change.
-async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+pub(crate) async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     if run.status != RunStatus::Calculated {
         return Ok(());
     }
@@ -763,9 +763,9 @@ fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryI
 }
 
 /// (code, name, English name) an entry is stored with. A typed name is remembered.
-type StoredItem = (String, Option<String>, Option<String>);
+pub(crate) type StoredItem = (String, Option<String>, Option<String>);
 
-async fn stored_item(
+pub(crate) async fn stored_item(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     kind: EntryKind,
@@ -794,7 +794,7 @@ async fn stored_item(
 }
 
 /// Stores one checked entry of an open run and audits it. The caller holds the run's row lock.
-async fn insert_entry(
+pub(crate) async fn insert_entry(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -911,6 +911,11 @@ pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
 /// What a valid entry is; its amount fits its kind.
 fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
+    entry_problems(input).map_err(AppError::validation)
+}
+
+/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it.
+pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<FieldError>> {
     let mut problems = Vec::new();
     let read = if input.days.is_some() {
         entry_names::days_item
@@ -969,7 +974,7 @@ fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     }
     match item {
         Ok(item) if problems.is_empty() => Ok(item),
-        _ => Err(AppError::validation(problems)),
+        _ => Err(problems),
     }
 }
 

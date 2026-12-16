@@ -74,7 +74,7 @@ const RESERVED_ALIASES: [&str; 22] = [
     "suspension",
 ];
 
-const fn listed(kind: EntryKind) -> &'static [&'static str] {
+pub(crate) const fn listed(kind: EntryKind) -> &'static [&'static str] {
     match kind {
         EntryKind::Addition => &LISTED_ADDITIONS,
         EntryKind::Deduction => &LISTED_DEDUCTIONS,
@@ -294,7 +294,7 @@ fn name_problem(field: &str, name: &str) -> Option<FieldError> {
 }
 
 /// (Arabic, English) printed name of a listed type.
-fn label(code: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
     ENTRY_LABELS
         .iter()
         .chain(SYSTEM_LABELS)
@@ -450,6 +450,26 @@ pub(crate) async fn find(
     .map_err(query_failed("find entry name"))
 }
 
+/// Every remembered name with its kind, the newest first, in the caller's transaction.
+pub(crate) async fn all_remembered(
+    tx: &mut TenantTx,
+) -> Result<Vec<(EntryKind, Remembered)>, AppError> {
+    let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT kind, code, name_ar, name_en FROM payroll_entry_names WHERE tenant_id = $1 \
+         ORDER BY created_at DESC, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list entry names"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(kind, code, name_ar, name_en)| {
+            EntryKind::from_db(&kind).map(|kind| (kind, (code, name_ar, name_en)))
+        })
+        .collect())
+}
+
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
 /// spelling stays; only a missing English name is filled in. A taken code is drawn again.
@@ -493,7 +513,15 @@ pub(crate) async fn remember(
                     .await
                     .map_err(query_failed("rollback savepoint"))?;
             }
-            saved => return saved.map_err(query_failed("remember entry name")),
+            saved => {
+                let saved = saved.map_err(query_failed("remember entry name"))?;
+                // One transaction may remember many names (an entry file, T-0170).
+                sqlx::query("RELEASE SAVEPOINT entry_name")
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(query_failed("release savepoint"))?;
+                return Ok(saved);
+            }
         }
     }
 }
