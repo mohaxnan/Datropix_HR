@@ -6,7 +6,7 @@
 | Deliverable | `reports/reviews/2026-12-16_claude-qa_demo-walk-2.md`, walk 3 faults 1 to 3, and q425-1 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -75,3 +75,5 @@ A rejected payroll run says so on its own page, and nobody reads an internal cod
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
+- 2026-12-16 claude-qa: fast lane APPROVE @ 7387cc75 (CI run 49709832530 green, ci-gate pass), merged locally (--no-ff, noreply);
+  card → done. Review `reports/reviews/PR-427_T-0189-web_review.md`; backlog q427-1..4. AC 3 and "Needs the server" 1–3 stay open for the server, as written above.
