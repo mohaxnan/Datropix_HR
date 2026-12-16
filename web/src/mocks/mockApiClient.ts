@@ -22,6 +22,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -61,11 +62,14 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
+  seedShortAbsences(time);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const tasks = createTasksDb({ people });
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  const sheet = createSheetDb(time, { owner: true, seed: true });
+  time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -92,7 +96,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
     ...createScheduleHandlers(createScheduleDb({ people })),
     ...createTimeHandlers(time),
-    ...createSheetHandlers(createSheetDb(time, { owner: true, seed: true })),
+    ...createSheetHandlers(sheet),
     ...createTodayHandlers(),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),

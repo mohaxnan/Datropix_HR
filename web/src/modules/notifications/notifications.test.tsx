@@ -79,6 +79,8 @@ describe('notification model', () => {
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
     // T-0221: the employee reads the reason on his own leave page.
     expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
+    // T-0207: on the request he reads the reason and that the hours count again.
+    expect(href({ kind: 'SHORT_ABSENCE_WITHDRAWN', entity_type: 'APPROVAL_REQUEST', entity_id: 'r2' }, true)).toBe('/requests/r2');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
   });
 

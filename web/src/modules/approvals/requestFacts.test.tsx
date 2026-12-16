@@ -186,6 +186,30 @@ describe('facts of the built-in request types (T-0184)', () => {
     expect(readFacts('loan', null)).toEqual({ rows: [], texts: [], hidden: 0 });
   });
 
+  it('short_absence: the line has the day, the hours, the minutes and the month beside the limit (T-0207)', async () => {
+    const facts = { work_date: '2026-12-14', from_time: '15:00', to_time: '17:00', minutes: 120, month_minutes: 300, limit_minutes: 240 };
+    expect(readFacts('short_absence', facts)).toMatchObject({
+      rows: [
+        { label: 'absence_date', value: { kind: 'date' } },
+        { label: 'absence_hours', value: { kind: 'hours', from: '15:00', to: '17:00' } },
+        { label: 'absence_minutes', value: { kind: 'minutes', minutes: 120 } },
+        { label: 'absence_month', value: { kind: 'monthMinutes', minutes: 300, limit: 240 } },
+      ],
+      hidden: 0,
+    });
+    expect(readFacts('short_absence', { ...facts, to_time: 'late', minutes: -1 })).toMatchObject({ hidden: 2 });
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'short_absence', facts);
+    renderScreen(<InboxPage />, { client, permissions: NOBODY });
+    const table = await screen.findByRole('table', { name: /بانتظار قراري|تنتظر/ });
+    const row = within(table)
+      .getAllByRole('link')
+      .find((link) => link.getAttribute('data-request-link') === request.id)!
+      .closest('tr')!;
+    expect(row).toHaveTextContent('14 ديسمبر 2026 · 15:00 – 17:00 · ساعتان · مجموع الشهر 5 ساعات من حد 4 ساعات، فوق الحد');
+    expectNothingRaw(facts);
+  });
+
   it('the page says that something is missing instead of showing the key', async () => {
     const { client, db } = mockApi();
     const request = makeBuiltIn(db, 'loan', { principal: 100_000, brand_new_total: 999_999 });

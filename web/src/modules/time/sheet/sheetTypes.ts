@@ -15,6 +15,7 @@ export type SheetDecisionCode = Schemas['SheetDecisionCode'];
 export type SheetDecisionInput = Schemas['SheetDecisionInput'];
 export type SheetDecisionResult = Schemas['SheetDecisionResult'];
 export type SheetRefusalCode = Schemas['SheetRefusalCode'];
+export type SheetShortAbsence = Schemas['SheetShortAbsence'];
 export type SheetOpinionCode = Schemas['SheetOpinionCode'];
 export type SheetOpinion = Schemas['SheetOpinion'];
 export type SheetOpinionInput = Schemas['SheetOpinionInput'];

@@ -33,6 +33,10 @@ const FACTS: Readonly<Record<string, readonly Fact[]>> = {
     { key: 'letter_type', label: 'letter_type', type: 'SINGLE_CHOICE', codes: 'letterType' },
     { key: 'language', label: 'language', type: 'SINGLE_CHOICE', codes: 'letterLanguage' },
   ],
+  short_absence: [
+    { key: 'minutes', label: 'absence_minutes_number', type: 'NUMBER' },
+    { key: 'month_minutes', label: 'absence_month_number', type: 'NUMBER' },
+  ],
   discipline_penalty: [
     { key: 'penalty_kind', label: 'penalty_kind', type: 'SINGLE_CHOICE', codes: 'penaltyKind' },
     { key: 'deduction_amount', label: 'deduction_amount', type: 'AMOUNT' },

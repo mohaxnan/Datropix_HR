@@ -1,11 +1,14 @@
 import { ChevronDownIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo } from 'react';
+import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { Ltr } from '@/modules/approvals/approvalsUi';
-import { type ActionCode, REFUSAL_CODES, actionsOf, itemKey, opinionsFor } from './sheetModel';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { ClockRange } from '../timeUi';
+import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, itemKey, opinionsFor } from './sheetModel';
 import type { SheetEmployee, SheetItem, SheetOpinionCode } from './sheetTypes';
 import { useSheetAccess, useSheetText } from './sheetUi';
 import type { RowNote } from './useItemActions';
@@ -141,6 +144,8 @@ function ItemDetails({ item }: { item: SheetItem }) {
     const effect =
       item.state === 'DECIDED'
         ? t('effect.waived')
+        : !hasMinutes(item)
+          ? t('effect.excused')
         : item.deducted_minutes > 0
           ? t('effect.minutes', { minutes: text.duration(item.deducted_minutes) })
           : t('effect.none');
@@ -160,6 +165,48 @@ function ItemDetails({ item }: { item: SheetItem }) {
         </p>
       ))}
     </>
+  );
+}
+
+/**
+ * The short absences of the day beside what the clock recorded (T-0207): the approved hours, the punches, and
+ * how many minutes the approval really covered. The way to the request is always there.
+ */
+function ItemShortAbsences({ item }: { item: SheetItem }) {
+  const { t } = useSheetTranslation();
+  const { isConfirmed } = useSheetAccess();
+  const text = useSheetText();
+  const absences = item.short_absences ?? [];
+  const covered = item.excused_minutes ?? 0;
+  if (absences.length === 0 && covered === 0) return null;
+  const approved = absences.some((absence) => absence.status === 'APPROVED');
+  const punches = text.times(item.check_in, item.check_out).join(' · ') || t('short.noPunch');
+  const nothing = isConfirmed ? 'confirmed' : item.day_status === 'ABSENT' ? 'absent' : item.type === 'MISSING_PUNCH' ? 'missing' : 'none';
+  return (
+    <div className="flex flex-col gap-1 border-s-2 border-border ps-3 text-xs">
+      {absences.map((absence) => (
+        <p key={absence.id} className="flex flex-wrap items-center gap-x-2">
+          <span>
+            {t(absence.status === 'APPROVED' ? 'short.approved' : 'short.pending')} <ClockRange from={absence.starts_at} to={absence.ends_at} />
+          </span>
+          {absence.approval_request_id ? (
+            <Link
+              href={APPROVALS_PATHS.request(absence.approval_request_id)}
+              className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
+              aria-label={t('act.for', { action: t('short.open'), subject: text.subject(item) })}
+            >
+              {t('short.open')}
+            </Link>
+          ) : null}
+        </p>
+      ))}
+      {approved ? <p>{t('short.punches', { value: punches })}</p> : null}
+      {covered > 0 ? (
+        <p className="font-medium">{t('short.covered', { value: text.duration(covered) })}</p>
+      ) : approved ? (
+        <p className="text-muted-foreground">{t(`short.nothing.${nothing}`)}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -234,6 +281,7 @@ export const ItemRow = memo(function ItemRow({ item, note, selected, onSelect, o
           </p>
           <p className="text-sm">{text.facts(item)}</p>
           <ItemDetails item={item} />
+          <ItemShortAbsences item={item} />
           <ItemWarning item={item} note={note} />
         </div>
       </div>

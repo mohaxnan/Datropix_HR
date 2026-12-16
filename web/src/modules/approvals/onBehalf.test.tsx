@@ -27,6 +27,7 @@ vi.setConfig({ testTimeout: 20_000 });
 const TYPES = [
   ['leave', 'leave', PERMISSION.leaveSubmitOnBehalf, (id: string) => `/leave/balances?for=${id}`],
   ['attendance_correction', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/attendance?employee=${id}`],
+  ['short_absence', 'time', PERMISSION.timeCorrectionSubmitOnBehalf, (id: string) => `/time/short-absences?employee=${id}&ask=1`],
   ['letter', 'letters', PERMISSION.lettersRequestOnBehalf, (id: string) => `/letters/manage?for=${id}`],
   ['loan', 'loans', PERMISSION.loansRequestOnBehalf, (id: string) => `/loans/manage?for=${id}`],
 ] as const;
@@ -36,7 +37,7 @@ const STAFF_ONLY = [
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
 ] as const;
-const OWN_PAGES = ['/leave/mine', '/time/attendance', '/letters/mine', '/loans/mine'];
+const OWN_PAGES = ['/leave/mine', '/time/attendance', '/time/short-absences?ask=1', '/letters/mine', '/loans/mine'];
 const BASE = [PERMISSION.employeeRead, PERMISSION.approvalsSubmit, PERMISSION.approvalsSubmitOnBehalf];
 const here = () => window.location.pathname + window.location.search;
 

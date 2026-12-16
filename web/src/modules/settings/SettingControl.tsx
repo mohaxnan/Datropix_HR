@@ -10,6 +10,7 @@ import {
   CHOICES,
   OVERTIME_DAY_KEY,
   RAMADAN_KEY,
+  SHORT_ABSENCE_LIMIT_KEY,
   type SettingView,
   i18nKeyOf,
   ramadanRows,
@@ -33,6 +34,11 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
   const choice = CHOICES[key];
   if (choice && (typeof value === 'string' || typeof value === 'number')) {
     return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: String(value) });
+  }
+  if (key === SHORT_ABSENCE_LIMIT_KEY && typeof value === 'number') {
+    if (value === 0) return t('settings.value.short_absence_limit.none');
+    const hours = `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+    return t('settings.value.short_absence_limit.minutes', { minutes: value, hours });
   }
   if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
   if (key === 'work.weekend_days' && Array.isArray(value)) {
@@ -136,6 +142,9 @@ export function SettingControl({
         </p>
       ) : null}
       {control}
+      {setting.key === SHORT_ABSENCE_LIMIT_KEY && !readOnly && typeof value === 'number' ? (
+        <p className="text-sm">{formatSettingValue(t, setting.key, value)}</p>
+      ) : null}
       {setting.key === OVERTIME_DAY_KEY ? <OvertimeDayHelp value={value} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         {meta}

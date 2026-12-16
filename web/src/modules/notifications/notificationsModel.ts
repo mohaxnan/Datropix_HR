@@ -52,6 +52,8 @@ export const KNOWN_KINDS = [
   'LOAN_CHANGE_DECIDED',
   // T-0221: HR took back an approved leave of his (its first day only; the reason stays on the leave).
   'LEAVE_CANCELLED',
+  // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
+  'SHORT_ABSENCE_WITHDRAWN',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -189,6 +191,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CARRIED':
     case 'LOAN_COMPLETED':
     case 'LEAVE_CANCELLED':
+    case 'SHORT_ABSENCE_WITHDRAWN':
       return { key: `kind.${n.kind}` };
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.

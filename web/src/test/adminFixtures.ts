@@ -84,6 +84,8 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('time.sheet_open_exceptions', 'ATTENDANCE', 'STRING', 'WARN'),
     setting('time.sheet_close_day', 'ATTENDANCE', 'STRING', 'MONTH_END'),
     setting('time.late_rounding_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    setting('time.short_absence_month_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    setting('time.short_absence_over_limit', 'ATTENDANCE', 'STRING', 'WARN'),
     setting('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     setting('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
     setting('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),

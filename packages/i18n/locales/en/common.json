@@ -55,7 +55,8 @@
       "sheet": "Monthly attendance sheet",
       "shifts": "Work patterns",
       "roster": "Roster",
-      "special": "Special cases"
+      "special": "Special cases",
+      "short": "Short absence"
     },
     "payroll": {
       "group": "Payroll",
