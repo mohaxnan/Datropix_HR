@@ -59,6 +59,7 @@
     },
     "payroll": {
       "group": "Payroll",
+      "month": "Payroll month",
       "runs": "Payroll runs",
       "names": "Addition and deduction names",
       "loans": "Loans",
