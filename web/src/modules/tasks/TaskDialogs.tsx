@@ -41,7 +41,7 @@ export function knownFailureKey(failure: ApiFailure | null): string | null {
 }
 
 /** FormDialog + the known-refusal sentence in place of the generic failure box. */
-function TaskFormDialog({
+export function TaskFormDialog({
   failure,
   children,
   ...props

@@ -18,7 +18,8 @@
     "MINE": "My tasks",
     "GIVEN": "Assigned by me",
     "ALL": "All",
-    "count": "({{n}})"
+    "count": "({{n}})",
+    "RECEIVED": "Results sent to me"
   },
   "layout": {
     "label": "Layout",
@@ -245,7 +246,7 @@
     "NEEDS_CHECKLIST": "This task is done when its checklist is complete, so tick its items.",
     "STATE_CHANGED": "The task just changed, so it was reloaded. Check it and try again.",
     "REMINDED_RECENTLY": "A reminder was sent in the last 24 hours; one every 24 hours.",
-    "NOT_REOPENABLE": "A task proven by its record can't be reopened; the record decides its state.",
+    "NOT_REOPENABLE": "This task can't be reopened: its record closed it, the next step is already open, or it was closed more than 30 days ago.",
     "EDIT_WINDOW_PASSED": "The comment is older than 15 minutes and can no longer be edited.",
     "OUT_OF_REACH": "You can't assign the task to this person or role. Pick someone in your team, or yourself.",
     "generic": "The action could not be completed. Try again."
@@ -447,7 +448,8 @@
     "MINE": "Nothing on your list right now.",
     "GIVEN": "You haven't assigned any tasks yet.",
     "ALL": "No tasks in your reach.",
-    "filtered": "No tasks match the filters."
+    "filtered": "No tasks match the filters.",
+    "RECEIVED": "No task result has been sent to you yet."
   },
   "denied": {
     "all": "You don't have access to all tasks in your reach.",
@@ -495,7 +497,8 @@
     "refused": {
       "needs_proof": "This task can't be closed by hand; it closes when the action is completed on the linked record.",
       "needs_checklist": "This task is done when its checklist is complete; open it and tick the items.",
-      "not_allowed": "The task can't be moved to this column."
+      "not_allowed": "The task can't be moved to this column.",
+      "items_first": "Tick every checklist item first, then mark the task done and write the answers."
     }
   },
   "bulk": {
@@ -611,14 +614,16 @@
       "SUBJECT": "The employee concerned",
       "LAST_APPROVER": "The last approver of the request",
       "role_unnamed": "A role whose name you cannot see",
-      "person_unnamed": "A person whose name you cannot see"
+      "person_unnamed": "A person whose name you cannot see",
+      "REQUESTER": "Whoever sent the request"
     },
     "who_hint": {
       "ROLE": "Everyone with the role sees the task until one of them takes it.",
       "PERSON": "If their account is stopped, the task goes to the HR administrator role.",
       "SUBJECT_MANAGER": "If there is no manager, the task goes to the HR administrator role.",
       "SUBJECT": "If they have no account, the task goes to the HR administrator role.",
-      "LAST_APPROVER": "If unknown, the task goes to the HR administrator role."
+      "LAST_APPROVER": "If unknown, the task goes to the HR administrator role.",
+      "REQUESTER": "If they no longer have an account, the task goes to the HR administrator role."
     },
     "state": {
       "on": "On",
@@ -669,7 +674,7 @@
       "list_empty": "There is nothing to choose.",
       "drop_missing": "Remove from the condition",
       "then": "Open these tasks",
-      "together": "All tasks open together when the event happens.",
+      "together": "These tasks open together. To make one wait for another, edit it and choose when it opens.",
       "step": "Task {{n}}",
       "add_step": "Add a task",
       "remove": "Remove",
@@ -703,7 +708,22 @@
       "name_ar": "Name in Arabic",
       "name_en": "Name in English",
       "reassign": "The assignee may hand the task to someone else",
-      "enabled": "The rule is on from now"
+      "enabled": "The rule is on from now",
+      "opens": "When does it open?",
+      "opens_when": "Opens",
+      "after_step": "When task {{n}} is done: {{title}}",
+      "untitled": "no title yet",
+      "days_hint_after": "Counted from the day the task opens; 0 means the same day.",
+      "checklist_hint_asks": "One item per line. All must be ticked before the answers are written.",
+      "more": "More settings: priority, details, checklist",
+      "close_step": "Fold task {{n}}",
+      "open_step": "Edit task {{n}}",
+      "close": "Fold",
+      "move_up": "Move task {{n}} up",
+      "move_down": "Move task {{n}} down",
+      "add_after": "A task that opens after it",
+      "add_after_named": "Add a task that opens after task {{n}}",
+      "step_incomplete": "Something in this task needs correcting."
     },
     "err": {
       "REQUIRED": "This field is required.",
@@ -714,7 +734,76 @@
       "NOT_FOUND": "This choice is no longer available; pick another.",
       "UNKNOWN_PLACEHOLDER": "The word between {} is not known. For the employee's name use {employee}.",
       "INVALID_VALUE": "The system did not accept this value.",
-      "amount": "Write an amount above zero, such as 5000."
+      "amount": "Write an amount above zero, such as 5000.",
+      "NOT_ABOVE": "The task must come after one that is above it in the list.",
+      "UNKNOWN_FIELD": "This is not in the request or in the task before. Choose another or remove the condition.",
+      "NOT_ALLOWED": "This is not allowed here.",
+      "RESULT_NOT_ALLOWED": "A condition on an answer needs a task before. Choose after which task it opens.",
+      "TOO_LARGE": "The rule is too large. Shorten the texts or split it into two rules.",
+      "NOT_A_NUMBER": "Write a whole number.",
+      "NOT_IN_REQUEST": "The chosen request types do not carry this. Choose something else or remove the condition."
+    },
+    "path": {
+      "at_event": "Opens at once, with the approval or the event",
+      "after_step": "Opens when task {{n}} is done",
+      "then": "When task {{n}} is done",
+      "only_if": "Only if: {{condition}}",
+      "asks": "Writes when closing: {{fields}}",
+      "told": "Told the result: {{who}}"
+    },
+    "cond": {
+      "eq": "\"{{name}}\" is {{value}}",
+      "ne": "\"{{name}}\" is not {{value}}",
+      "gt": "\"{{name}}\" is more than {{value}}",
+      "gte": "\"{{name}}\" is {{value}} or more",
+      "lt": "\"{{name}}\" is less than {{value}}",
+      "lte": "\"{{name}}\" is {{value}} or less",
+      "in": "\"{{name}}\" is one of: {{value}}",
+      "not_in": "\"{{name}}\" is none of: {{value}}",
+      "is_set": "\"{{name}}\" is answered",
+      "is_not_set": "\"{{name}}\" is not answered",
+      "days_ahead": "{{n}} days ahead",
+      "gone": "an option that no longer exists",
+      "unknown": "Something this page cannot show",
+      "unfinished": "a condition that is not complete yet",
+      "complex": "A condition in groups, which cannot be shown here. It stays as it is.",
+      "replace": "Replace it with a new condition",
+      "and": ", and ",
+      "or": ", or ",
+      "join": "Conditions",
+      "join_all": "All must be true",
+      "join_any": "One is enough",
+      "row": "Condition {{n}}",
+      "remove": "Remove condition {{n}}",
+      "about": "Ask about",
+      "choose": "Choose what",
+      "compare": "Comparison",
+      "from_request": "From the request",
+      "from_result": "From the answers of the task before",
+      "add": "Add a condition",
+      "add_more": "Add another condition",
+      "none": "Opens every time, no condition.",
+      "date_hint": "Days from the day the task before was done to the date written.",
+      "failed": "Some details of the request could not be loaded, so the list may be incomplete.",
+      "one_type": "To ask about the request itself, make the rule for one request type.",
+      "no_answers": "The task before asks for nothing a condition can use. Add a yes/no question, a choice, a number or a date to it."
+    },
+    "asks": {
+      "title": "What does the assignee write when closing it?",
+      "hint": "Optional. Whoever does the next tasks sees the answers, and they can decide which task opens next.",
+      "add": "Add a question",
+      "remove": "Remove \"{{name}}\"",
+      "required": "Required",
+      "optional": "Optional",
+      "from_template": "From the template: {{fields}}. If you add a question here, yours replace those of the template."
+    },
+    "told": {
+      "title": "Who is told when it is done?",
+      "hint": "Optional. They are notified and see only the result, not the details of the task.",
+      "role": "Tell this role",
+      "remove": "Remove from the list",
+      "add_ROLE": "Add a role",
+      "add_PERSON": "Add a person"
     }
   },
   "opened": {
@@ -722,10 +811,60 @@
     "refresh": "Refresh",
     "none": "There are no tasks you can see for this request. If its type has tasks after the approval, they open within moments of it.",
     "none_mine": "No task from this request is assigned to you. Other people's tasks are not shown to you.",
+    "progress_failed": "The number of tasks done could not be loaded. Press Refresh to try again.",
     "mine_only": "You see only the tasks assigned to you or to your role.",
     "more_one": "Only the first task is shown.",
     "more_other": "Only the first {{count}} tasks are shown.",
     "due": "Due on {{date}}",
     "settings": "What opens after this type is approved?"
+  },
+  "answers": {
+    "result": "Result of the task",
+    "before_reopen": "The earlier answer, before it was reopened",
+    "by": "Answered by {{person}}",
+    "earlier": "From the earlier steps",
+    "none": "No answer was written.",
+    "asks": "Closing it asks for:",
+    "items_first": "Tick every checklist item first, then mark the task done and write the answers.",
+    "hint": "Asks for answers when done",
+    "prefilled": "These are the answers from last time. Correct what changed, then mark the task done.",
+    "not_yours": "Only the assignee can mark this task done and write its answers.",
+    "closed_meanwhile": "This task was closed a moment ago. Its page shows the answers that were saved.",
+    "told": "You see this task because its result is sent to you.",
+    "told_open": "The result of this task is sent to you. It was reopened; the result appears here once it is done.",
+    "take_first": "This task belongs to a role and nobody has taken it yet. Open it and take it, then mark it done."
+  },
+  "log": {
+    "open": "Log",
+    "open_named": "Log of \"{{name}}\"",
+    "loading": "Loading the log",
+    "rule_title": "Log of \"{{name}}\"",
+    "rule_text": "What the rule did with each request, newest first.",
+    "rule_empty": "Nothing in the log yet",
+    "rule_empty_text": "Every approved request the rule looked at is written here, with what opened and why.",
+    "open_request": "Open the request",
+    "request_title": "What the rules did with this request",
+    "request_empty": "There is no rule log for this request.",
+    "progress": "Tasks done: {{done}} of {{total}}",
+    "more": "Only the latest {{n}} entries are shown here.",
+    "opened": "Opened",
+    "no_steps": "The rule applied and has no tasks.",
+    "fallback": "The person named in the rule was not found, so the task went to the HR administrator role.",
+    "step": {
+      "CONDITION_FALSE": "Not opened: its condition was not true.",
+      "NO_ASSIGNEE": "Not opened: there is nobody to give it to.",
+      "NO_RECORD": "Not opened: the record that completes it does not exist.",
+      "NOT_SUPPORTED": "Not opened: its condition does not work yet.",
+      "SOURCE_CANCELLED": "Not opened: the request was no longer approved when its turn came.",
+      "WAITING": "Waiting for task {{n}} to be done.",
+      "NOT_REACHED": "Will not open: task {{n}} before it never opened or was cancelled.",
+      "other": "Not opened."
+    },
+    "mismatch": {
+      "ENTITY": "Did not apply: the employee's legal entity is not in the rule.",
+      "ORG_UNIT": "Did not apply: the employee's org unit is not in the rule.",
+      "AMOUNT": "Did not apply: the amount is not greater than the one in the rule.",
+      "other": "The rule did not apply to this request."
+    }
   }
 }
