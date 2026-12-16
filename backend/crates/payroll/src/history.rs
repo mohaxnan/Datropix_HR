@@ -103,6 +103,16 @@ pub async fn pay_history(
         .or_else(|| years.first().copied())
         .unwrap_or_else(|| module.today().year());
     let mut months = months_of(&mut tx, employee_id, year).await?;
+    // As in the run itself (T-0218): overtime priced with another rule asks for a new calculation.
+    let calculated: Vec<Uuid> = months
+        .iter()
+        .filter(|m| m.status == RunStatus::Calculated)
+        .map(|m| m.run_id)
+        .collect();
+    let outdated = crate::overtime::outdated(&mut tx, &calculated).await?;
+    for month in &mut months {
+        month.needs_recalculation |= outdated.contains(&month.run_id);
+    }
     let runs: Vec<Uuid> = months.iter().map(|m| m.run_id).collect();
     let mut entries = entries_of_employee(&mut tx, &runs, employee_id).await?;
     count_files(&mut tx, &mut entries).await?;

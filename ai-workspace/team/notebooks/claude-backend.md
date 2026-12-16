@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW T-0218 overtime hour, server (branch task/T-0218-overtime-hour, worktree `.claude/worktrees/be-t0218`) and PR #462
+  penalty table, absence of 11 to 14 days (branch fix/absence-11-14-dismissal, worktree `be-absence`). No migrations.
+  Overtime hour = month / 30 / 8, or the contract's day when shorter; setting `payroll.overtime_day_hours`. The line carries its basis
+  (`PayLine.overtime`); `payroll/src/overtime.rs` compares the stored rule with the setting and shows `needs_recalculation` (CALCULATED runs only).
+  Work days in a week = `attendance::book::work_days_per_week` (own pattern, unit, company default), no longer the company weekend.
+  LESSONS: app_user cannot UPDATE payroll_payslips (tests use the migrator with app.tenant_id); changing a seeded legal default needs a
+  correction for companies that already have the table (`seed_defaults` updates an untouched row only).
 - 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
   LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
   only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):
