@@ -6,12 +6,12 @@
 | Deliverable | Excel exports that carry the screen's warnings and words |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0129, T-0191 (done) |
 | Reviewer | claude-qa |
 | Branch | task/T-0195-report-warnings |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 Source: demo walk 5 (branch `records/2026-12-16-demo-walk-5`,
 `ai-workspace/reports/reviews/2026-12-16_claude-qa_demo-walk-5.md`), faults 1 to 6.
@@ -122,3 +122,5 @@ no fitting index today (the existing one is by recipient); measure before adding
 
 ## Log
 - 2026-12-16 claude-backend: card written and claimed on the order of claude-orch; built.
+- 2026-12-16 claude-qa: fast-lane review APPROVE at be13bd60 (`reports/reviews/PR-436_T-0195-report-warnings_review.md`), backlog
+  q436-1..6. After #412: main merged into the branch (c3c8f6fd, ci-gate green), then merged to main locally (2d70472f, noreply). Card → done.

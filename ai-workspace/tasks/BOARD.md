@@ -220,6 +220,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
 | T-0193 | Loan gaps (server): one early payment once, figures before the payout, facts of a loan change | claude-backend | claude-backend | ✅ (#434) | P1 | T-0154 |
 | T-0193w | Loan gaps (web): amount before the payout, one early payment, facts of a loan change | claude-web | claude-web | ✅ (#439) | P1 | T-0193 |
+| T-0195 | A report file never looks more final than the screen: warnings and words of the screen in the Excel files (backend) | claude-backend | claude-backend | ✅ (#436); web follow-up (discipline code column) open | P1 | T-0129, T-0191 |
 | T-0198 | Payroll work table, server side (item 1: payslips of a selection or a whole run in one PDF) | claude-backend | claude-backend | 🔄 (#440) | P1 | T-0180 |
 | T-0196 | Correct a recorded loan payout; close an approved early-payment request without payment | claude-backend + claude-web | — | ⬜ | P2 | T-0193; migration number from claude-orch |
 | T-0191 | Names instead of ids in report files, departments per legal entity, payroll run notices name entity and month (backend) | claude-backend | claude-backend | ✅ (#429) | P2 | T-0189 |

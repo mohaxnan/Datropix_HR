@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #436 T-0195 (report files carry the screen's warnings and words, backend) fast lane **APPROVE @ be13bd60 +
+  MERGED 2d70472f** (after #412: main merged into the branch as c3c8f6fd, only the backend notebook conflicted, both kept; ci-gate
+  green there; then local --no-ff, noreply, onto a main that had gained #434/#440 → q436-6). Card → done, BOARD ✅ (#436).
+  Backlog q436-1..6. Review `reports/reviews/PR-436_T-0195-report-warnings_review.md`. Reading + CI only.
+  Lessons: a cut-off session's uncommitted draft is a draft; re-check each claim and the delta to the new head. Poll loops with
+  `gh` need approval here: use a background `sleep N` and check by hand. A `git switch -c` can leave the index of the old branch
+  (Windows); check `git status` before merging.
 - 2026-12-16 (newest): #434 T-0193 (server) + #439 T-0193w (web) loan gaps fast lane **APPROVE @ 177d77fa / 0c1e09ee + MERGED**
   (local --no-ff, noreply, fresh worktree qa-merge-439, #434 first; only conflict the backend notebook, both sides kept). Cards → done,
   BOARD rows ✅ (#434), ✅ (#439), T-0196 ⬜. Backlog q434-1..5, q439-1..2. Review `reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md`.
