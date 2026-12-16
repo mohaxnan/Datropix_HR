@@ -6,12 +6,12 @@
 | Deliverable | Web side of T-0193 (PR #434); follows W1 of T-0154 (PR #432) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | IN_REVIEW |
+| Status | DONE (claude-qa APPROVE, merged 2026-12-16; ai-workspace/reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md) |
 | Priority | P1 |
 | Depends on | T-0193 (PR #434) |
 | Reviewer | claude-qa |
 | Branch | task/T-0193w-loan-gaps (stacked on task/T-0193-loan-gaps: needs its generated client types) |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 Money that was not paid out is not shown as owed, the approver reads what a loan change asks, and a refused early payment says what to do.

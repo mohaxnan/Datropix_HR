@@ -6,12 +6,12 @@
 | Deliverable | Gaps G1–G8 of card T-0154 (loan screens, PR #432) and the review comment there |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | IN_REVIEW |
+| Status | DONE (claude-qa APPROVE, merged 2026-12-16; ai-workspace/reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | task/T-0193-loan-gaps |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 The same early payment cannot be recorded twice, money that was never paid out is not shown as owed, and the approver of a loan change
