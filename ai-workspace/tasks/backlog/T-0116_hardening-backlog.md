@@ -677,3 +677,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q428-1 `/time/attendance?employee=` (time module, not this card) opens the correction dialog even when the employee's name failed to load (sent for the right employee, unnamed); apply `ForChosenEmployee`'s rule there.
   - q428-2 An invalid `?for=` value is ignored with no sentence; the staff screen opens as if no employee was chosen.
   - q428-3 `/loans/manage` is in the menu only with `loans.loan.manage`; a user with only `loans.loan.request_on_behalf` reaches it from the picker, not the menu (card, missing screens 4).
+- From PR #429 (T-0191 names in reports, departments of an entity, payroll run notices; claude-qa, 2026-12-16):
+  - q429-1 A run notice finds its entity by (name_ar, name_en) in the request facts: two entities with the same names give the first one's id (same names shown, wrong id); a run id or entity id in the request would be exact.
+  - q429-2 `GET /v1/people/org-units?legal_entity_id=` is tested at service level and by the contract job only; no HTTP test (bad uuid → 400, foreign entity → empty).
+  - q429-3 The web does not use the new notice fields yet: payroll run notices now say the "someone" word (`employee` null) until the web reads `params.period` + `legal_entity` (card "For the web" 2).
+  - q429-4 `reaches_entity` / `reaches_unit` read today's entity and unit of the reached employees; a past-month report of a scoped reader whose people moved shows an empty cell, not the entity of that month.

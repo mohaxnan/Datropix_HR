@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #429 T-0191 (names in report files, org units per entity, payroll run notices) fast lane **APPROVE @ 2a9dd0b3 +
+  MERGED** (local --no-ff, noreply id, fresh origin/main); card → done, BOARD ✅ (#429) + T-0192 row (⬜), next ID stays T-0193 (no card
+  took it). Backlog q429-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-429_T-0191.md`. Reading + CI only.
 - 2026-12-16 (newest): #427 T-0189 (rejected run says why; no ids in history, web) fast lane **APPROVE @ 7387cc75 + MERGED**
   (local --no-ff, noreply id, merge branch from fresh origin/main, records on top); card → done, BOARD ✅ (#427), next ID T-0193.
   Backlog q427-1..4. Reading vs backend (payroll decision.rs / runs.rs reopen_returned, approvals authority/fallback/names) + CI log.

@@ -1232,6 +1232,8 @@ pub struct WaitingRequest {
     pub request_type_code: String,
     /// The employee the request is about (`None`: a subject that is not an employee).
     pub employee_id: Option<Uuid>,
+    /// Whom or what the notice names (T-0191: a payroll run names no person).
+    pub about: crate::notices::NoticeSubject,
     /// Activation number of the active step (a reassigned step is a new activation).
     pub activation: i32,
     pub submitted_at: DateTime<Utc>,
@@ -1270,6 +1272,7 @@ pub async fn waiting_since(
             request_id: request.id,
             request_type_code: request.type_code.clone(),
             employee_id: crate::notices::employee_of(&request),
+            about: crate::notices::subject_of(tx, &request).await?,
             activation: request.activation,
             submitted_at: request.submitted_at,
             approvers,

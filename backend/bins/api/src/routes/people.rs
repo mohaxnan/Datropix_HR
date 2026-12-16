@@ -65,6 +65,16 @@ pub struct EmployeeQuery {
     pub cursor: Option<String>,
 }
 
+/// Filter of the org unit list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct OrgUnitQuery {
+    /// Only the units where this legal entity has employees (also former ones) and the units above
+    /// them. `active_employee_count` still counts the whole unit. Empty for an unknown entity.
+    pub legal_entity_id: Option<Uuid>,
+}
+
 /// Window and paging of the expiry list.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -547,6 +557,7 @@ pub async fn list_my_team(
     path = "/v1/people/org-units",
     tag = "people",
     operation_id = "listOrgUnits",
+    params(OrgUnitQuery),
     responses(
         (status = 200, description = "Every org unit (flat; build the tree from parent_id).", body = OrgUnitList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -555,10 +566,11 @@ pub async fn list_my_team(
 pub async fn list_org_units(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<OrgUnitQuery>,
 ) -> Result<ApiJson<OrgUnitList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        people::org_units::list(&ctx(&state, &caller)).await?,
+        people::org_units::list_of(&ctx(&state, &caller), query.legal_entity_id).await?,
     ))
 }
 

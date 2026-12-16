@@ -45,6 +45,7 @@ use jobs::{EventType, JobKind};
 use kernel::{AppError, Clock, FieldError};
 use uuid::Uuid;
 
+pub use notices::NoticeSubject;
 pub use org::{MembershipDirectory, OrgDirectory};
 
 /// Use approvals: request types, own requests, inbox and delegations.
