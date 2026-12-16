@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #412 T-0180 free entry names (migration 0041), released by orch after the Owner tried payroll: delta review of
+  97a8e2f4..bcbd570c (two merges of main, each = `git merge-tree` result minus conflict markers + one duplicate import), 0041 unchanged,
+  ci-gate green on bcbd570c → **MERGED** to main (local --no-ff, noreply, reused clean worktree qa-412-main at origin/main); card → done,
+  BOARD ✅ (#412), next ID T-0201. Lesson: `git merge-tree --write-tree P1 P2` then `git diff <tree> <merge>` proves a merge resolution fast.
 - 2026-12-16 (newest): #435 T-0194w (web) + #431 T-0194 (server) "approver sees for whom and what" fast lane **APPROVE @ 43126a9e /
   e95881b9 + MERGED** (local --no-ff, noreply, #435 first, then #431, then records/2026-12-16-demo-walk-5); cards → done, BOARD rows ✅.
   Backlog q435-1..3, q431-1..2. Review `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`. Reading + CI only (no tsc/vitest/cargo).
