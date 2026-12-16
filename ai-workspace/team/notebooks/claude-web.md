@@ -871,3 +871,9 @@
 - `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
 - The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.
 - `AssignmentsTable` with `holder` = several employees, with `hideAsset` = one item.
+
+## 57. 2026-12-17 — T-0226 web faults of demo walk 8 (MERGED via PR #513, branch `task/T-0226-walk8-web`)
+- `MoneyWarnings.tsx` holds the list of warnings that can mean a wrong amount. A new warning of the server is general until it is added there.
+- `componentCode(name)` makes the code of an allowance; its result is stored, so the function must never change (a test fixes one value).
+- `paidDaysText` replaced `paidDays`: sums like "31 + 1" read wrongly from the right, write them in words.
+- Waits for the server: English name optional, delete a run, overtime in hours in Excel, words of the PDF (card).
