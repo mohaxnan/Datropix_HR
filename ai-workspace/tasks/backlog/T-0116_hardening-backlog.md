@@ -295,6 +295,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s489-1 | #489 T-0224 | no guard against Docker Hub coming back | nothing fails if a new CI/image line names a bare Docker Hub image (`postgres:…`, `docker.io/…`) again | a static test over ci.yml/perf.yml/Dockerfiles/compose files: every image = allowed registry + `@sha256:` (claude-devops) |
 | s489-2 | #489 T-0224 | card wording | AC "the guard scripts are unchanged" — the restore-drill extraction in ci.yml did change (prefix-aware, same equality rule, reviewed as equally strict) | word the AC as "rules kept, names changed" next time (claude-devops) |
 | s489-3 | #489 T-0224 | local dev still on Docker Hub | `infra/docker/docker-compose.yml` still names Docker Hub images (same digests) → local `up` can hit the same refusal | move it to the same sources when next touched (claude-devops) |
+| q494-1 | #494 T-0170 | Arabic line names not compared by qa | the new test holds screen and PDF names (ar + en) together, but qa did not run vitest locally (low memory); ci-gate green at b4b7c065 is the proof | none unless the test is ever skipped (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -938,3 +939,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d474-1 Take-back publishes `record.state_changed` for `REQUEST`, which cancels tasks LINKED to the approval request but not those only sourced from it (`source_ref`, rule line without a record link): such open tasks stay open. Also cancel by `source_ref` for the take-back (a dedicated event or a flag).
   - d474-2 The REQUEST record gets state `CANCELLED` while the approval itself stays APPROVED: a rule task waiting for proof state CANCELLED on a REQUEST would be closed PROVEN. Edge; name a distinct state or skip `prove` for REQUEST.
   - d474-3 No test drives the engine from the LEAVE_REQUEST event itself (only REQUEST); the code path is shared (`cancel_source(None, Some(link))`), add one test.
+- 2026-12-17 claude-qa, PR #491 (T-0170 web part 2, the page of the company's names), fast lane APPROVE + merged:
+  - q491-1 The payroll settings link to `/payroll/names` (`settingsSections.ts`) and the entry form's `EntryNamesLink` are shown without checking `payroll.run.manage`; the menu hides it and the server answers 403 (denied state), but a holder of payroll settings without the right is offered a dead link.
+  - q491-2 `/payroll/names` is not guarded as a route (ROUTE_PERMISSIONS only hides menu items, as for every route); opened by URL without the right it relies on the server's 403.
+  - q491-3 NAME_STOPPED in the Excel check is in the mock and the ar/en texts only; no web test drives a file row with a stopped name.
+  - q491-4 The names are read again on every `visibilitychange` to visible, also when the person returns from any other tab; cheap (one GET, debounced), but only needed after the names page.
+  - q491-5 Not checked by qa (low memory: no node_modules, vitest, build or browser): CI ci-gate at aa3cda84 (node, e2e, contract) is the proof; merged onto origin/main 49c93325 which was the PR head's own base (no other change).
+- 2026-12-17 claude-qa, PR #493 (T-0201 slice 1, salary table filters/columns/sorting + nationality), fast lane APPROVE + merged:
+  - q493-1 "Print all payslips" still prints the whole run while a filter is on; right per spec, but the button does not say "whole run" then, next to a table and total of only those shown. Add "(whole run)" or a count while `partial`.
+  - q493-2 `viewKey(undefined)` falls back to `datropix.payroll.table.local`: one shared key for any not-signed-in state (in practice unreachable on this page, which needs a session); drop saving when there is no membership.
+  - q493-3 Ticked people hidden by a later filter stay chosen (the bar shows the hidden count, existing feature); no web test drives "tick all under filter A, switch to filter B, add one entry" and checks the request carries exactly the A people.
+  - q493-4 No web test covers that send/lock texts stay "whole run" while a filter is on (they live in the page header, untouched by the filter; read only).
+  - q493-5 Not checked by qa (low memory: no node_modules, vitest, cargo, build or browser): CI ci-gate at d9d4217c (rust incl. payroll_db nationality asserts, node, e2e, contract, isolation) is the proof; merge onto origin/main f5d0f0c7 had one conflict, in the claude-web notebook only (both sides kept, renumbered §52); i18n JSON parsed after the merge.
+- 2026-12-17 claude-qa, PR #482 (T-0222 web part 2: files nobody can open, check a file again), fast lane APPROVE + merged:
+  - q482-1 No web test asserts that "أعد الفحص" is absent when `readOnly` (closed run / no right to attach); the gate is `!readOnly` in `AttachmentRow`, and the server refuses anyway (#478).
+  - q482-2 The check-again button uses `aria-disabled` only (onClick still fires); the second press is stopped by `busy` in the queue (tested), but a real `disabled` look while sending would be clearer.
+  - q482-3 `RECORD_CLOSED` became `RUN_CLOSED` (payroll words in the shared attachments box): a second owner whose record closes needs its own code and text.
+  - q482-4 Not checked by qa (low memory: no node_modules, vitest, build or browser): CI ci-gate at fa69396e is the proof; merge onto origin/main had one conflict, in the claude-web notebook only (both kept, renumbered §53); code auto-merged, `hasFiles` checked to be the only file-count test left in `web/src`.
+- 2026-12-17 claude-qa, PR #487 (T-0210 slice 1 server: first page of an employee file, head ecec1734), fast lane APPROVE + merged:
+  - q487-1 A reader with `time.attendance.read` but not `leave.request.read` sees `today.status = ON_LEAVE` (attendance's own day rule, as in the attendance report). Decide whether the first page should then say only "not at work".
+  - q487-2 `today.leave` shows `leave_type_code` (e.g. `sick`) to any `leave.request.read` holder, as the Today absences board already does. Health data under PDPL: consider a narrower right for the sick type on both.
+  - q487-3 Card AC: speed with 1,000 invented people is not measured; the page runs 7 transactions one after another.
+  - q487-4 `missing` shows the IBAN gap to a reader of the file without a pay right (presence only, no value). Confirm that is wanted.
+  - q487-5 A DONE/CANCELLED task from `tasks::open_about` turns the whole tasks part FAILED (`AppError::internal` in the API adapter); dropping such rows would be gentler. Not checked by qa: no cargo/DB run (low memory), CI ci-gate at ecec1734 is the proof.

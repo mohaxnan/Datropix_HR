@@ -2341,6 +2341,14 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}"),
             Some(employee_body("SEED-1")),
         ),
+        // T-0210: the page opens with the right to the file; its parts follow their own rights
+        // (crates/today tests/person_db.rs).
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/overview",
+            format!("/v1/people/employees/{employee}/overview"),
+            None,
+        ),
         case(
             "GET",
             "/v1/people/employees/{employee_id}/events",

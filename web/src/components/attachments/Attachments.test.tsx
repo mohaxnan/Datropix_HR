@@ -168,14 +168,39 @@ describe('attachments control', () => {
     seedFile(db, TYPE, OWNER, { name: 'odd.pdf', status: 'SCAN_FAILED' });
     open(db);
     expect(await screen.findByText(/It will not be opened\. Remove it and attach a clean copy\./)).toBeVisible();
-    expect(screen.getByText(/cannot be opened\. It will not be checked again\. Attach another copy/)).toBeVisible();
+    expect(screen.getByText(/cannot be opened\. Press “Check again”/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+    const offered = (name: string) => within(row(name)).getAllByRole('button').map((button) => button.textContent);
+    expect(offered('bad.pdf')).toEqual(['Remove bad.pdf']);
+    expect(offered('odd.pdf')).toEqual(['Check again odd.pdf', 'Remove odd.pdf']);
+  });
+
+  it('checked again when the scanner answers: opens only after it passed, and the focus stays on the file', async () => {
+    const db = createFilesDb({ checks: 0, scannerDown: false });
+    seedFile(db, TYPE, OWNER, { name: 'unclear.pdf', status: 'SCAN_FAILED' });
+    const { user } = open(db);
+    await user.click(await screen.findByRole('button', { name: 'Check again unclear.pdf' }));
+    expect(await within(row('unclear.pdf')).findByText('Being checked')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
+    expect(row('unclear.pdf')).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Open unclear.pdf' }, { timeout: 4000 })).toBeVisible();
+  });
+
+  it('the run was sent meanwhile: it says so, and nothing was started', async () => {
+    const db = createFilesDb();
+    seedFile(db, TYPE, OWNER, { name: 'unclear.pdf', status: 'SCAN_FAILED' });
+    const { user } = open(db);
+    db.closed.add(OWNER);
+    await user.click(await screen.findByRole('button', { name: 'Check again unclear.pdf' }));
+    expect(await screen.findByText(/^The payroll run was sent for approval or locked/, { selector: 'p.font-medium' })).toBeVisible();
+    expect(db.files[0]?.record.status).toBe('SCAN_FAILED');
   });
 
   it('a closed record: files open, and nothing else is offered', async () => {
     const db = createFilesDb();
     seedFile(db, TYPE, OWNER, { name: 'old.pdf' });
     seedFile(db, TYPE, OWNER, { name: 'bad.pdf', status: 'INFECTED' });
+    seedFile(db, TYPE, OWNER, { name: 'odd.pdf', status: 'SCAN_FAILED' });
     open(db, { readOnly: true });
     await screen.findByText('Harmful file');
     const buttons = within(screen.getByRole('group', { name: 'Attachments' })).getAllByRole('button');

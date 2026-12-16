@@ -315,6 +315,32 @@ pub async fn list(
     Ok(TaskPage { items, page })
 }
 
+/// The open tasks about one person (T-0210, the first page of his file), newest first. Needs
+/// `tasks.task.read` covering him: unlike [`list`], a reader without it gets 403 and not an empty page.
+pub async fn open_about(
+    module: &Tasks,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+    page: &PageRequest,
+) -> Result<TaskPage, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::gate(&mut tx, caller).await?;
+    let grants = caller.grants(&mut tx, TASK_READ).await?;
+    if !reach::covers_subject(&mut tx, caller, &grants, Some(employee_id)).await? {
+        return Err(crate::forbidden());
+    }
+    tx.commit().await?;
+    let filter = TaskFilter {
+        view: Some(TaskView::All),
+        subject_employee_id: Some(employee_id),
+        ..TaskFilter::default()
+    };
+    list(module, caller, filter, page).await
+}
+
 // --- summary ------------------------------------------------------------------------------------
 
 /// Counts of open tasks for the chips, the nav badge and the Today tiles.

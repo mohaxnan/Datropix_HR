@@ -478,7 +478,7 @@ pub(crate) fn week_start(date: NaiveDate) -> NaiveDate {
     date - Duration::days(back)
 }
 
-async fn approved_corrections(
+pub(crate) async fn approved_corrections(
     tx: &mut TenantTx,
     employees: &[Uuid],
     from: NaiveDate,

@@ -37,6 +37,7 @@ pub mod corrections;
 pub mod csv_import;
 pub mod decision;
 pub mod demo;
+pub mod now;
 pub mod patterns;
 pub mod punches;
 pub mod report;

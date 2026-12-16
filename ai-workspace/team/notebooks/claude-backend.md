@@ -17,6 +17,12 @@
   payroll reads: do not mix them before T-0149 part 3. The decision comes through the job of the corrections.
   LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
   `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract.
+- 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
+  `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
+  `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
+  state (OPEN / CLOSED / FAILED). Not compiled locally, no migration.
+  LESSONS: a filtered list answers "empty" to a reader without reach; a summary that must say "closed" needs a function that refuses;
+  a list of schemas can be generated from the Rust structs with a small node script instead of typed by hand.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
