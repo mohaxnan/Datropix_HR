@@ -84,8 +84,10 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Slice 1, 2026-12-16, run locally one file at a time: `tableView` 10, `runSelection` 17, `payroll` 20, `freeNames` 15, `runTable` 13, `employeePanel` 5, `cellEntries` 6, `lateChanges` 8, `returnedRun` 19, i18n 32: all pass.
+  `editEntry`: 11 of 12; the one that fails ("the way back from the payslip") fails on main too and is repaired by `fix/editentry-after-panel`.
+- Seen in a browser with invented data: Arabic at 1280 px (beside a side menu, the standard table needs no sideways scrolling) and at 375 px, English at 1280 px (there "Columns" wraps to a second line).
+- Not tested: the Rust test (no cargo here, CI runs it), the real server, several hundred people, a screen reader, the steps on the demo by a first-time user.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
