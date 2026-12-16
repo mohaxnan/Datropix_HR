@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #420: T-0186 request facts come from the record on resubmit (branch task/T-0186-resubmit-facts, worktree
+  `.claude/worktrees/be-t0186`). No migration. One rule in `approvals::requests::resubmit` (`facts_come_from_record`); only a
+  company-defined type takes new facts. A new built-in type must be added to `builtin_facts` in `approvals_db.rs`, else that
+  test panics. LESSON: a CI job can stay "in_progress" on GitHub after it succeeded; read the jobs of the run, do not wait on it.
 - 2026-12-16 PR #418: T-0185 returned payroll run (branch task/T-0185-returned-run, worktree `.claude/worktrees/be-t0185`). No
   migration. A return publishes `request.returned` (only payroll subscribes) → CALCULATED; a returned `payroll_run` request is
   final (`approvals::requests::return_is_final`), the run goes out as a new request; `calculate_run` reopens a run stuck in REVIEWED.

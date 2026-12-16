@@ -3,7 +3,7 @@ import { disciplineResources } from '@datropix/i18n/discipline';
 import { eosResources } from '@datropix/i18n/eos';
 import { lettersResources } from '@datropix/i18n/letters';
 import { loansResources } from '@datropix/i18n/loans';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -205,7 +205,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(card.getByText('نوفمبر 2026')).toBeInTheDocument();
     expect(card.getByText('عدد الموظفين', { selector: 'dt' }).nextElementSibling).toHaveTextContent('5');
     expect((await card.findByText('الكيان النظامي', { selector: 'dt' })).nextElementSibling?.textContent).toMatch(/\p{L}/u);
-    expect(card.getByText(/في المسير تنبيهان/)).toBeInTheDocument();
+    expect(card.getByText(/في المسير موظفان لديهما تنبيهات/)).toBeInTheDocument();
     expect(card.getByRole('link', { name: 'افتح المسير' })).toHaveAttribute('href', `/payroll/runs/${run.id}`);
     expectNothingRaw(FACTS);
   });
@@ -261,6 +261,31 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(path.getByRole('listitem')).toHaveTextContent(approvalsResources.ar.detail.role.owner);
     expect(path.getByRole('listitem')).toHaveTextContent('يومان');
     expect(path.queryByText(/owner/)).toBeNull();
+  });
+
+  it('the inbox row and all three decision dialogs name the legal entity; an older request has none (T-0187)', async () => {
+    const api = mockApi();
+    const { request } = payrollRequest(api);
+    const line = 'نوفمبر 2026 · الصافي 282,288.51 ر.س';
+    async function expectEverywhere(said: string) {
+      const page = renderScreen(<InboxPage />, { client: api.client, permissions: NOBODY });
+      const row = (await screen.findByText(/نوفمبر 2026/)).closest('tr')!;
+      expect(within(row).getByText(/نوفمبر 2026/)).toHaveTextContent(said);
+      for (const action of ['اعتماد', 'إعادة للتعديل', 'رفض']) {
+        await page.user.click(within(row).getByText(action, { selector: 'button' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        expect(dialog.getByText(/نوفمبر 2026/).textContent).toBe(said);
+        await page.user.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      page.unmount();
+    }
+    Object.assign(request, {
+      facts: asApiObject({ ...FACTS, legal_entity_name_ar: 'شركة المثال - جدة', legal_entity_name_en: 'Example Co. - Jeddah' }),
+    });
+    await expectEverywhere(`شركة المثال - جدة · ${line}`);
+    Object.assign(request, { facts: asApiObject(FACTS) });
+    await expectEverywhere(line);
   });
 
   it('a role the company made itself goes by its own name, or by "a company role" when the list is closed', async () => {

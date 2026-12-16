@@ -214,15 +214,27 @@ const DEFAULT_HINTS: Partial<Record<ReportCode, Partial<Record<DateField, string
 };
 
 /** The filter form: applying it writes the filters into the URL (shareable, Back works). */
-function FilterForm({ code, path, fields, filters }: { code: ReportCode; path: string; fields: readonly FilterField[]; filters: ReportFilters }) {
+function FilterForm({
+  code,
+  path,
+  fields,
+  filters,
+  options,
+}: {
+  code: ReportCode;
+  path: string;
+  fields: readonly FilterField[];
+  filters: ReportFilters;
+  options: ReturnType<typeof useFilterOptions>;
+}) {
   const { t } = useReportsTranslation();
-  const options = useFilterOptions();
   const [values, setValues] = useState<FormValues>(() => formValues(filters));
   const [errors, setErrors] = useState<FormValues>({});
-  // Values set outside this form (the payroll run picker) survive Apply and Clear.
+  // Values set outside this form (the payroll run picker) survive Apply and Clear. A field of this form is
+  // never a key here, not even as undefined: spread after the form's values, it would wipe the choice.
   const kept: ReportFilters = {
     run_id: filters.run_id,
-    legal_entity_id: fields.includes('legal_entity_id') ? undefined : filters.legal_entity_id,
+    ...(fields.includes('legal_entity_id') ? {} : { legal_entity_id: filters.legal_entity_id }),
   };
   const set = (field: FilterField) => (event: { target: { value: string } }) => setValues((current) => ({ ...current, [field]: event.target.value }));
 
@@ -343,6 +355,8 @@ export function ReportScreen<T>({ code, fields, load, exportXlsx, isEmpty, child
   const search = useLocationSearch();
   const filters = useMemo(() => readFilters(search), [search]);
   const path = REPORT_PATHS.report(code);
+  // Loaded once for the page: the form starts again on every change of the URL.
+  const options = useFilterOptions();
 
   return (
     <>
@@ -369,10 +383,11 @@ export function ReportScreen<T>({ code, fields, load, exportXlsx, isEmpty, child
           </div>
         }
       />
-      <FilterForm key={search} code={code} path={path} fields={fields} filters={filters} />
+      {/* Siblings with the same key are not told apart: the old form would stay on the page. */}
+      <FilterForm key={`form${search}`} code={code} path={path} fields={fields} filters={filters} options={options} />
       {before}
       {load ? (
-        <ReportBody key={search} load={() => load(client, filters)} isEmpty={isEmpty}>
+        <ReportBody key={`body${search}`} load={() => load(client, filters)} isEmpty={isEmpty}>
           {(data) => children(data, filters)}
         </ReportBody>
       ) : (

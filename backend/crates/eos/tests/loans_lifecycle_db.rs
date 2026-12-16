@@ -13,7 +13,7 @@ use std::sync::Arc;
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
-use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use approvals::requests::{Decision, DecisionInput, RequestStatus, ResubmitInput};
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
@@ -316,6 +316,72 @@ async fn approved(w: &World, who: &Principal, loan: &LoanInput) -> Loan {
     loans::loans::get(&w.loans, &caller(&w.owner), created.id)
         .await
         .unwrap()
+}
+
+/// T-0186 with a real record: a returned loan request is sent again, its facts stay the loan's, and
+/// the follow-up rules read the loan's amount.
+#[tokio::test]
+async fn a_resubmitted_loan_request_shows_the_loan_itself() {
+    let w = world().await;
+    let engine = &w.loans.approvals;
+    let staff = caller(&w.staff);
+    let loan = loans::loans::request(
+        &w.loans,
+        &staff,
+        &meta(),
+        &input(None, 300_000, 3, "2027-03"),
+    )
+    .await
+    .unwrap();
+    let approval = loan.approval_request_id.unwrap();
+    let first = approvals::requests::get(engine, &caller(&w.owner), approval)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(first.facts["principal"], 300_000);
+    // No manager: the first step waits with HR.
+    approvals::requests::decide(
+        engine,
+        &caller(&w.hr),
+        &meta(),
+        approval,
+        &DecisionInput {
+            decision: Decision::Return,
+            activation: first.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+    let again = approvals::requests::resubmit(
+        engine,
+        &staff,
+        &meta(),
+        approval,
+        &ResubmitInput {
+            facts: Some(serde_json::json!({ "principal": 1, "amount": 1 })),
+            comment: None,
+            answers: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.facts, first.facts);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let follow_up = approvals::requests::follow_up_facts(&mut tx, approval)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(follow_up.amount, Some(loan.principal.halalas()));
+    decide_all(engine, &w, approval, &[&w.hr, &w.owner]).await;
+    drain(&w).await;
+    let active = loans::loans::get(&w.loans, &caller(&w.owner), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(active.status, LoanStatus::Active);
+    assert_eq!(active.principal.halalas(), 300_000);
+    w.db.drop_database().await;
 }
 
 async fn lock_december(w: &World) -> Uuid {

@@ -266,7 +266,8 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     deduction_total: slips.reduce((sum, slip) => sum + slip.deduction_amount, 0),
     net_total: slips.reduce((sum, slip) => sum + slip.net_amount, 0),
     employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
-    warning_count: slips.reduce((sum, slip) => sum + slip.warnings.length, 0),
+    // The people with a warning, not the warnings (contract: "Payslips with at least one warning").
+    warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
     calculated_at: new Date().toISOString(),
     needs_recalculation: false,
   } satisfies Partial<PayrollRun>);

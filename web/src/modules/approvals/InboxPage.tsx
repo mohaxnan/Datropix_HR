@@ -27,6 +27,7 @@ import {
   usePick,
 } from './approvalsUi';
 import { DelegationsPanel } from './DelegationsPanel';
+import { useNarrow } from './designer/designerUi';
 import { APPROVALS_PATHS } from './paths';
 import { DecisionDialog } from './RequestDialogs';
 import { RequestFactsLine } from './requestFactsUi';
@@ -34,6 +35,12 @@ import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'pending' | 'overdue' | 'decided' | 'delegations';
+
+const DECISIONS = [
+  { decision: 'APPROVE', key: 'approve' },
+  { decision: 'RETURN', key: 'return' },
+  { decision: 'REJECT', key: 'reject' },
+] as const satisfies ReadonlyArray<{ decision: Decision; key: string }>;
 
 /** Leave type names are loaded only when the inbox holds leave requests. */
 function MaybeLeaveNames({ enabled, children }: { enabled: boolean; children: ReactNode }) {
@@ -82,7 +89,8 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
   const list = usePaged((cursor) => approvalsApi.listInbox(client, { cursor }), [client]);
   const [deciding, setDeciding] = useState<{ request: ApprovalRequest; decision: Decision } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const tableRef = useRef<HTMLTableSectionElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow();
 
   if (list.state.status === 'loading') return <LoadingState lines={6} />;
   if (list.state.status === 'failed') return <ApiFailureState failure={list.state.failure} onRetry={list.reload} />;
@@ -102,11 +110,55 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
     // Focus moves to the next row (not to the top of the page) — ux/05 §4.
     requestAnimationFrame(() => {
       const target = next
-        ? tableRef.current?.querySelector<HTMLElement>(`[data-request-link="${next.id}"]`)
+        ? listRef.current?.querySelector<HTMLElement>(`[data-request-link="${next.id}"]`)
         : null;
       target?.focus();
     });
   }
+
+  // The parts of a row: cells of the table, or a card on a phone (T-0187: there the last column, with the
+  // decision buttons, was off the screen).
+  const about = (request: ApprovalRequest) => (
+    <>
+      <Link
+        href={APPROVALS_PATHS.request(request.id)}
+        data-request-link={request.id}
+        className="text-primary underline-offset-4 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+      >
+        {typeName(request)}
+      </Link>
+      {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
+      {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
+      <RequestFactsLine request={request} />
+      <span className="block text-xs font-normal text-muted-foreground">
+        <Ltr>{shortRef(request.id)}</Ltr>
+        {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}
+      </span>
+    </>
+  );
+  const due = (request: ApprovalRequest) => (
+    <div className="flex flex-col items-start gap-1">
+      {request.step_due_at ? dates.instant(request.step_due_at) : <NotSet />}
+      {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
+    </div>
+  );
+  const buttons = (request: ApprovalRequest) => (
+    <div className="flex flex-wrap gap-2">
+      {DECISIONS.map(({ decision, key }) => (
+        <Button
+          key={decision}
+          type="button"
+          size="sm"
+          variant={decision === 'APPROVE' ? 'default' : 'outline'}
+          className="max-sm:h-11"
+          aria-label={t(`decide.${key}Row`, { number: shortRef(request.id) })}
+          onClick={() => setDeciding({ request, decision })}
+        >
+          {t(`decide.${key}`)}
+        </Button>
+      ))}
+    </div>
+  );
 
   return (
     <>
@@ -119,6 +171,31 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
         />
       ) : (
         <MaybeLeaveNames enabled={rows.some(isLeaveApproval)}>
+        <div ref={listRef}>
+        {narrow ? (
+          <ul aria-label={t('inbox.caption')} className="flex flex-col gap-3">
+            {rows.map((request) => (
+              <li key={request.id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm">
+                <div className="break-words font-medium">{about(request)}</div>
+                <dl className="grid grid-cols-2 gap-3">
+                  <div className="col-span-2">
+                    <dt className="text-xs text-muted-foreground">{t('inbox.col.requester')}</dt>
+                    <dd>{member(request.requester_membership_id, request.requester)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('inbox.col.submitted')}</dt>
+                    <dd>{dates.instant(request.submitted_at)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('inbox.col.due')}</dt>
+                    <dd>{due(request)}</dd>
+                  </div>
+                </dl>
+                {buttons(request)}
+              </li>
+            ))}
+          </ul>
+        ) : (
         <TableRegion label={t('inbox.caption')}>
           <table className="w-full text-sm">
             <caption className="sr-only">{t('inbox.caption')}</caption>
@@ -131,71 +208,21 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
                 <th scope="col" className={thClasses}>{t('inbox.col.actions')}</th>
               </tr>
             </thead>
-            <tbody ref={tableRef}>
-              {rows.map((request) => {
-                const number = shortRef(request.id);
-                return (
-                  <tr key={request.id} className="border-t border-border">
-                    <th scope="row" className={thClasses}>
-                      <Link
-                        href={APPROVALS_PATHS.request(request.id)}
-                        data-request-link={request.id}
-                        className="text-primary underline-offset-4 hover:underline"
-                      >
-                        {typeName(request)}
-                      </Link>
-                      {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
-                      {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
-                      <RequestFactsLine request={request} />
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        <Ltr>{number}</Ltr>
-                        {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}
-                      </span>
-                    </th>
-                    <td className={tdClasses}>{member(request.requester_membership_id, request.requester)}</td>
-                    <td className={tdClasses}>{dates.instant(request.submitted_at)}</td>
-                    <td className={tdClasses}>
-                      <div className="flex flex-col items-start gap-1">
-                        {request.step_due_at ? dates.instant(request.step_due_at) : <NotSet />}
-                        {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
-                      </div>
-                    </td>
-                    <td className={tdClasses}>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          aria-label={t('decide.approveRow', { number })}
-                          onClick={() => setDeciding({ request, decision: 'APPROVE' })}
-                        >
-                          {t('decide.approve')}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          aria-label={t('decide.returnRow', { number })}
-                          onClick={() => setDeciding({ request, decision: 'RETURN' })}
-                        >
-                          {t('decide.return')}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          aria-label={t('decide.rejectRow', { number })}
-                          onClick={() => setDeciding({ request, decision: 'REJECT' })}
-                        >
-                          {t('decide.reject')}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+            <tbody>
+              {rows.map((request) => (
+                <tr key={request.id} className="border-t border-border">
+                  <th scope="row" className={thClasses}>{about(request)}</th>
+                  <td className={tdClasses}>{member(request.requester_membership_id, request.requester)}</td>
+                  <td className={tdClasses}>{dates.instant(request.submitted_at)}</td>
+                  <td className={tdClasses}>{due(request)}</td>
+                  <td className={tdClasses}>{buttons(request)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </TableRegion>
+        )}
+        </div>
         </MaybeLeaveNames>
       )}
       <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />

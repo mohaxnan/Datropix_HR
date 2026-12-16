@@ -13312,7 +13312,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "New facts; omit to keep the current ones."
+          description: "New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in type: its facts come from the record."
         answers:
           type:
             - "object"
