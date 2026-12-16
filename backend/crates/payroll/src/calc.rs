@@ -129,6 +129,14 @@ pub struct LateRule {
     pub allowance_minutes: i64,
 }
 
+/// Basis points of a day that is not paid at all.
+pub const WHOLE_DAY_BP: i32 = 10_000;
+
+/// Warning: days taken off by hand beside absence, unpaid leave or unpaid sick days (T-0216).
+pub const DEDUCTED_DAYS_MAY_REPEAT: &str = "DEDUCTED_DAYS_MAY_REPEAT";
+/// Warning: all those days together are more than the days of the employment in the month (T-0216).
+pub const UNPAID_DAYS_OVER_EMPLOYMENT: &str = "UNPAID_DAYS_OVER_EMPLOYMENT";
+
 /// A calculated payslip body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Calculated {
@@ -137,7 +145,7 @@ pub struct Calculated {
     pub deductions: i64,
     pub net: i64,
     pub employer: i64,
-    /// NET_NEGATIVE when the deductions exceed the gross pay.
+    /// NET_NEGATIVE when the deductions exceed the gross pay, then those of `day_warnings`.
     pub warnings: Vec<&'static str>,
 }
 
@@ -254,6 +262,27 @@ impl EmployeeMonth {
             i128::from(days.max(0)),
             DAYS_PER_MONTH_BASIS,
         )
+    }
+
+    /// Days taken off by hand have no date, so one can be a day that absence or leave already took
+    /// (T-0216). Nothing is refused or cut: HR decides. Sick days paid in part are paid days and are
+    /// not counted.
+    fn day_warnings(&self) -> impl Iterator<Item = &'static str> + use<> {
+        let unpaid_sick: i64 = self
+            .sick_reduced
+            .iter()
+            .filter(|s| s.deducted_bp == WHOLE_DAY_BP)
+            .map(|s| s.days)
+            .sum();
+        let not_paid = self.absent_days + self.unpaid_leave_days + unpaid_sick;
+        let repeat = self.days_deducted > 0 && not_paid > 0;
+        let over = not_paid + self.days_deducted > self.employed_days;
+        [
+            repeat.then_some(DEDUCTED_DAYS_MAY_REPEAT),
+            over.then_some(UNPAID_DAYS_OVER_EMPLOYMENT),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     fn prorate(&self, amount: i64) -> i64 {
@@ -442,6 +471,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
+    warnings.extend(input.day_warnings());
     Calculated {
         lines,
         gross,
@@ -777,6 +807,61 @@ mod tests {
         input.absent_days = 20;
         let result = calculate(&input);
         assert!(result.net < 0);
-        assert_eq!(result.warnings, vec!["NET_NEGATIVE"]);
+        assert_eq!(
+            result.warnings,
+            vec!["NET_NEGATIVE", UNPAID_DAYS_OVER_EMPLOYMENT]
+        );
+    }
+
+    /// T-0216: the days change no amount, they only warn.
+    #[test]
+    fn days_by_hand_beside_unpaid_days_are_flagged() {
+        let warned = |change: fn(&mut EmployeeMonth)| {
+            let mut input = month();
+            change(&mut input);
+            calculate(&input).warnings
+        };
+        assert!(warned(|m| m.days_deducted = 3).is_empty());
+        assert!(warned(|m| m.absent_days = 3).is_empty());
+        // Days given back for an absence are no second deduction.
+        let given_back = warned(|m| {
+            m.absent_days = 3;
+            m.days_added = 3;
+        });
+        assert!(given_back.is_empty());
+        let partly_paid = warned(|m| {
+            m.sick_reduced = vec![SickReduction {
+                days: 4,
+                deducted_bp: 2_500,
+            }];
+            m.days_deducted = 1;
+        });
+        assert!(partly_paid.is_empty());
+
+        let absent: fn(&mut EmployeeMonth) = |m| m.absent_days = 1;
+        let on_leave: fn(&mut EmployeeMonth) = |m| m.unpaid_leave_days = 1;
+        let sick: fn(&mut EmployeeMonth) = |m| {
+            m.sick_reduced = vec![SickReduction {
+                days: 1,
+                deducted_bp: WHOLE_DAY_BP,
+            }];
+        };
+        for other in [absent, on_leave, sick] {
+            let mut input = month();
+            other(&mut input);
+            input.days_deducted = 1;
+            assert_eq!(calculate(&input).warnings, [DEDUCTED_DAYS_MAY_REPEAT]);
+            // Ten days of employment: nine by hand and the other one fit, ten do not.
+            input.employed_days = 10;
+            input.days_deducted = 9;
+            let fits = calculate(&input).warnings;
+            assert!(!fits.contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+            input.days_deducted = 10;
+            let over = calculate(&input).warnings;
+            assert!(over.contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+        }
+        // By hand alone, in a full month of 31 days.
+        assert!(!warned(|m| m.days_deducted = 31).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+        assert!(warned(|m| m.days_deducted = 32).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
     }
 }
