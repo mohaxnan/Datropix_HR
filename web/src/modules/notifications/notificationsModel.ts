@@ -188,9 +188,11 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_SHIFTED':
     case 'LOAN_CARRIED':
     case 'LOAN_COMPLETED':
-    case 'LOAN_CHANGE_DECIDED':
     case 'LEAVE_CANCELLED':
       return { key: `kind.${n.kind}` };
+    case 'LOAN_CHANGE_DECIDED':
+      // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
+      return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'
         ? { key: `kind.VIOLATION_DECIDED_${p.decision}` }

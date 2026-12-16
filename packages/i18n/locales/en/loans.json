@@ -186,7 +186,7 @@
     "open": "Record payout",
     "title": "Record the loan payout",
     "hint": "Record here that this amount was paid to {{name}}:",
-    "recordOnly": "This is a record only: the system does not transfer any money. Pay the employee first, outside the system, then record the payment here. The record cannot be changed after it is saved, and installments are deducted from salary from then on.",
+    "recordOnly": "This is a record only: the system does not transfer any money. Pay the employee first, outside the system, then record the payment here. The amount cannot be changed after saving; the date, method or reference number can be corrected with a reason. Installments are deducted from salary from then on.",
     "confirm": "Save the payout record",
     "done": "The payout is recorded. Installments are deducted from salary as scheduled.",
     "doneMoved": "The payout is recorded. The first installment moved from {{from}} to {{to}}, and the others moved with it.",
@@ -213,7 +213,8 @@
     "TOO_SMALL": "This amount is too small: it needs more installments than the loan settings allow.",
     "DAY_PAST": "The date cannot be before today.",
     "ABOVE_FREE_BALANCE": "This is more than what is left outside calculated payroll runs.",
-    "BELOW_ONE_INSTALLMENT": "This is less than one installment."
+    "BELOW_ONE_INSTALLMENT": "This is less than one installment.",
+    "NOTHING_CHANGED": "The date, method and reference number are the same as before. Change one of them or close this window."
   },
   "refused": {
     "OWN_LOAN": "This is your own loan. Someone else with permission must do this.",
@@ -235,7 +236,10 @@
     "NOT_REPAYING": "The loan is no longer being repaid, so no change can be requested.",
     "PENDING_REQUEST": "An earlier change request for this loan is still open: it waits for approval or for its payment to be recorded. Wait until it is finished before you send another.",
     "REQUEST_NOT_APPROVED": "The employee's request is no longer waiting for a payment, so nothing was saved.",
-    "APPROVED_REQUEST_OPEN": "The employee has an approved early-payment request that waits for its payment, so nothing was saved. The payment is recorded on that request: check the amount, then record it again."
+    "APPROVED_REQUEST_OPEN": "The employee has an approved early-payment request that waits for its payment, so nothing was saved. The payment is recorded on that request: check the amount, then record it again.",
+    "REQUEST_ENDED": "This request no longer waits for a payment: it was paid, closed or withdrawn after you opened it, so nothing was saved. Close this window to see its state.",
+    "CORRECTED_MEANWHILE": "Someone else corrected the payout record after you opened it, so nothing was saved. What you see beside \"Now\" is the latest correction. Check it, then save if the correction is still needed.",
+    "TOO_MANY_CORRECTIONS": "This payout record was corrected too many times and accepts no more corrections."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -275,7 +279,9 @@
       "APPLIED": "Applied",
       "NOT_APPLIED": "Approved, not applied",
       "REJECTED": "Rejected",
-      "CANCELLED": "Cancelled"
+      "CANCELLED": "Cancelled",
+      "NOT_PAID": "Closed without payment",
+      "WITHDRAWN": "Withdrawn by the employee"
     },
     "waiting": {
       "own": "Pay the amount outside the system. The request is complete when HR records the payment.",
@@ -292,7 +298,9 @@
       "NOTHING_TO_RESCHEDULE": "The schedule did not change: every remaining installment was in a calculated payroll run.",
       "PAYROLL_BUSY": "The schedule did not change: payroll was being processed when the decision was applied.",
       "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR.",
-      "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision."
+      "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision.",
+      "NOT_PAID": "HR closed the request because the amount was not paid. No payment was recorded, and the schedule did not change.",
+      "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change."
     },
     "what": {
       "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",
@@ -302,7 +310,9 @@
       "POSTPONE_other": "Postpone installments {{seqs}}",
       "RESCHEDULE_one": "Reschedule to one installment in {{month}}",
       "RESCHEDULE_other": "Reschedule to {{count}} installments from {{month}}"
-    }
+    },
+    "endedAt": "ended {{date}}",
+    "endReason": "Reason for ending it: {{reason}}"
   },
   "postpone": {
     "open": "Postpone installments",
@@ -363,6 +373,43 @@
     "SHIFTED_one": "The schedule moved by one month: the first installment went from {{month}} to {{to}}.",
     "SHIFTED_other": "The schedule moved by {{count}} months: the first installment went from {{month}} to {{to}}.",
     "RESCHEDULED_one": "{{amount}} SAR was rescheduled to one installment in {{to}}.",
-    "RESCHEDULED_other": "{{amount}} SAR was rescheduled to {{count}} installments from {{to}}."
+    "RESCHEDULED_other": "{{amount}} SAR was rescheduled to {{count}} installments from {{to}}.",
+    "DISBURSEMENT_CORRECTED": "The payout record was corrected. The amount and the schedule did not change.",
+    "CHANGE_CLOSED": "The approved early-payment request ended without a payment.",
+    "OTHER": "Another change to the loan was recorded."
+  },
+  "correct": {
+    "open": "Correct the payout record",
+    "title": "Correct the payout record of the loan",
+    "hint": "Correct the date, method or reference number if it was recorded wrongly. The first entry is kept, and the employee sees the correction and its reason.",
+    "confirm": "Save the correction",
+    "done": "The correction is saved. No amount, installment or payroll run changed.",
+    "changes": "What will change",
+    "noChange": "You have not changed anything yet.",
+    "now": "Now:",
+    "after": "After the correction:",
+    "noReference": "No reference number",
+    "money": "This correction changes no amount. The loan stays {{amount}} SAR, and the installments and their months stay as they are, even if the date is now in another month. No payroll run changes, whether it is calculated, approved or locked.",
+    "was": "This record was corrected after it was saved. You see the latest correction.",
+    "history": "The first entry and the corrections",
+    "first": "First entry, {{date}}",
+    "on": "Correction of {{date}}"
+  },
+  "closeRequest": {
+    "open": "Close without payment",
+    "title": "Close the early-payment request without payment",
+    "hint": "Close the request if the employee did not pay. If the amount was paid, do not close it: record the payment. The employee gets a notice and can send a new request.",
+    "confirm": "Close the request without payment",
+    "done": "The request is closed without payment. What is left and the schedule did not change.",
+    "keep": "Keep the request",
+    "money": "No payment is recorded. What is left and the schedule stay as they are, and no payroll run changes, whether it is calculated, approved or locked.",
+    "next": "The next installment is {{amount}} SAR in {{month}}."
+  },
+  "withdraw": {
+    "open": "Withdraw the request",
+    "title": "Withdraw your early-payment request",
+    "hint": "Withdraw your request if you no longer want to pay early and have paid nothing. If you have paid, do not withdraw it: wait until HR records the payment. You can send a new request later.",
+    "confirm": "Withdraw the request",
+    "done": "The request is withdrawn. What is left and the schedule did not change."
   }
 }

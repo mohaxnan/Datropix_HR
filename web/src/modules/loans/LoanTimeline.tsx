@@ -18,6 +18,7 @@ function useSentence() {
       to: entry.to_month ? monthLabel(entry.to_month) : '—',
       amount: entry.amount === null ? '—' : formatSar(entry.amount),
       count: entry.count ?? 0,
+      defaultValue: t('timeline.OTHER'),
     });
 }
 

@@ -100,6 +100,7 @@
     "LOAN_SHIFTED": "The first installment of your loan moved to {{period}}.",
     "LOAN_CARRIED": "An installment of your loan was moved to a later month.",
     "LOAN_COMPLETED": "Your loan is fully repaid.",
+    "LOAN_CHANGE_DECIDED_NOT_APPLIED": "Your loan change request was not carried out. Open the loan to see why.",
     "LOAN_CHANGE_DECIDED": "Your loan change request was decided.",
     "LEAVE_CANCELLED": "HR cancelled your approved leave that starts on {{date}}. The reason is on your leave page."
   },
