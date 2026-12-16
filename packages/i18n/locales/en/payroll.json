@@ -71,7 +71,6 @@
     "waitingApproval": "The run was sent for approval and can't be edited until it is decided.",
     "openRequest": "Open the approval request",
     "report": "Run report (names and net, print and Excel)",
-    "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
     "openWarnings_one": "1 employee in this run has warnings. Check the marked employee before sending it.",
     "openWarnings_other": "{{count}} employees in this run have warnings. Check the marked employees before sending it.",
@@ -162,7 +161,8 @@
     "namesFailed": "The item names couldn't be loaded, so a code may show instead of a name. The amounts are correct.",
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
-    "notCalculated": "After calculating, each employee's pay and its items appear here."
+    "notCalculated": "After calculating, each employee's pay and its items appear here.",
+    "emptyDraft": "Change the search."
   },
   "diff": {
     "NEW": "New this month",
@@ -179,7 +179,6 @@
   "entries": {
     "caption": "This month's additions, deductions and overtime",
     "hint": "One-off items for this month. After any change, recalculate the run.",
-    "readOnly": "Items can't be changed at this stage.",
     "add": "Add item",
     "addTitle": "Add an item for this month",
     "addHint": "An addition or deduction with an amount, or overtime hours the system prices (Article 107).",
@@ -499,5 +498,48 @@
     "openRun": "Back to the run",
     "count_one": "{{count}} employee",
     "count_other": "{{count}} employees"
+  },
+  "row": {
+    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row.",
+    "add": "Add:",
+    "kind": {
+      "ADDITION": "Addition",
+      "DEDUCTION": "Deduction",
+      "OVERTIME": "Hours"
+    },
+    "column": {
+      "ADDITION": "This month's additions",
+      "DEDUCTION": "This month's deductions",
+      "OVERTIME": "Overtime hours"
+    },
+    "title": {
+      "ADDITION": "Add to the pay of {{name}}",
+      "DEDUCTION": "Deduct from the pay of {{name}}",
+      "OVERTIME": "Overtime hours: {{name}}"
+    },
+    "entersDraft": "{{month}} salary. It enters when the run is calculated.",
+    "entersCalculated": "{{month}} salary. It shows in the table at once and enters the net after a recalculation.",
+    "uncalculated": "not calculated yet",
+    "draftCaption": "This month's items per employee before the run is calculated (SAR)",
+    "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
+    "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."
+  },
+  "bar": {
+    "label": "Not calculated yet",
+    "changed": "Items of this run changed after it was calculated.",
+    "added_one": "1 new item",
+    "added_other": "{{count}} new items",
+    "removed_one": "1 deleted item",
+    "removed_other": "{{count}} deleted items",
+    "stale": "The net and the totals don't include them. Recalculate before sending the run for approval.",
+    "draft": "They enter the salaries when the run is calculated."
+  },
+  "closed": {
+    "title": "Nothing can be changed in this run now.",
+    "REVIEWED": "The run is with the approver. It opens again if the approver returns or rejects it, or if the person who sent it cancels the approval request.",
+    "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
+    "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
+    "LOCKED": "This run is locked: its numbers and payslips never change, and nobody can open it. Enter the correction in next month's run.",
+    "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
   }
 }

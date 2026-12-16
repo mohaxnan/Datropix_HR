@@ -4,9 +4,10 @@
 |-------|-------|
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` area 7 |
 | Deliverable | The three worked examples below, each from event to closed task, set up by HR without us |
+| Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19 (for HR; others: D8). Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
-| Status | ACTIVE (slice 1, server) |
+| Status | REVIEW (slice 1, server; the screens of section 8 are not built) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
 | Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (on main), 0042 (#415), 0043 (T-0198d) and 0044 (T-0170) on main before the gapless-number test of this PR can be green |
 | Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
@@ -194,6 +195,7 @@ Built with the recommendation, each is small to change. Decisions for claude-orc
 | D5 | Nobody fits (no manager, person left) | a) HR admin role · b) skip the step · c) the rule's own fallback person | **a**, noted in the log. c can come with slice 4 |
 | D6 | May the employee read a result? | a) only if HR chose him in `result_to` · b) always | **a** |
 | D7 | Who may set this up? | a) the right `tasks.rule.manage` (HR admin today) · b) whoever may edit request types | **a** until the permissions work (T-0181) |
+| D8 | Who sees "2 of 3 tasks done" on an approved request? | a) HR only, from the log · b) also the requester and the approvers, the two numbers only | **a** is built (the log needs `tasks.rule.manage`). **b** is recommended next: it needs a small new read on the server, not in this PR |
 
 ---
 
@@ -219,11 +221,13 @@ screen exists, nobody should add result fields on the demo.
    - Conditions: reuse `conditionInputs.tsx`; a third source `result.{key}` with the fields of the step before. A `DATE`
      answer is compared as days from the day of closing.
 4. **The log.** `GET /v1/task-rule-runs?rule_id=` on a rule, and `?source_ref={request id}` on the request page for HR:
-   a list of steps with state and reason in words.
+   a list of steps with state and reason in words, and above it "2 of 3 tasks done" (`OPENED` steps whose `task_state` is `DONE`,
+   of all `OPENED` steps). Others do not see it yet (D8).
 5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
 6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
    error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `RESULT_NOT_ALLOWED` (a condition asks about a result without
    `after`), `TOO_LARGE`, `TOO_MANY`.
+   The page where HR writes task templates is in T-0209 slice 1; until then a step asks for its fields directly.
 7. Mocks for the above. Loading, empty, error and refused states; phone width; Arabic right to left.
 
 ## 9. Files / areas locked
@@ -235,19 +239,34 @@ screen exists, nobody should add result fields on the demo.
 - registries: `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/**`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`
 
 ## 10. Acceptance criteria (slice 1, server)
-- [ ] An approved request of **any** built-in type opens the tasks configured on that type; a type that is not named opens none.
-- [ ] Line conditions on the request's data are respected (12-day leave opens the step, 3-day leave does not).
-- [ ] Closing without a required answer, or with a wrong one, is refused and changes nothing.
-- [ ] The answer decides which next task opens, and for whom; only one of two opposite branches opens.
-- [ ] The next doer sees the earlier answer; the receiver sees the result and nothing more; another employee gets 404.
-- [ ] The same event twice, or a rule edited in between, changes nothing in a running plan.
-- [ ] The log says what happened and why, and only `tasks.rule.manage` reads it.
-- [ ] Another company reads none of it (isolation rows for both new tables).
-- [ ] Contract = server, client regenerated, web still type-checks.
+- [x] An approved request of **any** built-in type opens the tasks configured on that type; a type that is not named opens none.
+- [x] Line conditions on the request's data are respected (12-day leave opens the step, 3-day leave does not).
+- [x] Closing without a required answer, or with a wrong one, is refused and changes nothing.
+- [x] The answer decides which next task opens, and for whom; only one of two opposite branches opens.
+- [x] The next doer sees the earlier answer; the receiver sees the result and nothing more; another employee gets 404.
+- [x] The same event twice, or a rule edited in between, changes nothing in a running plan.
+- [x] The log says what happened and why, and only `tasks.rule.manage` reads it.
+- [x] Another company reads none of it (isolation rows for both new tables).
+- [x] Contract = server, client regenerated, web still type-checks.
 
 ## Evidence (filled by owner before moving to review/)
-_(slice 1)_
+PR #438. Full CI result: run 49740083994, every job green. It is the code of this branch on the throwaway branch
+`ci/T-0199-full-3`, where only the migration file has another number (0042 in place of 0045), because the gapless-number test is
+red until 0042, 0043 and 0044 are on main and stops the tests after it. Nothing was compiled or run on the computer itself.
+
+| Criterion | Proof |
+|-----------|-------|
+| 1 | `workflow_db.rs` `any_request_type_opens_its_own_tasks_and_an_unnamed_type_opens_none`: leave, loan, letter, custody and a company type. The requests are rows with the event, not sent through each module's own screens |
+| 2 to 4, 6 | `the_answer_of_a_task_decides_which_task_opens_next_and_for_whom` |
+| 5 | `a_receiver_reads_the_result_and_nothing_more_and_nobody_else_reads_it`, and the earlier answer in the test above |
+| 7 | the same two tests, `a_cancelled_task_or_request_stops_the_plan_and_a_missing_manager_falls_back`, permission matrix row |
+| 8 | isolation suite (both tables, three foreign keys), and a second company in the receiver test |
+| 9 | jobs `contract` and `node` |
+
+Not tested: a browser (there is no screen) · the running demo · the speed with many runs · a task that a second person closes at
+the same moment as the rule job runs (the row lock and the unique keys are there, no test races them).
 
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
+- 2026-12-16 claude-backend: slice 1 built, to review.

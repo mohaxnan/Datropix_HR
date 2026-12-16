@@ -1,0 +1,75 @@
+# T-0201 — Salary table, second part: columns, filters, download, parts of an amount
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll |
+| Deliverable | The end result under Goal, usable from start to finish |
+| Rows closed | P14, P15, P16, P17, P35, P41 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
+| Role | claude-ux (short spec) → claude-backend → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG |
+| Priority | P0 |
+| Depends on | T-0197 and T-0198 merged (same files) |
+| Reviewer | claude-qa |
+| Branch | task/T-0201-salary-table-second-part |
+| Created / Started / Done | 2026-12-16 / — / — |
+
+## Goal
+HR works the whole month in the salary table: he shows only the columns and people he needs, opens any amount to see what it is made of, postpones a loan instalment on the row, and downloads exactly what he sees.
+
+## What exists today (code read at ea3cb9e2, nothing run)
+- One table per run with search by name, "changed only" and "with warnings only" (`PayrollRunPage.tsx`); columns per named item come from `/v1/payroll/runs/{run_id}/columns`.
+- The parts of an amount are on the payslip page, one person at a time.
+- Excel comes only from the payroll report and does not follow the table.
+- A loan instalment is postponed on the loan page (`/v1/loans/{loan_id}/postpone`).
+- Who did what is in the company audit log, not on the run.
+
+## Slices (each usable alone, in this order)
+| # | Ends in | Who |
+|---|---------|-----|
+| 1 | Choose, order and sort columns, remembered per user; filter by department, job title, nationality and way of payment; totals follow the filter | claude-web, small read in claude-backend |
+| 2 | Press an amount: its parts in a side panel (days, hours, rate, source) without leaving the table. Download what is shown as Excel | claude-backend → claude-web |
+| 3 | Postpone a loan instalment from the row, with the rules and rights of the loan page. "What happened on this run": who, what, when | claude-backend → claude-web |
+
+Out (do NOT do here):
+- People missing from the run, hold and payment status (T-0150).
+- Formula columns.
+- Print layout of the table: the payroll report keeps that.
+
+## Missing in cards that are being built (their card files are on open branches)
+- **T-0197**: column choice, the filters above, the download, the parts panel, the instalment and the run log are not in what was built so far. The card file itself is missing on its branch.
+- **T-0198**: one amount for "everyone in this department": the call takes chosen people (up to 500), so the table selects the filtered people here (slice 1). More than 200 payslips: the page asks for them in parts by itself and says so.
+- **T-0198d**: whole days only; half a day is a question for the Owner before anybody builds it. No screen yet: T-0197 must take it. No card file on its branch.
+
+## Files / areas locked
+- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- backend/crates/payroll/** (read calls), backend/crates/reports/** (one Excel file), web/src/modules/payroll/**, its mocks and i18n files
+
+## How an HR person tries it (invented data only, nobody explains)
+1. Open a calculated run, hide two columns and filter one department: the totals follow.
+2. Press the deductions of one person: the parts add up to the amount.
+3. Download: the file has the same people, columns and order.
+4. Select everyone shown and give them one amount.
+5. Postpone an instalment on a row: recalculate, and the loan page shows the new date.
+
+## States and error cases
+- A remembered column that no longer exists in this run is left out with a short note.
+- Filter with no result: the table says so and offers "clear".
+- Run already sent: everything opens, nothing can be changed, and the reason stands above the table.
+
+## To check at the official source
+- Deduction limits stay as they are: R-DD-01, R-DD-02.
+
+## Acceptance criteria
+- [ ] A first-time user finds each function on the screen without help and finishes the steps above on the demo (QUALITY A.9).
+- [ ] The downloaded file equals the table to the halala, with filters on (test).
+- [ ] A postponed instalment is never deducted in the same month, also after a recalculation (test).
+- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result:
+- Screenshots / logs:
+
+## Log
+- 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.

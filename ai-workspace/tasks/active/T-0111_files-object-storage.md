@@ -41,7 +41,14 @@ retention locks, staging. The code does not change for it: address and keys are 
 **Still to choose:** the malware scanner. claude-devops checks the licence and memory first. Until it exists, the demo uses
 a test scanner that approves known invented files, and the server refuses to start outside local development with it.
 
-Next users, in roadmap order: payment receipts (T-0150), then those listed in `phases/ROADMAP_CORE_HR.md`, area 8.
+**Rows closed by F3:** P7 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). F3 covers payroll amounts only.
+What it leaves open, and who has it since 2026-12-16:
+- Own request forms, leave, loans, decision of a job change: T-0208 (these had no card).
+- Employee documents and photo: T-0200 slice 2. Company papers and logo: T-0214. Receipts: T-0150, T-0177.
+- The real malware scanner (Owner) must be chosen before any real file.
+- A first-time user must find the paper beside the amount in the salary table, not only in the second tab: agree with T-0197.
+
+All next users: `phases/ROADMAP_CORE_HR.md`, "Files".
 
 ## How an HR person tries it (invented data only)
 1. Add a deduction, attach a photo of an invented paper, and save.
@@ -120,3 +127,4 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
 - 2026-12-16 claude-qa: PR #416 (F2) review (fast lane) **APPROVE**, no blocker; merged to `main` locally (noreply identity).
   Findings q416-1…6 in T-0116 (q416-1: add a "loaded" flag to the summary before F3 uses `attached`). Report:
   `reports/reviews/2026-12-16_claude-qa_PR416_T-0111-F2.md`. Card stays active (F3 open).
+- 2026-12-16 claude-research: rows of F3 and what it leaves open added at claude-orch's order. No other change.

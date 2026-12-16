@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    GroupCount, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count,
-    group_counts, range, roster,
+    Figures, GroupCount, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports,
+    count, group_counts, range, roster,
 };
 
 pub const MAX_DAYS: i64 = 366;
@@ -83,9 +83,20 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Discipline).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(Some((report.from, report.to)), None),
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Discipline, filter, sheets)
+        .export(
+            opened,
+            caller,
+            meta,
+            ReportCode::Discipline,
+            filter,
+            figures,
+        )
         .await
 }
 
@@ -103,7 +114,9 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<DisciplineR
 
 fn status_key(status: ViolationStatus) -> (&'static str, &'static str, &'static str) {
     match status {
-        ViolationStatus::PendingApproval => ("PENDING_APPROVAL", "قيد الاعتماد", "Pending approval"),
+        ViolationStatus::PendingApproval => {
+            ("PENDING_APPROVAL", "بانتظار الاعتماد", "Pending approval")
+        }
         ViolationStatus::Approved => ("APPROVED", "معتمدة", "Approved"),
         ViolationStatus::Rejected => ("REJECTED", "مرفوضة", "Rejected"),
         ViolationStatus::Cancelled => ("CANCELLED", "ملغاة", "Cancelled"),
@@ -218,8 +231,8 @@ fn sheets(report: &DisciplineReport) -> Vec<Sheet> {
         .iter()
         .map(|t| {
             vec![
-                Cell::text(&t.violation_code),
-                Cell::opt_text(t.name_ar.as_deref()),
+                // The name; the code only for a violation without one, as on the screen (T-0195).
+                Cell::text(t.name_ar.as_deref().unwrap_or(&t.violation_code)),
                 Cell::Int(t.count),
                 Cell::Money(t.approved_deductions.halalas()),
             ]
@@ -256,7 +269,6 @@ fn sheets(report: &DisciplineReport) -> Vec<Sheet> {
         Sheet {
             name: "حسب المخالفة",
             columns: vec![
-                column("رمز المخالفة", 22.0),
                 column("المخالفة", 45.0),
                 column("العدد", 8.0),
                 column("الحسومات المعتمدة", 14.0),
@@ -277,10 +289,10 @@ fn sheets(report: &DisciplineReport) -> Vec<Sheet> {
             columns: vec![
                 column("الرقم الوظيفي", 12.0),
                 column("الاسم", 30.0),
-                column("القسم", 20.0),
+                column("الإدارة", 20.0),
                 column("المخالفات", 10.0),
                 column("المعتمدة", 10.0),
-                column("قيد الاعتماد", 10.0),
+                column("بانتظار الاعتماد", 10.0),
                 column("الحسومات المعتمدة", 14.0),
             ],
             rows: employees,
