@@ -684,6 +684,7 @@ pub async fn differences(
             legal_entity_id: w.entity,
             status,
             month: Some(MONTH.into()),
+            added_to_month: None,
         },
         &page(200, None),
     )

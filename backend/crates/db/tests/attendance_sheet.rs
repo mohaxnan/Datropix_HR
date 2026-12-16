@@ -838,3 +838,61 @@ async fn a_day_of_a_person_is_in_force_on_one_sheet_only() {
     }
     db.drop_database().await;
 }
+
+/// d415c-6: the same guard when the two sheets are confirmed at the same moment. The second waits for
+/// the first, then sees its days.
+#[tokio::test]
+async fn two_sheets_confirmed_at_once_never_share_a_day() {
+    const OTHER: &str = "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic other')";
+    const SHEETS: &str = "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $1, id, DATE '2026-05-01' FROM legal_entities";
+    const VERSION: &str = "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-05-31', '{}', $3 FROM time_sheets s \
+         JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE s.month = DATE '2026-05-01' AND l.name_en IS DISTINCT FROM 'Synthetic other'";
+    const OTHER_VERSION: &str = "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-05-31', '{}', $3 FROM time_sheets s \
+         JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE s.month = DATE '2026-05-01' AND l.name_en = 'Synthetic other'";
+    // Each transaction sees only its own version. The person is the one of the seeded March day.
+    const DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, DATE '2026-05-04', 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id \
+         WHERE s.month = DATE '2026-05-01' AND d.work_date = DATE '2026-03-04'";
+    const NEXT_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, DATE '2026-05-05', 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id \
+         WHERE s.month = DATE '2026-05-01' AND d.work_date = DATE '2026-03-04'";
+    const CONFIRM: &str = "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v \
+         WHERE s.tenant_id = $1 AND v.sheet_id = s.id AND s.month = DATE '2026-05-01'";
+
+    for (day, expected) in [(DAY, Err(CHECK_VIOLATION.to_owned())), (NEXT_DAY, Ok(1))] {
+        let db = TestDb::create().await;
+        let a = seed_tenant(&db, "a").await;
+        let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(&mut tx, OTHER, &a).await;
+        assert_eq!(execute(&mut tx, SHEETS, &a).await, Ok(2));
+        tx.commit().await.unwrap();
+
+        let mut one = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        let mut two = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(&mut one, VERSION, &a).await;
+        run(&mut one, DAY, &a).await;
+        run(&mut two, OTHER_VERSION, &a).await;
+        run(&mut two, day, &a).await;
+        run(&mut one, CONFIRM, &a).await;
+        {
+            let mut second = Box::pin(execute(&mut two, CONFIRM, &a));
+            let early = tokio::time::timeout(Duration::from_millis(500), &mut second).await;
+            assert!(early.is_err(), "it waits for the first");
+            one.commit().await.unwrap();
+            assert_eq!(second.await, expected);
+        }
+        if expected.is_ok() {
+            two.commit().await.unwrap();
+        } else {
+            two.rollback().await.unwrap();
+        }
+        db.drop_database().await;
+    }
+}

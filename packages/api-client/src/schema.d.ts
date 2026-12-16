@@ -3629,7 +3629,7 @@ export interface paths {
         /** @description Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`; only employees inside the caller's reach. */
         get: operations["listEmployeeRules"];
         put?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         post: operations["createEmployeeRule"];
         delete?: never;
         options?: never;
@@ -3645,10 +3645,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         delete: operations["deleteEmployeeRule"];
         options?: never;
         head?: never;
@@ -3715,7 +3715,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.shift.manage`. Audited. */
+        /** @description Needs `time.shift.manage`. It also counts again on the days since it was turned off. 409 `from` SHEET_CONFIRMED when people follow it on such a day and the attendance sheet of that day is confirmed (T-0149). Audited. */
         post: operations["activateWorkPattern"];
         delete?: never;
         options?: never;
@@ -3799,7 +3799,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.assign` on every employee (company-wide for an org unit). Creates DRAFT assignments only; nothing changes until published. 409 CONFLICT with one detail per overlapping temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE) and a `change_reason`, and is refused inside a locked payroll month (409, detail `from` PAYROLL_LOCKED). Custom times need `time.shift.manage`. Audited. */
+        /** @description Needs `time.roster.assign` on every employee (company-wide for an org unit). Creates DRAFT assignments only; nothing changes until published. 409 CONFLICT with one detail per overlapping temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE) and a `change_reason`, and is refused inside a locked payroll month (409, detail `from` PAYROLL_LOCKED) or on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). Custom times need `time.shift.manage`. Audited. */
         post: operations["createRosterChanges"];
         delete?: never;
         options?: never;
@@ -3867,7 +3867,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month. */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -3929,6 +3929,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheet-differences/{difference_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description One difference in any status, VOID included, for whoever can see it in the list: `time.attendance.read` beyond one's own
+         *     record, covering the person. 404 for an unknown id and for a person outside the caller's reach.
+         */
+        get: operations["getTimeSheetDifference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheet-differences/{difference_id}/decide": {
         parameters: {
             query?: never;
@@ -3940,7 +3960,8 @@ export interface paths {
         put?: never;
         /**
          * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-         *     the difference into the salary of `target_month` and tells the employee; IGNORE and SETTLE_OUTSIDE need a reason. It is
+         *     the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
+         *     then); IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
          *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
@@ -4265,6 +4286,7 @@ export interface paths {
         };
         get: operations["listShiftAssignments"];
         put?: never;
+        /** @description 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). */
         post: operations["createShiftAssignment"];
         delete?: never;
         options?: never;
@@ -4282,6 +4304,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** @description 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). */
         delete: operations["deleteShiftAssignment"];
         options?: never;
         head?: never;
@@ -4312,6 +4335,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** @description Turning a shift on again: 409 `from` SHEET_CONFIRMED when people follow it on a day since it was turned off and the attendance sheet of that day is confirmed (T-0149). */
         put: operations["updateShift"];
         post?: never;
         delete?: never;
@@ -7452,7 +7476,7 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet).
          * @enum {string}
          */
         NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED";
@@ -20399,6 +20423,8 @@ export interface operations {
     listTimeSheetDifferences: {
         parameters: {
             query: {
+                /** @description Only those added to the sheet of this month (`YYYY-MM`); use it with `status=ADDED`. */
+                added_to_month?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 legal_entity_id: string;
@@ -20422,6 +20448,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetDifferencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTimeSheetDifference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                difference_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The difference as it is now, settled or not. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDifference"];
                 };
             };
             /** @description Any error, in the standard error format. */
