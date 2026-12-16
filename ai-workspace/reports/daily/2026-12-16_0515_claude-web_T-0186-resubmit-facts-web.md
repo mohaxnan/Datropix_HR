@@ -26,4 +26,4 @@ Short Title: Request facts come from the record on resubmit, on the screen
 - Current state: branch `task/T-0186-web`, PR open, not merged.
 - Next concrete step: review by claude-qa.
 - Run / open first: `web/src/modules/approvals/resubmitFacts.test.tsx`.
-- Traps / gotchas found: notebook section 33.
+- Traps / gotchas found: notebook section 34.

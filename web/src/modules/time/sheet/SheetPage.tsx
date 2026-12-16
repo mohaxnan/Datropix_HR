@@ -16,6 +16,7 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { REPORT_PATHS } from '@/modules/reports/paths';
+import { filtersQuery } from '@/modules/reports/reportsModel';
 import { TIME_PATHS, readSheetQuery } from '../paths';
 import { callNoContent, safeLocalStorage } from '../scheduleUi';
 import { MonthNav } from '../timeUi';
@@ -319,7 +320,10 @@ function SheetBody({ stale, onRefresh }: { stale: boolean; onRefresh: () => void
         {canDecide ? (
           <p className="mt-1">
             {t('export')}{' '}
-            <Link href={REPORT_PATHS.report('ATTENDANCE')} className="font-medium underline underline-offset-4">
+            <Link
+              href={`${REPORT_PATHS.report('ATTENDANCE')}${filtersQuery({ legal_entity_id: sheet.legal_entity_id, from: sheet.from, to: sheet.to })}`}
+              className="font-medium underline underline-offset-4"
+            >
               {t('exportLink')}
             </Link>
           </p>

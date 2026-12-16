@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -172,6 +172,32 @@ describe('Approvals inbox', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
     expect(await within(dialog).findByText(/This request changed before your decision was saved/)).toBeInTheDocument();
+  });
+
+  it('on a phone each request is a card with its decision buttons, no table to swipe (T-0187)', async () => {
+    const spy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: query === '(max-width: 639px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    try {
+      const { client, db } = mockApi();
+      const { user } = renderScreen(withSession(<InboxPage />), { client, locale: 'en' });
+      const list = await screen.findByRole('list', { name: 'Requests waiting for my decision' });
+      expect(screen.queryByRole('table')).toBeNull();
+      const cards = within(list).getAllByRole('listitem');
+      expect(cards).toHaveLength(2);
+      expect(within(cards[0]!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Approve', 'Return for changes', 'Reject']);
+      expect(within(cards[0]!).getByText('Khalid Ali · EMP-0002')).toBeInTheDocument();
+      expect(within(cards[0]!).getByText('Past the time limit')).toBeInTheDocument();
+
+      const late = db.requests.find((r) => r.requester_membership_id === MOCK_COLLEAGUE)!;
+      await user.click(within(cards[0]!).getByRole('button', { name: `Approve request ${shortRef(late.id)}` }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+      expect(late.status).toBe('APPROVED');
+      await waitFor(() => expect(within(list).getByRole('link')).toHaveFocus());
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('delegates my approvals for a period and revokes it', async () => {

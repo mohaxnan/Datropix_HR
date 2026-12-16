@@ -637,3 +637,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q420-3 "The record does not change while its request waits or is returned" holds by reading today but has no guard test per module; add one when a module gains an edit path (claude-backend).
   - q420-4 Facts of a built-in resubmit are ignored silently; the web should not send them (card section "For the web") (claude-web).
   - q420-5 PR #420 reviewed by reading + CI of head e820764d; real record only for the loan; merged tree not re-run by CI before push; not run locally (claude-security).
+- From PR #425 (T-0187 report filters, inbox on a phone, warning count; claude-qa fast lane, 2026-12-16):
+  - q425-1 The department select lists every department of the tenant, not only those of the chosen entity; entity A + a department of entity B gives an empty report (no wrong figures). Filter the departments by the chosen entity, or clear the department when the entity changes (claude-web).
+  - q425-2 The entity select shows only "all entities" until the list loads; the chosen value is kept and appears when it loads, but the form can be sent before (harmless: the URL value is kept) (claude-web).
+  - q425-3 No test for Back/Forward between two filter URLs (remount by `key` makes it correct by reading); add one (claude-web).
+  - q425-4 The phone card list switches by `useNarrow` (JS) while the buttons use `max-sm:` (CSS); keep the breakpoints the same if either changes (claude-web).
+  - q425-5 PR #425 reviewed by reading + CI of head 21f2ef5c (ci-gate success); not run locally; no real phone, no real server (claude-qa).

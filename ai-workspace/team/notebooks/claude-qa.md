@@ -1088,3 +1088,6 @@
   the record's current one, and "changed" compares all of them.
 - 2026-12-16: #421 second look @0ce9b87a → APPROVE, merged locally (noreply). Facts first; run fills a gap only while
   REVIEWED/APPROVED/LOCKED and still this request (only a send leaves CALCULATED). q421-3. Card T-0185 done, BOARD ✅.
+- 2026-12-16: fast lane #425 (T-0187 web report filters, phone inbox, warning count) → APPROVE, merged locally (noreply);
+  q425-1..5. Lesson: a spread with a key set to undefined still overwrites; React siblings with the same key are not
+  told apart (old child stays) — check keys whenever two siblings remount on the URL.
