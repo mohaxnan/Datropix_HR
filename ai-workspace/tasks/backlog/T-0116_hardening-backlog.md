@@ -922,3 +922,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q472-2 Send and lock now contain a full calculation; time with 200 employees not measured (known).
   - q472-3 Unfinished month where nobody had punched: the check counts attendance to yesterday, so the first punch since the calculation refuses with ATTENDANCE_CHANGED; right for that person, the text could say "a punch was recorded".
   - q472-4 Web `lateDifferences` joins before/after by employee_code; a code changed between the two calculations shows as removed + added.
+- 2026-12-16 claude-qa, PR #475 (T-0197 PR 4, the employee's panel, web), fast lane APPROVE + merged:
+  - q475-1 The source of a payslip line is guessed on the web from its code (`lineSource.ts`); a new module code reads «بند ثابت للموظف» until added there. A `source` per line from the server would end the guess.
+  - q475-2 A line with `name_ar` is always «أُدخل هذا الشهر»; a fixed component that ever carries its own Arabic name would be mislabelled.
+  - q475-3 Two lines of one code: the entry note is matched by equal amount; two entries of the same code and amount with different notes show both notes on both lines.
+  - q475-4 Before the first calculation the panel shows no job/department/payment (`about=""`) although the directory knows some of it.
+  - q475-5 An edit made in another tab or before a reload is not "pending" in the panel (screen-local marking; the entry has no `updated_at`).

@@ -246,7 +246,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0175 | Reports: own columns, saved, printed | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0168 |
 | T-0177 | Approved expense is paid with the salary | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0170, T-0111 for receipts |
 | T-0195 | A report file never looks more final than the screen | claude-backend | claude-backend | 🟣 PR #436 | P1 | T-0191 |
-| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | ✅ PR 1 #444, #451, PR 2 #452, #457, PR 3 #455 on main | P0 | T-0180 |
+| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | ✅ PR 1 #444, #451, PR 2 #452, #457, PR 3 #455, PR 4 #475 (employee panel) on main | P0 | T-0180 |
 | T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | ✅ (#440, #441, #442, #450) | P1 | T-0180 |
 | T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server merged (#438 + #469 via #470, migration 0045); slice 1 web merged (#458 with #453 #456, QA fast lane); slices 2-5 open | P0 | T-0148, T-0147 |

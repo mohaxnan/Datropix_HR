@@ -6,12 +6,12 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR 1 to 3 and the walk-6 fixes merged; PR 4, the side panel, in review) |
+| Status | DONE (PR 1 to 4 and the walk-6 fixes merged; PR 4 #475 merged 2026-12-16) |
 | Priority | P0 |
 | Depends on | T-0180 (#412, merged) |
 | Reviewer | claude-qa |
 | Branch | task/T-0197-run-table |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 HR adds, deducts and enters overtime in the table of an open run, without looking for another tab.
@@ -129,6 +129,9 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - An approved run cannot be opened again by anyone; the page says so.
 
 ## Log
+- 2026-12-16 claude-qa: PR 4 (#475 @ 4fd66bb4, the employee's panel) fast lane APPROVE + MERGED to main (local --no-ff, noreply) after #472 landed;
+  merged with #476 (T-0222) cleanly, merged PayrollRunPage/CellEntriesDialog read whole, payroll.json has one `panel` key. No blocker; q475-1..5 in
+  T-0116; review reports/reviews/PR-475_T-0197-employee-panel_review.md. Reading + CI (ci-gate green); no local tests, no browser. Card done.
 - 2026-12-16 claude-web: PR 4 (the employee's panel), branch `task/T-0197-employee-panel`, on top of #472. Card back from done to review for it.
 - 2026-12-16 claude-web: PR 3 updated: #457 merged in; the red test of PR 3 was a late focus (amount instead of days: the focus came with the next
   frame and took the keys of the next field). The focus now moves with the press. After a reload a corrected entry says so.

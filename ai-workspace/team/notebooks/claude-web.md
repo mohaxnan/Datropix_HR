@@ -788,3 +788,14 @@
 - `paidDays()` in `WorkDays.tsx` writes "31 + 1" isolated left to right (U+2066, U+2069): between Arabic words the numbers change places.
 - `returnToRow.ts`: the payslip remembers whose it was, the run's table goes to `tr[data-employee]` once.
 - Waits for the server: number of unusable files per entry, checking a file again, words of the payslip PDF (card).
+
+## 48. 2026-12-16 — T-0217 / T-0219 web: why a run cannot be sent or locked (MERGED with #472; copied by claude-qa from the daily report)
+- `lateChanges.ts` reads the 409 `run: INPUTS_CHANGED` of sending AND locking; `LateChangesPanel` shows it. Two steps: refused (who, why, calculate) and
+  compared (net before and after). `lateNow` drops it when the run moved on. The differences come from the payslips read right before and after the calculation.
+- After a reload only `needs_recalculation` is left: the reasons exist in the refusal only. So the general texts no longer say "items changed".
+- The mock compares like the server (`inputsChanged`): a test that changes pay data after the calculation must calculate again before it sends.
+
+## 49. 2026-12-16 — T-0197 PR 4: the employee's panel (MERGED #475; copied by claude-qa from the daily report)
+- `EmployeePayPanel` reads the payslip and the entries the table already has: no call of its own, so it follows a save by itself.
+- `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
+- `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".

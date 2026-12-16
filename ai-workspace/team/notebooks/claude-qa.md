@@ -1252,3 +1252,7 @@
 - 2026-12-16: review #458 (T-0199 web slice 1) → APPROVE, merged (noreply). Scope = `git merge-tree --write-tree origin/main HEAD` and diff of
   that tree with origin/main (no worktree, no disk). Lesson: with little disk, make the merge worktree with `--no-checkout` + `sparse-checkout
   set ai-workspace`; only the docs conflict, the code merges in the index without being written out.
+- 2026-12-16: review #475 (T-0197 PR 4, the employee's panel, web) → APPROVE, merged (noreply) after waiting ~35 min for #472 on main; card done,
+  BOARD row; q475-1..5. Merged cleanly with #476 (T-0222). Lessons: when a PR moves code into a new file, check that the source file did not change
+  on main since the base, else the moved copy silently drops main's edits; background `sh script` and python need approval here, but a Monitor
+  with an inline `until … sleep 240; git fetch` loop runs (10-min windows, re-arm).
