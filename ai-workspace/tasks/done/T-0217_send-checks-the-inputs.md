@@ -6,12 +6,12 @@
 | Deliverable | Finding W2 of demo walk 6 (`reports/reviews/2026-12-16_claude-qa_demo-walk-6.md`, branch records/qa-walk6) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0168, T-0164, T-0140 (DONE) |
 | Reviewer | claude-qa |
 | Branch | task/T-0217-send-checks-inputs |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 HR cannot send a payroll run for approval when something changed the pay of an employee after the calculation. HR reads who and why,
@@ -79,3 +79,5 @@ Sending calculates the run once more inside a savepoint, compares the payslips a
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
 - 2026-12-16 claude-web: web part, branch `task/T-0217-web-inputs-changed` (on top of #464): the page names each employee and the reason when sending is refused, calculates there, and shows before and after.
+- 2026-12-16 claude-qa: PR #472 (with #461, #464) fast lane APPROVE @ a2c8d647, merged into main (local --no-ff, noreply) after #467;
+  q472-1..4 in T-0116; review `reports/reviews/2026-12-16_claude-qa_PR-472_T-0217-T-0219.md`. Card → done. No BOARD row existed.

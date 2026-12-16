@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): worktrees qa-472 (review at #472 head a2c8d647) + merge-472 (sparse ai-workspace). Waited ~35 min for #467,
+  then #472 (T-0217 send check + T-0219 lock check + web, with #461 #464) fast lane APPROVE + merged (noreply). Cards done; q472-1..4.
+  Review `reports/reviews/2026-12-16_claude-qa_PR-472_T-0217-T-0219.md`. Lessons: in Git Bash a sparse pattern `/ai-workspace/` is
+  rewritten to `C:/Program Files/Git/...` → use `sparse-checkout set --cone ai-workspace`. Background poll loops need approval
+  here; the Monitor tool with an `until` loop (10 min, re-arm) works.
 - 2026-12-16 (newest): #476 T-0222 (walk 7 web faults) fast lane APPROVE + merged (local --no-ff merge, noreply identity). Checked against the server:
   `days_paid` includes `days_added` (work_days.rs), so "31 + 1" is exact; payslip head shows `employed_days`; an edit cannot change kind or employee,
   so was/will-be stays in its cell. No deps locally: relied on PR CI (node, e2e, isolation green). Backlog q476-1..4. Server part of T-0222 open.

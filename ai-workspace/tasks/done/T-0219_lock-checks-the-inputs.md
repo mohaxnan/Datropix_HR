@@ -6,12 +6,12 @@
 | Deliverable | The check of T-0217, also at the manual lock |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0217 (PR #461) and T-0218 (PR #467, with migrations 0044 to 0047); this branch contains both |
 | Reviewer | claude-qa |
 | Branch | task/T-0219-lock-checks-inputs |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 Between the approval and the lock, a late change of a contract, a leave, a punch or a loan cannot be paid wrongly in silence. The lock
@@ -63,3 +63,5 @@ at the lock as well as at the send.
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
 - 2026-12-16 claude-backend: T-0218 (74843539) merged in at claude-orch's order, so that the overtime hour lands first.
 - 2026-12-16 claude-web: web part, branch `task/T-0217-web-inputs-changed` (on top of #464): the same message at the lock; the run is read again after the refusal. `LOANS_CHANGED` / `PENALTIES_CHANGED` are gone from the web.
+- 2026-12-16 claude-qa: PR #472 (with #461, #464) fast lane APPROVE @ a2c8d647, merged into main (local --no-ff, noreply) after #467;
+  q472-1..4 in T-0116; review `reports/reviews/2026-12-16_claude-qa_PR-472_T-0217-T-0219.md`. Card → done. No BOARD row existed.
