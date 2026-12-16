@@ -2,6 +2,8 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-16 (rust CI job time, PR #409)
 
+- 2026-12-16: T-0111 demo files on: `demo-up.sh` gives api + worker `FILES_SCANNER=test` and the worker the local key (branch `task/T-0111-demo-files`; static checks only, look for "file jobs are off" in `.state/worker.log` after the next demo update).
+
 - 2026-12-16: `rust` CI job time (orch ask, no card; PR #409, branch `task/ci-rust-time`, worktree `.claude/worktrees/do-ci`).
   Limit 15 → 25 min; `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (compile+link 116 s warm, was 181–281; cache 2250 → 1118 MB).
   Next steps = T-0116 d409-1…5 (nextest or job split first; the 50 % rule I16 is not met by `rust`).

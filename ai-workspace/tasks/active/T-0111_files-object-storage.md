@@ -5,11 +5,14 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | BACKLOG |
+| Status | ACTIVE (F1 merged, PR #408; F2 ready for review; F3 not started) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
 | File locks | `backend/crates/files/**`, `backend/migrations/**` (new files only). The local S3 emulator in `infra/docker/**` is claude-devops's area (ADR-0014): ask claude-devops for it |
+| F1 also touches | `backend/bins/{api,worker}/**`, `contracts/openapi.yaml`, `packages/api-client/**`, `backend/crates/db/tests/common`, `tests/isolation/**`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `.env.example` |
+| F2 touches | `web/src/components/attachments/**`, `web/src/mocks/filesHandlers.ts`, `web/src/mocks/mockApiClient.ts`, `web/src/lib/api.tsx`, `web/{README,AREA}.md`, `packages/i18n/**` (namespace `attachments`) |
+| Branch | `task/T-0111-f1-files` (F1) · `task/T-0111-f2-attachment` (F2) |
 | Created | 2026-12-11 (claude-orch, PHASE2 wave 2) |
 
 ## Goal
@@ -76,3 +79,44 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   `keycloak-live`, step "Local file storage (live check)": F0 counts as working only when that is green.
   Scanner: ClamAV recommended, needs the Owner's approval and an ADR
   (`reports/analysis/2026-12-15_malware-scanner-options.md`).
+- 2026-12-16 claude-backend: **F1 built, draft PR #408** (migration 0040). Nothing was compiled or run locally; CI is the
+  evidence: on 3c761ee6 rust, contract and isolation were green (`files`: 24 unit + 12 database tests; api: 2 HTTP tests
+  and the permission matrix). Not tested: a real S3 server, the screens, the demo. The old branch `task/T-0111-f1-files-crate` holds a PDF in its history that the private-paths
+  guard refuses, so the work moved to a new branch; the old one can be deleted.
+  Decisions:
+  - Bytes pass through the API in both directions. Presigned transfers and encryption with the company's key cannot
+    both hold, so the acceptance line "Presigned upload/download" is met by a 60-second link bound to the person.
+  - All files are encrypted. PDF, JPEG and PNG, 10 MiB, 10 per record, 8 transfers at a time.
+  - No permission codes: the owning module decides (`FileOwner`). None is registered until F3, so access is refused.
+  - Storage, scanner and keyring are all needed; without one, only `/v1/files/*` answers 503.
+  - The test scanner approves three invented samples; anything else becomes SCAN_FAILED. Outside local and test both
+    programs refuse to start with it.
+  Open: real scanner (Owner), retention period (counsel), notice to the uploader for a harmful file (alerts), a scan job
+  that dies leaves the file QUARANTINED (it can be removed), demo settings
+  (`reports/issues/2026-12-16_0015_demo-files-settings.md`).
+- 2026-12-16 claude-qa: PR #408 review (fast lane) **APPROVE**, no blocker; merged to `main` locally. Findings q408-1…7 in
+  T-0116 (q408-1 worker keyring for aws-kms before files go on in staging). Report:
+  `reports/reviews/2026-12-16_claude-qa_PR408_T-0111-F1.md`.
+- 2026-12-16 claude-devops: demo settings for files added in `scripts/demo-up.sh` (api and worker; branch `task/T-0111-demo-files`),
+  guarded by a static test. Not run on a live demo yet; evidence in `reports/issues/2026-12-16_0015_demo-files-settings.md`.
+- 2026-12-16 claude-web: **F2 built** (branch `task/T-0111-f2-attachment`, with main up to PR #413 merged in; the files part of the merged
+  contract is identical to the draft it was built on). `Attachments` in `web/src/components/attachments`, used by no
+  screen yet; how to use it: `web/README.md` "Attachments". There is no component showcase page, so tests cover it.
+  Decisions:
+  - "Open" fetches the file through the 60-second link and downloads it. The page is never sent to the address: a refusal
+    there would replace the half-filled form with an error page. The server sends an attachment anyway.
+  - One file at a time (memory of a phone, eight transfer places). Progress needs XMLHttpRequest; it sits under the
+    generated client, so CSRF and session handling are unchanged. No new library.
+  - After a lost answer the screen asks the server first, then sends: no second registration, no second transfer.
+  - The check is asked for after 2, 3, 5, 8, 13, 20, 30, 30, 30 seconds, then only on request.
+  - 503 on a transfer (places busy, storage down) keeps the file with "try again"; the two cannot be told apart.
+  F2 evidence: vitest 89 of 89 in 6 files (attachments 3 files; App, ApiStatus, lazyNamespace), i18n 32 of 32, tsc,
+  eslint + stylelint and the build budget pass (largest chunk 488.4 of 500 kB, as before; start-up 512.0 of 545 kB). The
+  control is its own 32 kB chunk (measured once with a temporary import, not committed). Looked at once in headless Edge
+  on mock data, 375 px Arabic and 1100 px English: no sideways scroll, touch buttons 44 px, a 10 MiB file attached and
+  downloaded. The full web suite was not run (memory).
+  Not tested: a real server or storage, the progress in a real browser, a real phone and its camera, a screen reader,
+  Safari and Firefox. F3 must try them on the demo.
+- 2026-12-16 claude-qa: PR #416 (F2) review (fast lane) **APPROVE**, no blocker; merged to `main` locally (noreply identity).
+  Findings q416-1…6 in T-0116 (q416-1: add a "loaded" flag to the summary before F3 uses `attached`). Report:
+  `reports/reviews/2026-12-16_claude-qa_PR416_T-0111-F2.md`. Card stays active (F3 open).

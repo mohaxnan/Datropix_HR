@@ -64,6 +64,22 @@ test('keys: generated into gitignored files, never printed; demo-down needs no k
   for (const file of ['infra/docker/.env', 'infra/docker/demo/.env']) execFileSync('git', ['check-ignore', '-q', file], { cwd: repo });
 });
 
+test('demo-up: api and worker both get storage, the test scanner and the local key, and only with APP_ENV=local', () => {
+  const up = code(read('scripts/demo-up.sh'));
+  for (const name of ['ENDPOINT', 'REGION', 'BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY']) {
+    assert.match(up, new RegExp(`^export .*\\bFILES_S3_${name}=`, 'm'), name);
+  }
+  for (const name of ['worker', 'api']) {
+    // The whole start command: its continued lines up to nohup.
+    const start = up.match(new RegExp(`^APP_ENV=local (?:.*\\\\\\n)+  nohup "\\$\\(bin ${name}\\)"`, 'm'))?.[0] ?? '';
+    for (const part of ['FILES_SCANNER=test ', 'SECRETS_KEK=local ', 'SECRETS_LOCAL_KEK_FILE="$kek_file" ']) {
+      assert.ok(start.includes(part), `${name}: ${part}`);
+    }
+  }
+  // Never exported: nothing else that demo-up starts inherits the test scanner.
+  assert.equal(up.split('FILES_SCANNER').length - 1, 2);
+});
+
 // A stand-in S3 server: accepts a request whose signature names the right key. It does NOT verify signatures (the
 // live check in CI job keycloak-live does, against the real image); it proves check.sh notices an open storage.
 async function runCheck(args, { open = false, corrupt = false } = {}) {

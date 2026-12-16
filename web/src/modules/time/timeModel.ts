@@ -1,10 +1,10 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { weekday } from '@/modules/leave/leaveModel';
-import type { AttendanceDay, AttendanceTotals, CorrectionInput, DayStatus, PunchDirection } from './timeTypes';
+import type { AttendanceDay, CorrectionInput, DayStatus, PunchDirection } from './timeTypes';
 
 /**
  * Pure helpers of the attendance screens (no React): Saudi local time ↔ instants, shift and correction
- * forms, the punch-file preview, the month grid, board counts and the summary CSV.
+ * forms, the punch-file preview, the month grid and board counts.
  */
 
 export type Errors<F extends string> = Partial<Record<F, string>>;
@@ -239,41 +239,4 @@ export function countBuckets(days: ReadonlyArray<Pick<AttendanceDay, 'status' | 
 /** Day statuses a correction can fix (a day the employee was due at work). */
 export function isCorrectable(status: DayStatus): boolean {
   return status === 'PRESENT' || status === 'ABSENT';
-}
-
-// --- summary CSV ---------------------------------------------------------------------------------
-
-export const SUMMARY_COLUMNS = [
-  'scheduled_days',
-  'present_days',
-  'absent_days',
-  'leave_days',
-  'late_days',
-  'late_minutes',
-  'early_leave_days',
-  'early_leave_minutes',
-  'missing_punch_days',
-  'worked_minutes',
-] as const satisfies ReadonlyArray<keyof AttendanceTotals>;
-
-/** A cell for Excel: quoted when needed; formula-looking text is defused (CSV injection). */
-export function csvCell(value: string | number): string {
-  let text = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\n\r;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-/** The monthly summary as CSV (UTF-8 BOM so Excel shows Arabic; worked time in hours `H:MM`). */
-export function summaryCsv(
-  header: readonly string[],
-  rows: ReadonlyArray<{ code: string; name: string; totals: AttendanceTotals }>,
-): string {
-  const lines = [header.map(csvCell).join(',')];
-  for (const row of rows) {
-    const values = SUMMARY_COLUMNS.map((column) =>
-      column === 'worked_minutes' ? formatDuration(row.totals.worked_minutes) : row.totals[column],
-    );
-    lines.push([row.code, row.name, ...values].map(csvCell).join(','));
-  }
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

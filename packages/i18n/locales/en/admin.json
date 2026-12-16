@@ -212,6 +212,38 @@
         "label": "Grace minutes per month",
         "desc": "Late minutes forgiven each month before any deduction (0–600)."
       },
+      "payroll_attendance_source": {
+        "label": "Where does payroll take attendance from?",
+        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time until the monthly attendance sheet can be confirmed."
+      },
+      "payroll_early_leave_deduction": {
+        "label": "Early leave deduction",
+        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. Payroll does not apply this yet."
+      },
+      "payroll_short_hours_deduction": {
+        "label": "Short hours deduction",
+        "desc": "\"Not set\" deducts nothing and keeps the reminder on the attendance sheet. Payroll does not apply this yet."
+      },
+      "payroll_missing_punch_deduction": {
+        "label": "Missing punch deduction",
+        "desc": "A day with a missing punch counts as present and nothing is deducted for it. Choosing \"No deduction\" ends the reminder."
+      },
+      "payroll_attendance_difference_recovery": {
+        "label": "Is an attendance difference recovered from a later salary?",
+        "desc": "For differences against the employee after a sheet is confirmed. Payroll does not apply this yet."
+      },
+      "time_sheet_open_exceptions": {
+        "label": "When exceptions are left undecided",
+        "desc": "What happens when a sheet is confirmed with undecided exceptions. It applies once confirming is available."
+      },
+      "time_sheet_close_day": {
+        "label": "Closing day of the sheet",
+        "desc": "The last day judged on the month's sheet. Later days are reviewed on the next one."
+      },
+      "time_late_rounding_minutes": {
+        "label": "Round late minutes down",
+        "desc": "Each day's late minutes are rounded down only. It changes the late minutes shown, and the late deduction if that is on."
+      },
       "alerts_lead_days": {
         "label": "Days before an expiry to alert",
         "desc": "HR and the manager are alerted this many days before a document, contract or probation ends."
@@ -292,6 +324,42 @@
       "none": "None",
       "true": "On",
       "false": "Off",
+      "attendance_source": {
+        "CONFIRMED_SHEET": "The confirmed sheet only",
+        "LIVE": "Attendance at calculation time",
+        "NONE": "Attendance does not affect pay"
+      },
+      "deduction": {
+        "UNSET": "Not set",
+        "NONE": "No deduction",
+        "MINUTE_RATE": "The wage of the minutes"
+      },
+      "difference_recovery": {
+        "ONE_BY_ONE": "Yes, with a decision for each difference",
+        "OFF": "No, a difference against the employee is not deducted"
+      },
+      "open_exceptions": {
+        "WARN": "Warn",
+        "STOP": "Stop the confirmation"
+      },
+      "close_day": {
+        "MONTH_END": "End of the month",
+        "20": "Day 20",
+        "21": "Day 21",
+        "22": "Day 22",
+        "23": "Day 23",
+        "24": "Day 24",
+        "25": "Day 25",
+        "26": "Day 26",
+        "27": "Day 27",
+        "28": "Day 28"
+      },
+      "late_rounding": {
+        "0": "No rounding",
+        "5": "5 minutes",
+        "10": "10 minutes",
+        "15": "15 minutes"
+      },
       "late": {
         "NONE": "Do not deduct",
         "MINUTE_RATE": "Deduct per minute of wage"
@@ -347,6 +415,7 @@
     "no_keys": "This section has no settings of its own yet. Use the related lists below.",
     "not_found": "This settings page does not exist.",
     "review": {
+      "deduction": "You are choosing a deduction from pay. Verify the legal basis at the official source before turning this on.",
       "title": "Review changes",
       "intro": "These changes will be saved and recorded in the audit log.",
       "line": "{{label}}: {{before}} → {{after}}",
@@ -581,6 +650,14 @@
       "work_weekly_hours": "working hours, hours per week, ساعات العمل",
       "payroll_late_deduction": "late, deduction, التأخير، الخصم على التأخير",
       "payroll_late_allowance_minutes": "grace, late minutes, السماحية، دقائق السماح",
+      "payroll_attendance_source": "attendance source, sheet, كشف الحضور، مصدر الحضور",
+      "payroll_early_leave_deduction": "early leave, deduction, الخروج المبكر، خصم",
+      "payroll_short_hours_deduction": "short hours, deduction, نقص الساعات، خصم",
+      "payroll_missing_punch_deduction": "missing punch, forgot to punch, بصمة ناقصة",
+      "payroll_attendance_difference_recovery": "difference, recovery, فروقات الحضور، استرداد",
+      "time_sheet_open_exceptions": "exceptions, sheet, كشف الحضور، استثناءات",
+      "time_sheet_close_day": "close day, cut-off, إقفال الشهر، تاريخ الإقفال",
+      "time_late_rounding_minutes": "rounding, late minutes, تقريب التأخير",
       "leave_annual_carry_over_max_days": "carry over, balance, الترحيل، رصيد الإجازة",
       "security_session_idle_minutes": "session, timeout, auto sign out, الجلسة، تسجيل الخروج التلقائي، المهلة",
       "security_session_absolute_minutes": "session, timeout, الجلسة، المهلة",
@@ -616,6 +693,9 @@
       "platform_role_manage": "Manage roles"
     },
     "affects": {
+      "sheet": "The monthly attendance sheet",
+      "sheet_payroll": "Payroll from the monthly attendance sheet",
+      "late_rounding": "Late minutes in attendance · the late deduction",
       "weekend_days": "leave day counts · the default schedule · the Today board",
       "week_start": "how weeks show in schedules and reports",
       "weekly_hours": "overtime and hourly wage calculations",

@@ -75,11 +75,20 @@ async fn main() -> ExitCode {
             None
         }
     };
-    let router = api::build_app(
+    let backend = match files_backend(&config.files, keyring.as_ref()) {
+        Ok(backend) => backend,
+        Err(error) => {
+            tracing::error!(%error, "cannot build the file storage client");
+            return ExitCode::FAILURE;
+        }
+    };
+    let files = files::Files::new(database.clone(), api::file_owners(), backend);
+    let router = api::build_app_with_files(
         database.clone(),
         identity,
         api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
         keyring,
+        files,
     );
     let result = serve(
         listener,
@@ -104,6 +113,28 @@ async fn main() -> ExitCode {
         Err(error) => {
             tracing::error!(%error, "api server failed");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// What files need to work, or `None` with the reason in the log: the api runs without files.
+fn files_backend(
+    config: &files::FilesConfig,
+    keyring: Option<&Arc<secrets::Keyring>>,
+) -> Result<Option<files::Backend>, files::SettingError> {
+    match (config.ready(), keyring) {
+        (Some(ready), Some(keyring)) => Ok(Some(files::Backend {
+            storage: files::Storage::s3(&ready.storage)?,
+            keyring: keyring.clone(),
+        })),
+        _ => {
+            tracing::warn!(
+                storage = config.storage.is_some(),
+                scanner = config.scanner.is_some(),
+                encryption = keyring.is_some(),
+                "uploaded files are off (FILES_S3_*, FILES_SCANNER and SECRETS_KEK are all needed)"
+            );
+            Ok(None)
         }
     }
 }

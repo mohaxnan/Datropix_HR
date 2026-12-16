@@ -1,0 +1,38 @@
+//! The invented PDF of local work and tests: one page, "Invented sample receipt". Built from text
+//! because the repository takes no PDF files (private-paths guard).
+
+pub const SAMPLE_PDF: &[u8] = concat!(
+    "%PDF-1.4\n",
+    "1 0 obj\n",
+    "<< /Type /Catalog /Pages 2 0 R >>\n",
+    "endobj\n",
+    "2 0 obj\n",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n",
+    "endobj\n",
+    "3 0 obj\n",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 160] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\n",
+    "endobj\n",
+    "4 0 obj\n",
+    "<< /Length 109 >>\n",
+    "stream\n",
+    "BT /F1 18 Tf 40 110 Td (Invented sample receipt) Tj 0 -28 Td (Amount: 150.00 SAR - not a real document) Tj ET\n",
+    "endstream\n",
+    "endobj\n",
+    "5 0 obj\n",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\n",
+    "endobj\n",
+    "xref\n",
+    "0 6\n",
+    "0000000000 65535 f \n",
+    "0000000009 00000 n \n",
+    "0000000058 00000 n \n",
+    "0000000115 00000 n \n",
+    "0000000241 00000 n \n",
+    "0000000401 00000 n \n",
+    "trailer\n",
+    "<< /Size 6 /Root 1 0 R >>\n",
+    "startxref\n",
+    "471\n",
+    "%%EOF\n",
+)
+.as_bytes();
