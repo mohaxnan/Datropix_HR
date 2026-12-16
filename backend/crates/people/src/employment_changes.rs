@@ -237,19 +237,17 @@ pub struct EmploymentChangePage {
     pub page: PageInfo,
 }
 
+/// The start of every read of a change: `… WHERE c.tenant_id = $1 AND `.
 macro_rules! select_changes {
-    ($rest:literal) => {
-        concat!(
-            "SELECT c.id, c.employee_id, c.effective_date, c.reason, c.fields, c.org_unit_id, c.position_id, \
-               c.manager_id, c.work_location_id, c.status, c.requested_by_membership_id, c.applied_at, \
-               c.applied_changes, c.cancelled_at, c.failure_code, c.created_at, \
-               e.org_unit_id AS now_org_unit_id, e.position_id AS now_position_id, \
-               e.manager_id AS now_manager_id, e.work_location_id AS now_work_location_id \
-             FROM employment_changes c \
-             JOIN employees e ON e.tenant_id = c.tenant_id AND e.id = c.employee_id \
-             WHERE c.tenant_id = $1 AND ",
-            $rest
-        )
+    () => {
+        "SELECT c.id, c.employee_id, c.effective_date, c.reason, c.fields, c.org_unit_id, c.position_id, \
+           c.manager_id, c.work_location_id, c.status, c.requested_by_membership_id, c.applied_at, \
+           c.applied_changes, c.cancelled_at, c.failure_code, c.created_at, \
+           e.org_unit_id AS now_org_unit_id, e.position_id AS now_position_id, \
+           e.manager_id AS now_manager_id, e.work_location_id AS now_work_location_id \
+         FROM employment_changes c \
+         JOIN employees e ON e.tenant_id = c.tenant_id AND e.id = c.employee_id \
+         WHERE c.tenant_id = $1 AND "
     };
 }
 
@@ -267,7 +265,8 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentChangeLi
     .await
     .map_err(query_failed("read placement"))?;
     let current = placement(&row).map_err(query_failed("decode placement"))?;
-    let rows = sqlx::query(select_changes!(
+    let rows = sqlx::query(concat!(
+        select_changes!(),
         "c.employee_id = $2 ORDER BY c.effective_date DESC, c.created_at DESC, c.id DESC LIMIT $3"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -297,7 +296,8 @@ pub async fn page(
         None => None,
     };
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
-    let rows = sqlx::query(select_changes!(
+    let rows = sqlx::query(concat!(
+        select_changes!(),
         "($2::text IS NULL OR c.status = $2) \
          AND ($3::date IS NULL OR (c.effective_date, c.id) > ($3, $4)) \
          ORDER BY c.effective_date, c.id LIMIT $5"
@@ -627,20 +627,20 @@ async fn check_references(
             continue;
         };
         let query = match change.field {
-            EmploymentField::OrgUnit => {
-                "SELECT EXISTS (SELECT 1 FROM org_units WHERE tenant_id = $1 AND id = $2)"
-            }
-            EmploymentField::Position => {
-                "SELECT EXISTS (SELECT 1 FROM positions WHERE tenant_id = $1 AND id = $2)"
-            }
-            EmploymentField::Manager => {
-                "SELECT EXISTS (SELECT 1 FROM employees WHERE tenant_id = $1 AND id = $2)"
-            }
-            EmploymentField::WorkLocation => {
-                "SELECT EXISTS (SELECT 1 FROM work_locations WHERE tenant_id = $1 AND id = $2)"
-            }
+            EmploymentField::OrgUnit => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM org_units WHERE tenant_id = $1 AND id = $2)",
+            ),
+            EmploymentField::Position => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM positions WHERE tenant_id = $1 AND id = $2)",
+            ),
+            EmploymentField::Manager => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM employees WHERE tenant_id = $1 AND id = $2)",
+            ),
+            EmploymentField::WorkLocation => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM work_locations WHERE tenant_id = $1 AND id = $2)",
+            ),
         };
-        let exists: bool = sqlx::query_scalar(query)
+        let exists: bool = query
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(id)
             .fetch_one(&mut **tx)
@@ -1025,13 +1025,16 @@ async fn find(
     employee_id: Uuid,
     id: Uuid,
 ) -> Result<EmploymentChange, AppError> {
-    let rows = sqlx::query(select_changes!("c.employee_id = $2 AND c.id = $3"))
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(employee_id)
-        .bind(id)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(query_failed("find employment change"))?;
+    let rows = sqlx::query(concat!(
+        select_changes!(),
+        "c.employee_id = $2 AND c.id = $3"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find employment change"))?;
     present(tx, &rows)
         .await?
         .pop()

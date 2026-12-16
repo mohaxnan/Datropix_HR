@@ -120,7 +120,7 @@ CREATE TABLE employee_dependants (
     updated_at           timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CONSTRAINT employee_dependants_purpose CHECK (
-        cardinality(purposes) BETWEEN 1 AND 3 AND array_position(purposes, NULL) IS NULL
+        cardinality(purposes) >= 1 AND cardinality(purposes) <= 3 AND array_position(purposes, NULL) IS NULL
         AND purposes <@ ARRAY['MEDICAL_INSURANCE', 'TRAVEL_TICKET', 'RESIDENCE_FEES']),
     CONSTRAINT employee_dependants_hijri_with_date CHECK (birth_date_hijri IS NULL OR birth_date IS NOT NULL),
     CONSTRAINT employee_dependants_employee_fk
@@ -186,7 +186,7 @@ CREATE TABLE employment_changes (
     created_at                  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CONSTRAINT employment_changes_fields CHECK (
-        cardinality(fields) BETWEEN 1 AND 4 AND array_position(fields, NULL) IS NULL
+        cardinality(fields) >= 1 AND cardinality(fields) <= 4 AND array_position(fields, NULL) IS NULL
         AND fields <@ ARRAY['ORG_UNIT', 'POSITION', 'MANAGER', 'WORK_LOCATION']),
     CONSTRAINT employment_changes_only_listed_values CHECK (
         (org_unit_id IS NULL OR 'ORG_UNIT' = ANY (fields)) AND (position_id IS NULL OR 'POSITION' = ANY (fields))
