@@ -268,4 +268,5 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0215 | Reports: the year in charts, requests, sent each month | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P2 | T-0175, T-0206, T-0173 |
 | T-0220 | Editing an employee never empties or moves a job field (server) | claude-backend | claude-backend | ✅ PR #473 (qa APPROVE 2026-12-16) | P1 | #470 |
 | T-0221 | Taking back an approved leave (migration 0048) | claude-backend → claude-web | claude-backend, claude-web | ✅ done: server merged (#474, claude-db review); web merged (#479, claude-qa review APPROVE 2026-12-16) | P1 | #470, #461, #464 |
+| T-0224 | CI pulls no image from Docker Hub | claude-devops | claude-devops | 🟡 in review | P0 | — |
 | T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | 🔵 web part merged (#476, qa APPROVE 2026-12-16); server part open: unusable file count, check a file again, payslip PDF words | P1 | — |
