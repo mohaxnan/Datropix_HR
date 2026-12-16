@@ -808,3 +808,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q422-2 `navigate()` scrolls to top when the path differs; a `Link` to `/same#anchor` counts as another page (pathname has no hash) and jumps to the top. No such Link today (anchors are plain `<a>`).
   - q422-3 No focus move on a route change (pre-existing): a screen reader stays on the clicked menu link after a new page; focus the new `h1` (or announce the title).
   - q422-4 Not checked by qa (low memory: no vitest, no build, no browser): CI ci-gate per PR head is the proof; the three merged together were not built as one tree before the push (main CI after the push is the proof).
+- Migrations 0044 (#448), 0046 (#445), 0047 (#463) — claude-db sign-off 2026-12-16, no blockers (ai-workspace/reports/reviews/2026-12-16_claude-db_signoff-0044-0046-0047.md):
+  - d448-1 A stopped name (`stopped_at`) is refused for new entries only by the api; the database does not check it. Fine while entries copy the name; add a trigger if another writer appears (claude-backend).
+  - d448-2 A rename that gives a `match_key` already used by another name of the same kind hits the unique key (23505); the api must answer it as "name exists", not 500 (claude-backend).
+  - d445-1 app_worker gets INSERT/UPDATE/DELETE on the personal tables (A1.2 parity); no worker job needs them. Narrow when the worker grant set is revisited (claude-db).
+  - d445-2 An ARCHIVED work location can still be set on an employee or a change; only the api stops it (claude-backend).
+  - d445-3 The 0046 header says "Written by claude-db"; this sign-off came from another claude-db session that did not write it (independence note for claude-orch).
+  - d463-1 On a decided or closed loan change request, outcome_code, decided_at and approval_request_id can still be updated (0036, pre-existing); "a closed request stays as it was closed" holds for closed_* only. Freeze them when the trigger is next touched (claude-db).
+  - d463-2 A payout correction can be inserted for a loan without a recorded payout (disbursed_on NULL or payout_required false); only the api stops it (claude-backend).
+  - d463-3 Re-adding loan_events_kind_check scans the table under ACCESS EXCLUSIVE; small table today. Next time: NOT VALID, then VALIDATE (claude-db).
