@@ -15,6 +15,7 @@ import { requestableTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveRequest, LeaveStatus } from './leaveTypes';
 import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { LeavePaperCell } from './LeavePapers';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
@@ -116,6 +117,7 @@ function MyLeaveBody({ employeeId }: { employeeId: string }) {
             typeName={leaveTypes.name}
             caption={t('my.requests')}
             emptyText={tab === 'all' ? t('my.noRequests') : t('my.noRequestsTab')}
+            onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
           />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
@@ -140,6 +142,7 @@ export function LeaveRequestTable({
   emptyText,
   employeeName,
   cancel,
+  onChanged,
 }: {
   requests: readonly LeaveRequest[];
   typeName: (code: string) => string;
@@ -149,6 +152,8 @@ export function LeaveRequestTable({
   employeeName?: (employeeId: string) => string;
   /** HR: taking back an approved leave (T-0221), where it may be offered. */
   cancel?: { offered: (request: LeaveRequest) => boolean; open: (request: LeaveRequest) => void };
+  /** The papers of a request changed (T-0208): its row as it is now. */
+  onChanged: (request: LeaveRequest) => void;
 }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
@@ -178,6 +183,13 @@ export function LeaveRequestTable({
                 <th scope="row" className={leaveThClasses}>
                   {typeName(request.leave_type_code)}
                   {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
+                  <div className="mt-1 font-normal empty:hidden">
+                    <LeavePaperCell
+                      request={request}
+                      name={t('paper.of', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                      onChanged={onChanged}
+                    />
+                  </div>
                 </th>
                 <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
                 <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>

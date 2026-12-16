@@ -15,7 +15,13 @@ interface MockFile {
   checksLeft: number;
 }
 
+/** What the module that owns a record says to an action on its files; null = allowed. */
+export type FileDecision = { status: 403 | 404 | 409; field?: string; code?: string } | null;
+export type FileAction = 'open' | 'attach' | 'remove' | 'check';
+
 export interface FilesDb {
+  /** By `owner_type`: the module's answer (T-0208). A type without one allows everything. */
+  modules: Record<string, (ownerId: string, action: FileAction) => FileDecision>;
   files: MockFile[];
   links: Map<string, { fileId: string; expiresAt: number }>;
   /** No file storage on this server: every call answers 503. */
@@ -33,6 +39,7 @@ export interface FilesDb {
 
 export function createFilesDb(overrides: Partial<FilesDb> = {}): FilesDb {
   return {
+    modules: {},
     files: [],
     links: new Map(),
     storageOff: false,
@@ -78,6 +85,32 @@ export function seedFile(
   return record;
 }
 
+/**
+ * A record is sent with these files (`files::lifecycle::set_of_record`): unsent ones move to it, its others are
+ * removed. Returns why files cannot go; then nothing changed.
+ */
+export function takeFiles(db: FilesDb, ownerType: string, ownerId: string, ids: readonly string[]): Array<{ id: string; code: string }> {
+  const reasons: Partial<Record<FileRecord['status'], string>> = {
+    AWAITING_UPLOAD: 'NOT_UPLOADED',
+    INFECTED: 'HARMFUL',
+    SCAN_FAILED: 'CHECK_FAILED',
+    REMOVED: 'NOT_FOUND',
+  };
+  const of = (id: string) => db.files.find(({ record }) => record.id === id)?.record;
+  const refused = ids.flatMap((id) => {
+    const record = of(id);
+    const reachable = record && (record.owner_type === 'unsent' || (record.owner_type === ownerType && record.owner_id === ownerId));
+    const code = reachable ? reasons[record.status] : 'NOT_FOUND';
+    return code ? [{ id, code }] : [];
+  });
+  if (refused.length > 0) return refused;
+  for (const { record } of db.files) {
+    if (ids.includes(record.id)) Object.assign(record, { owner_type: ownerType, owner_id: ownerId });
+    else if (record.owner_type === ownerType && record.owner_id === ownerId) record.status = 'REMOVED';
+  }
+  return [];
+}
+
 function refuse(status: number, code: string, field?: string, reason?: string) {
   const details = field && reason ? [{ field, code: reason }] : [];
   return HttpResponse.json({ error: { code, message: 'mock', request_id: null, details } }, { status });
@@ -98,6 +131,10 @@ function check(db: FilesDb): void {
 
 export function createFilesHandlers(db: FilesDb): RequestHandler[] {
   const off = () => refuse(503, 'SERVICE_UNAVAILABLE');
+  const ask = (record: { owner_type: string; owner_id: string }, action: FileAction) => {
+    const no = db.modules[record.owner_type]?.(record.owner_id, action);
+    return no ? refuse(no.status, no.status === 403 ? 'FORBIDDEN' : no.status === 404 ? 'NOT_FOUND' : 'CONFLICT', no.field, no.code) : null;
+  };
   const find = (id: unknown) =>
     db.files.find(({ record }) => record.id === id && record.status !== 'REMOVED' && !db.hidden.has(record.owner_id));
   return [
@@ -106,6 +143,8 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       const ownerId = query.get('owner_id') ?? '';
       if (db.storageOff) return off();
       if (db.hidden.has(ownerId)) return refuse(403, 'FORBIDDEN');
+      const no = ask({ owner_type: query.get('owner_type') ?? '', owner_id: ownerId }, 'open');
+      if (no) return no;
       check(db);
       const items = db.files
         .map(({ record }) => record)
@@ -125,6 +164,8 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       if (!/^[0-9a-f]{64}$/.test(input.sha256)) return refuse(400, 'VALIDATION_FAILED', 'sha256', 'INVALID_FORMAT');
       if (db.hidden.has(input.owner_id)) return refuse(403, 'FORBIDDEN');
       if (db.closed.has(input.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
+      const no = ask(input, 'attach');
+      if (no) return no;
       const held = db.files.filter(({ record }) => record.owner_id === input.owner_id && record.status !== 'REMOVED');
       if (held.length >= MAX_FILES) return refuse(409, 'CONFLICT', 'owner_id', 'TOO_MANY_FILES');
       const record = seedFile(db, input.owner_type, input.owner_id, {
@@ -153,6 +194,8 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       const file = find(params.id);
       if (!file) return refuse(404, 'NOT_FOUND');
       if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
+      const no = ask(file.record, 'remove');
+      if (no) return no;
       file.record.status = 'REMOVED';
       return new HttpResponse(null, { status: 204 });
     }),

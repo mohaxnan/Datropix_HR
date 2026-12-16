@@ -1,4 +1,5 @@
 import { daysBetween } from '@datropix/date-utils';
+import { type UnsentFiles, noUnsentFiles, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
 import type { Chain, FieldType, FormField, PublishIssue, ShowIf } from '../approvalsTypes';
 
@@ -16,6 +17,8 @@ export const OPTIONS_MIN = 2;
 export const OPTIONS_MAX = 30;
 export const SHORT_TEXT_MAX = 200;
 export const LONG_TEXT_MAX = 2000;
+/** Files of one request, all its file fields together (T-0208). */
+export const FORM_FILES_MAX = 10;
 
 const REQUIRED = 'approvals:form.required';
 const TOO_LONG = 'approvals:form.tooLong';
@@ -86,6 +89,7 @@ export interface FieldDraft {
   options: OptionDraft[];
   min_picks: string;
   max_picks: string;
+  max_files: string;
   display: 'LIST' | 'RADIO';
   default_yes: '' | 'yes' | 'no';
   employee_scope: 'ANYONE' | 'TEAM' | 'SAME_UNIT';
@@ -111,6 +115,7 @@ export type FieldDraftErrors = Partial<
     | 'options'
     | 'min_picks'
     | 'max_picks'
+    | 'max_files'
     | 'show_if',
     string
   >
@@ -140,6 +145,7 @@ export function newFieldDraft(field_type: FieldType): FieldDraft {
       : [],
     min_picks: '',
     max_picks: '',
+    max_files: '1',
     display: 'LIST',
     default_yes: '',
     employee_scope: 'ANYONE',
@@ -172,6 +178,7 @@ export function fieldDraft(field: FormField): FieldDraft {
     options: (field.options ?? []).map((option) => ({ code: option.code ?? null, label_ar: option.label_ar, label_en: option.label_en })),
     min_picks: text(field.min_picks),
     max_picks: text(field.max_picks),
+    max_files: text(field.max_files ?? 1),
     display: field.display === 'RADIO' ? 'RADIO' : 'LIST',
     default_yes: field.default_yes === true ? 'yes' : field.default_yes === false ? 'no' : '',
     employee_scope: field.employee_scope ?? 'ANYONE',
@@ -192,10 +199,14 @@ function labelError(value: string, max: number, required = true): string | undef
   return trimmed.length > max ? TOO_LONG : undefined;
 }
 
-/** Field draft → API field (null when invalid) and errors. `earlier` = the fields above it (for «يظهر فقط إذا»). */
+/**
+ * Field draft → API field (null when invalid) and errors. `earlier` = the fields above it (for «يظهر فقط إذا»),
+ * `filesElsewhere` = how many files the other file fields of the form may take.
+ */
 export function validateFieldDraft(
   draft: FieldDraft,
   earlier: readonly FormField[],
+  filesElsewhere = 0,
 ): { errors: FieldDraftErrors; field: FormField | null } {
   const errors: FieldDraftErrors = {};
   const set = (key: keyof FieldDraftErrors, message: string | undefined) => {
@@ -278,6 +289,11 @@ export function validateFieldDraft(
   }
   if (type === 'YES_NO') field.default_yes = draft.default_yes === '' ? null : draft.default_yes === 'yes';
   if (type === 'EMPLOYEE') field.employee_scope = draft.employee_scope;
+  if (type === 'ATTACHMENT') {
+    const files = intIn(draft.max_files, 1, FORM_FILES_MAX - filesElsewhere);
+    if (files === null) set('max_files', 'approvals:rd.field.err.max_files');
+    else field.max_files = files;
+  }
 
   if (draft.show_if_key) {
     const trigger = earlier.find((candidate) => candidate.key === draft.show_if_key);
@@ -338,7 +354,11 @@ export function chainsUsingField(chains: readonly Chain[], key: string): string[
 
 export type DateRangeValue = { from: string; to: string };
 /** What a form input holds: text for text / number / amount / date / choice / employee inputs. */
-export type AnswerValue = string | string[] | boolean | DateRangeValue | null;
+export type AnswerValue = string | string[] | boolean | DateRangeValue | FilesValue | null;
+/** A file field: the files sent for it now, and those of a returned request that stay (server ids). */
+export interface FilesValue extends UnsentFiles {
+  readonly kept: readonly string[];
+}
 export type FormValues = Record<string, AnswerValue>;
 export type AnswerErrors = Record<string, string>;
 
@@ -349,9 +369,15 @@ export function initialValues(fields: readonly FormField[]): FormValues {
     if (field.field_type === 'YES_NO') values[field.key] = field.default_yes ?? null;
     else if (field.field_type === 'MULTI_CHOICE') values[field.key] = [];
     else if (field.field_type === 'DATE_RANGE') values[field.key] = { from: '', to: '' };
+    else if (field.field_type === 'ATTACHMENT') values[field.key] = { ...noUnsentFiles(), kept: [] };
     else values[field.key] = '';
   }
   return values;
+}
+
+/** The file ids of an ATTACHMENT answer; empty for anything else. */
+export function fileIds(answer: unknown): string[] {
+  return Array.isArray(answer) ? answer.filter((id): id is string => typeof id === 'string') : [];
 }
 
 /** Stored answers → form values, to correct a RETURNED request (the inverse of {@link toAnswers}). */
@@ -372,6 +398,9 @@ export function valuesFromAnswers(fields: readonly FormField[], answers: Record<
         break;
       case 'MULTI_CHOICE':
         if (Array.isArray(answer)) values[key] = answer.filter((code): code is string => typeof code === 'string');
+        break;
+      case 'ATTACHMENT':
+        values[key] = { ...(values[key] as FilesValue), kept: fileIds(answer) };
         break;
       case 'DATE_RANGE':
         if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
@@ -400,7 +429,7 @@ export function isVisible(field: FormField, fields: readonly FormField[], values
 function isEmpty(value: AnswerValue | undefined): boolean {
   if (value === null || value === undefined || value === '') return true;
   if (Array.isArray(value)) return value.length === 0;
-  if (typeof value === 'object') return !value.from && !value.to;
+  if (typeof value === 'object') return 'owner' in value ? value.files.length + value.kept.length === 0 : !value.from && !value.to;
   return false;
 }
 
@@ -420,6 +449,16 @@ export function dateBounds(field: FormField, today: string): { min?: string; max
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The server's word about a file field → the sentence under it. */
+const FILE_ERRORS = {
+  REQUIRED: 'approvals:rd.answer.files_required',
+  OUT_OF_RANGE: 'approvals:rd.answer.files_over_limit',
+  NOT_FOUND: 'approvals:rd.answer.files_gone',
+  NOT_UPLOADED: 'approvals:rd.answer.files_not_uploaded',
+  HARMFUL: 'approvals:rd.answer.files_unusable',
+  CHECK_FAILED: 'approvals:rd.answer.files_unusable',
+} as const;
+
 /**
  * Form values → the `answers` object (visible, filled fields only) with errors per field key. The same
  * checks as the server (required, length, range, picks, dates); the server's `answers.{key}` errors win.
@@ -435,6 +474,16 @@ export function toAnswers(
     const key = field.key;
     if (!key || !isVisible(field, fields, values)) continue;
     const value = values[key];
+    if (field.field_type === 'ATTACHMENT') {
+      const { files, kept } = value as FilesValue;
+      const problem = unsentProblem(files);
+      const ids = [...kept, ...unsentIds(files)];
+      if (problem) errors[key] = `approvals:rd.answer.files_${problem}`;
+      else if (ids.length > (field.max_files ?? 1)) errors[key] = FILE_ERRORS.OUT_OF_RANGE;
+      else if (ids.length > 0) answers[key] = ids;
+      else if (field.required) errors[key] = FILE_ERRORS.REQUIRED;
+      continue;
+    }
     if (isEmpty(value)) {
       if (field.required) errors[key] = REQUIRED;
       continue;
@@ -491,15 +540,20 @@ export function toAnswers(
   return { answers, errors };
 }
 
-/** Server `details` (`answers.f2` + code; a task's answers come under `result`) → errors per field key. */
+/** Server `details` (`answers.f2` + code; a task's answers come under `result`) → errors per field key. `fields` tells the file fields apart. */
 export function serverAnswerErrors(
   details: ReadonlyArray<{ field: string; code: string }>,
   root: 'answers' | 'result' = 'answers',
+  fields: readonly FormField[] = [],
 ): AnswerErrors {
   const errors: AnswerErrors = {};
   for (const { field, code } of details) {
     const match = /^(answers|result)\.([a-z0-9_]+)$/.exec(field);
     if (!match || match[1] !== root) continue;
+    if (fields.some((one) => one.key === match[2] && one.field_type === 'ATTACHMENT')) {
+      errors[match[2]!] = FILE_ERRORS[code as keyof typeof FILE_ERRORS] ?? INVALID;
+      continue;
+    }
     errors[match[2]!] =
       code === 'REQUIRED'
         ? REQUIRED

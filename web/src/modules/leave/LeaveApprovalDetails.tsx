@@ -9,6 +9,7 @@ import type { EmployeeRef } from '@/modules/approvals/approvalsTypes';
 import { Notice, NotSet, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
+import { LeavePaperCell } from './LeavePapers';
 import { dayWords, leaveFacts, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { LEAVE_APPROVAL_TYPE_CODE, type LeaveRequest } from './leaveTypes';
@@ -75,7 +76,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
   const mayCancel = useMayCancelLeave();
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { state, reload } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
+  const { state, reload, setData } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
 
   let body: ReactNode;
   if (state.status === 'loading') body = <LoadingState lines={3} />;
@@ -111,6 +112,13 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
             </div>
           ))}
         </dl>
+        <div className="mt-4 empty:hidden">
+          <LeavePaperCell
+            request={request}
+            name={t('paper.of', { type: leaveTypes.name(request.leave_type_code), from: dates.civil(request.start_date) })}
+            onChanged={setData}
+          />
+        </div>
         {mayCancel(request) ? (
           <Button type="button" variant="outline" className="mt-4" onClick={() => setCancelling(request)}>
             {t('takeBack.action')}

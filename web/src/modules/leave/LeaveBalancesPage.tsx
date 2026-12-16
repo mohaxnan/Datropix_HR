@@ -305,6 +305,7 @@ function EmployeeLeaveDrawer({
                 caption={t('hr.requestsOf')}
                 emptyText={t('my.noRequests')}
                 cancel={{ offered: mayCancel, open: setCancelling }}
+                onChanged={requests.reload}
               />
             </div>
           )}
@@ -398,6 +399,7 @@ function RequestsView() {
             typeName={leaveTypes.name}
             caption={t('hr.tab.requests')}
             emptyText={t('hr.noRequests')}
+            onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
             employeeName={(id) => {
               const employee = names.get(id);
               return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');

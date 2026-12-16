@@ -60,6 +60,8 @@ export const PERMISSION = {
   leaveSubmit: 'leave.request.submit',
   leaveSubmitOnBehalf: 'leave.request.submit_on_behalf',
   leaveManage: 'leave.type.manage',
+  /** Name and content of the papers of leave requests, often medical (T-0208). A manager does not hold it. */
+  leavePaperOpen: 'leave.paper.open',
   // Time & attendance (T-0120 contract).
   timeAttendanceRead: 'time.attendance.read',
   timePunchManage: 'time.punch.manage',
