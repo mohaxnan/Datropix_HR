@@ -978,8 +978,8 @@
     "stale": "The run was calculated again after this table was opened, so no file was made. The table is up to date now: check it, then download again."
   },
   "amount": {
-    "title": "{{column}}: {{name}}",
-    "totalTitle": "{{column}}: total of those shown",
+    "title": "Parts of {{column}}: {{name}}",
+    "totalTitle": "Parts of {{column}}: total of those shown",
     "ofShown": "total of those shown",
     "pending": "Something in the run changed after the last calculation. This amount does not include it until you press “Recalculate”.",
     "netIs": "Net = earnings less deductions.",

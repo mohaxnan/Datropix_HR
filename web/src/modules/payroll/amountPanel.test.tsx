@@ -75,7 +75,7 @@ describe('the parts of an amount', () => {
     const page = await setup([{ who: 0, note: 'فاتورة نوفمبر' }, { who: 0, code: 'TRAFFIC_FINE', amount: 12_345 }]);
     const amount = page.row(0).getByRole('button', { name: /^173\.45 \(الحسميات، / });
     await page.user.click(amount);
-    const panel = within(await screen.findByRole('dialog', { name: `الحسميات: ${page.paid[0]!.full_name_ar}` }));
+    const panel = within(await screen.findByRole('dialog', { name: `تفصيل الحسميات: ${page.paid[0]!.full_name_ar}` }));
     const rows = panel.getAllByRole('row').map((one) => one.textContent);
     expect(rows.some((text) => text!.includes('فاتورة هاتف') && text!.includes('50.00') && text!.includes('فاتورة نوفمبر'))).toBe(true);
     expect(rows.some((text) => text!.includes('مخالفة مرورية') && text!.includes('123.45'))).toBe(true);
@@ -89,7 +89,7 @@ describe('the parts of an amount', () => {
     const slip = page.slipOf(page.paid[0]!.id);
     const net = page.row(0).getByRole('button', { name: new RegExp(`^${formatSar(slip.net_amount)} \\(الصافي،`) });
     await page.user.click(net);
-    const panel = within(await screen.findByRole('dialog', { name: /^الصافي: / }));
+    const panel = within(await screen.findByRole('dialog', { name: /^تفصيل الصافي: / }));
     expect(panel.getByText('الصافي = الاستحقاقات ناقص الحسميات.')).toBeInTheDocument();
     expect(panel.getByRole('table', { name: 'الاستحقاقات' })).toHaveTextContent(formatSar(slip.gross_amount));
     expect(panel.getByRole('table', { name: 'الحسميات' })).toHaveTextContent(formatSar(slip.deduction_amount));
@@ -103,7 +103,7 @@ describe('the parts of an amount', () => {
     const page = await setup([{ who: 0, kind: 'OVERTIME', code: undefined, amount: undefined, overtime_minutes: 120 }]);
     const line = page.slipOf(page.paid[0]!.id).lines.find(({ code }) => code === 'OVERTIME')!;
     await page.user.click(page.row(0).getByRole('button', { name: new RegExp(`^${formatSar(line.amount)} \\(العمل الإضافي،`) }));
-    const panel = within(await screen.findByRole('dialog', { name: /^العمل الإضافي: / }));
+    const panel = within(await screen.findByRole('dialog', { name: /^تفصيل العمل الإضافي: / }));
     expect(panel.getByRole('table')).toHaveTextContent('2:00');
     if (line.overtime) expect(panel.getByRole('table')).toHaveTextContent(formatSar(line.overtime.hour_amount));
   });
@@ -112,7 +112,7 @@ describe('the parts of an amount', () => {
     const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
     const total = within(screen.getByRole('table')).getByRole('row', { name: /^الإجمالي/ });
     await page.user.click(within(total).getByRole('button', { name: /^126\.00 \(الحسميات، إجمالي الظاهرين/ }));
-    const panel = within(await screen.findByRole('dialog', { name: 'الحسميات: إجمالي الظاهرين' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'تفصيل الحسميات: إجمالي الظاهرين' }));
     expect(panel.getByRole('row', { name: /^فاتورة هاتف موظفان 125\.00/ })).toBeInTheDocument();
     expect(panel.getByRole('row', { name: /^مخالفة مرورية موظف واحد 1\.00/ })).toBeInTheDocument();
     expect(panel.getByRole('row', { name: /^المجموع 126\.00/ })).toBeInTheDocument();

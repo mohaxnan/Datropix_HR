@@ -848,3 +848,14 @@
 - `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
 - The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
 - A date field sends 0002, 0020, … while the year is typed: check before asking the server.
+
+## 57. 2026-12-17 — T-0201 slice 2: the parts of an amount, the table as Excel (IN REVIEW, branch `task/T-0201-s2`)
+- `amountParts.ts` = which payslip lines an amount is made of (`linesOf`, the same rule as `payslipColumns` and the server's `counts_in`) and the
+  columns for the file. `AmountPanel.tsx` = the panel of one amount and of a total. `RunTableActions.tsx` = count, download, the two prints.
+- Every amount in the table goes through `amountOf(...)` in `PayrollRunPage`; tests that list the buttons of a row leave out `[data-amount]`.
+- The file: `payroll/src/run_table.rs`. The browser sends ids, columns and `calculated_at` of the table on screen; 409 STALE reads the run again.
+- The table is remembered only for a signed-in membership: a test of it mocks `useOptionalSession`.
+- The country names of the server are generated from the web's list (`people/src/countries.rs`).
+- A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
+- Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
+- With less than about 0.5 GB free, Chrome and the dev server hang without a word: check the memory before suspecting the page.
