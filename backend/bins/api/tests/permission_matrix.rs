@@ -11,7 +11,7 @@ use api::routes::PERMISSION_REGISTRY;
 use common::matrix::{Case, assert_covers_every_operation, check};
 use db::testing::TestDb;
 use kernel::TenantContext;
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 const OWNER: &[&str] = &["owner"];
@@ -462,6 +462,17 @@ struct PayrollIds {
     component: Uuid,
     /// T-0170: the hex digits of the line code of the entry's free name.
     entry_name: u64,
+    /// T-0203: LOCKED (2026-05), and a correction of its payslip that moves no money.
+    corrected: Uuid,
+    correction: Uuid,
+    /// LOCKED (2026-06), not corrected; the `check` of [`correction_draft`] on its payslip.
+    locked: Uuid,
+    correction_check: &'static str,
+}
+
+/// T-0203: a bonus that was forgotten, beside what was paid.
+fn correction_draft() -> Value {
+    json!({ "start_from": "PAID", "lines": [{ "code": "BONUS", "amount": 5_000 }] })
 }
 
 #[derive(Clone, Copy)]
@@ -1212,6 +1223,10 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         approved,
         component,
         entry_name,
+        corrected,
+        correction,
+        locked,
+        correction_check,
     } = fixture.payroll;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -1426,6 +1441,51 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0203: corrections of locked payslips.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections",
+            format!("/v1/payroll/runs/{corrected}/payslips/{employee}/corrections"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/payslip-corrections",
+            "/v1/payroll/payslip-corrections".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/payslip-corrections/{correction_id}/pdf",
+            format!("/v1/payroll/payslip-corrections/{correction}/pdf?language=EN"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections/preview",
+            format!("/v1/payroll/runs/{locked}/payslips/{employee}/corrections/preview"),
+            Some(correction_draft()),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections",
+            format!("/v1/payroll/runs/{locked}/payslips/{employee}/corrections"),
+            Some(json!({
+                "draft": correction_draft(), "check": correction_check, "reason": "Synthetic reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/payslip-corrections/{correction_id}/cancel",
+            format!("/v1/payroll/payslip-corrections/{correction}/cancel"),
+            None,
+            ADMINS,
+        ),
     ]
 }
 
@@ -1499,6 +1559,72 @@ async fn payroll_ids(
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    // T-0203: two locked months; the first one has a correction that moves nothing between the totals.
+    let mut closed = Vec::new();
+    for month in ["2026-05", "2026-06"] {
+        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+            .await
+            .unwrap()
+            .id;
+        payroll::runs::calculate_run(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        payroll::runs::review(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        payroll::runs::lock(&module, &as_owner, &meta, id)
+            .await
+            .unwrap();
+        closed.push(id);
+    }
+    let draft_of = |value: Value| -> payroll::corrections::PayslipCorrectionDraft {
+        serde_json::from_value(value).unwrap()
+    };
+    let both = json!({ "start_from": "PAID", "lines": [
+        { "code": "BONUS", "amount": 5_000 }, { "code": "PHONE_BILL", "amount": 5_000 }
+    ] });
+    let shown = payroll::corrections::preview(
+        &module,
+        &as_owner,
+        closed[0],
+        employee_id,
+        &draft_of(both.clone()),
+    )
+    .await
+    .unwrap();
+    let correction = payroll::corrections::create(
+        &module,
+        &as_owner,
+        &meta,
+        closed[0],
+        employee_id,
+        &payroll::corrections::PayslipCorrectionInput {
+            draft: draft_of(both),
+            check: shown.check,
+            reason: "Synthetic reason".into(),
+            consent_on: None,
+        },
+    )
+    .await
+    .unwrap();
+    let shown = payroll::corrections::preview(
+        &module,
+        &as_owner,
+        closed[1],
+        employee_id,
+        &draft_of(correction_draft()),
+    )
+    .await
+    .unwrap();
     let component = payroll::components::create(
         &module,
         &as_owner,
@@ -1523,6 +1649,10 @@ async fn payroll_ids(
         approved,
         component: component.id,
         entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
+        corrected: closed[0],
+        correction: correction.id,
+        locked: closed[1],
+        correction_check: Box::leak(shown.check.into_boxed_str()),
     }
 }
 

@@ -96,6 +96,21 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 - A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
 - The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
 
+## The correction of a locked payslip (src/corrections.rs, T-0203, migration 0054)
+The locked payslip and its run never change. A row of `payroll_payslip_corrections` stands beside them: the paid lines, the right lines, the
+difference, the reason. Spec and reasons: card T-0203, slice 1.
+- **Right** = the month calculated again with today's data (`runs::months_of`, the reading half of a calculation) or the paid lines, then the
+  values HR types. Loans, penalties, refunds, LATE and earlier correction lines always stay as they were paid. What HR typed or kept once
+  (`by_hand`) stays in later corrections too.
+- **Preview, then save** with the preview's `check`: 409 `CHANGED` when anything moved. So a save that is sent twice is stored once.
+- **Settled by later runs**: a line `CORRECTION_ADDED` / `CORRECTION_DEDUCTED` with `correction {id, month}` and the month in its name. Still owed = the
+  difference less those lines on the payslips of other runs. There is no second counter; the row is locked while a run reads them.
+- In his favour: in full. Against him: what half the wage leaves after everything else, the rest is carried; `consent_on` is required (R-DD-01).
+- The line is no wage of the paying month: no social insurance, cap or award counts it. The employer's share is on the correction only.
+- A run that was sent takes no correction made after the sending (`calculate_up_to`, `sent_at`), so it can still be locked.
+- Taken back: the last one of a payslip, while no sent, approved or locked run has a part of it.
+- Lock order: corrected run, open later runs by month, correction. A new way to write a correction must keep it.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.

@@ -276,6 +276,10 @@ SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000
        '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 60, "attendance_computed_to": null}'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0203 (migration 0054): a correction of each payslip.
+INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, employer_difference, reason, created_by_membership_id)
+SELECT p.tenant_id, p.run_id, p.employee_id, 1, p.lines, p.lines, 0, 0, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = p.tenant_id ORDER BY m.id LIMIT 1)
+FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
 -- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
 -- one draft settlement per employee.
 INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)

@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0203 slice 1, server (branch task/T-0203-after-the-pay-month-s1, worktree `.claude/worktrees/be-t0203`, migration 0054): the
+  correction of a locked payslip. `payroll/src/corrections.rs`, `correction_pdf.rs`; spec in the card. `runs::months_of` = the reading half of the
+  calculation, for everybody or one person. A new `PayLine` field needs every test literal (`payroll`, `reports`).
+  LESSONS: the OpenAPI schema names of all crates share one space (`CorrectionStatus` was taken by attendance): prefix them; what runs have taken
+  is read from their payslips after the row lock, in a second statement, because the first one keeps its old snapshot.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

@@ -624,6 +624,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e"
         ),
     },
+    // T-0203: the corrected payslip and its run are created in the same statement.
+    TenantTable {
+        name: "public.payroll_payslip_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id), \
+             s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                    employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                    SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e \
+                    RETURNING tenant_id, run_id, employee_id) \
+             INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+             net_difference, employer_difference, reason, created_by_membership_id) \
+             SELECT s.tenant_id, s.run_id, s.employee_id, 1, '[]', '[]', 100, 0, 'Synthetic ' || p.marker, \
+             p.membership_id FROM s, p"
+        ),
+    },
     TenantTable {
         name: "public.payroll_run_entries",
         insert: with_params!(
@@ -1637,6 +1654,29 @@ pub const FK_PROBES: &[FkProbe] = &[
                     employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
                     SELECT $2, r.id, $1::uuid, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
                     WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    // T-0203: the correction of a payslip. Its run and employee are one key; A's own payslip is made beside
+    // the probe of the other key.
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_payslip_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, \
+                    days_in_period, employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, \
+                    lines, facts) SELECT $2, r.id, e.id, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 AND r.status = 'DRAFT' \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslips x WHERE x.run_id = r.id AND x.employee_id = e.id) \
+                    ORDER BY r.id, e.id LIMIT 1 RETURNING tenant_id, run_id, employee_id) \
+                    INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
+                    SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
     },
     // T-0200: the employee file.
     FkProbe {
