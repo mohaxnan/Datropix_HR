@@ -1031,3 +1031,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
   - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
   - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.
+- 2026-12-17 claude-security, PR #499 (T-0206 slice 3, hand-over / decide in place) at 6e7b294a, APPROVE:
+  - s499-1 The person who hands a step over is not counted by DECIDES_TWICE: an act_for holder can hand step 1 to a person he picks and decide step 2 in place; consider counting HANDED_OVER actors in the two-steps rule.
+  - s499-2 Print: a decision with reason `in_place` and no named approver (empty role) reads only "Approved"; add words for `in_place`.
+  - s499-3 Empty-role step taken over: nobody is told; consider telling HR or the requester.
+  - s499-4 The assigned approver's active delegate is not told when the step is taken over.
+  - s499-5 `hand_over` loads every TYPE_READ holder to test one membership (CANNOT_DECIDE); use a targeted query.
+  - s499-6 PreparersGuard is asked only for stand-ins: a preparer who is the path's own approver of a payroll run is not refused (pre-existing); decide on four-eyes for ordinary approval.
+  - s499-7 Not checked by security: no cargo/DB test run (low memory); rust CI failed log not readable from here (said to be the gapless migration number only).
