@@ -70,7 +70,7 @@ export function LoanFacts({ loan }: { loan: Loan }) {
         <Money halalas={loan.principal} unit />
       </Fact>
       <Fact label={t('detail.plan')}>
-        {t('col.times', { n: loan.installment_count })} <Money halalas={regularInstallment(loan)} /> · {t('detail.from', { month: monthLabel(loan.first_month) })}
+        {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} /> · {t('detail.from', { month: monthLabel(loan.first_month) })}
       </Fact>
       <Fact label={t('detail.outstanding')}>
         <Money halalas={loan.outstanding} unit />
@@ -87,12 +87,8 @@ export function LoanFacts({ loan }: { loan: Loan }) {
       ) : null}
       <Fact label={t('detail.paid')}>
         <Money halalas={loan.repaid} unit />
+        {loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : null}
       </Fact>
-      {loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? (
-        <Fact label={t('col.repaid')}>
-          <RepaidBar loan={loan} />
-        </Fact>
-      ) : null}
       <Fact label={t('detail.note')}>{loan.note ?? '—'}</Fact>
       {loan.completed_at ? <Fact label={t('detail.completedOn')}>{dates.instant(loan.completed_at)}</Fact> : null}
     </dl>

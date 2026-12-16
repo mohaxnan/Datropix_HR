@@ -38,7 +38,7 @@ function InstallmentCell({ loan }: { loan: Loan }) {
   if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') return <>—</>;
   return (
     <>
-      {t('col.times', { n: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
+      {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
       <span className="block text-xs text-muted-foreground">{t('detail.from', { month: monthLabel(loan.first_month) })}</span>
     </>
   );
