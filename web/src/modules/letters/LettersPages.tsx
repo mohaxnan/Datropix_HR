@@ -9,10 +9,12 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, FormDialog, LoadMore, Ltr, Notice } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
+import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { lettersApi } from './lettersApi';
 import { DownloadButton, LettersTable, useLetterDownload } from './lettersUi';
 import { LETTER_STATUSES, type Letter, type LetterStatus } from './lettersTypes';
+import { LETTERS_PATHS } from './paths';
 import { RequestLetterDialog } from './RequestLetterDialog';
 import { useLettersTranslation } from './useLettersTranslation';
 
@@ -107,6 +109,12 @@ export function LettersPage() {
     list.update((items) => items.map((item) => (item.id === letter.id ? letter : item)));
   }
 
+  function filed(letter: Letter) {
+    setRequesting(false);
+    if (filter === 'ALL' || filter === 'PENDING') list.update((items) => [letter, ...items]);
+    setNotice(t('manage.filed', { reference: letter.reference }));
+  }
+
   return (
     <>
       <PageHeader
@@ -122,6 +130,19 @@ export function LettersPage() {
         }
       />
       <Notice text={notice} />
+      <ForChosenEmployee path={LETTERS_PATHS.manage} allowed={mayFile}>
+        {(employee, clear) => (
+          <RequestLetterDialog
+            onBehalf
+            employee={employee}
+            onClose={clear}
+            onCreated={(letter) => {
+              clear();
+              filed(letter);
+            }}
+          />
+        )}
+      </ForChosenEmployee>
       <FilterTabs
         label={t('manage.filter')}
         tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : t(`status.${key}`) }))}
@@ -177,11 +198,7 @@ export function LettersPage() {
         <RequestLetterDialog
           onBehalf
           onClose={() => setRequesting(false)}
-          onCreated={(letter) => {
-            setRequesting(false);
-            if (filter === 'ALL' || filter === 'PENDING') list.update((items) => [letter, ...items]);
-            setNotice(t('manage.filed', { reference: letter.reference }));
-          }}
+          onCreated={filed}
         />
       ) : null}
       {revoking ? (

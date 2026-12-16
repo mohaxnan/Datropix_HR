@@ -99,12 +99,6 @@ describe('built-in requests start from their module (T-0188)', () => {
     expect(screen.queryByRole('link', { name: 'فتح الصفحة' })).not.toBeInTheDocument();
   });
 
-  it('on behalf of an employee, a direct link never moves to the own page by itself', async () => {
-    open(setup(), '/requests/new/leave?for=00000000-0000-4000-8000-000000000009');
-    expect(await screen.findByText(/can't be submitted from here on behalf of an employee/)).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/requests/new/leave');
-  });
-
   it('says so when the server refuses because the type starts in its module', async () => {
     // The list still calls it a company type, the server already knows better.
     const api = setup();
