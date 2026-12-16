@@ -35,11 +35,12 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
   },
   {
     code: 'loan',
-    facts: { kind: 'LOAN', principal: 1_200_000, installment_count: 6, installment_share_bp: 3333, warnings: 'PROBATION,MAX_AMOUNT' },
+    facts: { kind: 'LOAN', principal: 1_200_000, installment_count: 6, first_month: '2027-01', installment_share_bp: 3333, warnings: 'PROBATION,MAX_AMOUNT' },
     shown: [
       ['نوع السلفة', loansResources.ar.kind.LOAN],
       ['مبلغ السلفة', '12,000.00 ر.س'],
       ['عدد الأقساط', '6'],
+      ['أول شهر للخصم', 'يناير 2027'],
       ['أكبر قسط من الأجر الشهري', '33.33%'],
       ['للمراجعة قبل الاعتماد', 'الموظف في فترة التجربة، المبلغ أعلى من الحد الأعلى'],
     ],

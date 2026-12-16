@@ -3411,7 +3411,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     let loan_request = send(
         "loan",
         loan,
-        json!({"kind": "LOAN", "principal": 90_000, "installment_count": 3,
+        json!({"kind": "LOAN", "principal": 90_000, "installment_count": 3, "first_month": "2027-01",
             "installment_share_bp": 600, "warnings": "MAX_AMOUNT"}),
     )
     .await;
@@ -3518,7 +3518,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
         ("letter", json!({"letter_type": "NOC"})),
-        ("loan", json!({"principal": 1})),
+        ("loan", json!({"first_month": "2027-02", "principal": 1})),
         (
             "loan_change",
             json!({"kind": "POSTPONE", "settle_amount": 1}),
@@ -3548,7 +3548,8 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     tx.commit().await.unwrap();
     assert_eq!(fact_check(&db, tenant).await, expected);
 
-    // No record at all, and a record that belongs to another request.
+    // No record at all, and a record that belongs to another request (sent before T-0194: the missing
+    // first month is not a difference).
     let alone = send("letter", Uuid::now_v7(), json!({"language": "AR"})).await;
     let second = send(
         "loan",

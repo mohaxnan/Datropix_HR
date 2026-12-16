@@ -557,10 +557,11 @@ pub async fn request(
         .map_err(query_failed("insert installment"))?;
     }
     // Approval facts are scalars only (approvals::condition): the share is left out without a wage,
-    // the warning codes travel as one comma-separated string.
+    // the warning codes travel as one comma-separated string. The note is never a fact (T-0194): a
+    // decider without `loans.loan.read` reads the facts too; the loan itself has it.
     let mut facts = json!({
         "kind": input.kind.db_value(), "principal": principal,
-        "installment_count": input.installment_count,
+        "installment_count": input.installment_count, "first_month": format_month(first_month),
     });
     if let Some(share) = preview.installment_share_bp {
         facts["installment_share_bp"] = json!(share);
