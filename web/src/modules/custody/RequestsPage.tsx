@@ -18,7 +18,8 @@ import { WithdrawDialog } from './RequestDialogs';
 import { custodyApi } from './custodyApi';
 import { returnedText } from './custodyModel';
 import type { Assignment, CustodyRequest, CustodyRequestKind, CustodyRequestStatus, CustodySummary } from './custodyTypes';
-import { RequestBadge, RowButton, tdClasses, thClasses, useTypeName } from './custodyUi';
+import { CustodyTabs, RequestBadge, RowButton, tdClasses, thClasses, useTypeName } from './custodyUi';
+import { CUSTODY_PATHS } from './paths';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
 type View = 'handOver' | 'collect' | 'deciding' | 'all';
@@ -112,6 +113,7 @@ export function CustodyRequestsPage() {
   return (
     <>
       <PageHeader title={t('requests.title')} subtitle={t('requests.subtitle')} />
+      <CustodyTabs current={CUSTODY_PATHS.requests} />
       <Notice text={notice} />
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <FilterTabs

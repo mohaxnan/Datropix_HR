@@ -1,4 +1,5 @@
 import { addDays } from '@datropix/date-utils';
+import { toLatinDigits } from '@/lib/digits';
 import { formatSar, parseSar } from '@/modules/payroll/payrollModel';
 import type {
   Asset,
@@ -11,10 +12,14 @@ import type {
   CustodyRequestInput,
   CustodyStage,
   CustodyType,
+  CustodyTypeInput,
+  CustodyUndertaking,
   DisputeInput,
   DisputeReason,
+  NumberKind,
   ReturnInput,
   TransferInput,
+  UndertakingInput,
 } from './custodyTypes';
 
 /** Contract limits (T-0124 `AssetInput`, `AssignmentInput`, `ReturnInput`). */
@@ -29,6 +34,10 @@ export const REASON_MAX = 300;
 export const REQUEST_AHEAD_DAYS = 366;
 export const ACCESSORY_MAX = 60;
 export const ACCESSORIES_MAX = 20;
+export const TYPE_NAME_MAX = 100;
+export const MONTHS_MAX = 120;
+export const UNDERTAKING_MIN = 10;
+export const UNDERTAKING_MAX = 2000;
 
 /** Error = an i18n key of the `custody` namespace. */
 export type Errors<K extends string> = Partial<Record<K, string>>;
@@ -93,19 +102,22 @@ export function addAccessory(list: readonly string[], typed: string): { list: st
 export interface AssetFormValues {
   asset_code: string;
   category: AssetCategory | '';
+  /** The company's type; '' = the built-in one of the category. */
+  type_id: string;
   name: string;
   serial_number: string;
   value: string;
   note: string;
 }
 
-export const EMPTY_ASSET_FORM: AssetFormValues = { asset_code: '', category: '', name: '', serial_number: '', value: '', note: '' };
+export const EMPTY_ASSET_FORM: AssetFormValues = { asset_code: '', category: '', type_id: '', name: '', serial_number: '', value: '', note: '' };
 
 /** The form for an existing asset (the value back in SAR, without thousands separators). */
 export function assetFormOf(asset: Asset): AssetFormValues {
   return {
     asset_code: asset.asset_code,
     category: asset.category,
+    type_id: asset.custody_type?.id ?? '',
     name: asset.name,
     serial_number: asset.serial_number ?? '',
     value: asset.value === null ? '' : formatSar(asset.value).replace(/,/g, ''),
@@ -302,6 +314,78 @@ export function validateRequest(
   };
 }
 
+// ---- types and the undertaking ----------------------------------------------------------------
+
+export interface TypeFormValues {
+  category: AssetCategory | '';
+  name_ar: string;
+  name_en: string;
+  number_kind: NumberKind;
+  accessories: string[];
+  /** '' = no usual time. */
+  return_months: string;
+  undertaking_required: boolean;
+  active: boolean;
+}
+
+export function typeFormOf(type: CustodyType | null): TypeFormValues {
+  return {
+    category: type?.category ?? '',
+    name_ar: type?.name_ar ?? '',
+    name_en: type?.name_en ?? '',
+    number_kind: type?.number_kind ?? 'SERIAL',
+    accessories: type?.accessories ?? [],
+    return_months: type?.return_months ? String(type.return_months) : '',
+    undertaking_required: type?.undertaking_required ?? true,
+    active: type?.active ?? true,
+  };
+}
+
+export function validateType(values: TypeFormValues): {
+  errors: Errors<keyof TypeFormValues>;
+  body: (Required<CustodyTypeInput> & { active: boolean }) | null;
+} {
+  const errors: Errors<keyof TypeFormValues> = {};
+  if (!values.category) errors.category = 'form.required';
+  for (const key of ['name_ar', 'name_en'] as const) {
+    if (!trimmed(values[key])) errors[key] = 'form.required';
+    else if (trimmed(values[key]).length > TYPE_NAME_MAX) errors[key] = 'form.tooLong';
+  }
+  const typed = toLatinDigits(values.return_months).trim();
+  const months = typed === '' ? null : /^\d{1,3}$/.test(typed) ? Number(typed) : 0;
+  if (months !== null && (months < 1 || months > MONTHS_MAX)) errors.return_months = 'error.months';
+  if (Object.keys(errors).length > 0 || !values.category) return { errors, body: null };
+  return {
+    errors,
+    body: {
+      category: values.category,
+      name_ar: trimmed(values.name_ar),
+      name_en: trimmed(values.name_en),
+      number_kind: values.number_kind,
+      accessories: values.accessories,
+      return_months: months,
+      undertaking_required: values.undertaking_required,
+      active: values.active,
+    },
+  };
+}
+
+export type UndertakingFormValues = UndertakingInput;
+
+/** Each text 10 to 2000 characters; a version without a change is not written. */
+export function validateUndertaking(
+  values: UndertakingFormValues,
+  current: CustodyUndertaking,
+): { errors: Errors<keyof UndertakingFormValues>; body: UndertakingInput | null } {
+  const errors: Errors<keyof UndertakingFormValues> = {};
+  const body = { text_ar: trimmed(values.text_ar), text_en: trimmed(values.text_en) };
+  for (const key of ['text_ar', 'text_en'] as const) {
+    if (body[key].length < UNDERTAKING_MIN || body[key].length > UNDERTAKING_MAX) errors[key] = 'error.undertakingLength';
+  }
+  if (Object.keys(errors).length === 0 && body.text_ar === trimmed(current.text_ar) && body.text_en === trimmed(current.text_en)) errors.text_ar = 'error.sameText';
+  return Object.keys(errors).length > 0 ? { errors, body: null } : { errors, body };
+}
+
 // ---- refusals --------------------------------------------------------------------------------
 
 /**
@@ -356,9 +440,12 @@ export function serverFieldError(detail: { field: string; code: string }): { fie
     RETURN_INSTEAD: 'error.returnInstead',
     SAME_EMPLOYEE: 'error.sameEmployee',
     ARCHIVED: 'error.typeArchived',
+    TOO_MANY: 'error.accessoriesMany',
+    OUT_OF_RANGE: 'error.months',
     UNKNOWN: 'error.typeArchived',
     NOT_HANDED_OVER: 'error.notHandedOver',
   };
   if (!detail.field || refusalOf([detail])) return null;
+  if (detail.field === 'name_ar' && detail.code === 'DUPLICATE') return { field: 'name_ar', key: 'error.duplicateType' };
   return { field: detail.field, key: KEYS[detail.code] ?? 'form.invalid' };
 }

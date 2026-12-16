@@ -413,6 +413,34 @@ export function CorrectDialog({ assignment, onClose, onSaved }: { assignment: As
   );
 }
 
+/** Move the day an item is expected back, or take it away. */
+export function ExpectedReturnDialog({ assignment, onClose, onSaved }: { assignment: Assignment; onClose: OnClose; onSaved: (assignment: Assignment) => void }) {
+  const { t } = useCustodyTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const [day, setDay] = useState(assignment.expected_return_on ?? '');
+  const form = useSave<{ expected_return_on: string }>();
+  return (
+    <CustodyForm
+      state={form}
+      title={t('expected.title', { name: assignment.asset_name })}
+      description={t('expected.hint')}
+      onClose={onClose}
+      onSubmit={() => {
+        if (day && day < today) {
+          form.setErrors({ expected_return_on: 'error.past' });
+          return true;
+        }
+        form.setErrors({});
+        return form.save(() => callApi(() => custodyApi.setExpectedReturn(client, assignment.id, day || null)), onSaved);
+      }}
+      submitLabel={t('expected.submit')}
+    >
+      <ExpectedReturnField value={day} min={today} onChange={setDay} error={form.errors.expected_return_on ? t(form.errors.expected_return_on) : undefined} hint={t('expected.clear')} />
+    </CustodyForm>
+  );
+}
+
 /** The hand-over did not take place: the item is in stock again. */
 export function CancelHandoverDialog({ assignment, onClose, onSaved }: { assignment: Assignment; onClose: OnClose; onSaved: (assignment: Assignment) => void }) {
   const { t } = useCustodyTranslation();

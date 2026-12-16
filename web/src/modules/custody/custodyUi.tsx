@@ -14,18 +14,22 @@ import {
   WrenchIcon,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { Link } from '@/app/router';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Badge, Ltr, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useNarrow } from '@/modules/approvals/designer/designerUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { CUSTODY_PATHS } from './paths';
 import { custodyApi } from './custodyApi';
 import { isOpenStage, refusalOf, stageOf } from './custodyModel';
 import type { AssetCategory, AssetState, Assignment, CustodyRequestStatus, CustodyStage, CustodyTypeRef } from './custodyTypes';
@@ -221,10 +225,16 @@ export function AssignmentPapers({ assignment }: { assignment: Assignment }) {
 export function AssignmentsTable({
   assignments,
   caption,
+  holder,
+  hideAsset = false,
   actions,
 }: {
   assignments: readonly Assignment[];
   caption: string;
+  /** Several employees in one list: the name of each. */
+  holder?: (assignment: Assignment) => string;
+  /** The list is about one item: its name stands above it. */
+  hideAsset?: boolean;
   actions?: (assignment: Assignment) => ReactNode;
 }) {
   const { t } = useCustodyTranslation();
@@ -234,7 +244,7 @@ export function AssignmentsTable({
     return (
       <ul aria-label={caption} className="flex flex-col gap-3">
         {assignments.map((assignment) => (
-          <AssignmentCard key={assignment.id} item={assignment}>
+          <AssignmentCard key={assignment.id} item={assignment} holder={holder?.(assignment)} hideAsset={hideAsset}>
             <DisputeNote assignment={assignment} />
             {actions?.(assignment)}
           </AssignmentCard>
@@ -248,10 +258,11 @@ export function AssignmentsTable({
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
-            <th scope="col" className={thClasses}>{t('col.asset')}</th>
+            {holder ? <th scope="col" className={thClasses}>{t('field.employee')}</th> : null}
+            {hideAsset ? null : <th scope="col" className={thClasses}>{t('col.asset')}</th>}
             <th scope="col" className={thClasses}>{t('col.handedOver')}</th>
             <th scope="col" className={thClasses}>{t('col.returned')}</th>
-            <th scope="col" className={moneyClasses}>{t('col.value')}</th>
+            {hideAsset ? null : <th scope="col" className={moneyClasses}>{t('col.value')}</th>}
             <th scope="col" className={thClasses}>{t('col.status')}</th>
             {actions ? (
               <th scope="col" className={thClasses}>
@@ -263,13 +274,21 @@ export function AssignmentsTable({
         <tbody>
           {assignments.map((assignment) => (
             <tr key={assignment.id} className="border-t border-border">
-              <th scope="row" className={thClasses}>
-                {assignment.asset_name}
-                <span className="block text-xs text-muted-foreground">
-                  <ItemDetails item={assignment} />
-                </span>
-                <AccessoriesText assignment={assignment} />
-              </th>
+              {holder ? (
+                <th scope="row" className={thClasses}>
+                  <HolderLink assignment={assignment} name={holder(assignment)} />
+                  {hideAsset ? <AccessoriesText assignment={assignment} /> : null}
+                </th>
+              ) : null}
+              {hideAsset ? null : (
+                <th scope={holder ? undefined : 'row'} className={thClasses}>
+                  <AssetLink assignment={assignment} />
+                  <span className="block text-xs text-muted-foreground">
+                    <ItemDetails item={assignment} />
+                  </span>
+                  <AccessoriesText assignment={assignment} />
+                </th>
+              )}
               <td className={tdClasses}>
                 {dates.civil(assignment.assigned_on)}
                 <span className="block text-xs text-muted-foreground">{t(`condition.${assignment.condition_out}`)}</span>
@@ -286,7 +305,7 @@ export function AssignmentsTable({
                   <span className="text-muted-foreground">{assignment.status === 'CANCELLED' ? '—' : t('assignment.stillWithEmployee')}</span>
                 )}
               </td>
-              <td className={moneyClasses}>{assignment.value === null ? '—' : <Money halalas={assignment.value} />}</td>
+              {hideAsset ? null : <td className={moneyClasses}>{assignment.value === null ? '—' : <Money halalas={assignment.value} />}</td>}
               <td className={tdClasses}>
                 <div className="flex max-w-72 flex-col items-start gap-1">
                   <StageBadge assignment={assignment} />
@@ -312,18 +331,88 @@ export function AssignmentsTable({
   );
 }
 
+function HolderLink({ assignment, name }: { assignment: Assignment; name: string }) {
+  return (
+    <Link href={`${PEOPLE_PATHS.employee(assignment.employee_id)}?tab=custody`} className="font-medium text-primary underline-offset-4 hover:underline">
+      {name}
+    </Link>
+  );
+}
+
+/** To the page of the item, for who may read the catalogue. */
+function AssetLink({ assignment }: { assignment: Assignment }) {
+  const { can } = usePermissions();
+  if (!can(PERMISSION.custodyAssetRead)) return <>{assignment.asset_name}</>;
+  return (
+    <Link href={CUSTODY_PATHS.asset(assignment.asset_id)} className="text-primary underline-offset-4 hover:underline">
+      {assignment.asset_name}
+    </Link>
+  );
+}
+
+/** The custody pages of HR, each for who may open it. */
+export function CustodyTabs({ current }: { current: string }) {
+  const { t } = useCustodyTranslation();
+  const { can } = usePermissions();
+  const pages = [
+    { href: CUSTODY_PATHS.assets, label: t('pages.assets'), show: can(PERMISSION.custodyAssetRead) },
+    { href: CUSTODY_PATHS.assignments, label: t('pages.assignments'), show: can(PERMISSION.custodyAssignmentManage) },
+    { href: CUSTODY_PATHS.requests, label: t('pages.requests'), show: can(PERMISSION.custodyAssignmentManage) },
+    { href: CUSTODY_PATHS.types, label: t('pages.types'), show: can(PERMISSION.custodyAssetManage) },
+  ].filter((page) => page.show);
+  if (pages.length < 2) return null;
+  return (
+    <nav aria-label={t('pages.label')} className="mb-6 flex flex-wrap gap-x-6 gap-y-1 border-b border-border text-sm">
+      {pages.map(({ href, label }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={href === current ? 'page' : undefined}
+          className={cn(
+            'inline-flex min-h-11 items-center border-b-2 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            href === current ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 /** One item; its buttons stand under it, so a phone needs no sideways scrolling. */
-export function AssignmentCard({ item, own = false, highlight = false, children }: { item: Assignment; own?: boolean; highlight?: boolean; children?: ReactNode }) {
+export function AssignmentCard({
+  item,
+  own = false,
+  highlight = false,
+  holder,
+  hideAsset = false,
+  children,
+}: {
+  item: Assignment;
+  own?: boolean;
+  highlight?: boolean;
+  holder?: string;
+  hideAsset?: boolean;
+  children?: ReactNode;
+}) {
   const { t } = useCustodyTranslation();
   const dates = useDateFormatters();
   return (
     <li className={cn('flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4', highlight ? 'border-warning-border' : 'border-border')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="font-semibold wrap-anywhere">{item.asset_name}</h3>
-          <p className="text-sm text-muted-foreground">
-            <ItemDetails item={item} />
-          </p>
+          <h3 className="font-semibold wrap-anywhere">{hideAsset ? holder : item.asset_name}</h3>
+          {hideAsset ? null : (
+            <p className="text-sm text-muted-foreground">
+              <ItemDetails item={item} />
+            </p>
+          )}
+          {holder && !hideAsset ? (
+            <p className="text-sm">
+              <HolderLink assignment={item} name={holder} />
+            </p>
+          ) : null}
         </div>
         <StageBadge assignment={item} own={own} />
       </div>
@@ -360,11 +449,11 @@ export function AccessoriesText({ assignment }: { assignment: Pick<Assignment, '
 }
 
 /** A small row button with an icon. */
-export function RowButton({ icon: Icon, label, onClick, disabled }: { icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean }) {
+export function RowButton({ icon: Icon, label, of, onClick, disabled }: { icon: LucideIcon; label: string; /** Names the row for a screen reader. */ of?: string; onClick: () => void; disabled?: boolean }) {
   return (
     <Button type="button" size="sm" variant="outline" className="max-sm:h-11" onClick={onClick} disabled={disabled}>
       <Icon aria-hidden="true" />
-      {label}
+      {label} {of ? <span className="sr-only">{of}</span> : null}
     </Button>
   );
 }

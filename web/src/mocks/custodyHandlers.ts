@@ -16,10 +16,13 @@ import type {
   CustodyStage,
   CustodySummary,
   CustodyType,
+  CustodyTypeInput,
+  CustodyTypeUpdate,
   CustodyUndertaking,
   DisputeInput,
   ReturnInput,
   TransferInput,
+  UndertakingInput,
 } from '@/modules/custody/custodyTypes';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
@@ -277,6 +280,36 @@ export function createCustodyHandlers(db: CustodyDb): RequestHandler[] {
 
   return [
     http.get('*/v1/custody/types', () => HttpResponse.json({ items: [...db.types].sort((a, b) => Number(b.active) - Number(a.active)) })),
+    http.post('*/v1/custody/types', async ({ request }) => {
+      const input = (await request.json()) as CustodyTypeInput;
+      if (db.types.some((type) => type.name_ar === input.name_ar)) return conflict('name_ar', 'DUPLICATE');
+      const type: CustodyType = {
+        accessories: [],
+        undertaking_required: false,
+        ...input,
+        return_months: input.return_months ?? null,
+        id: uuid('c2000000', 100 + ++db.seq),
+        built_in: false,
+        active: true,
+        updated_at: T0,
+      };
+      db.types.push(type);
+      return HttpResponse.json(type, { status: 201 });
+    }),
+    http.put('*/v1/custody/types/:typeId', async ({ params, request }) => {
+      const type = db.types.find((candidate) => candidate.id === params.typeId);
+      if (!type) return error(404, 'NOT_FOUND');
+      const input = (await request.json()) as CustodyTypeUpdate;
+      if (db.types.some((other) => other !== type && other.name_ar === input.name_ar)) return conflict('name_ar', 'DUPLICATE');
+      Object.assign(type, input, { return_months: input.return_months ?? null });
+      for (const asset of db.assets) if (asset.custody_type?.id === type.id) asset.custody_type = refOf(type);
+      return HttpResponse.json(type);
+    }),
+    http.put('*/v1/custody/undertaking', async ({ request }) => {
+      const version = undertaking().version + 1;
+      db.undertakings.push({ ...((await request.json()) as UndertakingInput), id: uuid('c4000000', version), version, created_at: T0 });
+      return HttpResponse.json(undertaking());
+    }),
     http.get('*/v1/custody/undertaking', () => HttpResponse.json(undertaking())),
     http.get('*/v1/custody/summary', () => {
       const open = db.assignments.filter((item) => item.status === 'OPEN').map((item) => shown(db, item));

@@ -45,8 +45,13 @@ export type CustodySummary = Schemas['CustodySummary'];
 export type DisputeReason = Schemas['CustodyDisputeReason'];
 export type DisputeInput = Schemas['CustodyDisputeInput'];
 export type TransferInput = Schemas['CustodyTransferInput'];
+export type CustodyTypeInput = Schemas['CustodyTypeInput'];
+export type CustodyTypeUpdate = Schemas['CustodyTypeUpdate'];
+export type UndertakingInput = Schemas['CustodyUndertakingInput'];
+export type NumberKind = Schemas['AssetNumberKind'];
 export type CorrectionInput = Schemas['CustodyCorrectionInput'];
 
+export const NUMBER_KINDS: readonly NumberKind[] = ['SERIAL', 'PLATE', 'IMEI', 'CARD_NUMBER', 'NONE'];
 export const DISPUTE_REASONS: readonly DisputeReason[] = ['NOT_RECEIVED', 'CONDITION_DIFFERS', 'MISSING_ACCESSORIES', 'OTHER'];
 /** A damaged or lost item is returned, never passed on. */
 export const TRANSFER_CONDITIONS: readonly Condition[] = ['NEW', 'GOOD', 'FAIR', 'POOR'];

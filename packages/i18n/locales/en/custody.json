@@ -30,7 +30,11 @@
     "accessoryTwice": "This accessory is in the list already.",
     "accessoriesMany": "20 accessories at most.",
     "sayWhat": "Write what the problem is.",
-    "acceptFirst": "Read the undertaking, then tick that you accept it."
+    "acceptFirst": "Read the undertaking, then tick that you accept it.",
+    "duplicateType": "You already have a type with this name.",
+    "months": "Enter 1 to {{max}} months, or leave it empty.",
+    "undertakingLength": "The text has {{min}} to {{max}} characters.",
+    "sameText": "The text has not changed."
   },
   "category": {
     "LAPTOP": "Laptop",
@@ -143,14 +147,18 @@
     "filter": "Filter by status",
     "all": "All",
     "emptyTitle": "No assets yet",
-    "emptyFiltered": "No assets with this status",
+    "emptyFiltered": "No assets match",
     "empty": "Add the devices, vehicles and cards you hand to employees to keep track of who holds what.",
     "since": "Since {{date}}",
     "assign": "Hand over",
     "return": "Return",
     "edit": "Edit",
     "retire": "Retire",
-    "transfer": "Transfer"
+    "transfer": "Transfer",
+    "search": "Search the assets",
+    "searchLabel": "Asset number, its own number or description",
+    "searchButton": "Search",
+    "emptyFilteredHint": "Change the search, the type or the status."
   },
   "done": {
     "added": "{{name}} was added.",
@@ -172,7 +180,13 @@
     "asked": "Your request went to your manager.",
     "returnAsked": "The custody officer was asked to collect {{name}}.",
     "withdrawn": "The request was withdrawn.",
-    "requestClosed": "The request was closed."
+    "requestClosed": "The request was closed.",
+    "expected": "The return date of {{name}} was saved, and the employee was told.",
+    "expectedCleared": "{{name}} has no return date any more.",
+    "typeAdded": "The type “{{name}}” was added.",
+    "typeSaved": "The type “{{name}}” was saved.",
+    "typeArchived": "The type “{{name}}” was archived. Its assets stay as they are.",
+    "undertaking": "The undertaking was saved as version {{n}}."
   },
   "tab": {
     "caption": "Employee custody",
@@ -390,5 +404,109 @@
     "HANDOVER": "Hand-over receipt",
     "RETURN": "Return receipt",
     "CLEARANCE": "Custody clearance (PDF)"
+  },
+  "pages": {
+    "label": "Custody pages",
+    "assets": "Assets",
+    "assignments": "With employees",
+    "requests": "Requests",
+    "types": "Types and undertaking"
+  },
+  "type": {
+    "label": "Type",
+    "all": "All types",
+    "pick": "Choose the type"
+  },
+  "number": {
+    "SERIAL": "Serial number",
+    "PLATE": "Plate number",
+    "IMEI": "IMEI number",
+    "CARD_NUMBER": "Card or SIM number",
+    "NONE": "No number"
+  },
+  "expected": {
+    "open": "Return date",
+    "title": "Return date of {{name}}",
+    "hint": "The employee is told about the new day, and reminded seven days and one day before it.",
+    "clear": "Clear the date when no return is planned any more.",
+    "submit": "Save the date"
+  },
+  "open": {
+    "title": "Items with employees",
+    "subtitle": "What employees have now, and what waits for a step.",
+    "caption": "Items with employees",
+    "filter": "Choose the list",
+    "view": {
+      "open": "Everything with employees",
+      "awaiting": "Receipt not confirmed",
+      "disputed": "Disputed",
+      "due": "To be returned",
+      "overdue": "Return overdue"
+    },
+    "entity": "Legal entity",
+    "allEntities": "All legal entities",
+    "before": "Expected back by",
+    "clear": "Clear the filters",
+    "empty": {
+      "open": "No item is with an employee",
+      "awaiting": "Every receipt is confirmed",
+      "disputed": "Nothing is disputed",
+      "due": "Nothing is to be returned",
+      "overdue": "No return is overdue"
+    },
+    "emptyHint": "Every asset handed to an employee stands here until it is returned.",
+    "emptyFiltered": "No items match",
+    "emptyFilteredHint": "Change or clear the filters."
+  },
+  "item": {
+    "back": "Back to the assets",
+    "details": "Details of the asset",
+    "retiredAt": "Retired on",
+    "history": "Who had it",
+    "historyEmpty": "This asset was not handed to anyone yet.",
+    "historyDenied": "You do not have permission to see who had this asset.",
+    "now": {
+      "MAINTENANCE": "The asset is in maintenance and can't be handed over until it is back.",
+      "LOST": "The asset is recorded as lost and can't be handed over. If it was found, make it available again."
+    }
+  },
+  "types": {
+    "title": "Custody types and undertaking",
+    "subtitle": "What the company hands to its employees, and what they accept on receipt.",
+    "add": "Add a type",
+    "list": "Types",
+    "archived": "Archived",
+    "usual": "Usual accessories",
+    "withUndertaking": "Undertaking required",
+    "noUndertaking": "No undertaking",
+    "months_one": "Usually {{count}} month",
+    "months_other": "Usually {{count}} months",
+    "addTitle": "Add a type",
+    "editTitle": "Edit “{{name}}”",
+    "addHint": "Name the type as your company knows it, for example “Design laptop”.",
+    "editHint": "The change applies to what is handed over from now on. The new name also shows on existing assets.",
+    "categoryHint": "The group the type belongs to in reports and approvals. It can't change after saving.",
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "number": "What is the number of this type?",
+    "accessoriesHint": "Proposed at every hand-over.",
+    "monthsLabel": "Usual time with the employee, in months",
+    "monthsHint": "Optional. The return date is proposed from it.",
+    "undertaking": "The employee accepts the undertaking before confirming",
+    "undertakingHint": "Also for items handed over whose receipt is not confirmed yet.",
+    "archive": "Archive this type",
+    "archiveHint": "No new asset or request uses it. Assets that have it stay as they are."
+  },
+  "undertaking": {
+    "title": "Undertaking",
+    "hint": "The employee reads and accepts it before confirming a receipt.",
+    "edit": "Change the text",
+    "version": "Version {{n}} · since {{date}}",
+    "editTitle": "Change the undertaking",
+    "editHint": "A new version is saved, number {{n}}.",
+    "text_ar": "Text in Arabic",
+    "text_en": "Text in English",
+    "submit": "Save a new version",
+    "effect": "Who confirmed before keeps the text he accepted. Who has not confirmed yet reads the new text."
   }
 }

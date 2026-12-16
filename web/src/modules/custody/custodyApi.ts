@@ -10,9 +10,13 @@ import type {
   CustodyRequestInput,
   CustodyRequestKind,
   CustodyRequestStatus,
+  CustodyStage,
+  CustodyTypeInput,
+  CustodyTypeUpdate,
   DisputeInput,
   ReturnInput,
   TransferInput,
+  UndertakingInput,
 } from './custodyTypes';
 
 export const CUSTODY_PAGE_SIZE = 50;
@@ -31,8 +35,9 @@ const assignment = (id: string) => ({ path: { assignment_id: id } });
 export const custodyApi = {
   listAssets: (
     client: ApiClient,
-    query: { state?: AssetState; type_id?: string; category?: AssetCategory; cursor?: string; limit?: number } = {},
+    query: { state?: AssetState; type_id?: string; q?: string; category?: AssetCategory; cursor?: string; limit?: number } = {},
   ) => client.GET('/v1/custody/assets', { params: { query: compact({ limit: CUSTODY_PAGE_SIZE, ...query }) } }),
+  getAsset: (client: ApiClient, id: string) => client.GET('/v1/custody/assets/{asset_id}', { params: asset(id) }),
   createAsset: (client: ApiClient, body: AssetInput) => client.POST('/v1/custody/assets', { body }),
   updateAsset: (client: ApiClient, id: string, body: AssetUpdate) =>
     client.PUT('/v1/custody/assets/{asset_id}', { params: asset(id), body }),
@@ -43,7 +48,17 @@ export const custodyApi = {
     client.POST('/v1/custody/assets/{asset_id}/maintenance', { params: asset(id), body: { in_maintenance: inMaintenance } }),
   listAssignments: (
     client: ApiClient,
-    query: { employee_id?: string; asset_id?: string; status?: AssignmentStatus; cursor?: string } = {},
+    query: {
+      employee_id?: string;
+      asset_id?: string;
+      status?: AssignmentStatus;
+      stage?: CustodyStage;
+      type_id?: string;
+      legal_entity_id?: string;
+      /** OPEN and expected back on or before this day. */
+      expected_before?: string;
+      cursor?: string;
+    } = {},
   ) =>
     client.GET('/v1/custody/assignments', { params: { query: compact({ limit: CUSTODY_PAGE_SIZE, ...query }) } }),
   getAssignment: (client: ApiClient, id: string) =>
@@ -63,6 +78,9 @@ export const custodyApi = {
     client.POST('/v1/custody/assignments/{assignment_id}/correct', { params: assignment(id), body }),
   cancelHandover: (client: ApiClient, id: string) =>
     client.POST('/v1/custody/assignments/{assignment_id}/cancel', { params: assignment(id) }),
+  /** A new day, or none. The employee is told about a new day. */
+  setExpectedReturn: (client: ApiClient, id: string, day: string | null) =>
+    client.POST('/v1/custody/assignments/{assignment_id}/expected-return', { params: assignment(id), body: { expected_return_on: day } }),
   transfer: (client: ApiClient, id: string, body: TransferInput) =>
     client.POST('/v1/custody/assignments/{assignment_id}/transfer', { params: assignment(id), body }),
   returnAssignment: (client: ApiClient, id: string, body: ReturnInput) =>
@@ -71,6 +89,11 @@ export const custodyApi = {
     client.GET('/v1/custody/employees/{employee_id}/clearance', { params: { path: { employee_id: employeeId } } }),
   /** Every type, archived ones last. */
   types: (client: ApiClient) => client.GET('/v1/custody/types'),
+  createType: (client: ApiClient, body: CustodyTypeInput) => client.POST('/v1/custody/types', { body }),
+  updateType: (client: ApiClient, id: string, body: CustodyTypeUpdate) =>
+    client.PUT('/v1/custody/types/{type_id}', { params: { path: { type_id: id } }, body }),
+  /** A new version; earlier confirmations keep the wording they accepted. */
+  updateUndertaking: (client: ApiClient, body: UndertakingInput) => client.PUT('/v1/custody/undertaking', { body }),
   /** The wording in force: what the employee reads before he confirms. */
   undertaking: (client: ApiClient) => client.GET('/v1/custody/undertaking'),
   summary: (client: ApiClient) => client.GET('/v1/custody/summary'),
