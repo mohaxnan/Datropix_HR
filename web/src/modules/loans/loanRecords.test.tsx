@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -127,14 +127,14 @@ describe('HR corrects a recorded payout', () => {
   });
 
   it.each([
-    ['without the right to record payouts', grantedPermissions([PERMISSION.loansRead, PERMISSION.loansManage]), HR, 0],
-    ['on their own loan', ALL, { meIndex: 0 }, 0],
-    ['before the payout is recorded', ALL, HR, 3],
-  ])('is not offered %s', async (_why, permissions, options, index) => {
+    ['without the right to record payouts', grantedPermissions([PERMISSION.loansRead, PERMISSION.loansManage]), HR, 0, 'Early settlement'],
+    ['on their own loan', ALL, { meIndex: 0 }, 0, 'Ask for a change'],
+    ['before the payout is recorded', ALL, HR, 3, 'Record payout'],
+  ])('is not offered %s', async (_why, permissions, options, index, offered) => {
     const api = watched(options);
     open(api, permissions, index);
-    await screen.findByRole('region', { name: 'Loan history' });
-    await waitFor(() => expect(screen.queryByText(/could not be checked/)).toBeNull());
+    // What this person may do is on the screen, so it is known whose loan it is.
+    await button(offered);
     expect(screen.queryByRole('button', { name: 'Correct the payout record' })).toBeNull();
   });
 });

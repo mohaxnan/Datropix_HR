@@ -119,7 +119,8 @@ describe('an employee asks for a change to their own loan', () => {
     expect(within(items[0]!).getByText('سداد كل المتبقي مبكرًا')).toBeInTheDocument();
     expect(within(items[0]!).getByText('معتمد، بانتظار تسجيل السداد')).toBeInTheDocument();
     expect(within(items[0]!).getByText(/^ادفع المبلغ خارج النظام/)).toBeInTheDocument();
-    expect(within(items[0]!).queryByRole('button')).toBeNull();
+    // Recording the payment is HR's; the employee can only take the request back.
+    expect(within(items[0]!).getAllByRole('button').map((item) => item.textContent)).toEqual(['سحب الطلب']);
     expect(within(items[1]!).getByText('تأجيل القسطين 4، 5')).toBeInTheDocument();
     expect(within(items[1]!).getByText('نُفّذ')).toBeInTheDocument();
     expect(within(items[2]!).getByText('تأجيل الأقساط 4، 5، 6')).toBeInTheDocument();
