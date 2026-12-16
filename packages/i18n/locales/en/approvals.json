@@ -856,8 +856,9 @@
       "eos_settlement": "An end of service settlement is sent for approval from its own page.",
       "discipline_penalty": "Approval of a penalty starts when the violation is recorded on the violations page.",
       "loan_change": "There is no page here yet for sending a loan change request. Contact HR.",
-      "own_screen": "This request has its own page, where you submit it for yourself. It can't be submitted from here on behalf of an employee.",
-      "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR."
+      "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR.",
+      "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
+      "loan_change_for": "Only the employee can send a change request for their own loan, and there is no page for it yet. HR can settle a loan early from the loan's page."
     }
   },
   "fact": {

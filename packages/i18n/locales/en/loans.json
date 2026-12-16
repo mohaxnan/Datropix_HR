@@ -97,7 +97,8 @@
       "afterEnd": "The first month is after the employee's service ends.",
       "inactive": "The employee is not active.",
       "notLinked": "Your account is not linked to an employee record."
-    }
+    },
+    "titleForName": "Request a loan on behalf of {{name}}"
   },
   "detail": {
     "title": "{{kind}} — {{name}}",

@@ -9,6 +9,7 @@ import { useApiClient } from '@/lib/api';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
+import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { loansApi } from './loansApi';
 import { regularInstallment } from './loansModel';
@@ -169,6 +170,19 @@ export function LoansPage() {
           ) : null
         }
       />
+      <ForChosenEmployee path={LOANS_PATHS.manage} allowed={mayFile}>
+        {(employee, clear) => (
+          <RequestLoanDialog
+            onBehalf
+            employee={employee}
+            onClose={clear}
+            onCreated={(loan) => {
+              clear();
+              navigate(LOANS_PATHS.loan(loan.id));
+            }}
+          />
+        )}
+      </ForChosenEmployee>
       <FilterTabs
         label={t('manage.filter')}
         tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : t(`status.${key}`) }))}
