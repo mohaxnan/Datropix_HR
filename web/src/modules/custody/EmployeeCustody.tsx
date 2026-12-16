@@ -1,84 +1,49 @@
-import { BadgeCheckIcon, FileSignatureIcon, PackageIcon, PackageOpenIcon, UndoIcon, UserPlusIcon } from 'lucide-react';
+import { BadgeCheckIcon, PackageIcon, PackageOpenIcon, UserPlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from '@/app/router';
-import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { LoadMore, Notice } from '@/modules/approvals/approvalsUi';
+import { type LoadState, useApiLoad } from '@/lib/apiResult';
+import { LoadMore } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { useMyEmployee } from '@/modules/time/timeUi';
-import { AssignDialog, ReturnDialog } from './CustodyDialogs';
+import { AssignDialog } from './MovementDialogs';
+import { useAssignmentSteps } from './assignmentSteps';
 import { custodyApi } from './custodyApi';
-import type { Assignment, Clearance } from './custodyTypes';
-import { AssignmentsTable, Money, RowButton } from './custodyUi';
+import type { Clearance } from './custodyTypes';
+import { AssignmentsTable, Money, PaperButton } from './custodyUi';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
-/** One employee's assignments, newest first, with "show more". */
-function useAssignments(employeeId: string) {
-  const client = useApiClient();
-  return usePaged((cursor) => custodyApi.listAssignments(client, { employee_id: employeeId, cursor }), [client, employeeId]);
-}
-
-/** Acknowledge one receipt; the server records EMPLOYEE (oneself) or SIGNED_FORM (HR). */
-function useAcknowledge(onDone: (assignment: Assignment) => void) {
-  const client = useApiClient();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  async function acknowledge(id: string) {
-    setBusy(id);
-    setFailure(null);
-    const outcome = await callApi(() => custodyApi.acknowledge(client, id));
-    setBusy(null);
-    if (outcome.ok) onDone(outcome.data);
-    else setFailure(outcome.failure);
-  }
-  return { busy, failure, acknowledge };
-}
-
 /**
- * The custody tab of an employee's record (HR): what he holds now (clearance), the history, and
- * assign / return / record the signed acknowledgement form.
+ * The custody tab of an employee's record (HR): what he holds now (clearance), the history, and every
+ * step: hand over, take back, pass on, answer his objection, record the signed form, print the papers.
  */
 export function EmployeeCustodyTab({ employeeId }: { employeeId: string }) {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
-  const { can } = usePermissions();
-  const list = useAssignments(employeeId);
+  const list = usePaged((cursor) => custodyApi.listAssignments(client, { employee_id: employeeId, cursor }), [client, employeeId]);
   const clearance = useApiLoad(() => custodyApi.clearance(client, employeeId), [client, employeeId]);
-  const [dialog, setDialog] = useState<{ kind: 'assign' } | { kind: 'return'; assignment: Assignment } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const mayManage = can(PERMISSION.custodyAssignmentManage);
-
-  const refresh = (text: string) => {
-    setDialog(null);
-    setNotice(text);
+  const [assigning, setAssigning] = useState(false);
+  const reload = () => {
     list.reload();
     clearance.reload();
   };
-  const ack = useAcknowledge((assignment) => {
-    list.update((items) => items.map((item) => (item.id === assignment.id ? assignment : item)));
-    setNotice(t('done.signedForm', { name: assignment.asset_name }));
-  });
-
-  const caption = t('tab.caption');
+  const steps = useAssignmentSteps(reload);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <ClearanceSummary state={clearance.state} />
-        {mayManage ? (
-          <Button type="button" className="ms-auto" onClick={() => setDialog({ kind: 'assign' })}>
+        {clearance.state.status === 'ready' && clearance.state.data.cleared ? <PaperButton paper={{ kind: 'CLEARANCE', employeeId }} /> : null}
+        {steps.mayManage && !steps.isMe(employeeId) ? (
+          <Button type="button" className="ms-auto max-sm:h-11 max-sm:w-full" onClick={() => setAssigning(true)}>
             <UserPlusIcon aria-hidden="true" />
             {t('tab.assign')}
           </Button>
         ) : null}
       </div>
-      <Notice text={notice} />
-      {ack.failure ? <SaveFailureMessage failure={ack.failure} /> : null}
+      {steps.notice}
       {list.state.status === 'loading' ? (
         <LoadingState lines={4} />
       ) : list.state.status === 'failed' ? (
@@ -87,41 +52,25 @@ export function EmployeeCustodyTab({ employeeId }: { employeeId: string }) {
         <EmptyState icon={PackageIcon} title={t('tab.emptyTitle')} description={t('tab.empty')} />
       ) : (
         <>
-          <AssignmentsTable
-            assignments={list.items}
-            caption={caption}
-            actions={
-              mayManage
-                ? (assignment) =>
-                    assignment.status === 'OPEN' ? (
-                      <>
-                        <RowButton icon={UndoIcon} label={t('assets.return')} onClick={() => setDialog({ kind: 'return', assignment })} />
-                        {assignment.acknowledged ? null : (
-                          <RowButton
-                            icon={FileSignatureIcon}
-                            label={t('tab.recordSignedForm')}
-                            disabled={ack.busy === assignment.id}
-                            onClick={() => void ack.acknowledge(assignment.id)}
-                          />
-                        )}
-                      </>
-                    ) : null
-                : undefined
-            }
-          />
+          <AssignmentsTable assignments={list.items} caption={t('tab.caption')} actions={steps.actions} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
-      {dialog?.kind === 'assign' ? (
-        <AssignDialog employeeId={employeeId} onClose={() => setDialog(null)} onSaved={(assignment) => refresh(t('done.assignedShort', { name: assignment.asset_name }))} />
-      ) : null}
-      {dialog?.kind === 'return' ? (
-        <ReturnDialog
-          assignment={dialog.assignment}
-          onClose={() => setDialog(null)}
-          onSaved={(assignment) => refresh(t(assignment.condition_in === 'LOST' ? 'done.lost' : 'done.returned', { name: assignment.asset_name }))}
+      {assigning ? (
+        <AssignDialog
+          employeeId={employeeId}
+          onClose={(stale) => {
+            setAssigning(false);
+            if (stale) reload();
+          }}
+          onSaved={(assignment) => {
+            setAssigning(false);
+            steps.say(t('done.assignedShort', { name: assignment.asset_name }));
+            reload();
+          }}
         />
       ) : null}
+      {steps.dialogs}
     </div>
   );
 }
@@ -145,73 +94,6 @@ function ClearanceSummary({ state }: { state: LoadState<Clearance> }) {
         </span>
       ) : null}
     </p>
-  );
-}
-
-/** `/custody/mine` — what the signed-in employee holds, with "I received it" for unacknowledged items. */
-export function MyCustodyPage() {
-  const { t } = useCustodyTranslation();
-  const me = useMyEmployee();
-  if (me.state.status === 'loading') return <LoadingState lines={5} />;
-  if (me.state.status === 'failed') return <ApiFailureState failure={me.state.failure} onRetry={me.reload} />;
-  const employeeId = me.state.data.employee_id;
-  if (!employeeId) {
-    return (
-      <>
-        <PageHeader title={t('mine.title')} subtitle={t('mine.subtitle')} />
-        <InlineMessage tone="info">{t('mine.notLinked')}</InlineMessage>
-      </>
-    );
-  }
-  return <MyCustody employeeId={employeeId} />;
-}
-
-function MyCustody({ employeeId }: { employeeId: string }) {
-  const { t } = useCustodyTranslation();
-  const list = useAssignments(employeeId);
-  const [notice, setNotice] = useState<string | null>(null);
-  const ack = useAcknowledge((assignment) => {
-    list.update((items) => items.map((item) => (item.id === assignment.id ? assignment : item)));
-    setNotice(t('done.acknowledged', { name: assignment.asset_name }));
-  });
-  const waiting = list.items.filter((item) => item.status === 'OPEN' && !item.acknowledged).length;
-  const caption = t('mine.caption');
-  return (
-    <>
-      <PageHeader title={t('mine.title')} subtitle={t('mine.subtitle')} />
-      <Notice text={notice} />
-      {ack.failure ? <SaveFailureMessage failure={ack.failure} /> : null}
-      {waiting > 0 ? (
-        <InlineMessage tone="warning" className="mb-4">
-          {t('mine.waiting', { count: waiting })}
-        </InlineMessage>
-      ) : null}
-      {list.state.status === 'loading' ? (
-        <LoadingState lines={5} />
-      ) : list.state.status === 'failed' ? (
-        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
-      ) : list.items.length === 0 ? (
-        <EmptyState icon={PackageIcon} title={t('mine.emptyTitle')} description={t('mine.empty')} />
-      ) : (
-        <>
-          <AssignmentsTable
-            assignments={list.items}
-            caption={caption}
-            actions={(assignment) =>
-              assignment.status === 'OPEN' && !assignment.acknowledged ? (
-                <RowButton
-                  icon={BadgeCheckIcon}
-                  label={ack.busy === assignment.id ? t('common.saving') : t('mine.acknowledge')}
-                  disabled={ack.busy === assignment.id}
-                  onClick={() => void ack.acknowledge(assignment.id)}
-                />
-              ) : null
-            }
-          />
-          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
-        </>
-      )}
-    </>
   );
 }
 

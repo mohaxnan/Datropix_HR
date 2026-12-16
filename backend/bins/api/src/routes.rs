@@ -191,6 +191,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::list_all_requests))
         .routes(routes!(approvals::export_all_requests))
         .routes(routes!(approvals::get_request))
+        .routes(routes!(approvals::remind_request))
+        .routes(routes!(approvals::download_request_pdf))
         .routes(routes!(approvals::decide_request))
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))

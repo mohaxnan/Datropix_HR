@@ -30,3 +30,28 @@ export const ASSET_CATEGORIES: readonly AssetCategory[] = [
 /** Conditions an asset can be handed over in (LOST only exists on return). */
 export const HANDOVER_CONDITIONS: readonly Condition[] = ['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED'];
 export const RETURN_CONDITIONS: readonly Condition[] = ['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED', 'LOST'];
+
+// The lifecycle of T-0154 (B2).
+export type AssetState = Schemas['AssetState'];
+export type CustodyType = Schemas['CustodyType'];
+export type CustodyTypeRef = Schemas['AssetTypeRef'];
+export type CustodyStage = Schemas['CustodyStage'];
+export type CustodyUndertaking = Schemas['CustodyUndertaking'];
+export type CustodyRequest = Schemas['CustodyRequest'];
+export type CustodyRequestInput = Schemas['CustodyRequestInput'];
+export type CustodyRequestKind = Schemas['CustodyRequestKind'];
+export type CustodyRequestStatus = Schemas['CustodyRequestStatus'];
+export type CustodySummary = Schemas['CustodySummary'];
+export type DisputeReason = Schemas['CustodyDisputeReason'];
+export type DisputeInput = Schemas['CustodyDisputeInput'];
+export type TransferInput = Schemas['CustodyTransferInput'];
+export type CustodyTypeInput = Schemas['CustodyTypeInput'];
+export type CustodyTypeUpdate = Schemas['CustodyTypeUpdate'];
+export type UndertakingInput = Schemas['CustodyUndertakingInput'];
+export type NumberKind = Schemas['AssetNumberKind'];
+export type CorrectionInput = Schemas['CustodyCorrectionInput'];
+
+export const NUMBER_KINDS: readonly NumberKind[] = ['SERIAL', 'PLATE', 'IMEI', 'CARD_NUMBER', 'NONE'];
+export const DISPUTE_REASONS: readonly DisputeReason[] = ['NOT_RECEIVED', 'CONDITION_DIFFERS', 'MISSING_ACCESSORIES', 'OTHER'];
+/** A damaged or lost item is returned, never passed on. */
+export const TRANSFER_CONDITIONS: readonly Condition[] = ['NEW', 'GOOD', 'FAIR', 'POOR'];
