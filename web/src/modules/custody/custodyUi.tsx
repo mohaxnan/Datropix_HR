@@ -402,7 +402,7 @@ export function AssignmentCard({
     <li className={cn('flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4', highlight ? 'border-warning-border' : 'border-border')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="font-semibold wrap-anywhere">{hideAsset ? holder : item.asset_name}</h3>
+          <h3 className="font-semibold wrap-anywhere">{hideAsset ? holder : own ? item.asset_name : <AssetLink assignment={item} />}</h3>
           {hideAsset ? null : (
             <p className="text-sm text-muted-foreground">
               <ItemDetails item={item} />
@@ -453,7 +453,13 @@ export function RowButton({ icon: Icon, label, of, onClick, disabled }: { icon: 
   return (
     <Button type="button" size="sm" variant="outline" className="max-sm:h-11" onClick={onClick} disabled={disabled}>
       <Icon aria-hidden="true" />
-      {label} {of ? <span className="sr-only">{of}</span> : null}
+      {label}
+      {of ? (
+        <>
+          {' '}
+          <span className="sr-only">{of}</span>
+        </>
+      ) : null}
     </Button>
   );
 }

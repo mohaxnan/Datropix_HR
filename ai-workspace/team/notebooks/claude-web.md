@@ -848,3 +848,9 @@
 - Receivers come from `useReceivers` (MovementDialogs): never the officer himself.
 - Mock `custodyHandlers.ts`: `meEmployeeId` decides OWN_CUSTODY; `withRequests` for the demo. A request for an item stays PENDING: no approval is played.
 - A command longer than about 32,000 characters does not reach the shell here: write files with the Write tool.
+
+## 55. 2026-12-17 — T-0154 W2b web: what HR keeps in order (IN REVIEW, branch `task/T-0154w2b-custody-order`, on W2a)
+- `useAssignmentSteps(reload)` and `useAssetSteps(reload)` give `actions`, `dialogs`, `notice`: a new list of custody needs nothing else. A new step goes there.
+- `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
+- The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.
+- `AssignmentsTable` with `holder` = several employees, with `hideAsset` = one item.

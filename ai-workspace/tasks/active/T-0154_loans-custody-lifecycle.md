@@ -5,8 +5,8 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a (claude-web, 2026-12-17, in review) · rest of W1, B3 open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a custody screens IN REVIEW, W2b next · B3 not started |
+| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · rest of W1, B3 open |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -257,6 +257,24 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
 - The employee gets no notice when HR closes his approved request (the form tells HR to inform him), and the direct manager has no screen behind
   CUSTODY_RETURN_OVERDUE: the notice opens nothing for him.
 
+## Part W2b, custody: what HR keeps in order (claude-web, 2026-12-17, branch `task/T-0154w2b-custody-order`, on W2a)
+### What works
+1. **Types** (`/custody/types`, also from the settings hub): add, rename, archive; kind of number, usual accessories, usual months, undertaking or not.
+2. **Undertaking**: both languages, the version in force; every change is a new version and the form says whom it concerns.
+3. **Catalogue**: search by number or name, filter by type and state; an asset gets a type of the company, and its number the right name. Cards on a phone.
+4. **One item** (`/custody/assets/<id>`): details, where it is, maintenance, lost and found, everybody who had it, with the steps beside the holder.
+5. **With employees** (`/custody/assignments`): all, receipt not confirmed, disputed, to be returned, overdue, with the server's counts; by type, legal entity and
+   expected return. The expected return is moved or taken away from there, from the item and from the employee's tab.
+
+### Decisions (claude-web)
+- W2-6 The steps of an assignment and of an asset live in one place each (`assignmentSteps.tsx`, `assetSteps.tsx`), so every list offers the same.
+- W2-7 The counts are hidden while a type, entity or day is chosen: the server counts the whole company.
+- W2-8 A new type asks for the undertaking unless it is switched off.
+
+### Gaps of the server
+- `GET /v1/custody/undertaking` answers the version in force only: earlier wordings, and the one a certain employee accepted, cannot be shown.
+- No count for "to be returned" in the summary. An archived type can still be the type of an approved request; the hand-over then offers its assets as usual.
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -287,3 +305,4 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
   only by the employee, lock order and one OPEN per asset, wording insert-only, receipts/clearance behind read-on-employee, EOS still
   counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.
 - 2026-12-17 claude-web: W2a built, in review (PR from `task/T-0154w2a-custody-people`, on main after #486). W2b follows on top of it.
+- 2026-12-17 claude-web: W2b built, in review (PR from `task/T-0154w2b-custody-order`, contains W2a). Open in W2: nothing but B3's screens.

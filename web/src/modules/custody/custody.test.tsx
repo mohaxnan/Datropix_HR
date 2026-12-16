@@ -60,7 +60,7 @@ describe('Custody catalog', () => {
     expect(within(dialog).getAllByText('This field is required.')).toHaveLength(3);
 
     await user.type(within(dialog).getByLabelText(/^Asset number/), 'IT-0100');
-    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'LAPTOP');
+    await user.selectOptions(within(dialog).getByLabelText(/^Type/), await within(dialog).findByRole('option', { name: 'Laptop' }));
     await user.type(within(dialog).getByLabelText(/^Description/), 'Test laptop');
     await user.type(within(dialog).getByLabelText(/^Book value/), '3,500.50');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -75,7 +75,7 @@ describe('Custody catalog', () => {
     await user.click(await screen.findByRole('button', { name: 'Add an asset' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add an asset' });
     await user.type(within(dialog).getByLabelText(/^Asset number/), 'IT-0001');
-    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'PHONE');
+    await user.selectOptions(within(dialog).getByLabelText(/^Type/), await within(dialog).findByRole('option', { name: 'Phone' }));
     await user.type(within(dialog).getByLabelText(/^Description/), 'Another');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Another asset already has this asset number.')).toBeInTheDocument();

@@ -23,7 +23,7 @@ describe('validateAsset', () => {
 
   it('round-trips an existing asset', () => {
     const asset = { asset_code: 'A', category: 'TOOL', name: 'Drill', serial_number: null, value: 1_234_500, note: 'n' } as Asset;
-    expect(assetFormOf(asset)).toEqual({ asset_code: 'A', category: 'TOOL', name: 'Drill', serial_number: '', value: '12345.00', note: 'n' });
+    expect(assetFormOf(asset)).toEqual({ asset_code: 'A', category: 'TOOL', type_id: '', name: 'Drill', serial_number: '', value: '12345.00', note: 'n' });
     expect(validateAsset(assetFormOf(asset)).body?.value).toBe(1_234_500);
   });
 });
