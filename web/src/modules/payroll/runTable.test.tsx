@@ -188,7 +188,7 @@ describe('the bar', () => {
 
   it('counts by the calculation, not by the clock of the browser', () => {
     const entry = (over: Partial<RunEntry>): RunEntry => ({
-      id: 'a', run_id: 'r', employee_id: 'e', kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 100, overtime_minutes: null, note: null, created_at: '2026-12-02T08:00:00Z', ...over,
+      id: 'a', run_id: 'r', employee_id: 'e', kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 100, overtime_minutes: null, note: null, file_count: 0, created_at: '2026-12-02T08:00:00Z', ...over,
     });
     const at = '2026-12-02T09:00:00Z';
     const later = entry({ id: 'b', created_at: '2026-12-02T09:00:00.5Z', amount: 250 });

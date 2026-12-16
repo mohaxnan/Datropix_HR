@@ -3248,6 +3248,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets:
+    get:
+      tags: [time]
+      operationId: listTimeSheets
+      description: |-
+        Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
+        his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
+        reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+      parameters:
+        - name: month
+          in: query
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: The sheets, by English name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeSheetList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/sheets/{legal_entity_id}/{month}:
     get:
       tags: [time]
@@ -3255,8 +3284,9 @@ paths:
       description: |-
         The monthly attendance sheet of one legal entity (T-0149, spec ux/15): status, counts, policy, reviewed teams.
         Needs `time.attendance.read` beyond one's own record (403 for a caller who reaches only himself). Counts cover
-        only the people in reach. Days are computed live up to yesterday or the closing day, whichever is earlier. 404
-        for an unknown legal entity; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+        only the people in reach. Days are computed live up to yesterday or the closing day, whichever is earlier; a
+        confirmed sheet shows the stored days, which never change. 404 for an unknown legal entity; 400 `month`
+        INVALID_FORMAT or IN_THE_FUTURE.
       parameters:
         - name: legal_entity_id
           in: path
@@ -3465,8 +3495,9 @@ paths:
         Needs `time.sheet.manage` covering the person. 1–200 decisions (400 `decisions` REQUIRED / TOO_MANY). Each carries
         the `facts_key` of the row it was based on.
         One decision: 200, or the error itself: 409 DAY_CHANGED (read the row again), 409 ALREADY_DECIDED, 409
-        NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH, 404 for a
-        person who is not on the sheet, 400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
+        NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH (also
+        for an unknown person, unless the caller reaches the whole company), 404 for a person who is not on the sheet,
+        400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
         `details[0].code`, the field is `decisions[0].…`. Several decisions: always 200, with the result of each row; the
         good rows are saved. 409 SHEET_CONFIRMED on a confirmed sheet. Nothing here changes pay (part 2a). Audited.
       parameters:
@@ -3689,6 +3720,384 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SheetTeamReviewResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/confirm:
+    post:
+      tags: [time]
+      operationId: confirmTimeSheet
+      description: |-
+        Needs `time.sheet.confirm` covering every person on the sheet. Stores the numbers as a new version that never changes,
+        records who and when, and tells the employees. Refusals, in this order: 403 `employees` OUT_OF_REACH; 409 `month`
+        ALREADY_CONFIRMED (the sheet says by whom and when); 409 `month` NOT_OVER (possible from the day after `closes_on`);
+        409 `without_effect` HAS_PUNCHES; 409 `facts_key` SHEET_CHANGED (the numbers changed since they were read: show the new
+        ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
+        must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
+        without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetConfirmInput"
+      responses:
+        "200":
+          description: The confirmed version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/reopen:
+    post:
+      tags: [time]
+      operationId: reopenTimeSheet
+      description: |-
+        Needs `time.sheet.confirm` covering every person on the sheet. The decisions stay, the confirmed version stays in the
+        history, and the differences that still wait are closed, because the days count in the sheet again. 409 `month`
+        NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
+        `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
+        payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
+        Audited without the reason.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetReopenInput"
+      responses:
+        "200":
+          description: The sheet is open again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/history:
+    get:
+      tags: [time]
+      operationId: getTimeSheetHistory
+      description: |-
+        Needs `time.sheet.manage`. Every confirmation, reopening and team review of the sheet, newest first.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: The history; empty before the first event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetHistory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/pdf:
+    get:
+      tags: [time]
+      operationId: downloadTimeSheetPdf
+      description: |-
+        Needs `time.sheet.manage`; only the people in reach. One row a person, then the decisions with their reasons and the
+        signature lines. An open sheet says on every page, in words, that it is a draft. The filters are printed on the sheet.
+        400 `org_unit_id` TOO_MANY_ROWS when it is too long for one file. Audited.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: org_unit_id
+          in: query
+          description: People of this org unit and the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Employee code or name, 1–100 characters.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The sheet as an A4 PDF, landscape, in Arabic (attachment, not cached).
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheets/{legal_entity_id}/{month}/xlsx:
+    get:
+      tags: [time]
+      operationId: downloadTimeSheetXlsx
+      description: |-
+        Needs `time.sheet.manage`; only the people in reach. Sheets: information (with the filters), people, decisions,
+        differences. Text is never read as a formula. 400 `org_unit_id` TOO_MANY_ROWS. Audited.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: org_unit_id
+          in: query
+          description: People of this org unit and the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Employee code or name, 1–100 characters.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The sheet as an Excel workbook, in Arabic (attachment, not cached).
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheet-differences:
+    get:
+      tags: [time]
+      operationId: listTimeSheetDifferences
+      description: |-
+        Days that changed after their sheet was confirmed: what was paid and what is true now. Needs `time.attendance.read`
+        beyond one's own record; only the people in reach. PENDING ones wait for HR, oldest day first.
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: One status only (default PENDING).
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, ADDED, IGNORED, SETTLED_OUTSIDE, VOID]
+        - name: month
+          in: query
+          description: "Days of this month only (`YYYY-MM`)."
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: added_to_month
+          in: query
+          description: "Only those added to the sheet of this month (`YYYY-MM`); use it with `status=ADDED`."
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of differences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetDifferencePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheet-differences/{difference_id}:
+    get:
+      tags: [time]
+      operationId: getTimeSheetDifference
+      description: |-
+        One difference in any status, VOID included, for whoever can see it in the list: `time.attendance.read` beyond one's own
+        record, covering the person. 404 for an unknown id and for a person outside the caller's reach.
+      parameters:
+        - name: difference_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The difference as it is now, settled or not.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetDifference"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheet-differences/{difference_id}/decide:
+    post:
+      tags: [time]
+      operationId: decideTimeSheetDifference
+      description: |-
+        Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
+        the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
+        then); IGNORE and SETTLE_OUTSIDE need a reason. It is
+        final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
+        caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
+        by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+        NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
+        not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
+        INVALID_LENGTH. Audited without the reason.
+      parameters:
+        - name: difference_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SheetDifferenceInput"
+      responses:
+        "200":
+          description: The decided difference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetDifference"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/attendance-months/{month}:
+    get:
+      tags: [me]
+      operationId: getMyAttendanceMonth
+      description: |-
+        The caller's own month (the person comes from the session, never from the address): whether the sheet is confirmed, his
+        totals, his days that need something or were decided with the reason, and the differences added to a later salary. When
+        he moved to another legal entity in the month, both parts count as one and it is confirmed when both are.
+        Needs `time.attendance.read`. Never a manager's opinion, another person or the company's policy. 404 when the user is
+        not linked to an employee; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+      parameters:
+        - name: month
+          in: path
+          description: "`YYYY-MM`, at most the current month."
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+      responses:
+        "200":
+          description: The caller's month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyAttendanceMonth"
         default:
           description: Any error, in the standard error format.
           content:
@@ -4147,6 +4556,7 @@ paths:
       tags:
         - "time"
       operationId: "createShiftAssignment"
+      description: "409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149)."
       requestBody:
         content:
           application/json:
@@ -4171,6 +4581,7 @@ paths:
       tags:
         - "time"
       operationId: "deleteShiftAssignment"
+      description: "409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149)."
       parameters:
         - name: "assignment_id"
           in: "path"
@@ -4233,6 +4644,7 @@ paths:
       tags:
         - "time"
       operationId: "updateShift"
+      description: "Turning a shift on again: 409 `from` SHEET_CONFIRMED when people follow it on a day since it was turned off and the attendance sheet of that day is confirmed (T-0149)."
       parameters:
         - name: "shift_id"
           in: "path"
@@ -4396,7 +4808,9 @@ paths:
     post:
       tags: [time]
       operationId: activateWorkPattern
-      description: Needs `time.shift.manage`. Audited.
+      description: Needs `time.shift.manage`. It also counts again on the days since it was turned off. 409 `from`
+        SHEET_CONFIRMED when people follow it on such a day and the attendance sheet of that day is confirmed
+        (T-0149). Audited.
       parameters:
         - name: pattern_id
           in: path
@@ -4562,7 +4976,8 @@ paths:
         temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless
         `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE)
         and a `change_reason`, and is refused inside a locked payroll month (409, detail `from`
-        PAYROLL_LOCKED). Custom times need `time.shift.manage`. Audited.
+        PAYROLL_LOCKED) or on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED,
+        T-0149). Custom times need `time.shift.manage`. Audited.
       requestBody:
         content:
           application/json:
@@ -4661,7 +5076,8 @@ paths:
       description: Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one
         batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the
         company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts
-        before today needs `time.roster.change_past` and is refused inside a locked payroll month.
+        before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a
+        day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149).
       requestBody:
         content:
           application/json:
@@ -4735,7 +5151,8 @@ paths:
     post:
       tags: [time]
       operationId: createEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       requestBody:
         content:
           application/json:
@@ -4759,7 +5176,8 @@ paths:
     put:
       tags: [time]
       operationId: updateEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -4789,7 +5207,8 @@ paths:
     delete:
       tags: [time]
       operationId: deleteEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -5424,7 +5843,7 @@ paths:
             format: uuid
       responses:
         "204":
-          description: Deleted.
+          description: Deleted, with its files.
         default:
           description: Any error, in the standard error format.
           content:
@@ -13942,11 +14361,41 @@ components:
       type: string
       description: OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
       enum: [OPEN, CONFIRMED]
+    TimeSheetList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeSheetListItem"
+    TimeSheetListItem:
+      type: object
+      description: One sheet the caller may work on.
+      required: [legal_entity_id, name_ar, name_en, month, status, employees]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        employees:
+          type: integer
+          format: int64
+          description: People of this sheet in the caller's reach.
     TimeSheet:
       type: object
       description: The attendance sheet of one legal entity and month, for the people in the caller's reach.
       required: [legal_entity_id, month, from, to, computed_to, closes_on, status, month_running, reopened,
-        version_no, confirmed_at, confirmed_by, counts, policy, no_punches, suspicious_days, team_reviews]
+        version_no, confirmed_at, confirmed_by, counts, policy, no_punches, suspicious_days, team_reviews,
+        without_effect, facts_key, pay_run_state, differences]
       properties:
         legal_entity_id:
           type: string
@@ -14005,6 +14454,18 @@ components:
           items:
             $ref: "#/components/schemas/SheetTeamReview"
           description: One entry per direct manager of the people in reach. A caller who may only review sees his own.
+        without_effect:
+          type: boolean
+          description: Confirmed with no effect on pay.
+        facts_key:
+          type: [string, "null"]
+          description: >-
+            The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and when the caller
+            does not read everybody on the sheet.
+        pay_run_state:
+          $ref: "#/components/schemas/SheetPayRunState"
+        differences:
+          $ref: "#/components/schemas/SheetDifferenceCounts"
     SheetCounts:
       type: object
       description: Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`.
@@ -14169,12 +14630,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: Set when he joined inside the month.
+          description: Set when his days here begin inside the month (he was hired, or moved from another legal entity).
         employed_to:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: Set when he left inside the month.
+          description: Set when his days here end inside the month (he left, or moved to another legal entity).
         state:
           $ref: "#/components/schemas/SheetEmployeeState"
         open_items:
@@ -14574,6 +15035,366 @@ components:
           description: Null when the user has no employee record.
         given_at:
           $ref: "#/components/schemas/Timestamp"
+    SheetPayRunState:
+      type: string
+      description: >-
+        The pay run of the sheet's entity and month (the furthest one): NONE, DRAFT, CALCULATED, SENT (with the approver),
+        APPROVED, LOCKED. From SENT on the sheet cannot be reopened.
+      enum: [NONE, DRAFT, CALCULATED, SENT, APPROVED, LOCKED]
+    SheetDifferenceCounts:
+      type: object
+      description: Differences about people in reach.
+      required: [earlier, since_confirmed, added]
+      properties:
+        earlier:
+          type: integer
+          format: int64
+          description: Differences of earlier months of this legal entity that wait for a decision. They must be decided before confirming.
+        since_confirmed:
+          type: integer
+          format: int64
+          description: Days of this sheet that changed after it was confirmed and wait.
+        added:
+          type: integer
+          format: int64
+          description: Differences of earlier months added to this sheet.
+    SheetConfirmInput:
+      type: object
+      description: Confirm the sheet as it was read.
+      required: [facts_key]
+      properties:
+        facts_key:
+          type: string
+          description: The `facts_key` of the sheet.
+        without_effect:
+          type: boolean
+          description: A month without any punch, confirmed with no effect on pay. Needs `reason`.
+        reason:
+          type: [string, "null"]
+          description: 3–300 characters; only with `without_effect`.
+      additionalProperties: false
+    SheetReopenInput:
+      type: object
+      description: Open a confirmed sheet again.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: 10–300 characters.
+      additionalProperties: false
+    SheetChange:
+      type: object
+      description: The sheet after it was confirmed or reopened.
+      required: [status, version_no, at]
+      properties:
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        version_no:
+          type: integer
+          format: int32
+          description: The last confirmed version.
+        at:
+          $ref: "#/components/schemas/Timestamp"
+    SheetEventKind:
+      type: string
+      enum: [CONFIRMED, REOPENED, TEAM_REVIEWED]
+    SheetEvent:
+      type: object
+      description: One entry of the history.
+      required: [kind, at, actor, version_no, closed_through, without_effect, reason]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SheetEventKind"
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: Null when the user has no employee record.
+        version_no:
+          type: [integer, "null"]
+          format: int32
+          description: Null on TEAM_REVIEWED; the same for the next one.
+        closed_through:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The last day that version judged.
+        without_effect:
+          type: boolean
+          description: Confirmed with no effect on pay.
+        reason:
+          type: [string, "null"]
+          description: Why it was reopened, or confirmed without effect.
+    SheetHistory:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetEvent"
+    SheetDayValue:
+      type: object
+      description: One day as the sheet counts it, with the decisions applied.
+      required: [status, leave_type_code, check_in, check_out, missing_punch, absence_excused, minutes_waived,
+        late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes,
+        overtime_waiting_minutes]
+      properties:
+        status:
+          $ref: "#/components/schemas/DayStatus"
+        leave_type_code:
+          type: [string, "null"]
+          description: ON_LEAVE only.
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        missing_punch:
+          type: boolean
+        absence_excused:
+          type: boolean
+          description: "ABSENT only: the day is paid."
+        minutes_waived:
+          type: boolean
+          description: The late, early-leave and short minutes are not deducted.
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        overtime_accepted_minutes:
+          type: integer
+          format: int64
+        overtime_refused_minutes:
+          type: integer
+          format: int64
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+          description: Nobody accepted or refused them yet; only on a difference.
+    SheetDifferenceCause:
+      type: string
+      description: >-
+        PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing
+        day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his
+        service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
+      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT]
+    SheetDifferenceStatus:
+      type: string
+      description: VOID = the day went back to what was paid, or its sheet was reopened.
+      enum: [PENDING, ADDED, IGNORED, SETTLED_OUTSIDE, VOID]
+    SheetDifference:
+      type: object
+      description: A day that changed after its sheet was confirmed.
+      required: [id, legal_entity_id, month, work_date, employee, own_record, cause, status, before, after,
+        against_employee, facts_key, target_month, added_to_month, reason, decided_by, decided_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "The month of the confirmed sheet (`YYYY-MM`)."
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        own_record:
+          type: boolean
+          description: "The caller's own day: he cannot decide it (the account owner may)."
+        cause:
+          $ref: "#/components/schemas/SheetDifferenceCause"
+        status:
+          $ref: "#/components/schemas/SheetDifferenceStatus"
+        before:
+          oneOf:
+            - $ref: "#/components/schemas/SheetDayValue"
+            - type: "null"
+          description: The day as it was confirmed or settled last; null when it did not enter the confirmed sheet.
+        after:
+          $ref: "#/components/schemas/SheetDayValue"
+        against_employee:
+          type: boolean
+          description: More is deducted, or less overtime is paid, than before. Never select it in bulk.
+        facts_key:
+          type: string
+          description: The facts this difference shows; sent back with the decision.
+        target_month:
+          type: [string, "null"]
+          description: "PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none."
+        added_to_month:
+          type: [string, "null"]
+          description: "ADDED only (`YYYY-MM`)."
+        reason:
+          type: [string, "null"]
+        decided_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: Null when it waits, when the system closed it, or when the user has no employee record.
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    SheetDifferencePage:
+      type: object
+      description: A page of differences.
+      required: [items, total, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetDifference"
+        total:
+          type: integer
+          format: int64
+          description: Differences that match the filter, on every page.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    SheetDifferenceAction:
+      type: string
+      enum: [ADD, IGNORE, SETTLE_OUTSIDE]
+    SheetDifferenceInput:
+      type: object
+      description: The decision on one difference.
+      required: [action, facts_key]
+      properties:
+        action:
+          $ref: "#/components/schemas/SheetDifferenceAction"
+        accepted_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: >-
+            Required with ADD when `after.overtime_waiting_minutes` is above 0 (0 to those minutes); not allowed
+            otherwise.
+        reason:
+          type: [string, "null"]
+          description: >-
+            3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is
+            accepted. The employee may see it.
+        facts_key:
+          type: string
+          description: The `facts_key` of the difference.
+      additionalProperties: false
+    MyAttendanceMonth:
+      type: object
+      description: The caller's own month.
+      required: [month, from, to, computed_to, status, confirmed_at, without_effect, left_out, left_out_reason, totals,
+        days, differences]
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The last judged day; null when no day is over.
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        confirmed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        without_effect:
+          type: boolean
+          description: Confirmed with no effect on pay.
+        left_out:
+          type: boolean
+          description: He is left out of the sheet; his days do not count yet.
+        left_out_reason:
+          type: [string, "null"]
+        totals:
+          $ref: "#/components/schemas/SheetTotals"
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyAttendanceMonthItem"
+          description: The rows of his days, oldest first.
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyAttendanceDifference"
+          description: Differences of this month that were added to a later salary.
+    MyAttendanceMonthItem:
+      type: object
+      description: One row of one of his days.
+      required: [type, state, work_date, day_status, check_in, check_out, late_minutes, early_leave_minutes,
+        short_minutes, overtime_minutes, decision, accepted_minutes, reason]
+      properties:
+        type:
+          $ref: "#/components/schemas/SheetItemType"
+        state:
+          $ref: "#/components/schemas/SheetItemState"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        day_status:
+          $ref: "#/components/schemas/DayStatus"
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        overtime_minutes:
+          type: integer
+          format: int64
+        decision:
+          oneOf:
+            - $ref: "#/components/schemas/SheetDecisionCode"
+            - type: "null"
+        accepted_minutes:
+          type: [integer, "null"]
+          format: int64
+        reason:
+          type: [string, "null"]
+    MyAttendanceDifference:
+      type: object
+      description: A day of this month that changed after the confirmation and was added to a later salary.
+      required: [work_date, before, after, added_to_month]
+      properties:
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        before:
+          oneOf:
+            - $ref: "#/components/schemas/SheetDayValue"
+            - type: "null"
+          description: Null when the day did not enter the confirmed sheet.
+        after:
+          $ref: "#/components/schemas/SheetDayValue"
+        added_to_month:
+          type: string
+          description: "`YYYY-MM`."
     CorrectionInput:
       type: "object"
       description: "A new correction."
@@ -16093,7 +16914,10 @@ components:
         employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM):
         LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
-        APPROVED / NOT_APPLIED / REJECTED).
+        APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
+        month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
+        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
+        not sent before payroll reads the sheet).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -16128,10 +16952,13 @@ components:
         - LOAN_CARRIED
         - LOAN_COMPLETED
         - LOAN_CHANGE_DECIDED
+        - ATTENDANCE_OPEN_DAYS
+        - ATTENDANCE_CONFIRMED
+        - ATTENDANCE_DIFFERENCE_ADDED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
-        publish batch (T-0144; the employee opens `/me/schedule`).
+        publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
       enum:
         - APPROVAL_REQUEST
         - HR_LETTER
@@ -16144,6 +16971,7 @@ components:
         - SCHEDULE
         - TASK
         - LOAN
+        - ATTENDANCE_SHEET
     NotificationParams:
       type: object
       description: >-
@@ -16183,7 +17011,9 @@ components:
           description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
         period:
           type: [ string, "null" ]
-          description: "PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`."
+          description: |-
+            PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+            ATTENDANCE_*: the attendance month.
         run_id:
           type: [ string, "null" ]
           format: uuid
@@ -17219,6 +18049,7 @@ components:
         - amount
         - overtime_minutes
         - note
+        - file_count
         - created_at
       properties:
         amount:
@@ -17233,6 +18064,12 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: |-
+            Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+            `payroll_run_entry`).
         id:
           type: string
           format: uuid
@@ -22374,7 +23211,7 @@ components:
           description: SHA-256 of the bytes, 64 lower-case hex characters.
     FileRecord:
       type: object
-      description: One file of a record (never its content or its hash).
+      description: One file of a record (never its content).
       required: [id, owner_type, owner_id, file_name, content_type, size_bytes, status, uploaded_by_membership_id, uploaded_at, created_at]
       properties:
         id:
@@ -22402,6 +23239,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        sha256:
+          type: [string, "null"]
+          description: |-
+            The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+            person who registered the file: after a lost answer his screen finds this registration again.
         created_at:
           $ref: "#/components/schemas/Timestamp"
     FileList:

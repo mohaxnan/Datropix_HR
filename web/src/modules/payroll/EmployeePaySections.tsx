@@ -13,6 +13,7 @@ import { Notice, TableRegion } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EmployeeEntryDialog, type PayEmployee } from './EmployeeEntryDialog';
 import { DeleteEntryDialog } from './EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { isOpenRun } from './entryMonth';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
@@ -291,6 +292,7 @@ function EnteredItems({
   const entityOf = useEntityOfMonth(history);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<{ entry: RunEntry; month: string } | null>(null);
+  const [filesOf, setFilesOf] = useState<{ entry: RunEntry; readOnly: boolean } | null>(null);
   const months = history.months.filter((month) => month.entries.length > 0);
   return (
     <section aria-labelledby="pay-entries" className="flex flex-col gap-3">
@@ -324,6 +326,12 @@ function EnteredItems({
                       <Sar halalas={(entry.kind === 'DEDUCTION' ? -1 : 1) * (entry.amount ?? 0)} signed unit />
                     )}
                   </span>
+                  <EntryFilesButton
+                    entry={entry}
+                    editable={mayManage && isOpenRun(month)}
+                    of={lineLabel(entry)}
+                    onOpen={() => setFilesOf({ entry, readOnly: !(mayManage && isOpenRun(month)) })}
+                  />
                   {mayManage && isOpenRun(month) ? (
                     <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={() => setRemoving({ entry, month: month.month })}>
                       <Trash2Icon aria-hidden="true" />
@@ -337,6 +345,16 @@ function EnteredItems({
         ))
       )}
       <p className="text-xs text-muted-foreground">{t('list.auto')}</p>
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf.entry}
+          readOnly={filesOf.readOnly}
+          onClose={() => {
+            setFilesOf(null);
+            onStale();
+          }}
+        />
+      ) : null}
       {removing ? (
         <DeleteEntryDialog
           entry={removing.entry}

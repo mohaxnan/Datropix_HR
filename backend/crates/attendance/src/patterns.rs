@@ -24,6 +24,7 @@ use crate::compute::{
     LateCountsFrom, MissingOutRule, OpenMode, OpenRule, OvertimeMode, OvertimeRule, PatternKind,
     PeriodRule, ShiftRule, Tolerance,
 };
+use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::shifts::parse_time;
 use crate::{ATTENDANCE_READ, Attendance, SHIFT_MANAGE, ensure_setup, field_error, query_failed};
 
@@ -1558,6 +1559,36 @@ pub async fn deactivate(
     Ok(view)
 }
 
+/// Turning a pattern on again also revives the days since it was turned off. 409 `SHEET_CONFIRMED`
+/// when people follow it on such a day and the sheet of that day is confirmed (T-0149).
+pub(crate) async fn guard_reactivation(
+    tx: &mut TenantTx,
+    pattern: &PatternRecord,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let (Some(first), Some(last)) = (pattern.deactivated_on, today.pred_opt()) else {
+        return Ok(());
+    };
+    if first > last {
+        return Ok(());
+    }
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_shift_assignments WHERE tenant_id = $1 AND shift_id = $2 \
+         AND status = 'PUBLISHED' AND effective_from <= $4 AND (effective_to IS NULL OR effective_to >= $3))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(pattern.id)
+    .bind(first)
+    .bind(last)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the use of a pattern"))?;
+    if used || pattern.is_default {
+        refuse_confirmed_days(tx, Affected::Company, first, Some(last)).await?;
+    }
+    Ok(())
+}
+
 /// Needs `time.shift.manage` (company-wide). Audited.
 pub async fn activate(
     module: &Attendance,
@@ -1571,6 +1602,7 @@ pub async fn activate(
         .await?;
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     let live = lock_live(&mut tx, id).await?;
+    guard_reactivation(&mut tx, &live, module.today()).await?;
     sqlx::query(
         "UPDATE time_shifts SET active = true, deactivated_on = NULL WHERE tenant_id = $1 AND id = $2",
     )

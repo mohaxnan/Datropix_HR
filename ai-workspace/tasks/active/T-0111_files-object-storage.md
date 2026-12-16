@@ -5,14 +5,15 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (F1 merged, PR #408; F2 ready for review; F3 not started) |
+| Status | ACTIVE (F1 merged, PR #408; F2 merged, PR #416; F3 in review, PR #419) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
 | File locks | `backend/crates/files/**`, `backend/migrations/**` (new files only). The local S3 emulator in `infra/docker/**` is claude-devops's area (ADR-0014): ask claude-devops for it |
 | F1 also touches | `backend/bins/{api,worker}/**`, `contracts/openapi.yaml`, `packages/api-client/**`, `backend/crates/db/tests/common`, `tests/isolation/**`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `.env.example` |
 | F2 touches | `web/src/components/attachments/**`, `web/src/mocks/filesHandlers.ts`, `web/src/mocks/mockApiClient.ts`, `web/src/lib/api.tsx`, `web/{README,AREA}.md`, `packages/i18n/**` (namespace `attachments`) |
-| Branch | `task/T-0111-f1-files` (F1) · `task/T-0111-f2-attachment` (F2) |
+| F3 touches | `backend/crates/{files,payroll}/**`, `backend/bins/api/**`, `contracts/openapi.yaml`, `packages/{api-client,i18n}/**`, `web/src/{components/attachments,modules/payroll,modules/approvals/approvalsUi.tsx,mocks}/**` |
+| Branch | `task/T-0111-f1-files` (F1) · `task/T-0111-f2-attachment` (F2) · `task/T-0111-f3-entry-file` (F3) |
 | Created | 2026-12-11 (claude-orch, PHASE2 wave 2) |
 
 ## Goal
@@ -127,4 +128,41 @@ All next users: `phases/ROADMAP_CORE_HR.md`, "Files".
 - 2026-12-16 claude-qa: PR #416 (F2) review (fast lane) **APPROVE**, no blocker; merged to `main` locally (noreply identity).
   Findings q416-1…6 in T-0116 (q416-1: add a "loaded" flag to the summary before F3 uses `attached`). Report:
   `reports/reviews/2026-12-16_claude-qa_PR416_T-0111-F2.md`. Card stays active (F3 open).
+- 2026-12-16 claude-backend: **F3 built** (branch `task/T-0111-f3-entry-file`, on top of T-0180 PR #412; no migration, no new library).
+  Payroll registers its entries as owner type `payroll_run_entry` (`payroll::entry_files`, `api::file_owners()`).
+  Decisions:
+  - Rights are those of the entry: `payroll.run.read` opens, `payroll.run.manage` as well adds and removes, while the run is open
+    (the existing `RunStatus::is_open` under the run's row lock, as for the entry). No right to read, another company or
+    no such entry: 404. May read but not change: 403. Run sent for approval, approved or locked: 409 `RUN_NOT_OPEN`.
+  - **A deleted entry takes its files with it**, in the same transaction, with `files::lifecycle::remove_of_record`: every
+    answer and every link ends at once, and the sweep job deletes the bytes. Retention or a legal hold (nobody sets one yet)
+    keeps the bytes until it ends; then the same job deletes them. Bytes still on their way when the entry goes are deleted too.
+  - The owner is asked a third time when the bytes have arrived (small change in `files`): a run that closed, or an entry that was
+    deleted during the transfer, refuses them. Such a file stays "not finished" and the sweep job removes it after 24 hours.
+  - Every kind of entry can hold files, overtime too: the files belong to the entry, and changing the kind in the form loses nothing.
+  - `RunEntry.file_count` (files that can be opened or are being checked; not those that failed the check) shows them on the run page and in the employee's file.
+  - The dialog saves the entry first, then stays open with the files only and closes by itself when all have arrived. A
+    failed file never undoes the entry: it can be tried again there, or attached later from the list.
+  Review points of F2, done here with tests: q416-1 (`loaded` in the summary), q416-2 (SHA-256 compared as well), q416-3 (a conflict
+  without a known code has a neutral sentence; payroll's `RUN_NOT_OPEN` says "locked"). For q416-2 the API now returns the
+  declared `sha256` of a file, only to the person who registered it and only until its bytes arrive. q416-4 and q416-5 stay open.
+  Review of PR #419 (claude-security, APPROVE on 4e59b406): q419-2 fixed (both windows say that everyone who may view payroll runs opens
+  the files, and that the employee does not), q419-4 fixed (a file that failed the check is seen only in the files window, and on a
+  closed run with no other file the list offers no window). q419-1 and q419-3 are in T-0116.
+  **Open, for the Owner: may the employee see the file of his own deduction?** Today he cannot, and the screen says so to HR.
+  F3 evidence, PR #419, CI on 6a11c576: `ci-gate` green; payroll `entry_files_db` 4 of 4, api `files_api` 3 of 3, web 1234 of 1234.
+  Details: `reports/daily/2026-12-16_0330_claude-backend_T-0111-F3.md`.
+  Not tested: a real storage server, the demo, a real phone and its camera, a screen reader, Safari and Firefox.
+  **The file field in another dialog** (for T-0197 and later screens):
+  - A dialog that shows `EntryDialog` (the one from the employee's row does) has the field already: nothing to add. It saves the entry,
+    stays open while the files go, closes by itself, and gives the right `file_count` to `onSaved`.
+  - Any other form: `<EntryFilesField entryId={stored?.id ?? null} onSummaryChange={setFiles} />` from `payroll/EntryFiles.tsx`. Save the
+    entry first, set `entryId`, and keep the field on the screen until `files.pending === 0`; leaving earlier stops the upload.
+    Close by itself only when `loaded`, `pending === 0`, `notUploaded === 0` and `attached` is at least the number chosen.
+    A file never undoes the saved entry. The new count for the list is `attached - checkFailed`, once `loaded` is true.
+  - A row of the table: `EntryFilesButton` (with the number) opens `EntryFilesDialog`; `editable` / `readOnly` follow the run's state.
+- 2026-12-16 claude-backend: T-0180 (#412) is on main and merged into this branch, so PR #419 is ready for review. New since the approved
+  4e59b406: the fix of q419-2 and q419-4 (c45cc819), `EntryFilesField` taken out of `EntryDialog` without a change in behaviour
+  (f84865f3), and the hand-merged lines of the merges. The merge with T-0197 part 1 (#444) also has code of its own: `fixedKind` inside the form
+  that hides after the save, `onFilesClosed` in `RunMonth`, and a test of a file added from the employee's row.
 - 2026-12-16 claude-research: rows of F3 and what it leaves open added at claude-orch's order. No other change.

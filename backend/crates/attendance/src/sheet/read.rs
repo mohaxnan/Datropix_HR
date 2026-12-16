@@ -15,8 +15,8 @@ use super::{
     SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetItem, SheetItemGroup,
     SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
     SheetOvertime, SheetPendingLeave, SheetStatus, SheetSuspiciousDay, SheetTeamReview,
-    SheetTotals, StoredExclusion, TimeSheet, covers, month_of, names_of, open_scope, people_of,
-    read_grants, records_of,
+    SheetTotals, StoredExclusion, TimeSheet, confirm, covers, covers_all, differences, month_of,
+    month_text, names_of, open_scope, people_of, read_grants, records_of,
 };
 use crate::{Attendance, PendingLeave, invalid, query_failed};
 
@@ -48,17 +48,17 @@ pub struct ItemFilter {
 
 /// One row before it goes on the wire.
 #[derive(Clone, Copy)]
-struct Line<'a> {
+pub(super) struct Line<'a> {
     person: &'a Person,
-    day: &'a SheetDay,
-    item_type: SheetItemType,
-    state: SheetItemState,
+    pub(super) day: &'a SheetDay,
+    pub(super) item_type: SheetItemType,
+    pub(super) state: SheetItemState,
     day_changed: bool,
 }
 
 impl Line<'_> {
     /// What is decided on the row; a correction is decided in its approval request.
-    fn decidable(&self) -> Option<Decidable> {
+    pub(super) fn decidable(&self) -> Option<Decidable> {
         match self.item_type {
             SheetItemType::Absence | SheetItemType::LeavePending => Some(Decidable::Absence),
             SheetItemType::MissingPunch => Some(Decidable::MissingPunch),
@@ -74,7 +74,11 @@ impl Line<'_> {
     }
 }
 
-fn pending_leave_on(records: &Records, employee: Uuid, date: NaiveDate) -> Option<&PendingLeave> {
+pub(super) fn pending_leave_on(
+    records: &Records,
+    employee: Uuid,
+    date: NaiveDate,
+) -> Option<&PendingLeave> {
     records
         .leaves
         .get(&employee)?
@@ -83,7 +87,7 @@ fn pending_leave_on(records: &Records, employee: Uuid, date: NaiveDate) -> Optio
 }
 
 /// The rows of one person, oldest day first; none when he is left out of the sheet.
-fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
+pub(super) fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
     let employee = person.facts.id;
     let mut lines = Vec::new();
     if records.exclusions.contains_key(&employee) {
@@ -108,7 +112,7 @@ fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
                 || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
             let state = if records.decision(employee, day, item).is_some() {
                 SheetItemState::Decided
-            } else if settled {
+            } else if settled || records.frozen {
                 SheetItemState::Settled
             } else {
                 SheetItemState::Open
@@ -135,7 +139,7 @@ fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
 }
 
 /// The judged month of one person with the decisions applied.
-fn totals_of(person: &Person, records: &Records) -> SheetTotals {
+pub(super) fn totals_of(person: &Person, records: &Records) -> SheetTotals {
     let employee = person.facts.id;
     let mut totals = SheetTotals::default();
     for day in records.days.get(&employee).into_iter().flatten() {
@@ -183,11 +187,11 @@ fn totals_of(person: &Person, records: &Records) -> SheetTotals {
     totals
 }
 
-fn count(value: usize) -> i64 {
+pub(super) fn count(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn counts_of(people: &[Person], records: &Records) -> SheetCounts {
+pub(super) fn counts_of(people: &[Person], records: &Records) -> SheetCounts {
     let mut counts = SheetCounts {
         employees: count(people.len()),
         ..SheetCounts::default()
@@ -271,15 +275,39 @@ pub async fn sheet(
         .await?;
     let grants = read_grants(&mut tx, caller).await?;
     let scope = open_scope(module, &mut tx, entity, range).await?;
-    let people = in_reach(&mut tx, caller, &scope, &grants, None).await?;
+    let mut people = people_of(&mut tx, caller, &scope, None).await?;
+    let everyone = covers_all(&grants, caller, &people);
+    people.retain(|person| covers(&grants, caller, person));
     let records = records_of(module, &mut tx, &scope, &people).await?;
-    let team_reviews = team_reviews(&mut tx, caller, &scope, &grants, &people).await?;
-    let confirmed = scope.stored.and_then(|s| s.confirmed);
+    let mut sheet = header(module, &mut tx, caller, &scope, &grants, &people, &records).await?;
+    if everyone && scope.version().is_none() {
+        sheet.facts_key = Some(confirm::facts_key(&mut tx, &scope, &people, &records).await?);
+    }
+    tx.commit().await?;
+    Ok(sheet)
+}
+
+/// The header for `people`, who are in reach; without the `facts_key`.
+pub(super) async fn header(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    scope: &Scope,
+    grants: &Grants,
+    people: &[Person],
+    records: &Records,
+) -> Result<TimeSheet, AppError> {
+    let team_reviews = team_reviews(tx, caller, scope, grants, people).await?;
+    let confirmed = scope.version();
     let confirmed_by = match confirmed {
-        Some((by, _)) => names_of(&mut tx, &[by]).await?.remove(&by),
+        Some(version) => names_of(tx, &[version.by]).await?.remove(&version.by),
         None => None,
     };
-    tx.commit().await?;
+    let pay_run_state = module
+        .payroll_locks
+        .run_state(tx, scope.entity, scope.from, false)
+        .await?;
+    let differences = differences::counts(tx, caller, grants, scope).await?;
 
     let any_day = scope.last >= scope.from;
     let punched = people
@@ -290,7 +318,7 @@ pub async fn sheet(
     let versions = scope.stored.map_or(0, |s| s.version_count);
     Ok(TimeSheet {
         legal_entity_id: scope.entity,
-        month: format!("{:04}-{:02}", scope.from.year(), scope.from.month()),
+        month: month_text(scope.from),
         from: CivilDate::from_naive(scope.from),
         to: CivilDate::from_naive(scope.to),
         computed_to: any_day.then(|| CivilDate::from_naive(scope.last)),
@@ -303,18 +331,22 @@ pub async fn sheet(
         month_running: scope.last < scope.closes_on,
         reopened: versions > 0 && confirmed.is_none(),
         version_no: (versions > 0).then_some(versions),
-        confirmed_at: confirmed.map(|(_, at)| Timestamp::from_datetime(at)),
+        confirmed_at: confirmed.map(|version| Timestamp::from_datetime(version.at)),
         confirmed_by,
-        counts: counts_of(&people, &records),
+        counts: counts_of(people, records),
         policy: scope.policy,
         no_punches: any_day && !people.is_empty() && !punched,
-        suspicious_days: suspicious_days(&people, &records),
+        suspicious_days: suspicious_days(people, records),
         team_reviews,
+        without_effect: confirmed.is_some_and(|version| version.without_effect),
+        facts_key: None,
+        pay_run_state,
+        differences,
     })
 }
 
 /// The people of the sheet the caller reads.
-async fn in_reach(
+pub(super) async fn in_reach(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     scope: &Scope,
@@ -381,7 +413,10 @@ async fn team_reviews(
 }
 
 /// The ids a name search matches; `None` without a search.
-async fn searched(tx: &mut TenantTx, q: Option<&str>) -> Result<Option<HashSet<Uuid>>, AppError> {
+pub(super) async fn searched(
+    tx: &mut TenantTx,
+    q: Option<&str>,
+) -> Result<Option<HashSet<Uuid>>, AppError> {
     let Some(text) = q.map(str::trim).filter(|text| !text.is_empty()) else {
         return Ok(None);
     };
@@ -457,7 +492,7 @@ fn position(people: &[Person], employee: Uuid) -> Result<usize, AppError> {
         .ok_or_else(|| invalid("cursor", "INVALID_VALUE"))
 }
 
-fn employee_wire(
+pub(super) fn employee_wire(
     person: &Person,
     scope: &Scope,
     records: &Records,
@@ -470,17 +505,14 @@ fn employee_wire(
             .filter(|line| line.open())
             .count(),
     );
+    let (first, last) = person
+        .days_in(scope.entity, scope.from, scope.to)
+        .unwrap_or((scope.from, scope.to));
     SheetEmployee {
         employee: person.name.clone(),
         org_unit_id: person.facts.org_unit_id,
-        employed_from: Some(person.facts.hire_date)
-            .filter(|date| *date > scope.from)
-            .map(CivilDate::from_naive),
-        employed_to: person
-            .facts
-            .end_date
-            .filter(|date| *date < scope.to)
-            .map(CivilDate::from_naive),
+        employed_from: (first > scope.from).then(|| CivilDate::from_naive(first)),
+        employed_to: (last < scope.to).then(|| CivilDate::from_naive(last)),
         state: if exclusion.is_some() {
             SheetEmployeeState::Excluded
         } else if open_items > 0 {
@@ -633,7 +665,7 @@ fn opinion_matches(wanted: Option<SheetOpinionCode>, line: &Line<'_>, records: &
         })
 }
 
-fn item_wire(
+pub(super) fn item_wire(
     line: &Line<'_>,
     scope: &Scope,
     records: &Records,

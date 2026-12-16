@@ -134,6 +134,17 @@ impl World {
                     )
                     .await
                     .unwrap_or_else(|e| panic!("seed {} for {}: {e}", table.name, tenant.tag));
+                // T-0149 (0042): a version is kept only with its confirmation, and one statement cannot
+                // insert a sheet and point it at its version.
+                sqlx::query(
+                    "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v \
+                     WHERE s.tenant_id = $1 AND v.tenant_id = s.tenant_id AND v.sheet_id = s.id \
+                       AND v.version_no > s.version_count",
+                )
+                .bind(tenant.id)
+                .execute(&mut *tx)
+                .await
+                .expect("confirm the seeded sheet versions");
                 tx.commit().await.expect("commit seed");
             }
         }

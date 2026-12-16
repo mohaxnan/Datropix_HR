@@ -30,6 +30,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -178,6 +179,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onSaved: saved,
     onSavedMany: savedMany,
     onDeleted: removed,
+    onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
   };
 
@@ -267,6 +269,8 @@ interface RunMonth {
   onSaved: (entry: RunEntry, now: PayrollRun) => void;
   onSavedMany: (entries: RunEntry[]) => void;
   onDeleted: (entry: RunEntry) => void;
+  /** The files of an entry may have changed: their number is read again. */
+  onFilesClosed: () => void;
   /** The run is no longer open: the page reads its status again. */
   onStale: () => void;
 }
@@ -1238,6 +1242,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
   const directory = useEmployeeDirectory({ activeOnly: true });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const lineLabel = useLineLabel();
 
@@ -1273,6 +1278,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                 <th scope="col" className={thClasses}>{t('entries.typeLabel')}</th>
                 <th scope="col" className={moneyClasses}>{t('col.value')}</th>
                 <th scope="col" className={thClasses}>{t('col.note')}</th>
+                <th scope="col" className={thClasses}>{t('col.files')}</th>
                 {editable ? <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th> : null}
               </tr>
             </thead>
@@ -1292,6 +1298,18 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                     )}
                   </td>
                   <td className={tdClasses}>{entry.note ?? '—'}</td>
+                  <td className={tdClasses}>
+                    {editable || entry.file_count > 0 ? (
+                      <EntryFilesButton
+                        entry={entry}
+                        editable={editable}
+                        of={`${lineLabel(entry)} ${nameOf(entry.employee_id)}`}
+                        onOpen={() => setFilesOf(entry)}
+                      />
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   {editable ? (
                     <td className={tdClasses}>
                       <Button
@@ -1330,6 +1348,17 @@ function EntriesPanel({ month }: { month: RunMonth }) {
           onSaved={(entry, now) => {
             setAdding(false);
             month.onSaved(entry, now);
+          }}
+        />
+      ) : null}
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf}
+          readOnly={!editable}
+          onClose={() => {
+            setFilesOf(null);
+            // Quietly: the table stays, so the focus returns to the button that was pressed.
+            month.onFilesClosed();
           }}
         />
       ) : null}

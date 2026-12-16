@@ -30,6 +30,7 @@ use crate::patterns::{
     generated_code, insert, normalize,
 };
 use crate::punches::check_range;
+use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, LeaveSpan, ROSTER_ASSIGN, ROSTER_CHANGE_PAST, ROSTER_PUBLISH,
     ROSTER_READ, SHIFT_MANAGE, employee_target, ensure_setup, field_error, invalid, query_failed,
@@ -1106,11 +1107,14 @@ pub async fn create_changes(
             return Err(invalid("org_unit_id", "NOT_FOUND"));
         }
         guard_past_company(module, &mut tx, caller, checked.from).await?;
+        refuse_confirmed_days(&mut tx, Affected::Company, checked.from, checked.to).await?;
     } else {
         for id in input.employee_ids.as_deref().unwrap_or(&[]) {
             employees.push(require_on_employee(&mut tx, caller, ROSTER_ASSIGN, *id).await?);
         }
         guard_past(module, &mut tx, caller, &employees, checked.from).await?;
+        let affected = Affected::Employees(&employees);
+        refuse_confirmed_days(&mut tx, affected, checked.from, checked.to).await?;
     }
     let book = load_book(&mut tx).await?;
     if let Some(shift) = input.shift_id
@@ -1499,10 +1503,24 @@ pub async fn publish(
     let ids: Vec<Uuid> = drafts.rows.iter().map(|r| r.id).collect();
     if let Some(first) = drafts.rows.iter().map(|r| r.from).min() {
         let facts: Vec<EmployeeFacts> = drafts.employees.iter().map(|s| s.facts.clone()).collect();
-        if drafts.rows.iter().any(|r| r.org_unit_id.is_some()) {
+        let company = drafts.rows.iter().any(|r| r.org_unit_id.is_some());
+        if company {
             guard_past_company(module, &mut tx, caller, first).await?;
         }
         guard_past(module, &mut tx, caller, &facts, first).await?;
+        // Drafts may start before a sheet was confirmed; open ones have no last day.
+        let last = drafts
+            .rows
+            .iter()
+            .map(|r| r.to)
+            .collect::<Option<Vec<_>>>()
+            .and_then(|days| days.into_iter().max());
+        let affected = if company {
+            Affected::Company
+        } else {
+            Affected::Employees(&facts)
+        };
+        refuse_confirmed_days(&mut tx, affected, first, last).await?;
     }
     let batch = Uuid::now_v7();
     let now = module.now();

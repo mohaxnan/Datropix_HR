@@ -64,7 +64,10 @@ impl FileRow {
         FileStatus::from_db(&self.status).unwrap_or(FileStatus::ScanFailed)
     }
 
-    pub fn record(&self) -> FileRecord {
+    /// The file as `viewer` (a membership) sees it.
+    pub fn record(&self, viewer: Uuid) -> FileRecord {
+        let waits_for_viewer =
+            self.status() == FileStatus::AwaitingUpload && self.uploaded_by_membership_id == viewer;
         FileRecord {
             id: self.id,
             owner_type: self.owner_type.clone(),
@@ -75,6 +78,7 @@ impl FileRow {
             status: self.status(),
             uploaded_by_membership_id: self.uploaded_by_membership_id,
             uploaded_at: self.uploaded_at.map(Timestamp::from),
+            sha256: waits_for_viewer.then(|| hex(&self.sha256)),
             created_at: self.created_at.into(),
         }
     }
@@ -89,6 +93,10 @@ impl FileRow {
             "status": status.db_value(),
         })
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(crate) fn tenant_of(tx: &TenantTx) -> Uuid {
