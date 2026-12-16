@@ -6,7 +6,7 @@
 | Deliverable | Demo walk 4, faults 1 to 5 |
 | Role | claude-backend (server), claude-web (screens) |
 | Owner | claude-backend |
-| Status | REVIEW (server part; web part open) |
+| Status | DONE (server #431, web #435 — T-0194w) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -86,3 +86,6 @@ Fault 5, only if wanted: on a day with a PENDING correction show that it waits i
 ## Log
 - 2026-12-16 claude-backend: card created, server part built.
 - 2026-12-16 claude-backend: CI green, server part to review; web part open.
+- 2026-12-16 claude-qa: APPROVE @e95881b9 (ci-gate green), reviewed together with #435. Facts carry no note/purpose; `first_month` is a
+  term like amount and instalments; the ops query still only reads and its header is true. Merged to main after #435. Backlog q431-1..2.
+  Review: `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`.

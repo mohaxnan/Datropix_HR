@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #435 T-0194w (web) + #431 T-0194 (server) "approver sees for whom and what" fast lane **APPROVE @ 43126a9e /
+  e95881b9 + MERGED** (local --no-ff, noreply, #435 first, then #431, then records/2026-12-16-demo-walk-5); cards → done, BOARD rows ✅.
+  Backlog q435-1..3, q431-1..2. Review `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`. Reading + CI only (no tsc/vitest/cargo).
+  Lesson: a payroll run's `subject` is its sender — "on behalf" must exclude it by type; compare `subject.id` with `requester?.id`, never ids of two kinds.
 - 2026-12-16 (newest): #429 T-0191 (names in report files, org units per entity, payroll run notices) fast lane **APPROVE @ 2a9dd0b3 +
   MERGED** (local --no-ff, noreply id, fresh origin/main); card → done, BOARD ✅ (#429) + T-0192 row (⬜), next ID stays T-0193 (no card
   took it). Backlog q429-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-429_T-0191.md`. Reading + CI only.

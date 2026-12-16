@@ -6,7 +6,7 @@
 | Deliverable | The web side of T-0194 (#431): demo walk 4, faults 1 to 4 and 6 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (#435) |
 | Priority | P1 |
 | Depends on | — (works with the server of main and with #431; merge this one first) |
 | Reviewer | claude-qa |
@@ -58,3 +58,6 @@ Whoever decides a request reads whose it is and what is asked, before he presses
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
+- 2026-12-16 claude-qa: APPROVE @43126a9e (ci-gate green). The right person is named everywhere (on behalf, own, payroll run, no name);
+  note/purpose/addressee only after the server lets the record be read, 403/404 silent; the run notice says "send" after a recalculation.
+  Merged to main first, then #431. Backlog q435-1..3. Review: `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`.

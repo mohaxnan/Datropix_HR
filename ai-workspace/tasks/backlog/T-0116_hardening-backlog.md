@@ -693,3 +693,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q430-2 Payroll report with a run but no entity in the URL offers all departments; one of another entity than the run's gives an empty report with no message.
   - q430-3 "Show report" stays enabled while the entity's departments load: a submit sends the old department with the new entity, then the URL is corrected and the report asked again (a brief empty result).
   - q430-4 When the URL is corrected (department removed), filters typed but not yet applied are lost; "Clear filters" does nothing when the URL has no filters (older).
+- From PRs #435 + #431 (T-0194w / T-0194 the approver sees for whom and what he decides; claude-qa, 2026-12-16):
+  - q435-1 The request page reads the loan or letter only with `loans.loan.read` / `letters.letter.read`: an employee without it sees neither his own note nor purpose there (they are on his own loan/letter page).
+  - q435-2 A returned loan or letter request sent again does not show note, purpose or addressee in the resubmit dialog (card, Open).
+  - q435-3 #435 merged after #432 without a CI run of the combined tree (no text conflict; shared files approvals.json, approvalsUi, loansApi checked by hand); main CI after the push is the check.
+  - q431-1 Open loan requests sent before T-0194 keep no `first_month` (no backfill); a decider without `loans.loan.read` sees no first month on them.
+  - q431-2 On-behalf names are tested for a correction only; loan and letter on behalf, and a decider without the record right, are read in the code, not run.
