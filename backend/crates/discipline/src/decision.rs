@@ -17,6 +17,9 @@ use crate::violations::ViolationStatus;
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("discipline.violation.decided");
 
+/// The job applied a decision (T-0223).
+pub const DECIDED: audit::Action = audit::Action::new("discipline.violation.decide");
+
 #[derive(Debug, Deserialize)]
 struct Payload {
     event_type: String,
@@ -103,6 +106,15 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             .await
             .map_err(|_| JobFailure::retry("violation notification failed"))?;
     }
+    audit::record_decision(
+        &mut tx,
+        DECIDED,
+        ("discipline_violation", violation_id),
+        &status,
+        next.db_value(),
+    )
+    .await
+    .map_err(|_| JobFailure::retry("audit of the decision failed"))?;
     tx.commit().await?;
     tracing::info!(violation_id = %violation_id, status = next.db_value(), "violation decided");
     Ok(Applied::Moved(next))

@@ -34,13 +34,13 @@ import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
-import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
+import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
-import { type LateChanges, type LatePerson, lateDifferences, lateNow, latePeopleOf, lockRefusalOf } from './lateChanges';
-import { LateChangesPanel } from './LateChangesPanel';
+import { type LateChanges, type LatePerson, isRunBusy, lateDifferences, lateNow, latePeopleOf, lockRefusalOf } from './lateChanges';
+import { LateChangesPanel, RunBusy } from './LateChangesPanel';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
   actionsFor,
@@ -517,12 +517,13 @@ function RunActions({
           title={t('send.title')}
           description={t('send.description')}
           saving={busy === 'review'}
-          failure={sendFailure}
+          failure={isRunBusy(sendFailure) ? null : sendFailure}
           hasErrors={false}
           onClose={() => setConfirmSend(false)}
           onSubmit={send}
           submitLabel={t('send.confirm')}
         >
+          {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
             {[
               { label: t('col.entity'), value: entityName },
@@ -546,13 +547,14 @@ function RunActions({
           title={t('lock.title')}
           description={t('lock.description')}
           saving={busy === 'lock'}
-          failure={lockFailure}
+          failure={isRunBusy(lockFailure) ? null : lockFailure}
           hasErrors={false}
           onClose={() => setConfirmLock(false)}
           onSubmit={lock}
           submitLabel={t('lock.confirm')}
           submitVariant="destructive"
         >
+          {isRunBusy(lockFailure) ? <RunBusy at="lock" /> : null}
           <ul className="list-disc ps-5 text-sm text-muted-foreground">
             <li>{t('lock.point1')}</li>
             <li>{t('lock.point2')}</li>
@@ -1481,7 +1483,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   </td>
                   <td className={tdClasses}>{entry.note ?? '—'}</td>
                   <td className={tdClasses}>
-                    {editable || entry.file_count > 0 ? (
+                    {editable || hasFiles(entry) ? (
                       <EntryFilesButton
                         entry={entry}
                         editable={editable}

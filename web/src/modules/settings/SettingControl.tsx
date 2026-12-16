@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { toLatinDigits } from '@/lib/digits';
+import { OvertimeDayHelp } from './OvertimeDayHelp';
 import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
 import {
   CHOICES,
+  OVERTIME_DAY_KEY,
   RAMADAN_KEY,
   type SettingView,
   i18nKeyOf,
@@ -134,6 +136,7 @@ export function SettingControl({
         </p>
       ) : null}
       {control}
+      {setting.key === OVERTIME_DAY_KEY ? <OvertimeDayHelp value={value} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         {meta}
         {!isDefault && !readOnly ? (

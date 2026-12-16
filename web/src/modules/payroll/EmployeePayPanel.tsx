@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
@@ -7,6 +7,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardSection } from './CarriedForward';
 import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
+import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
 import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry } from './payrollTypes';
@@ -184,24 +185,27 @@ function Lines({
             </tr>
           ) : null}
           {lines.map((line, index) => (
-            <tr key={`${line.code}-${index}`} className="border-b border-border">
-              <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
-                {lineLabel(line)}{' '}
-                <span className="block text-xs text-muted-foreground">
-                  {[t(`panel.source.${lineSource(line, entries)}`), quantity(line), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>{' '}
-                {notesOf(line).map((note) => (
-                  <span key={note} className="block text-xs text-muted-foreground">
-                    {t('col.note')}: {note}
-                  </span>
-                ))}
-              </th>
-              <td className="py-2 text-end align-top">
-                <Sar halalas={line.amount} />
-              </td>
-            </tr>
+            <Fragment key={`${line.code}-${index}`}>
+              <tr className={line.overtime ? undefined : 'border-b border-border'}>
+                <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
+                  {lineLabel(line)}{' '}
+                  <span className="block text-xs text-muted-foreground">
+                    {[t(`panel.source.${lineSource(line, entries)}`), quantity(line), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>{' '}
+                  {notesOf(line).map((note) => (
+                    <span key={note} className="block text-xs text-muted-foreground">
+                      {t('col.note')}: {note}
+                    </span>
+                  ))}
+                </th>
+                <td className="py-2 text-end align-top">
+                  <Sar halalas={line.amount} />
+                </td>
+              </tr>
+              <OvertimeRow line={line} columns={2} />
+            </Fragment>
           ))}
         </tbody>
         <tfoot className="font-semibold">

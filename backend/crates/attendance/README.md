@@ -10,6 +10,7 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 | `punches` | by hand (with an optional note) and from a CSV file; `any_punch` for payroll |
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |
+| `now` | where one person is at this moment (T-0210): today is never an absence before the working hours are over |
 | `corrections`, `decision` | a correction request and the worker job that applies the approval |
 | `sheet` | the monthly sheet (below) |
 
