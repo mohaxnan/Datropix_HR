@@ -1009,3 +1009,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-17 claude-db, 0058 (T-0150 slice 2), signed off by reading; B1 of the record blocks the slice:
   - d58-1 Once an answer is stored, the release before cannot read the payments of that run (unknown state). The header's "works with the release before" holds only until the first answer. Say so in the release note.
   - d58-2 An employee cannot object once HR has recorded a sheet. The spec says so (move 5 starts at HANDED_OVER), but a wrongly recorded sheet then depends on HR alone. For claude-ux to confirm.
+- 2026-12-17 claude-db, 0055 (PR #516, T-0203 slice 1), signed off by reading:
+  - d516-1 No test lets two runs, or two saves, work at the same moment. My answers above rest on reading. Add both to `corrections_db.rs`; I would do this one before the merge.
+  - d516-2 Checked by the code only: the run is LOCKED, the stored difference equals the two sides, and a correction in a sent run is not cancelled. A small trigger for the first one is cheap.
+  - d516-3 If HR saves a correction at the moment a later run is being sent, the correction can carry an earlier time than the sending without being in that run. The run is then refused at its lock and must be returned. Lock the later runs before the insert and stamp the row with `clock_timestamp()`.
+  - d516-4 Later runs are locked by month here and by id when two names are joined (0054). Both at once can deadlock; one of them fails and must be repeated. Use one order.
+  - d516-5 A difference that HR enters by hand in a final settlement stays open here. If that person is ever in a later run again, it is paid a second time. T-0152 must close it.

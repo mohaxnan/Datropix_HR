@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: SQL sign-off of 0055 payslip corrections (#516, SQL hash deec22bb); T-0170 moved to 0054. Open: 0057, 0059.
+  Lesson: "what is owed" read from the lines is safe only when the row is locked first and the lines are read in a NEW statement.
 - 2026-12-17: SQL sign-off of 0058 (T-0150 slice 2, head 8ace5042); B1 (Rust) blocks the slice. Open: 0054, 0057.
   Lesson: when a rule hangs on the open row, try the way round it: close the row and open a new one.
 - 2026-12-17: SQL sign-off of 0053 (#508, drafts) and 0056 (#509, salary payments), no blocker; record branch `records/db-0053-0057`. Open: 0054, 0057.
