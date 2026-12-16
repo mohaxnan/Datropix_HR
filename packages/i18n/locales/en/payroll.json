@@ -125,7 +125,7 @@
     "notInRun": "not in the run",
     "showAll": "Show all ({{n}})",
     "reason": {
-      "EMPLOYEE_ADDED": "joined this run after the calculation",
+      "EMPLOYEE_ADDED": "joined this run after it was calculated",
       "EMPLOYEE_REMOVED": "no longer in this run",
       "EMPLOYMENT_DATES_CHANGED": "start or end date of employment changed",
       "WAGE_CHANGED": "salary or allowances changed",

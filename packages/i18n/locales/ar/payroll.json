@@ -137,7 +137,7 @@
     "notInRun": "خارج المسير",
     "showAll": "اعرض الكل ({{n}})",
     "reason": {
-      "EMPLOYEE_ADDED": "دخل المسير بعد الحساب",
+      "EMPLOYEE_ADDED": "انضم إلى هذا المسير بعد حسابه",
       "EMPLOYEE_REMOVED": "لم يعد في هذا المسير",
       "EMPLOYMENT_DATES_CHANGED": "تغيّر تاريخ المباشرة أو نهاية الخدمة",
       "WAGE_CHANGED": "تغيّر الراتب أو البدلات",
