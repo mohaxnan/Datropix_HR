@@ -1210,6 +1210,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
+        // T-0198: the same entry for several employees.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/entries/bulk",
+            format!("/v1/payroll/runs/{draft}/entries/bulk"),
+            Some(json!({"employee_ids": [employee], "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
@@ -1244,6 +1252,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf",
             format!("/v1/payroll/runs/{calculated}/payslips/{employee}/pdf?language=EN"),
             None,
+            HR,
+        ),
+        // T-0198: several payslips in one file, with the right of a single one.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/pdf",
+            format!("/v1/payroll/runs/{calculated}/payslips/pdf"),
+            Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
         ),
         case(

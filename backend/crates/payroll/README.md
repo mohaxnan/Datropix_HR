@@ -54,9 +54,23 @@ wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an a
 daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
 `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
 
+**One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
+for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
+first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
+
+**Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
+people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
+nothing else is known about how a person is paid. Never a bank number.
+
+## Payslips in one file (src/payslip_pdf.rs, T-0198)
+`POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
+most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft
+note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. When the
+layout grows, run the ignored test `the_longest_file_fits`.
 
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;

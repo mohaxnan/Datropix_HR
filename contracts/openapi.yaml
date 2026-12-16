@@ -5404,6 +5404,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries/bulk:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollEntries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntriesInput"
+        required: true
+      responses:
+        "201":
+          description: "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries/{entry_id}:
     delete:
       tags:
@@ -5490,6 +5521,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/pdf:
+    post:
+      tags:
+        - payroll
+      operationId: createPayslipsPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipsPdfInput"
+        required: true
+      responses:
+        "200":
+          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -17112,6 +17174,53 @@ components:
           items:
             $ref: "#/components/schemas/UnpaidDays"
           description: Empty when every day of the month is paid in full.
+    PaymentMethod:
+      type: string
+      description: How a person can be paid, as far as the system knows it (T-0198).
+      enum:
+        - BANK_TRANSFER
+        - NO_BANK_ACCOUNT
+    PayslipEmployee:
+      type: object
+      description: |-
+        A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+        by `employee_id`.
+      required:
+        - employee_id
+        - employee_code
+        - org_unit_name_ar
+        - org_unit_name_en
+        - job_title_ar
+        - job_title_en
+        - payment_method
+      properties:
+        employee_code:
+          type: string
+          description: The employee number today.
+        employee_id:
+          type: string
+          format: uuid
+        job_title_ar:
+          type:
+            - string
+            - "null"
+          description: The job title; null when none is set.
+        job_title_en:
+          type:
+            - string
+            - "null"
+        org_unit_name_ar:
+          type:
+            - string
+            - "null"
+          description: The department (org unit); null when none is set.
+        org_unit_name_en:
+          type:
+            - string
+            - "null"
+        payment_method:
+          $ref: "#/components/schemas/PaymentMethod"
+          description: Never with a bank number.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -17187,6 +17296,11 @@ components:
         - items
         - page
       properties:
+        employees:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipEmployee"
+          description: "The people of `items`, by employee code: what the payroll table shows next to the amounts."
         items:
           type: array
           items:
@@ -17194,6 +17308,28 @@ components:
           description: By employee code.
         page:
           $ref: "#/components/schemas/PageInfo"
+    PayslipsPdfInput:
+      type: object
+      description: |-
+        Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+        TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+        `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+        payslip in this run. Nothing is printed then.
+      properties:
+        employee_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+            format: uuid
+          description: 1–200 employees of the run; omit for everyone.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: Default AR.
+            - type: "null"
+      additionalProperties: false
     RunColumn:
       type: object
       description: One item of a run over all its payslips.
@@ -17282,6 +17418,76 @@ components:
         run_id:
           type: string
           format: uuid
+    RunEntriesInput:
+      type: object
+      description: The same entry for several employees of the run.
+      required:
+        - employee_ids
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: halalas for each employee, > 0. Not together with `days`."
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "ADDITION / DEDUCTION: work days for each employee instead of an amount, as in RunEntryInput."
+          maximum: 31
+          minimum: 1
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+            empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+            once, and a repeat answers with them (also when the run has closed since). The key with other
+            content or other employees, for another run, or when one of the entries was deleted since: 409
+            `idempotency_key` KEY_REUSED.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        note:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput; stored with each entry.
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: 1–20000 minutes for each employee."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
     RunEntry:
       type: object
       description: A one-off entry of an employee in a run.
