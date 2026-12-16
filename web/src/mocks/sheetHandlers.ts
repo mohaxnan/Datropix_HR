@@ -476,6 +476,10 @@ function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
           },
         ]
       : [],
+    without_effect: false,
+    facts_key: null,
+    pay_run_state: 'NONE',
+    differences: { earlier: 0, since_confirmed: 0, added: 0 },
   };
 }
 

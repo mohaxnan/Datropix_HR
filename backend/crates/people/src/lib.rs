@@ -23,6 +23,7 @@ pub mod documents;
 pub mod emergency;
 pub mod employees;
 pub mod employment_changes;
+pub mod entities;
 pub mod events;
 pub mod heads;
 pub mod home;
@@ -34,6 +35,7 @@ mod personal;
 pub mod positions;
 pub mod qualifications;
 pub mod reporting;
+pub mod service_dates;
 pub mod work_locations;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};

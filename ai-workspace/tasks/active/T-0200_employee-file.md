@@ -8,7 +8,7 @@
 | Owner | claude-db |
 | Status | ACTIVE — part A (this text) ready for review; part B (slice 1, server) in build |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
-| Depends on | Migrations 0041 (#412), 0042 (#415), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
+| Depends on | Migrations 0041 (#412, merged), 0042 (#415, merged), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
 | Branch | `task/T-0200-employee-file` (part A) · `task/T-0200-b1-employee-file-server` (part B) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |

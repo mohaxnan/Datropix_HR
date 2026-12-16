@@ -297,6 +297,7 @@ fn leave_and_time_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppSt
         .routes(routes!(time::import_punches))
         .routes(routes!(time::get_employee_attendance))
         .routes(routes!(time::get_attendance_summary))
+        .routes(routes!(time::list_time_sheets))
         .routes(routes!(time::get_time_sheet))
         .routes(routes!(time::list_time_sheet_employees))
         .routes(routes!(time::list_time_sheet_items))
@@ -308,6 +309,14 @@ fn leave_and_time_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppSt
         ))
         .routes(routes!(time::give_time_sheet_opinion))
         .routes(routes!(time::review_time_sheet_team))
+        .routes(routes!(time::confirm_time_sheet))
+        .routes(routes!(time::reopen_time_sheet))
+        .routes(routes!(time::get_time_sheet_history))
+        .routes(routes!(time::download_time_sheet_pdf))
+        .routes(routes!(time::download_time_sheet_xlsx))
+        .routes(routes!(time::list_time_sheet_differences))
+        .routes(routes!(time::get_time_sheet_difference))
+        .routes(routes!(time::decide_time_sheet_difference))
         .routes(routes!(
             time::list_attendance_corrections,
             time::submit_attendance_correction
@@ -461,6 +470,7 @@ fn overview_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             alerts::get_alert_settings,
             alerts::update_alert_settings
         ))
+        .routes(routes!(me::get_my_attendance_month))
         .routes(routes!(me::get_my_schedule))
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))

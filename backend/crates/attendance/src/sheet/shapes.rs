@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
+use super::closed_shapes::{SheetDifferenceCounts, SheetPayRunState};
 use crate::compute::DayStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,6 +14,26 @@ use crate::compute::DayStatus;
 pub enum SheetStatus {
     Open,
     Confirmed,
+}
+
+/// The sheets of a month the caller may work on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimeSheetList {
+    pub items: Vec<TimeSheetListItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimeSheetListItem {
+    pub legal_entity_id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub status: SheetStatus,
+    /// People of this sheet in the caller's reach.
+    pub employees: i64,
 }
 
 /// The attendance sheet of one legal entity and month, for the people in the caller's reach.
@@ -51,6 +72,14 @@ pub struct TimeSheet {
     pub suspicious_days: Vec<SheetSuspiciousDay>,
     /// One entry per direct manager of the people in reach.
     pub team_reviews: Vec<SheetTeamReview>,
+    /// Confirmed with no effect on pay.
+    pub without_effect: bool,
+    /// The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and
+    /// when the caller does not read everybody on the sheet.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub facts_key: Option<String>,
+    pub pay_run_state: SheetPayRunState,
+    pub differences: SheetDifferenceCounts,
 }
 
 /// Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`.
@@ -125,10 +154,10 @@ pub struct SheetEmployee {
     pub employee: EmployeeRef,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_id: Option<Uuid>,
-    /// Set when he joined inside the month.
+    /// Set when his days here begin inside the month: he was hired, or moved from another legal entity.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employed_from: Option<CivilDate>,
-    /// Set when he left inside the month.
+    /// Set when his days here end inside the month: he left, or moved to another legal entity.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employed_to: Option<CivilDate>,
     pub state: SheetEmployeeState,
@@ -189,6 +218,25 @@ pub struct SheetTotals {
     pub overtime_accepted_minutes: i64,
     pub overtime_refused_minutes: i64,
     pub overtime_waiting_minutes: i64,
+}
+
+impl SheetTotals {
+    /// Both parts of a month (the person moved to another legal entity in it).
+    pub(super) fn add(&mut self, other: &SheetTotals) {
+        self.scheduled_days += other.scheduled_days;
+        self.present_days += other.present_days;
+        self.absent_days += other.absent_days;
+        self.excused_days += other.excused_days;
+        self.leave_days += other.leave_days;
+        self.late_minutes += other.late_minutes;
+        self.early_leave_minutes += other.early_leave_minutes;
+        self.short_minutes += other.short_minutes;
+        self.waived_minutes += other.waived_minutes;
+        self.missing_punch_days += other.missing_punch_days;
+        self.overtime_accepted_minutes += other.overtime_accepted_minutes;
+        self.overtime_refused_minutes += other.overtime_refused_minutes;
+        self.overtime_waiting_minutes += other.overtime_waiting_minutes;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

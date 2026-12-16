@@ -3,6 +3,8 @@
 //! in the same transaction) lives in the `people` crate. Every endpoint needs an authenticated
 //! caller (401) and `people.employee.read` / `people.employee.write` (403).
 
+use std::sync::Arc;
+
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -40,6 +42,13 @@ pub(super) fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ct
         database: &state.database,
         keyring: state.keyring.as_deref(),
         caller,
+    }
+}
+
+/// Confirmed attendance sheets follow the dates of service (T-0149).
+fn sheet_dates() -> attendance::sheet::SheetDates {
+    attendance::sheet::SheetDates {
+        calendar: Arc::new(leave::calendar::LeaveCalendar),
     }
 }
 
@@ -218,9 +227,15 @@ pub async fn update_employee(
     ApiJson(input): ApiJson<EmployeeInput>,
 ) -> Result<ApiJson<Employee>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        people::employees::update(&ctx(&state, &caller), &meta, path.employee_id, &input).await?,
-    ))
+    let employee = people::employees::update(
+        &ctx(&state, &caller),
+        &meta,
+        path.employee_id,
+        &input,
+        &sheet_dates(),
+    )
+    .await?;
+    Ok(ApiJson(employee))
 }
 
 #[utoipa::path(
@@ -243,10 +258,15 @@ pub async fn deactivate_employee(
     ApiJson(input): ApiJson<DeactivateInput>,
 ) -> Result<ApiJson<Employee>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        people::employees::deactivate(&ctx(&state, &caller), &meta, path.employee_id, &input)
-            .await?,
-    ))
+    let employee = people::employees::deactivate(
+        &ctx(&state, &caller),
+        &meta,
+        path.employee_id,
+        &input,
+        &sheet_dates(),
+    )
+    .await?;
+    Ok(ApiJson(employee))
 }
 
 #[utoipa::path(

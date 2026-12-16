@@ -21,6 +21,7 @@ use crate::common::{
 };
 use crate::crypto::{self, IBAN, IQAMA, NATIONAL_ID, PASSPORT, Sealed};
 use crate::events::{self, EmploymentEventType, FieldChange, change};
+use crate::service_dates::{self, ServiceDates, ServiceDaysChanged};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const EMPLOYEE_CREATE: Action = Action::new("people.employee.create");
@@ -417,12 +418,14 @@ pub(crate) async fn insert(
 }
 
 /// Replaces every writable field. Needs `people.employee.write`. Writes TRANSFER /
-/// POSITION_CHANGE / MANAGER_CHANGE events (effective today) for those changes. Audited.
+/// POSITION_CHANGE / MANAGER_CHANGE events (effective today) for those changes. Audited. `follows`
+/// hears of a changed hire date in the same transaction.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     id: Uuid,
     input: &EmployeeInput,
+    follows: &dyn ServiceDates,
 ) -> Result<Employee, AppError> {
     let mut tx = ctx
         .database
@@ -430,6 +433,7 @@ pub async fn update(
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input, Some(id))?;
+    follows.before_change(&mut tx).await?;
     let before_indexes = sealed_indexes(&mut tx, id).await?;
     let before = find(&mut tx, ctx.keyring, id, true)
         .await?
@@ -559,17 +563,23 @@ pub async fn update(
         )
         .await?;
     }
+    let (was, now) = (before.hire_date.as_naive(), after.hire_date.as_naive());
+    if let Some(days) = service_dates::hire_days(id, was, now) {
+        follows.changed(&mut tx, days).await?;
+    }
     tx.commit().await?;
     Ok(after)
 }
 
 /// Sets INACTIVE + `end_date`, writes a TERMINATION event. Needs `people.employee.write`. 409
-/// CONFLICT (`status` ALREADY_INACTIVE) when already inactive. Audited.
+/// CONFLICT (`status` ALREADY_INACTIVE) when already inactive. Audited. `follows` hears of the days
+/// after the end in the same transaction.
 pub async fn deactivate(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     id: Uuid,
     input: &DeactivateInput,
+    follows: &dyn ServiceDates,
 ) -> Result<Employee, AppError> {
     let mut check = Check::default();
     let reason = check.opt_text("reason", &input.reason, 200);
@@ -579,6 +589,7 @@ pub async fn deactivate(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    follows.before_change(&mut tx).await?;
     let before = find(&mut tx, ctx.keyring, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -625,6 +636,14 @@ pub async fn deactivate(
         Some(snapshot(&after, &[])),
     )
     .await?;
+    if let Some(from) = input.end_date.as_naive().succ_opt() {
+        let days = ServiceDaysChanged {
+            employee_id: id,
+            from,
+            to: None,
+        };
+        follows.changed(&mut tx, days).await?;
+    }
     tx.commit().await?;
     Ok(after)
 }
