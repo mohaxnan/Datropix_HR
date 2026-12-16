@@ -8,7 +8,7 @@
 | Owner | claude-backend |
 | Status | ACTIVE (slice 1, server) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
-| Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (#412) and 0042 (#415) on main before this PR can be green |
+| Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (on main), 0042 (#415), 0043 (T-0198d) and 0044 (T-0170) on main before the gapless-number test of this PR can be green |
 | Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
 | Branch | task/T-0199-workflow |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
@@ -152,6 +152,7 @@ Editing a rule never changes what is already running: a run keeps its plan, as a
 | **Person left** — task already open | The hourly job moves it to the HR admin role and tells them | 4 |
 | **No manager** | As "left": HR admin role, with a note in the log | 1 |
 | **Loop** | Impossible inside a rule: a line may only come after a line **above** it, and each line opens at most once in a run. Closing a task starts no other rule. When a later slice lets a step create a request, the chain of runs gets a depth limit | 1, 5 |
+| **Request cancelled after a task closed, before the next opens** | What comes after does not open: `SOURCE_CANCELLED` in the log | 1 |
 | **Same event twice** | One run for each rule and event; nothing doubles | 1 |
 | **Reopening a task whose next step exists** | Refused (409 `NOT_REOPENABLE`), see D3 | 1 |
 | **Rule edited or switched off while tasks are open** | The run goes on with its own plan | 1 |
@@ -160,7 +161,7 @@ Editing a rule never changes what is already running: a run keeps its plan, as a
 ### The log: what each rule did and why
 `GET /v1/task-rule-runs`: for each event and rule, matched or not (and the part that did not match), then each step:
 `OPENED` (task number and state) · `CONDITION_FALSE` · `NO_ASSIGNEE` · `NO_RECORD` · `NOT_SUPPORTED` · `WAITING`
-(for the step before) · `NOT_REACHED`. A step given to the HR admin role because nobody fitted has the note
+(for the step before) · `NOT_REACHED` · `SOURCE_CANCELLED` (the request is no longer approved). A step given to the HR admin role because nobody fitted has the note
 `ASSIGNEE_FALLBACK`. The log shows no answers and no names: to read those, one opens the task, with its own rules.
 
 ### Who may read a result
@@ -221,7 +222,8 @@ screen exists, nobody should add result fields on the demo.
    a list of steps with state and reason in words.
 5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
 6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
-   error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `TOO_LARGE`.
+   error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `RESULT_NOT_ALLOWED` (a condition asks about a result without
+   `after`), `TOO_LARGE`, `TOO_MANY`.
 7. Mocks for the above. Loading, empty, error and refused states; phone width; Arabic right to left.
 
 ## 9. Files / areas locked
