@@ -268,8 +268,26 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     }
     if (overtimeMinutes > 0) {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
-      const total = contract.basic_salary + contract.housing_allowance + contract.other_allowances;
-      earn('OVERTIME', round(((total + contract.basic_salary / 2) / 240) * (overtimeMinutes / 60)), overtimeMinutes, 'MINUTES');
+      const halves = monthly * 2 + contract.basic_salary;
+      lines.push({
+        code: 'OVERTIME',
+        kind: 'EARNING',
+        amount: round((halves * overtimeMinutes) / (2 * 240 * 60)),
+        quantity: overtimeMinutes,
+        unit: 'MINUTES',
+        rate_bp: null,
+        overtime: {
+          day_rule: 'EIGHT_OR_CONTRACT',
+          month_days: 30,
+          day_minutes: 480,
+          monthly_wage: monthly,
+          monthly_basic: contract.basic_salary,
+          hourly_wage: round(monthly / 240),
+          hourly_basic: round(contract.basic_salary / 240),
+          premium_bp: 5000,
+          hour_amount: round(halves / 480),
+        },
+      });
     }
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);

@@ -72,6 +72,16 @@ export function LateChangesPanel({
   );
 }
 
+/** In the dialog that sends or locks, with its button still there to press again: the run could not be checked just now. */
+export function RunBusy({ at }: { at: 'send' | 'lock' }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <InlineMessage tone="warning" role="alert">
+      {t(at === 'lock' ? 'lock.busy' : 'send.busy')}
+    </InlineMessage>
+  );
+}
+
 function People({ people }: { people: readonly (LatePerson | LateDifference)[] }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();

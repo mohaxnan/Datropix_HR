@@ -16,7 +16,8 @@ use files::content::sha256_of;
 use files::scan::{SAMPLE_JPEG, SAMPLE_PDF, harmless_test_marker};
 use files::{
     Backend, FileAction, FileOwner, FileRecord, FileStatus, Files, MAX_FILES_PER_RECORD,
-    NewFileInput, OwnerFuture, Owners, S3Settings, ScannerKind, Storage, StorageError, lifecycle,
+    MAX_UNSENT_PER_PERSON, NewFileInput, OwnerFuture, Owners, S3Settings, ScannerKind, Storage,
+    StorageError, UNSENT, lifecycle,
 };
 use jobs::{JobOptions, NewJob, Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, ErrorCode, TenantContext};
@@ -266,6 +267,68 @@ impl World {
         .fetch_one(&mut *tx)
         .await
         .unwrap()
+    }
+
+    /// Makes a file 25 hours old. The trigger forbids changing created_at; only a superuser can.
+    async fn make_old(&self, file_id: Uuid) {
+        let admin = self.db.admin_pool().await;
+        let mut tx = admin.begin().await.unwrap();
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE files SET created_at = now() - interval '25 hours' WHERE id = $1")
+            .bind(file_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        admin.close().await;
+    }
+
+    /// The same service, and two people who may send a file before its record exists.
+    async fn with_senders(&self) -> (Files, Principal, Principal) {
+        let files = Files::new(
+            self.db.app_user().clone(),
+            Owners::none()
+                .with(Arc::new(SyntheticOwner {
+                    editor: self.editor.membership_id,
+                    reader: self.reader.membership_id,
+                    locked: self.locked,
+                }))
+                .with_unsent(&[access::ROLE_READ]),
+            Some(Backend {
+                storage: self.storage.clone(),
+                keyring: self.keyring.clone(),
+            }),
+        );
+        let sender = || {
+            member_with_role(
+                self.db.migrator(),
+                self.db.app_user(),
+                self.tenant,
+                DefaultRole::HrAdmin,
+            )
+        };
+        (files, sender().await, sender().await)
+    }
+
+    /// [`lifecycle::set_of_record`] as an owning module calls it.
+    async fn set_of_record(
+        &self,
+        sender: &Principal,
+        record: Uuid,
+        file_ids: &[Uuid],
+    ) -> Vec<(Uuid, &'static str)> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let refused = lifecycle::set_of_record(&mut tx, sender, &meta(), RECORD, record, file_ids)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        refused
+            .into_iter()
+            .map(|file| (file.file_id, file.reason))
+            .collect()
     }
 
     async fn stored(&self, file_id: Uuid) -> bool {
@@ -839,20 +902,7 @@ async fn an_upload_that_never_arrives_is_closed_after_a_day() {
     let input = declaration(Uuid::now_v7(), SAMPLE_PDF);
     let fresh = w.files.register(&editor, &meta(), &input).await.unwrap();
     let old = w.files.register(&editor, &meta(), &input).await.unwrap();
-    // The trigger forbids changing created_at; only a superuser can make a file old.
-    let admin = w.db.admin_pool().await;
-    let mut tx = admin.begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE files SET created_at = now() - interval '25 hours' WHERE id = $1")
-        .bind(old.id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    admin.close().await;
+    w.make_old(old.id).await;
     for file in [&fresh, &old] {
         w.enqueue_once(files::SWEEP_JOB, file.id).await;
     }
@@ -862,4 +912,186 @@ async fn an_upload_that_never_arrives_is_closed_after_a_day() {
         ("AWAITING_UPLOAD".into(), false, false)
     );
     assert_eq!(w.status(old.id).await, ("REMOVED".into(), true, true));
+}
+
+fn unsent(draft: Uuid) -> NewFileInput {
+    NewFileInput {
+        owner_type: UNSENT.into(),
+        ..declaration(draft, SAMPLE_PDF)
+    }
+}
+
+async fn send_unsent(files: &Files, who: &Principal, draft: Uuid) -> FileRecord {
+    let who = caller(who);
+    let record = files.register(&who, &meta(), &unsent(draft)).await.unwrap();
+    let pending = files.begin_upload(&who, record.id).await.unwrap();
+    files
+        .finish_upload(&who, &meta(), pending, SAMPLE_PDF)
+        .await
+        .unwrap()
+}
+
+/// T-0208: a file sent before its record exists is its sender's alone, goes with the record once, and
+/// is the record's from then on.
+#[tokio::test]
+async fn a_file_sent_before_its_record_goes_with_it_once() {
+    let w = world().await;
+    let (files, sender, colleague) = w.with_senders().await;
+    let (draft, record) = (Uuid::now_v7(), Uuid::now_v7());
+    // Without the right to send a request: no file either. Nor where nobody set the right up.
+    let editor = caller(&w.editor);
+    for service in [&files, &w.files] {
+        let error = service
+            .register(&editor, &meta(), &unsent(draft))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+
+    let paper = send_unsent(&files, &sender, draft).await;
+    let empty = files
+        .register(&caller(&sender), &meta(), &unsent(draft))
+        .await
+        .unwrap();
+    let mine = files.list(&caller(&sender), UNSENT, draft).await.unwrap();
+    assert_eq!(mine.items.len(), 2);
+    // Nobody else finds it, not even somebody who may send requests and knows the id.
+    let other = caller(&colleague);
+    let theirs = files.list(&other, UNSENT, draft).await.unwrap();
+    assert!(theirs.items.is_empty());
+    for error in [
+        files.get(&other, paper.id).await.unwrap_err(),
+        files.create_link(&other, paper.id).await.unwrap_err(),
+        files.remove(&other, &meta(), paper.id).await.unwrap_err(),
+        files
+            .check_again(&other, &meta(), paper.id)
+            .await
+            .unwrap_err(),
+        files.get(&editor, paper.id).await.unwrap_err(),
+    ] {
+        assert_eq!(error, AppError::not_found());
+    }
+    assert_eq!(
+        w.set_of_record(&colleague, record, &[paper.id]).await,
+        [(paper.id, "NOT_FOUND")]
+    );
+    // One file that cannot go keeps the others back too.
+    let unknown = Uuid::now_v7();
+    let mut refused = w
+        .set_of_record(&sender, record, &[paper.id, empty.id, unknown])
+        .await;
+    refused.sort_unstable();
+    let mut expected = [(empty.id, "NOT_UPLOADED"), (unknown, "NOT_FOUND")];
+    expected.sort_unstable();
+    assert_eq!(refused, expected);
+    let still = files.get(&caller(&sender), paper.id).await.unwrap();
+    assert_eq!(still.owner_type, UNSENT);
+
+    // Still being checked: it goes along, closed.
+    assert_eq!(w.set_of_record(&sender, record, &[paper.id]).await, []);
+    let moved = files.get(&editor, paper.id).await.unwrap();
+    assert_eq!(
+        (moved.owner_type.as_str(), moved.owner_id),
+        (RECORD, record)
+    );
+    assert_eq!(moved.status, FileStatus::Quarantined);
+    let early = files.create_link(&editor, paper.id).await.unwrap_err();
+    assert_eq!(reason(&early), (ErrorCode::Conflict, "BEING_CHECKED"));
+    // Now the record decides, and the sender has no say of his own.
+    let gone = files.get(&caller(&sender), paper.id).await.unwrap_err();
+    assert_eq!(gone, AppError::not_found());
+    // Never to a second record: not through the call, and not in the database.
+    assert_eq!(
+        w.set_of_record(&sender, Uuid::now_v7(), &[paper.id]).await,
+        [(paper.id, "NOT_FOUND")]
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query("UPDATE files SET owner_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(paper.id)
+        .bind(Uuid::now_v7())
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let code = error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .map(|code| code.into_owned());
+    assert_eq!(code.as_deref(), Some("23514"));
+    drop(tx);
+
+    // The record keeps what it names again, takes the new one and lets the rest go.
+    w.run_jobs(&w.storage).await;
+    let second = send_unsent(&files, &sender, draft).await;
+    assert_eq!(
+        w.set_of_record(&sender, record, &[paper.id, second.id])
+            .await,
+        []
+    );
+    assert_eq!(w.set_of_record(&sender, record, &[second.id]).await, []);
+    let left = files.list(&editor, RECORD, record).await.unwrap();
+    let left: Vec<Uuid> = left.items.iter().map(|file| file.id).collect();
+    assert_eq!(left, [second.id]);
+    w.run_jobs(&w.storage).await;
+    assert!(!w.stored(paper.id).await);
+    assert!(w.stored(second.id).await);
+}
+
+/// T-0208: the request was never sent. After a day its files are gone, bytes and all; a file that went
+/// with a request stays however old it is.
+#[tokio::test]
+async fn a_file_no_record_took_is_removed_after_a_day() {
+    let w = world().await;
+    let (files, sender, _) = w.with_senders().await;
+    let draft = Uuid::now_v7();
+    let abandoned = send_unsent(&files, &sender, draft).await;
+    let fresh = send_unsent(&files, &sender, draft).await;
+    let taken = send_unsent(&files, &sender, draft).await;
+    w.run_jobs(&w.storage).await;
+    assert_eq!(
+        w.set_of_record(&sender, Uuid::now_v7(), &[taken.id]).await,
+        []
+    );
+    for old in [&abandoned, &taken] {
+        w.make_old(old.id).await;
+    }
+    for file in [&abandoned, &fresh, &taken] {
+        w.enqueue_once(files::SWEEP_JOB, file.id).await;
+    }
+    w.run_jobs(&w.storage).await;
+    assert_eq!(w.status(abandoned.id).await, ("REMOVED".into(), true, true));
+    assert!(!w.stored(abandoned.id).await);
+    for kept in [&fresh, &taken] {
+        assert_eq!(w.status(kept.id).await, ("CLEAN".into(), false, false));
+        assert!(w.stored(kept.id).await);
+    }
+    // Too late to send it.
+    assert_eq!(
+        w.set_of_record(&sender, Uuid::now_v7(), &[abandoned.id])
+            .await,
+        [(abandoned.id, "NOT_FOUND")]
+    );
+}
+
+#[tokio::test]
+async fn one_person_has_a_limited_number_of_unsent_files() {
+    let w = world().await;
+    let (files, sender, colleague) = w.with_senders().await;
+    for _ in 0..MAX_UNSENT_PER_PERSON {
+        files
+            .register(&caller(&sender), &meta(), &unsent(Uuid::now_v7()))
+            .await
+            .unwrap();
+    }
+    let full = files
+        .register(&caller(&sender), &meta(), &unsent(Uuid::now_v7()))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&full), (ErrorCode::Conflict, "TOO_MANY_UNSENT"));
+    assert!(
+        files
+            .register(&caller(&colleague), &meta(), &unsent(Uuid::now_v7()))
+            .await
+            .is_ok()
+    );
 }

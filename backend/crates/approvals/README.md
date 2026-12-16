@@ -39,6 +39,12 @@ amounts of payroll, end of service, loans and penalties need the module's read r
 the daily scan (`today::notify`) `approvals.remind_before_days` before the limit of the step, once per approver. At most one a Saudi
 day for a request; the notices already written are the record, there is no table or column for it.
 
+**Files in a form** (T-0208): a company-defined type can have ATTACHMENT fields (required or not, `max_files`). The person
+sends the files first as `unsent` (crate `files`) and answers with their ids; submit and resubmit take them over in the
+same transaction (`request_files`). Who sees the answers opens the files. Files change only with the answers of a returned
+request, and stay with a request that was refused or withdrawn. Built-in types take no file field: their module decides
+who opens its papers.
+
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 
