@@ -1,6 +1,7 @@
 {
   "common": {
     "sar": "SAR",
+    "comma": ", ",
     "unknownEmployee": "Unknown employee",
     "close": "Close"
   },
@@ -598,7 +599,9 @@
     "notCalculated": "There are no payslips before the run is calculated. Calculate it first.",
     "parts": "One file holds {{max}} payslips, so that it is ready quickly, and you asked for {{total}}. Choose a part, then the next one after it is downloaded. They are in order of employee number.",
     "part": "Payslips {{from}} to {{to}}",
-    "partDone": "(downloaded)"
+    "partDone": "(downloaded)",
+    "without_one": "{{count}} ticked employee has no payslip in this run and is not in the file: {{names}}.",
+    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}."
   },
   "many": {
     "title": {
