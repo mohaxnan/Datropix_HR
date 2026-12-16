@@ -935,3 +935,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d474-1 Take-back publishes `record.state_changed` for `REQUEST`, which cancels tasks LINKED to the approval request but not those only sourced from it (`source_ref`, rule line without a record link): such open tasks stay open. Also cancel by `source_ref` for the take-back (a dedicated event or a flag).
   - d474-2 The REQUEST record gets state `CANCELLED` while the approval itself stays APPROVED: a rule task waiting for proof state CANCELLED on a REQUEST would be closed PROVEN. Edge; name a distinct state or skip `prove` for REQUEST.
   - d474-3 No test drives the engine from the LEAVE_REQUEST event itself (only REQUEST); the code path is shared (`cancel_source(None, Some(link))`), add one test.
+- 2026-12-16 claude-db, PR #486 (T-0154 B2, 0049 blob 5fcd1ecd), signed off by reading:
+  - d486-1 The request list over all statuses sorts by `created_at`, but only open requests have a company-wide index for it. `custody_assets.type_id` and `custody_assignments.request_id` have no index. Add them with the B3 migration.
+  - d486-2 The stage query looks for an open return request without `kind = 'RETURN'`, so it cannot use `custody_requests_one_return`. Add that condition (Rust only).
+  - d486-3 Items returned as LOST before 0049 were put back as AVAILABLE and stay so after the upgrade. HR should review and retire them; worth a line in the release note.
+  - d486-4 Enforced by the code only: asset moves other than out of RETIRED, one hand-over per item request, PENDING straight to COMPLETED, and the objection's reason and note after it is resolved.
+  - d486-5 A receipt printed again reads the item's name, number and type as they are today. The accepted wording and the condition are frozen, those names are not. Consider a snapshot in B3.
+  - d486-6 The new checks and FKs on the two existing tables scan under an exclusive lock. Use NOT VALID, then VALIDATE, once these tables are large.
