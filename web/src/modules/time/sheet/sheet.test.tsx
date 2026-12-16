@@ -120,6 +120,15 @@ describe('the page', () => {
     expect(screen.getByText('4 employees')).toBeInTheDocument();
   });
 
+  it('opens the attendance report of the same entity and month (T-0187)', async () => {
+    await open(setUp());
+    const days = monthDays(MONTH);
+    expect(screen.getByRole('link', { name: 'attendance report' })).toHaveAttribute(
+      'href',
+      `/reports/attendance?from=${days[0]}&to=${days.at(-1)}&entity=${ENTITY}`,
+    );
+  });
+
   it('reads in Arabic', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);

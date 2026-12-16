@@ -602,3 +602,14 @@
 - `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
 - Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
 - Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
+
+## 33. 2026-12-16 — T-0187 report filters and demo walk 2 (IN REVIEW, branch `task/T-0187-report-filters`)
+- `{ ...values, ...kept }`: a key of `kept` that is `undefined` wipes the value. Leave the key out (`...(x ? {} : { key })`).
+- Two siblings with the same `key` both render the first time; on the next key React keeps the old one on the page. The report frame uses
+  `form${search}` and `body${search}`.
+- Report test rule: check the query of the report request AND of `/xlsx` after a click on "show report", not only from a ready URL. The old
+  tests started from `?entity=…` and so never saw the fault.
+- `warning_count` of a run = people with a warning, not warnings (contract).
+- Inbox: `useNarrow()` (below 640 px) shows cards, else the table; `about` / `due` / `buttons` are shared by both.
+- Look with mock data: `npx vite --mode mock --port <free>`, Playwright from a worktree that has `tests/e2e/node_modules`, `channel: 'msedge'`.
+  In Git Bash do not start node through `timeout`: the output was lost.
