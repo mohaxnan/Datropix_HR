@@ -571,7 +571,8 @@
       "ROLES": "Roles and permissions",
       "SECURITY": "Sign-in and security",
       "ALERTS": "Alerts",
-      "AUDIT": "Audit log"
+      "AUDIT": "Audit log",
+      "TASK_RULES": "Automatic tasks"
     },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
@@ -593,7 +594,8 @@
       "ROLES": "What each role may see and do.",
       "SECURITY": "Session length, two-step verification and passwords.",
       "ALERTS": "When reminders go out and what the Today board shows.",
-      "AUDIT": "Every important change: who, when and what."
+      "AUDIT": "Every important change: who, when and what.",
+      "TASK_RULES": "Which tasks open by themselves, when, and for whom."
     },
     "link": {
       "legal_entities": "Legal entities",
@@ -642,7 +644,8 @@
       "role_lookup": "who can, permission lookup, من يستطيع",
       "role_compare": "compare roles, مقارنة الأدوار",
       "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
-      "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة"
+      "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -690,7 +693,8 @@
       "discipline_rule_manage": "Manage the violations table",
       "letters_template_manage": "Manage letter templates",
       "custody_asset_manage": "Manage custody assets",
-      "platform_role_manage": "Manage roles"
+      "platform_role_manage": "Manage roles",
+      "tasks_rule_manage": "Manage automatic tasks"
     },
     "affects": {
       "sheet": "The monthly attendance sheet",

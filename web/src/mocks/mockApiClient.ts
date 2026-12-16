@@ -18,6 +18,7 @@ import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
+import { createTaskRulesDb, createTaskRulesHandlers, linkTaskRules } from './taskRulesMock';
 import { createTasksDb, createTasksHandlers } from './tasksHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
@@ -57,6 +58,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
+  const tasks = createTasksDb({ people });
+  const taskRules = createTaskRulesDb();
+  linkTaskRules(taskRules, tasks, approvals);
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -93,7 +97,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createNotificationsHandlers(createNotificationsDb()),
-    ...createTasksHandlers(createTasksDb({ people })),
+    ...createTaskRulesHandlers(taskRules),
+    ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),
     ...createFilesHandlers(createFilesDb()),
     ...createSettingsHandlers(),

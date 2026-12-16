@@ -591,7 +591,8 @@
       "ROLES": "الأدوار والصلاحيات",
       "SECURITY": "الدخول والأمان",
       "ALERTS": "التنبيهات",
-      "AUDIT": "سجل التدقيق"
+      "AUDIT": "سجل التدقيق",
+      "TASK_RULES": "المهام التلقائية"
     },
     "desc": {
       "COMPANY": "الاسم والشعار والسجلات، والكيانات النظامية للشركة.",
@@ -613,7 +614,8 @@
       "ROLES": "ما يراه كل دور وما يستطيع فعله.",
       "SECURITY": "مدة الجلسة، التحقق بخطوتين، وكلمات المرور.",
       "ALERTS": "متى تُرسل التذكيرات وما تعرضه لوحة اليوم.",
-      "AUDIT": "كل تغيير مهم: من غيّر، ومتى، وماذا."
+      "AUDIT": "كل تغيير مهم: من غيّر، ومتى، وماذا.",
+      "TASK_RULES": "ما المهام التي تُفتح وحدها، ومتى، ولمن."
     },
     "link": {
       "legal_entities": "الكيانات النظامية",
@@ -662,7 +664,8 @@
       "role_lookup": "من يستطيع، البحث عن صلاحية، who can, permission lookup",
       "role_compare": "مقارنة الأدوار، compare roles",
       "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end",
-      "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours"
+      "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours",
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
@@ -710,7 +713,8 @@
       "discipline_rule_manage": "إدارة جدول المخالفات",
       "letters_template_manage": "إدارة قوالب الخطابات",
       "custody_asset_manage": "إدارة أصول العهد",
-      "platform_role_manage": "إدارة الأدوار"
+      "platform_role_manage": "إدارة الأدوار",
+      "tasks_rule_manage": "إدارة المهام التلقائية"
     },
     "affects": {
       "sheet": "كشف الحضور الشهري",
