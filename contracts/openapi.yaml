@@ -16766,7 +16766,8 @@ components:
           type: string
           description: |-
             Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
+            WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
             entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         kind:
           $ref: "#/components/schemas/LineKind"
@@ -16929,6 +16930,7 @@ components:
         - employer_contribution
         - lines
         - facts
+        - work_days
         - warnings
         - component_names
       properties:
@@ -16991,6 +16993,125 @@ components:
             deducted for them; the counts are in `facts`, T-0169),
             NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
             pay, T-0182).
+        work_days:
+          $ref: "#/components/schemas/WorkDays"
+          description: |-
+            Days paid and not paid, why, and the amount each reason moved (T-0198d). Read from `lines` and
+            `facts`: also for payslips calculated before.
+    Employment:
+      type: object
+      description: The employment inside the month and the full wage, as the calculation used them.
+      required:
+        - first_day
+        - last_day
+        - monthly_wage
+      properties:
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+          description: First day of the month inside the employment.
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
+          description: Last day of the month inside the employment.
+        monthly_wage:
+          type: integer
+          format: int64
+          description: Every fixed component of a full month, in halalas; 0 without a contract.
+    UnpaidReason:
+      type: string
+      description: |-
+        Why days of the month are not paid, or not paid in full: JOINED = days before the employee joined in
+        this month; LEFT = days after he left in this month; NOT_EMPLOYED = days outside the employment of a
+        payslip calculated before T-0198d, which did not keep whether he joined or left; NO_CONTRACT = no
+        contract covers the month, the payslip pays nothing; ABSENCE; UNPAID_LEAVE; SICK_LEAVE = sick days
+        below full pay (Art. 117), one entry per tier.
+      enum:
+        - JOINED
+        - LEFT
+        - NOT_EMPLOYED
+        - NO_CONTRACT
+        - ABSENCE
+        - UNPAID_LEAVE
+        - SICK_LEAVE
+    UnpaidDays:
+      type: object
+      description: Days not paid, or not paid in full, for one reason.
+      required:
+        - reason
+        - days
+        - unpaid_bp
+        - amount
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: |-
+                What these days took from the pay, ≥ 0. Null: not known (no contract, or a payslip calculated
+                before T-0198d for days outside the employment).
+            - type: "null"
+        days:
+          type: integer
+          format: int64
+        reason:
+          $ref: "#/components/schemas/UnpaidReason"
+        unpaid_bp:
+          type: integer
+          format: int32
+          description: |-
+            The share of each day that is not paid, in basis points: 10000 = the whole day, 2500 = a sick
+            day paid at 75 %.
+    WorkDays:
+      type: object
+      description: |-
+        The days of one employee in a run and what they moved (T-0198d).
+        `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+      required:
+        - days_in_month
+        - day_divisor
+        - days_paid
+        - days_not_paid
+        - unpaid
+        - days_added
+        - days_added_amount
+        - days_deducted
+        - days_deducted_amount
+      properties:
+        day_divisor:
+          type: integer
+          format: int64
+          description: |-
+            What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+            the employment (JOINED, LEFT) use `days_in_month` instead.
+        days_added:
+          type: integer
+          format: int64
+          description: Days HR added by hand (entries with `days`), as counted by the last calculation.
+        days_added_amount:
+          $ref: "#/components/schemas/Money"
+        days_deducted:
+          type: integer
+          format: int64
+          description: Days HR took off by hand.
+        days_deducted_amount:
+          $ref: "#/components/schemas/Money"
+        days_in_month:
+          type: integer
+          format: int64
+          description: Calendar days of the month.
+        days_not_paid:
+          type: integer
+          format: int64
+          description: Days of `unpaid` that are not paid at all.
+        days_paid:
+          type: integer
+          format: int64
+          description: |-
+            Days paid, the manual differences included. A sick day paid in part counts as paid. More than
+            the month or below zero when the manual differences say so.
+        unpaid:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnpaidDays"
+          description: Empty when every day of the month is paid in full.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -17023,6 +17144,13 @@ components:
           description: |-
             Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
             calculated before.
+        employment:
+          oneOf:
+            - $ref: "#/components/schemas/Employment"
+              description: |-
+                The employment inside the month and the full wage (T-0198d). Not sent for payslips calculated
+                before.
+            - type: "null"
         late_minutes:
           type: integer
           format: int64
@@ -17171,12 +17299,22 @@ components:
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
-              description: "ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null."
+              description: |-
+                ADDITION / DEDUCTION: the amount (halalas). Null for OVERTIME and for an entry in `days`: the
+                calculation sets it, see the payslip line.
             - type: "null"
         code:
           type: string
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            ADDITION / DEDUCTION in work days (T-0198d); `code` is then WORK_DAYS_ADDED or
+            WORK_DAYS_DEDUCTED. Not sent for any other entry.
         employee_id:
           type: string
           format: uuid
@@ -17218,7 +17356,7 @@ components:
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
-              description: "ADDITION / DEDUCTION: halalas, > 0."
+              description: "ADDITION / DEDUCTION: halalas, > 0. Not together with `days`."
             - type: "null"
         code:
           type:
@@ -17230,6 +17368,17 @@ components:
             both the entry is the "other" type of its kind, which needs a note. A code that the calculation
             writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
+            days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+            `amount`, `code` and names; the note is required. Not for OVERTIME.
+          maximum: 31
+          minimum: 1
         employee_id:
           type: string
           format: uuid
@@ -17268,8 +17417,8 @@ components:
             - string
             - "null"
           description: |-
-            For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
-            OTHER_DEDUCTION (`note` REQUIRED).
+            For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION,
+            OTHER_DEDUCTION and an entry in `days` (`note` REQUIRED).
         overtime_minutes:
           type:
             - integer
