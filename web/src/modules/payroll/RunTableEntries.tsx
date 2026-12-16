@@ -136,6 +136,7 @@ export function UncalculatedBar({
   mayManage,
   calculating,
   failure,
+  pinned,
   onCalculate,
 }: {
   run: PayrollRun;
@@ -143,6 +144,8 @@ export function UncalculatedBar({
   mayManage: boolean;
   calculating: boolean;
   failure: ApiFailure | null;
+  /** At the bottom of the window; otherwise under the table only. */
+  pinned: boolean;
   onCalculate: () => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -152,7 +155,7 @@ export function UncalculatedBar({
     changes.removed > 0 ? t('bar.removed', { count: changes.removed }) : null,
   ].filter(Boolean);
   return (
-    <div className="sticky bottom-0 z-20 mt-4 bg-background pt-2 pb-3">
+    <div className={cn('mt-4 bg-background pt-2 pb-3', pinned && 'sticky bottom-0 z-20')}>
       <section
         aria-label={t('bar.label')}
         className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg shadow-md"
