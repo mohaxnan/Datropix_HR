@@ -86,9 +86,9 @@ describe('editing an entry', () => {
     expect(list.getByRole('listitem')).toHaveTextContent('500.00 ر.س');
     expect(list.getByRole('listitem')).toHaveTextContent('لم يُحسب بعد');
     await user.click(list.getByRole('button', { name: 'إغلاق' }));
-    expect(await screen.findByText('+500.00')).toBeInTheDocument();
-    // In the cell, and as the difference from last month.
-    expect(screen.getAllByText('-5,000.00')).toHaveLength(2);
+    // One mark says both (T-0222); the minus is only the difference from last month.
+    expect(await screen.findByRole('button', { name: /^كان 5,000\.00 سيصبح 500\.00 لم يُحسب بعد عدّل أو احذف/ })).toBeInTheDocument();
+    expect(screen.getAllByText('-5,000.00')).toHaveLength(1);
     expect(screen.getByText('لم يُحسب بعد: بند معدّل واحد')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     expect(await screen.findByRole('button', { name: /^500\.00 أُدخل هذا الشهر/ })).toBeInTheDocument();
@@ -208,6 +208,31 @@ describe('work days', () => {
     expect(table.getByRole('row', { name: /^حسم أيام عمل 2 -/ })).toBeInTheDocument();
   });
 
+  it('a day added stands apart from the days of the month, and the way back from the payslip ends at his row', async () => {
+    const api = setup();
+    await api.add({ code: undefined, kind: 'ADDITION', amount: undefined, days: 1, note: 'سبب' });
+    await api.calculate();
+    const of = api.db.payslips.get(api.run.id)!.find((one) => one.employee_id === api.person.id)!.work_days!.days_in_month;
+    const text = `الأيام المدفوعة: \u2066${of} + 1\u2069 من ${of}`;
+    const slip = renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText('أيام الخدمة في الشهر')).toBeInTheDocument();
+    slip.unmount();
+
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const first = api.show();
+    const row = await screen.findByRole('row', { name: new RegExp(api.name) });
+    expect(within(row).getByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(within(row).getByRole('link', { name: api.name })).toHaveFocus());
+    expect(scrolled.mock.contexts).toEqual([row]);
+    first.unmount();
+    // Once only: the next visit starts at the top.
+    api.show();
+    await screen.findByRole('row', { name: new RegExp(api.name) });
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
   it('an entry in days can become one with an amount and a name', async () => {
     const api = setup();
     await api.add({ code: undefined, amount: undefined, days: 3, note: 'سبب' });
@@ -256,10 +281,12 @@ describe('what an edit leaves to calculate', () => {
     changed = withEdited(changed, second, third, at);
     const edited = uncalculatedChanges([third], changed, at);
     expect([edited.added, edited.edited, edited.removed]).toEqual([0, 1, 0]);
-    expect(edited.of('e', 'DEDUCTION')).toEqual({ added: { value: 300, days: 0 }, removed: { value: 100, days: 0 } });
+    expect(edited.correction('e', 'DEDUCTION')).toEqual({ before: { value: 100, days: 0 }, after: { value: 300, days: 0 } });
+    expect(edited.of('e', 'DEDUCTION')).toBeNull();
     changed = withDeleted(changed, third, at);
     const gone = uncalculatedChanges([], changed, at);
     expect([gone.edited, gone.removed]).toEqual([0, 1]);
+    expect(gone.correction('e', 'DEDUCTION')).toBeNull();
     expect(gone.of('e', 'DEDUCTION')).toEqual({ added: { value: 0, days: 0 }, removed: { value: 100, days: 0 } });
   });
 

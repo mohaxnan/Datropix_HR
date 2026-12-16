@@ -248,9 +248,9 @@ describe('confirming the month', () => {
   it('confirms a month without punches with no effect, and only with a reason', async () => {
     const setup = setUp({ punches: false });
     const { user } = await open(setup);
-    await user.click(screen.getByRole('button', { name: 'Confirm with no effect on pay' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm the sheet without punches' }));
     const dialog = await screen.findByRole('dialog');
-    const submit = await within(dialog).findByRole('button', { name: 'Confirm with no effect on pay' });
+    const submit = await within(dialog).findByRole('button', { name: 'Confirm the sheet without punches' });
     await user.click(submit);
     expect(within(dialog).getByText('Write the reason.')).toBeInTheDocument();
     expect(posts(setup, '/confirm')).toHaveLength(0);
@@ -263,8 +263,8 @@ describe('confirming the month', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Back to the sheet' }));
     const again = await ask(user);
     await user.type(await within(again).findByLabelText(/Why it is confirmed without punches/), 'No device yet');
-    await user.click(within(again).getByRole('button', { name: 'Confirm with no effect on pay' }));
-    expect(await screen.findByText('Confirmed with no effect on pay, because the month has no punches.')).toBeInTheDocument();
+    await user.click(within(again).getByRole('button', { name: 'Confirm the sheet without punches' }));
+    expect(await screen.findByText('Confirmed without punches: it has no absence, late arrival or overtime for anyone.')).toBeInTheDocument();
     expect(posts(setup, '/confirm').at(-1)!.body).toMatchObject({ without_effect: true, reason: 'No device yet' });
   });
 

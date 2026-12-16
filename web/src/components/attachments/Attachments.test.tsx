@@ -168,7 +168,7 @@ describe('attachments control', () => {
     seedFile(db, TYPE, OWNER, { name: 'odd.pdf', status: 'SCAN_FAILED' });
     open(db);
     expect(await screen.findByText(/It will not be opened\. Remove it and attach a clean copy\./)).toBeVisible();
-    expect(screen.getByText(/cannot be opened\. Remove it and attach it again/)).toBeVisible();
+    expect(screen.getByText(/cannot be opened\. It will not be checked again\. Attach another copy/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
   });
 

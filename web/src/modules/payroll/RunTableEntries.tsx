@@ -48,8 +48,11 @@ export function EntryMarks({
 }) {
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
+  const correction = changes.correction(employeeId, kind);
+  const was = correction ? <EnteredSum sum={correction.before} sign="" kind={kind} /> : null;
   const marks = [
     { key: 'calculated', sign: '', sum: changes.calculated(employeeId, kind), label: t(changes.corrected(employeeId, kind) ? 'cell.enteredCorrected' : 'cell.entered') },
+    { key: 'corrected', sign: '', sum: correction?.after, label: t('row.uncalculated') },
     { key: 'added', sign: '+', sum: cell?.added, label: t('row.uncalculated') },
     { key: 'removed', sign: '-', sum: cell?.removed, label: t('row.uncalculated') },
   ];
@@ -61,12 +64,25 @@ export function EntryMarks({
         const look = cn(
           'inline-flex border px-2 py-0.5 text-xs whitespace-nowrap',
           key === 'calculated' ? 'border-border text-muted-foreground' : 'border-warning-border bg-warning-bg text-warning-fg',
-          named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
+          named ? 'flex-wrap items-center gap-x-1.5 rounded-badge' : 'flex-col items-end rounded-input',
         );
         const content = (
           <>
             {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
-            <EnteredSum sum={sum} sign={sign} kind={kind} />{' '}
+            {key === 'corrected' ? (
+              <>
+                <span>
+                  {t('row.was')} {was}
+                </span>{' '}
+                <span>
+                  {t('row.willBe')} <EnteredSum sum={sum} sign="" kind={kind} />
+                </span>{' '}
+              </>
+            ) : (
+              <>
+                <EnteredSum sum={sum} sign={sign} kind={kind} />{' '}
+              </>
+            )}
           </>
         );
         // Nothing is left to open behind a deletion.

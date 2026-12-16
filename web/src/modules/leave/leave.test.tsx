@@ -89,7 +89,7 @@ describe('My leave', () => {
     await user.type(within(dialog).getByLabelText(/^From/), '2027-03-07');
     await user.type(within(dialog).getByLabelText(/^To/), '2027-03-13');
     // Sun 7 → Sat 13 March 2027: 5 working days (Fri + Sat weekend), 7 calendar days.
-    expect(await within(dialog).findByText('5 days will be counted', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+    expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
     expect(within(dialog).getByText('Working days: 5 · Calendar days: 7')).toBeInTheDocument();
 
     // Hijri: the typed dates are converted, and the same days are counted.
@@ -168,7 +168,15 @@ describe('HR leave balances', () => {
 
     const drawerAgain = await screen.findByRole('dialog', { name: first.full_name_en });
     await user.click(within(drawerAgain).getByRole('button', { name: 'Request leave for them' }));
-    expect(await screen.findByRole('dialog', { name: `Request leave for ${first.full_name_en}` })).toBeInTheDocument();
+    const form = within(await screen.findByRole('dialog', { name: `Request leave for ${first.full_name_en}` }));
+    // Whose balance it is, and no balance at all for a type that has none (walk 7, fault 6).
+    await user.selectOptions(form.getByLabelText(/^Leave type/), 'ANNUAL');
+    await user.type(form.getByLabelText(/^From/), '2027-03-07');
+    await user.type(form.getByLabelText(/^To/), '2027-03-08');
+    const wait = { timeout: DAY_COUNT_DELAY_MS + 2000 };
+    expect(await form.findByText(`Days counted from the balance of ${first.full_name_en}: 2`, {}, wait)).toBeInTheDocument();
+    await user.selectOptions(form.getByLabelText(/^Leave type/), 'UNPAID');
+    expect(await form.findByText('Days counted: 2', {}, wait)).toBeInTheDocument();
   });
 
   it('lists every request with the employee name', async () => {
