@@ -1026,3 +1026,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q490-1 The daily scan does not lock the request and writes key `limit.<activation>` while a press writes the Saudi date; a press and the scan in the same moment can both send on one day. Lock the row in `before_limit` (or one key per day).
   - q490-2 `deciders` takes one delegate (`active_delegate` LIMIT 1) while `authority` accepts any covering delegation; with two delegations at once only one delegate is reminded (never a wrong person). Read all of them.
   - q490-3 Not checked by qa: no cargo/DB run (low memory); PR CI ci-gate green at 131cbc29 is the proof; merge onto origin/main 446d40a5 had no conflicts, main CI tests it. Two presses at once checked by reading only (FOR UPDATE, notices re-read after the lock); no test drives it.
+- 2026-12-17 claude-db, migrations of #508 (0053) and #509 (0056), signed off by reading:
+  - d508-1 `app_worker` may read, insert and update drafts, but the job only deletes. Narrow it when the worker's rights are revisited (with d445-1).
+  - d508-2 The end date has no upper limit in the database; only the code sets 30 days. A check against `updated_at` would make the promise hold for every writer.
+  - d508-3 A row without content (`payload_enc` NULL) is possible in the database, and one such row makes the whole list answer with an error. Skip it in the list, or refuse it at commit.
+  - d509-1 The database does not enforce one RECORDED event per open row. Two would show the person twice and double his amount in the sums. A partial unique index on `place_id` for RECORDED closes it; add it with slice 2.
+  - d509-2 The same key used in two different runs at the same moment is stored in both, because each waits for its own run only. No double payment; two saves share one key.
+  - d509-3 The bank file reads who is paid without the lock. A payment recorded during the export can still be in the file. The person's own order of work covers this today; slice 4 (lists) should close it.
+- 2026-12-17 claude-db, 0058 (T-0150 slice 2), signed off by reading; B1 of the record blocks the slice:
+  - d58-1 Once an answer is stored, the release before cannot read the payments of that run (unknown state). The header's "works with the release before" holds only until the first answer. Say so in the release note.
+  - d58-2 An employee cannot object once HR has recorded a sheet. The spec says so (move 5 starts at HANDED_OVER), but a wrongly recorded sheet then depends on HR alone. For claude-ux to confirm.
+- 2026-12-17 claude-db, 0055 (PR #516, T-0203 slice 1), signed off by reading:
+  - d516-1 No test lets two runs, or two saves, work at the same moment. My answers above rest on reading. Add both to `corrections_db.rs`; I would do this one before the merge.
+  - d516-2 Checked by the code only: the run is LOCKED, the stored difference equals the two sides, and a correction in a sent run is not cancelled. A small trigger for the first one is cheap.
+  - d516-3 If HR saves a correction at the moment a later run is being sent, the correction can carry an earlier time than the sending without being in that run. The run is then refused at its lock and must be returned. Lock the later runs before the insert and stamp the row with `clock_timestamp()`.
+  - d516-4 Later runs are locked by month here and by id when two names are joined (0054). Both at once can deadlock; one of them fails and must be repeated. Use one order.
+  - d516-5 A difference that HR enters by hand in a final settlement stays open here. If that person is ever in a later run again, it is paid a second time. T-0152 must close it.
