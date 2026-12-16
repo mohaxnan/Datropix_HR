@@ -681,6 +681,10 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
         .unwrap();
     assert_eq!(decided.status, ViolationStatus::Approved);
     assert!(decided.notified_at.is_some());
+    assert_eq!(
+        audited_decisions(&w, "discipline.violation.decide", recorded.id).await,
+        ["APPROVED"]
+    );
     // Notified today (11 Dec, no holidays in the window) → last objection day 10 Jan 2027.
     assert_eq!(decided.objection_deadline, Some(day(2027, 1, 10)));
     // Statement after the decision: 409.
@@ -1319,4 +1323,21 @@ async fn unanswered_scan_and_tenant_isolation() {
     // Close the failed transaction before the database is dropped (an open one blocks the drop).
     tx.rollback().await.unwrap();
     w.db.drop_database().await;
+}
+
+/// The statuses the decision job wrote to the audit log for `action` on a record, oldest first (T-0223).
+async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let statuses = sqlx::query_scalar(
+        "SELECT after_data ->> 'status' FROM audit_events WHERE tenant_id = $1 AND action = $2 AND entity_id = $3 \
+         AND actor_kind = 'SYSTEM' ORDER BY occurred_at",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(action)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    statuses
 }

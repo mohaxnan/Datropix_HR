@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: SQL sign-off of #484 (0050), #496 (0051), #499 (0052), #500 (0055), no blocker; record branch `records/db-0050-0055`.
+  Lessons: tie a sign-off to the hash of the SQL without comments, so a new number keeps it; the drill seed runs as app_user, so it must respect the column grants.
 - 2026-12-16: SQL sign-off of **0049** (#486, blob 5fcd1ecd), by reading only, no blocker; d486-1..6 in T-0116, record branch `records/db-0049`.
   Lesson: a partial unique index is used only when the query repeats its whole predicate (here `kind = 'RETURN'`).
 - 2026-12-16: **T-0200 slice 1, server** (employee file; card PR #437, code PR #445, worktree `.claude/worktrees/db-t0200`).
