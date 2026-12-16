@@ -471,6 +471,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         .routes(routes!(discipline::list_objections))
         .routes(routes!(discipline::get_objection))
         .routes(routes!(discipline::decide_objection))
+        .routes(routes!(today::get_employee_overview))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
