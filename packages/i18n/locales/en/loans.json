@@ -17,39 +17,26 @@
     "LOAN": "An amount repaid in monthly installments from salary.",
     "ADVANCE": "Part of the salary paid early, usually recovered in one month."
   },
-  "status": {
-    "PENDING": "Waiting for approval",
-    "ACTIVE": "Active",
-    "COMPLETED": "Repaid",
-    "REJECTED": "Rejected",
-    "CANCELLED": "Cancelled"
-  },
   "via": {
     "PAYROLL": "through payroll",
     "EARLY_SETTLEMENT": "by early settlement",
     "EOS": "by the end-of-service settlement"
-  },
-  "installment": {
-    "SCHEDULED": "Due",
-    "DEDUCTED": "Deducted from salary",
-    "SETTLED": "Paid",
-    "CANCELLED": "Cancelled",
-    "inRun": "In a calculated payroll run"
   },
   "col": {
     "employee": "Employee",
     "loan": "Type",
     "requestedOn": "Requested {{month}}",
     "amount": "Amount",
-    "installment": "Monthly installment",
-    "start": "First installment",
+    "installment": "Installment",
     "status": "Status",
     "repaid": "Repaid",
     "outstanding": "Outstanding",
     "times": "{{n}} ×",
-    "totalOutstanding": "Total outstanding on active loans",
+    "totalOutstanding": "Total outstanding",
     "seq": "No.",
-    "month": "Month"
+    "month": "Month",
+    "totalIncludesUnpaid_one": "Includes one approved loan whose payout is not recorded yet",
+    "totalIncludesUnpaid_other": "Includes {{count}} approved loans whose payout is not recorded yet"
   },
   "mine": {
     "title": "My loans",
@@ -65,11 +52,12 @@
     "subtitle": "Employee loans and what is left on them. Installments are deducted in the payroll run.",
     "caption": "Employee loans",
     "new": "Loan for an employee",
-    "filter": "Filter by status",
+    "filter": "Filter by stage",
     "all": "All",
     "emptyTitle": "No loans yet",
-    "emptyFiltered": "No loans with this status",
-    "empty": "When an employee requests a loan, or you record one, it shows here."
+    "emptyFiltered": "No loans at this stage",
+    "empty": "When an employee requests a loan, or you record one, it shows here.",
+    "awaitingCount": "Approved, awaiting payout ({{n}})"
   },
   "request": {
     "title": "Request a loan",
@@ -107,26 +95,100 @@
     "openRequest": "Open the approval request",
     "status": "Status",
     "amount": "Amount",
-    "plan": "Installments",
+    "plan": "Plan as requested",
     "from": "from {{month}}",
     "outstanding": "Outstanding",
     "paid": "Repaid",
     "note": "Note",
     "completedOn": "Fully repaid on",
-    "schedule": "Installment schedule"
+    "schedule": "Installment schedule",
+    "stage": "Stage",
+    "backMine": "Back to my loans",
+    "inPayroll": "Of it, in a calculated payroll run",
+    "next": "Next installment",
+    "movedFrom": "Was due in {{month}}",
+    "replaced": "Installments replaced by a new plan"
   },
   "settle": {
     "open": "Early settlement",
     "title": "Settle the loan early",
-    "hint": "The due installments close and are not deducted from salary. Amount to pay:",
+    "hint": "Installments that are not in a calculated payroll run are closed and are no longer deducted from salary.",
     "outside": "The employee pays this outside payroll. Installments already in a calculated payroll run are deducted by that run.",
     "confirm": "Record payment",
     "done": "Early settlement recorded; the remaining installments are closed.",
-    "donePartial": "Early settlement recorded. {{remaining}} SAR stays in a calculated payroll run and is deducted there.",
-    "nothing": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
+    "donePartial": "Early settlement recorded. {{remaining}} SAR stays in a calculated payroll run and is deducted there."
   },
   "conflict": {
     "PAYROLL_BUSY": "A payroll run for this month is being processed right now, so nothing was saved. Wait a moment, then try again.",
     "LOCKED_MONTH": "This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."
+  },
+  "stage": {
+    "AWAITING_APPROVAL": "Waiting for approval",
+    "AWAITING_PAYOUT": "Approved, awaiting payout",
+    "REPAYING": "Repaying",
+    "REPAID": "Repaid",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled"
+  },
+  "state": {
+    "SCHEDULED": "Scheduled",
+    "IN_RUN": "In a calculated payroll run",
+    "DEDUCTED": "Deducted from salary",
+    "CARRIED": "Month passed, not deducted",
+    "POSTPONED": "Postponed",
+    "SETTLED_EARLY": "Paid early",
+    "SETTLED_EOS": "Paid from the end-of-service settlement",
+    "CANCELLED": "Cancelled",
+    "RESCHEDULED": "Replaced by a new plan"
+  },
+  "method": {
+    "BANK_TRANSFER": "Bank transfer",
+    "CASH": "Cash",
+    "CHEQUE": "Cheque"
+  },
+  "payment": {
+    "date": "Payment date",
+    "method": "Payment method",
+    "pickMethod": "Choose a method",
+    "reference": "Reference number",
+    "referenceHint": "The transfer or cheque number. Required for a bank transfer, up to 60 characters.",
+    "referenceRequired": "Enter the reference number of the bank transfer.",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters."
+  },
+  "payout": {
+    "open": "Record payout",
+    "title": "Record the loan payout",
+    "hint": "Record here that this amount was paid to {{name}}:",
+    "recordOnly": "This is a record only: the system does not transfer any money. Pay the employee first, outside the system, then record the payment here. The record cannot be changed after it is saved, and installments are deducted from salary from then on.",
+    "confirm": "Save the payout record",
+    "done": "The payout is recorded. Installments are deducted from salary as scheduled.",
+    "doneMoved": "The payout is recorded. The first installment moved from {{from}} to {{to}}, and the others moved with it.",
+    "section": "Payout",
+    "recordedAt": "Recorded at",
+    "noRecord": "There is no payout record for this loan."
+  },
+  "awaitingPayout": {
+    "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
+    "reader": "The loan is approved but its payout is not recorded yet. No installment is deducted until someone with permission to record loan payouts does so.",
+    "own": "Your loan is approved but its payout is not recorded yet. Nothing is deducted from your salary before the payout is recorded.",
+    "ownStaff": "Your loan is approved but its payout is not recorded yet. Because it is your own loan, someone else with permission must record its payout or cancel it."
+  },
+  "repaying": {
+    "ownStaff": "This is your own loan, so you cannot change it or record its settlement yourself. Someone else with permission does that.",
+    "allInRun": "Every remaining installment is in a calculated payroll run, so nothing can be changed now."
+  },
+  "error": {
+    "IN_THE_FUTURE": "The date cannot be after today.",
+    "BEFORE_APPROVAL": "The date cannot be before the loan was approved."
+  },
+  "refused": {
+    "OWN_LOAN": "This is your own loan. Someone else with permission must do this.",
+    "ALREADY_DISBURSED": "The payout of this loan is already recorded, so nothing new was saved.",
+    "NO_PAYOUT_NEEDED": "This loan does not need a payout record.",
+    "NOT_APPROVED": "A payout can only be recorded for an approved loan.",
+    "NOT_ACTIVE": "The loan is no longer being repaid, so nothing was saved.",
+    "NOT_DISBURSED": "The payout of this loan is not recorded yet. Record it first.",
+    "NOTHING_TO_SETTLE": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
   }
 }

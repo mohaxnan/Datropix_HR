@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { type LoansDb, approveLoan, createLoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
+import { type LoansDb, createLoansDb, createLoansHandlers, holdInRun } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { LoanPage } from './LoanPage';
 import { LoansPage, MyLoansPage } from './LoansPages';
 import { payrollConflictKey } from './loansModel';
@@ -14,20 +15,26 @@ import { LOANS_PATHS } from './paths';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const ALL = grantedPermissions([PERMISSION.employeeRead, 
+const ALL = grantedPermissions([
+  PERMISSION.employeeRead,
   PERMISSION.loansRead,
   PERMISSION.loansRequest,
   PERMISSION.loansRequestOnBehalf,
   PERMISSION.loansManage,
+  PERMISSION.loansDisburse,
 ]);
 
-function mockApi(extra: RequestHandler[] = [], { linked = true }: { linked?: boolean } = {}) {
+function mockApi(extra: RequestHandler[] = [], { linked = true, meIndex = 0 }: { linked?: boolean; meIndex?: number } = {}) {
   const people = createPeopleDb({ count: 8 });
   const db: LoansDb = createLoansDb({ people });
+  db.meEmployeeId = people.employees[meIndex]!.id;
   const me = http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: linked ? db.meEmployeeId : null }));
   const client = createMockApiClient([...extra, me, ...createPeopleHandlers(people), ...createLoansHandlers(db)]);
   return { client, db, people };
 }
+
+/** Signed in as someone whose loans are not in the list: an HR person acting on others. */
+const HR = { meIndex: 7 };
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -45,7 +52,7 @@ describe('My loans', () => {
     const table = await screen.findByRole('table', { name: 'سلفي' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(1 + 1 + 1); // header, my loan, total
-    expect(within(rows[1]!).getByText('قائمة')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('قيد السداد')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('سُدّد 50٪')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('6,000.00')).toBeInTheDocument();
   });
@@ -65,8 +72,8 @@ describe('My loans', () => {
     expect(within(dialog).getByText('428.57')).toBeInTheDocument();
     expect(within(dialog).getByText('428.58')).toBeInTheDocument(); // the last one takes the remainder
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
-    await waitFor(() => expect(db.loans).toHaveLength(4));
-    const created = db.loans[3]!;
+    await waitFor(() => expect(db.loans).toHaveLength(5));
+    const created = db.loans[4]!;
     expect(created).toMatchObject({ employee_id: db.meEmployeeId, kind: 'LOAN', principal: 300_000, installment_count: 7, status: 'PENDING' });
     expect(window.location.pathname).toBe(LOANS_PATHS.loan(created.id));
   });
@@ -79,8 +86,8 @@ describe('My loans', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^النوع/), 'ADVANCE');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '١٥٠٠');
     await user.click(within(dialog).getByRole('button', { name: 'أرسل الطلب' }));
-    await waitFor(() => expect(db.loans).toHaveLength(4));
-    expect(db.loans[3]).toMatchObject({ kind: 'ADVANCE', principal: 150_000, installment_count: 1 });
+    await waitFor(() => expect(db.loans).toHaveLength(5));
+    expect(db.loans[4]).toMatchObject({ kind: 'ADVANCE', principal: 150_000, installment_count: 1 });
   });
 
   it('explains an account without an employee record', async () => {
@@ -102,10 +109,12 @@ describe('HR loans list', () => {
     const { client, people } = mockApi();
     const { user } = renderScreen(<LoansPage />, { client, permissions: ALL });
     const table = await screen.findByRole('table', { name: 'سلف الموظفين' });
-    expect(within(table).getAllByRole('row')).toHaveLength(1 + 3 + 1);
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 4 + 1);
     expect(await within(table).findByRole('link', { name: people.employees[0]!.full_name_ar })).toBeInTheDocument();
-    const total = within(table).getByRole('rowheader', { name: 'إجمالي المتبقي على السلف القائمة' }).closest('tr')!;
-    expect(within(total).getByText('6,000.00')).toBeInTheDocument();
+    // The total is the server's, over the whole list, and says that it counts a loan not paid out yet.
+    const total = (await within(table).findByRole('rowheader', { name: /^إجمالي المتبقي/ })).closest('tr')!;
+    expect(within(total).getByText('11,000.00')).toBeInTheDocument();
+    expect(within(total).getByText('منه سلفة معتمدة واحدة لم يُسجَّل صرفها بعد')).toBeInTheDocument();
     expect(within(table).getByText('مسددة')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'بانتظار الاعتماد' }));
@@ -113,6 +122,23 @@ describe('HR loans list', () => {
     const filtered = screen.getByRole('table', { name: 'سلف الموظفين' });
     expect(await within(filtered).findByRole('link', { name: people.employees[1]!.full_name_ar })).toBeInTheDocument();
     expect(within(filtered).getByText(/سلفة على الراتب/)).toBeInTheDocument();
+  });
+
+  it('shows the loans that await their payout, counted on the filter', async () => {
+    const { client, people } = mockApi([], HR);
+    const { user } = renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Approved, awaiting payout (1)' }));
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Employee loans' })).getAllByRole('row')).toHaveLength(1 + 1 + 1));
+    const table = screen.getByRole('table', { name: 'Employee loans' });
+    expect(await within(table).findByRole('link', { name: people.employees[3]!.full_name_en })).toBeInTheDocument();
+    expect(within(table).getByText('Approved, awaiting payout')).toBeInTheDocument();
+  });
+
+  it('shows no total when the server does not give one', async () => {
+    const { client } = mockApi([http.get('*/v1/loans/summary', () => new HttpResponse(null, { status: 500 }))], HR);
+    renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Employee loans' });
+    expect(within(table).queryByText(/^Total outstanding/)).toBeNull();
   });
 
   it('explains a first month whose payroll is approved or locked (LOCKED_MONTH, T-0165)', async () => {
@@ -144,8 +170,8 @@ describe('HR loans list', () => {
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '١٢٠٠');
     await user.type(within(dialog).getByLabelText(/Number of monthly installments/), '2');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
-    await waitFor(() => expect(db.loans).toHaveLength(4));
-    expect(db.loans[3]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000 });
+    await waitFor(() => expect(db.loans).toHaveLength(5));
+    expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000 });
   });
 
   it('shows the denied state on 403', async () => {
@@ -159,23 +185,38 @@ describe('HR loans list', () => {
 
 describe('Loan detail', () => {
   it('shows the schedule and settles early', async () => {
-    const { client, db } = mockApi();
+    const { client, db } = mockApi([], HR);
     const loan = db.loans[0]!;
     const { user } = renderScreen(<LoanPage id={loan.id} />, { client, permissions: ALL });
     const table = await screen.findByRole('table', { name: 'جدول الأقساط' });
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 6);
     expect(within(table).getAllByText('مخصوم من الراتب')).toHaveLength(3);
-    expect(within(table).getAllByText('مستحق')).toHaveLength(3);
+    expect(within(table).getAllByText('مجدول')).toHaveLength(3);
 
-    await user.click(screen.getByRole('button', { name: 'سداد مبكر' }));
+    await user.click(await screen.findByRole('button', { name: 'سداد مبكر' }));
     const dialog = await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' });
     expect(within(dialog).getByText('6,000.00')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
     expect(await screen.findByText('سُجّل السداد المبكر وأُغلقت الأقساط المتبقية.')).toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'جدول الأقساط' })).getAllByText('مسدد')).toHaveLength(3);
+    expect(within(screen.getByRole('table', { name: 'جدول الأقساط' })).getAllByText('مسدد مبكرًا')).toHaveLength(3);
     expect(db.loans[0]!).toMatchObject({ status: 'COMPLETED', outstanding: 0, completed_via: 'EARLY_SETTLEMENT' });
     expect(screen.getByText('بسداد مبكر')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'سداد مبكر' })).toBeNull();
+  });
+
+  it('says what a calculated run still deducts after an early settlement', async () => {
+    const { client, db } = mockApi([], HR);
+    const loan = db.loans[0]!;
+    holdInRun(db, loan, 4);
+    const { user } = renderScreen(<LoanPage id={loan.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Early settlement' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Settle the loan early' });
+    expect(within(dialog).getByText('Of it, in a calculated payroll run')).toBeInTheDocument();
+    expect(within(dialog).getByText('2,000.00')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Record payment' }));
+    expect(await screen.findByText(/2,000\.00 SAR stays in a calculated payroll run/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Every remaining installment is in a calculated payroll run/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
   });
 
   it('says in words when a payroll step of the month is running (PAYROLL_BUSY, T-0165)', async () => {
@@ -185,7 +226,7 @@ describe('Loan detail', () => {
         { status: 409 },
       ),
     );
-    const { client, db } = mockApi([busy]);
+    const { client, db } = mockApi([busy], HR);
     const { user } = renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'سداد مبكر' }));
     const dialog = await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' });
@@ -203,17 +244,106 @@ describe('Loan detail', () => {
     expect(payrollConflictKey({ details: [] })).toBeNull();
   });
 
-  it('links a pending request to its approval and offers no settlement', async () => {
-    const { client, db } = mockApi();
+  it('links a pending request to its approval and offers no action', async () => {
+    const { client, db } = mockApi([], HR);
     const pending = db.loans[1]!;
-    const { unmount } = renderScreen(<LoanPage id={pending.id} />, { client, permissions: ALL, locale: 'en' });
+    renderScreen(<LoanPage id={pending.id} />, { client, permissions: ALL, locale: 'en' });
     expect(await screen.findByRole('link', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${pending.approval_request_id}`);
-    expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('The payout of an approved loan (T-0154)', () => {
+  const open = (api: ReturnType<typeof mockApi>, locale: 'ar' | 'en' = 'en', permissions = ALL) =>
+    renderScreen(<LoanPage id={api.db.loans[3]!.id} />, { client: api.client, permissions, locale });
+
+  it('is recorded with date, method and reference, and says that no money moves', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api);
+    expect(await screen.findByText(/^The loan is approved but its payout is not recorded yet\. Pay the employee outside the system/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Record payout' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Record the loan payout' }));
+    expect(await dialog.findByText(new RegExp(`paid to ${api.people.employees[3]!.full_name_en}`))).toBeInTheDocument();
+    expect(dialog.getByText('5,000.00')).toBeInTheDocument();
+    expect(dialog.getByText(/^This is a record only: the system does not transfer any money/)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole('button', { name: 'Save the payout record' }));
+    expect(dialog.getAllByText('This field is required.')).toHaveLength(2);
+    expect(api.db.loans[3]!.stage).toBe('AWAITING_PAYOUT');
+
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'BANK_TRANSFER');
+    await user.click(dialog.getByRole('button', { name: 'Save the payout record' }));
+    expect(dialog.getByText('Enter the reference number of the bank transfer.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/^Reference number/), 'TRX-778');
+    await user.click(dialog.getByRole('button', { name: 'Save the payout record' }));
+
+    expect(await screen.findByText('The payout is recorded. Installments are deducted from salary as scheduled.')).toBeInTheDocument();
+    expect(api.db.loans[3]!.disbursement).toMatchObject({ paid_on: api.db.today, method: 'BANK_TRANSFER', reference: 'TRX-778', note: null });
+    const payout = within(screen.getByRole('region', { name: 'Payout' }));
+    expect(payout.getByText('Bank transfer')).toBeInTheDocument();
+    expect(payout.getByText('TRX-778')).toBeInTheDocument();
+    expect(screen.getByText('Repaying')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+  });
+
+  it('shows the schedule that the server moved, and says so', async () => {
+    const api = mockApi([], HR);
+    const loan = api.db.loans[3]!;
+    const first = loan.installments[0]!.due_month;
+    api.db.lockedMonths = new Set([monthOf(api.db.today), first]);
+    const { user } = open(api);
+    await user.click(await screen.findByRole('button', { name: 'Record payout' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Save the payout record' }));
+    expect(await screen.findByText(/^The payout is recorded\. The first installment moved from .+ to .+, and the others moved with it\.$/)).toBeInTheDocument();
+    expect(loan.installments[0]!.due_month).toBe(shiftMonth(first, 1));
+  });
+
+  it('reads the loan again when someone recorded the payout meanwhile', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api, 'ar');
+    await user.click(await screen.findByRole('button', { name: 'سجّل الصرف' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'تسجيل صرف السلفة' }));
+    const loan = api.db.loans[3]!;
+    loan.disbursement = { paid_on: api.db.today, method: 'CASH', reference: null, note: null, recorded_at: loan.created_at };
+    await user.type(dialog.getByLabelText(/^تاريخ الدفع/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^طريقة الدفع/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'احفظ سجل الصرف' }));
+    expect(await dialog.findByText('صرف هذه السلفة مسجّل من قبل، فلم يُحفظ شيء جديد.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText('قيد السداد')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'سجّل الصرف' })).toBeNull();
+  });
+
+  it('is put under the date when it is before the approval', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api);
+    await user.click(await screen.findByRole('button', { name: 'Record payout' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^Payment date/), '2026-11-30');
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Save the payout record' }));
+    expect(await dialog.findByText('The date cannot be before the loan was approved.')).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^Payment date/)).toBeInvalid();
+  });
+
+  it('is not offered without its permission, and the page says who records it', async () => {
+    const reader = grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansRead, PERMISSION.loansRequestOnBehalf]);
+    open(mockApi([], HR), 'en', reader);
+    expect(await screen.findByText(/until someone with permission to record loan payouts does so/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+  });
+
+  it("is never offered on one's own loan", async () => {
+    const { unmount } = open(mockApi([], { meIndex: 3 }));
+    expect(await screen.findByText(/Because it is your own loan, someone else with permission must record its payout/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
     unmount();
 
-    approveLoan(db, pending.id);
-    renderScreen(<LoanPage id={pending.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansRead]), locale: 'en' });
-    expect(await screen.findByText('Active')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
+    open(mockApi([], { meIndex: 3 }), 'ar', grantedPermissions([PERMISSION.loansRead, PERMISSION.loansRequest]));
+    expect(await screen.findByText('اعتُمدت سلفتك ولم يُسجَّل صرفها بعد. لا يُخصم أي قسط من راتبك قبل تسجيل الصرف.')).toBeInTheDocument();
   });
 });

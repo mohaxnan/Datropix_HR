@@ -1,51 +1,79 @@
+import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import type { EarlySettlement, Loan, LoanInput } from '@/modules/loans/loanTypes';
+import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
+import { Refusal, actOnLoan, isFree, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
- * MSW handlers for `/v1/loans/*` (paths and shapes of the T-0122 backend `routes/loans.rs` +
- * `crates/loans/src/loans.rs`): list (company or one employee), request (straight to PENDING),
- * detail with the schedule, early settlement. `approveLoan` stands in for the approvals decision.
- * Synthetic data only.
+ * MSW handlers for `/v1/loans/*` after the rules of the T-0154 B1 backend (`loansRules.ts`).
+ * `approveLoan` and `decideChange` stand in for the approvals decision. Synthetic data only.
  */
 
 const T0 = '2026-12-01T07:00:00Z';
 const pad = (n: number) => n.toString(16).padStart(12, '0');
-const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
+export const loanUuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
 
 export interface LoansDb {
   people: PeopleDb;
   loans: Loan[];
+  /** The employees' change requests, newest first. */
+  changes: Schemas['LoanChangeRequest'][];
+  /** What happened to each loan, oldest first. */
+  events: Map<string, Schemas['LoanTimelineEntry'][]>;
+  /** Months whose payroll is approved or locked: nothing can be planned in them. */
+  lockedMonths: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
   today: string;
   seq: number;
 }
 
-function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, status: Loan['status']): Loan {
+/** `paid` = the payment is recorded (an approved loan without it waits for its payout). */
+function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, approved: boolean, paid = approved): Loan {
   const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
   const loan: Loan = {
-    id: uuid('a0000000', ++db.seq),
+    id: loanUuid('a0000000', ++db.seq),
     employee_id: employeeId,
     kind: input.kind,
     principal: input.principal,
     installment_count: input.installment_count,
     first_month: input.first_month,
-    status,
+    status: approved ? 'ACTIVE' : 'PENDING',
+    stage: 'AWAITING_APPROVAL',
+    disbursement: paid
+      ? { paid_on: '2026-12-01', method: 'BANK_TRANSFER', reference: `TRX-${1000 + db.seq}`, note: null, recorded_at: T0 }
+      : null,
+    schedule_version: 1,
+    in_payroll: 0,
+    next_installment: null,
+    ends_after_exit: false,
+    consent_at: null,
     completed_via: null,
-    approval_request_id: uuid('a1000000', db.seq),
+    approval_request_id: loanUuid('a1000000', db.seq),
     repaid: 0,
-    outstanding: status === 'ACTIVE' ? input.principal : 0,
+    outstanding: 0,
     note: input.note ?? null,
-    installments: plan.map((item) => ({ ...item, status: 'SCHEDULED', payroll_run_id: null, closed_at: null })),
-    decided_at: status === 'PENDING' ? null : T0,
+    installments: plan.map((item): LoanInstallment => ({
+      ...item,
+      status: 'SCHEDULED',
+      state: 'SCHEDULED',
+      payroll_run_id: null,
+      closed_at: null,
+      postponed_from_month: null,
+      schedule_version: 1,
+    })),
+    decided_at: approved ? T0 : null,
     completed_at: null,
     created_at: T0,
   };
   db.loans.push(loan);
+  record(db, loan, 'REQUESTED', { at: T0 });
+  if (approved) record(db, loan, 'APPROVED', { at: T0 });
+  if (paid) record(db, loan, 'DISBURSED', { at: T0, amount: loan.principal });
+  refresh(db, loan);
   return loan;
 }
 
@@ -53,67 +81,112 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
 function deductPast(db: LoansDb, loan: Loan) {
   const current = monthOf(db.today);
   for (const item of loan.installments) {
-    if (item.status === 'SCHEDULED' && item.due_month < current) Object.assign(item, { status: 'DEDUCTED', payroll_run_id: uuid('90000000', item.seq), closed_at: T0 });
+    if (item.status !== 'SCHEDULED' || item.due_month >= current) continue;
+    Object.assign(item, { status: 'DEDUCTED', payroll_run_id: loanUuid('90000000', item.seq), closed_at: T0 });
+    record(db, loan, 'INSTALLMENT_DEDUCTED', { at: T0, month: item.due_month, amount: item.amount });
   }
-  refresh(loan, 'PAYROLL');
+  refresh(db, loan);
 }
 
-function refresh(loan: Loan, via: Loan['completed_via']) {
-  const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED');
-  loan.repaid = closed.reduce((sum, item) => sum + item.amount, 0);
-  loan.outstanding = loan.status === 'ACTIVE' ? loan.principal - loan.repaid : 0;
-  if (loan.status === 'ACTIVE' && !loan.installments.some((item) => item.status === 'SCHEDULED')) {
-    Object.assign(loan, { status: 'COMPLETED', outstanding: 0, completed_via: via, completed_at: T0 });
-  }
-}
-
-/** Seeds: an active loan half repaid (employee 1 = "me"), a pending advance, a completed loan. */
+/**
+ * Seeds: an active loan half repaid (employee 1 = "me"), a pending advance, a completed loan, and an
+ * approved loan whose payment is not recorded.
+ */
 export function createLoansDb({
   people = createPeopleDb(),
   today = todayCivilDate(),
   withLoans = true,
 }: { people?: PeopleDb; today?: string; withLoans?: boolean } = {}): LoansDb {
-  const db: LoansDb = { people, loans: [], meEmployeeId: people.employees[0]?.id ?? '', today, seq: 0 };
-  const [first, second, third] = people.employees;
+  const db: LoansDb = {
+    people,
+    loans: [],
+    changes: [],
+    events: new Map(),
+    lockedMonths: new Set(),
+    meEmployeeId: people.employees[0]?.id ?? '',
+    today,
+    seq: 0,
+  };
+  const [first, second, third, fourth] = people.employees;
   if (!withLoans || !first || !second || !third) return db;
   const current = monthOf(today);
-  deductPast(db, build(db, first.id, { kind: 'LOAN', principal: 1_200_000, installment_count: 6, first_month: shiftMonth(current, -3), note: 'ظرف عائلي' }, 'ACTIVE'));
-  build(db, second.id, { kind: 'ADVANCE', principal: 500_000, installment_count: 1, first_month: shiftMonth(current, 1) }, 'PENDING');
-  deductPast(db, build(db, third.id, { kind: 'LOAN', principal: 300_000, installment_count: 3, first_month: shiftMonth(current, -8) }, 'ACTIVE'));
+  deductPast(db, build(db, first.id, { kind: 'LOAN', principal: 1_200_000, installment_count: 6, first_month: shiftMonth(current, -3), note: 'ظرف عائلي' }, true));
+  build(db, second.id, { kind: 'ADVANCE', principal: 500_000, installment_count: 1, first_month: shiftMonth(current, 1) }, false);
+  deductPast(db, build(db, third.id, { kind: 'LOAN', principal: 300_000, installment_count: 3, first_month: shiftMonth(current, -8) }, true));
+  if (fourth) build(db, fourth.id, { kind: 'LOAN', principal: 500_000, installment_count: 5, first_month: shiftMonth(current, 1) }, true, false);
   return db;
 }
 
-/** The approvals decision (approved): the loan becomes ACTIVE. */
+/** The approvals decision (approved): the loan waits for its payment. */
 export function approveLoan(db: LoansDb, loanId: string): void {
   const loan = db.loans.find((candidate) => candidate.id === loanId);
-  if (loan?.status === 'PENDING') {
-    Object.assign(loan, { status: 'ACTIVE', decided_at: T0 });
-    refresh(loan, 'PAYROLL');
-  }
+  if (loan?.status !== 'PENDING') return;
+  Object.assign(loan, { status: 'ACTIVE', decided_at: T0 });
+  record(db, loan, 'APPROVED', { at: T0 });
+  refresh(db, loan);
 }
 
-/** What an end-of-service settlement deducts for one employee (scheduled installments of active loans). */
+/** A calculated payroll run holds the installment. */
+export function holdInRun(db: LoansDb, loan: Loan, seq: number): void {
+  const item = loan.installments.find((candidate) => candidate.seq === seq);
+  if (item) item.payroll_run_id = loanUuid('91000000', seq);
+  refresh(db, loan);
+}
+
+/** What an end-of-service settlement deducts for one employee (a loan not paid out owes nothing). */
 export function outstandingFor(db: LoansDb, employeeId: string): number {
-  return db.loans
-    .filter((loan) => loan.employee_id === employeeId && loan.status === 'ACTIVE')
-    .flatMap((loan) => loan.installments)
-    .filter((item) => item.status === 'SCHEDULED')
-    .reduce((sum, item) => sum + item.amount, 0);
+  return sumOf(
+    db.loans
+      .filter((loan) => loan.employee_id === employeeId && loan.stage === 'REPAYING')
+      .flatMap((loan) => loan.installments)
+      .filter((item) => item.status === 'SCHEDULED'),
+  );
 }
 
 function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
 }
 
+const CODES: Readonly<Record<number, string>> = { 400: 'VALIDATION_FAILED', 403: 'FORBIDDEN', 409: 'CONFLICT' };
+
+/** The calls on one loan: method, path after the loan id, answer status. */
+const ON_ONE_LOAN = [
+  ['get', '', 200],
+  ['post', '/disburse', 200],
+  ['post', '/cancel', 200],
+  ['post', '/postpone', 200],
+  ['post', '/reschedule', 200],
+  ['post', '/reschedule/preview', 200],
+  ['post', '/settle', 200],
+  ['get', '/change-requests', 200],
+  ['post', '/change-requests', 201],
+  ['get', '/timeline', 200],
+] as const;
+
 export function createLoansHandlers(db: LoansDb): RequestHandler[] {
-  const find = (id: string) => db.loans.find((loan) => loan.id === id);
+  const matching = (request: Request) => {
+    const query = new URL(request.url).searchParams;
+    const is = (name: string, value: string) => !query.get(name) || query.get(name) === value;
+    return db.loans.filter(
+      (loan) => is('status', loan.status) && is('stage', loan.stage) && is('kind', loan.kind) && is('employee_id', loan.employee_id),
+    );
+  };
   return [
-    http.get('*/v1/loans', ({ request }) => {
-      const query = new URL(request.url).searchParams;
-      const status = query.get('status');
-      const employee = query.get('employee_id');
-      const items = [...db.loans].reverse().filter((loan) => (!status || loan.status === status) && (!employee || loan.employee_id === employee));
-      return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+    http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse(), page: { has_more: false, next_cursor: null } })),
+    http.get('*/v1/loans/summary', ({ request }) => {
+      const loans = matching(request);
+      const open = loans.filter((loan) => loan.status === 'ACTIVE').flatMap((loan) => loan.installments.filter((item) => item.status === 'SCHEDULED'));
+      const summary: Schemas['LoanSummary'] = {
+        count: loans.length,
+        principal_total: loans.reduce((sum, loan) => sum + loan.principal, 0),
+        repaid_total: loans.reduce((sum, loan) => sum + loan.repaid, 0),
+        outstanding_total: loans.reduce((sum, loan) => sum + loan.outstanding, 0),
+        this_month_total: sumOf(open.filter((item) => item.due_month === monthOf(db.today))),
+        awaiting_payout: loans.filter((loan) => loan.stage === 'AWAITING_PAYOUT').length,
+        carried: loans.filter((loan) => loan.installments.some((item) => isFree(item) && item.state === 'CARRIED')).length,
+        ends_after_exit: loans.filter((loan) => loan.ends_after_exit).length,
+      };
+      return HttpResponse.json(summary);
     }),
     http.post('*/v1/loans', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
@@ -129,27 +202,20 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
       if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
-      return HttpResponse.json(build(db, employeeId, input, 'PENDING'), { status: 201 });
+      return HttpResponse.json(build(db, employeeId, input, false), { status: 201 });
     }),
-    http.get('*/v1/loans/:loanId', ({ params }) => {
-      const loan = find(String(params.loanId));
-      return loan ? HttpResponse.json(loan) : error(404, 'NOT_FOUND');
-    }),
-    http.post('*/v1/loans/:loanId/settle', ({ params }) => {
-      const loan = find(String(params.loanId));
-      if (!loan) return error(404, 'NOT_FOUND');
-      if (loan.status !== 'ACTIVE') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_ACTIVE' }]);
-      const open = loan.installments.filter((item) => item.status === 'SCHEDULED' && !item.payroll_run_id);
-      const held = loan.installments.filter((item) => item.status === 'SCHEDULED' && item.payroll_run_id);
-      if (open.length === 0) return error(409, 'CONFLICT', [{ field: 'installments', code: 'NOTHING_TO_SETTLE' }]);
-      for (const item of open) Object.assign(item, { status: 'SETTLED', closed_at: new Date().toISOString() });
-      refresh(loan, 'EARLY_SETTLEMENT');
-      const body: EarlySettlement = {
-        settled_amount: open.reduce((sum, item) => sum + item.amount, 0),
-        left_in_payroll: held.reduce((sum, item) => sum + item.amount, 0),
-        loan,
-      };
-      return HttpResponse.json(body);
-    }),
+    ...ON_ONE_LOAN.map(([method, path, status]) =>
+      http[method](`*/v1/loans/:loanId${path}`, async ({ params, request }) => {
+        const loan = db.loans.find((candidate) => candidate.id === String(params.loanId));
+        if (!loan) return error(404, 'NOT_FOUND');
+        const text = method === 'post' ? await request.text() : '';
+        try {
+          return HttpResponse.json(actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null), { status });
+        } catch (refused) {
+          if (!(refused instanceof Refusal)) throw refused;
+          return error(refused.status, CODES[refused.status]!, refused.details);
+        }
+      }),
+    ),
   ];
 }
