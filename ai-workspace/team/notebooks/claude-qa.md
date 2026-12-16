@@ -631,6 +631,10 @@
   node_modules, CI green). Right + approved + not own; preview before reason; locked run before any form; dblClick → one POST.
   Merged locally --no-ff, noreply, after #474 (7a1b6744) was on main; card conflict took the merged status, claude-web notebook
   kept both (T-0221 entry renumbered 50). Card → done, BOARD ✅. Backlog q479-1..2.
+- PR #493 (T-0201 slice 1: table filters/columns/sorting + nationality) 2026-12-17: fast lane **APPROVE** on `d9d4217c` by
+  reading (no node_modules, CI green). Sums over filtered `rows` in halalas; select-all = `shown`; storage = ids per membership;
+  nationality under RUN_READ in the tenant tx. Merged locally --no-ff, noreply, on origin/main f5d0f0c7; claude-web notebook
+  conflict kept both (T-0201 entry renumbered 52). Card stays active (slices 2–3), BOARD 🔨. Backlog q493-1..5.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
