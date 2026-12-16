@@ -279,7 +279,7 @@ fn audited(filter: &EmployeeFilter) -> Value {
     let day = |day: Option<CivilDate>| day.map(|day| json!(day));
     let searched = filter.q.as_deref().is_some_and(|q| !q.trim().is_empty());
     [
-        ("searched", searched.then(|| json!(true))),
+        ("searched", searched.then_some(Value::Bool(true))),
         ("status", filter.status.map(|status| json!(status))),
         ("legal_entity_id", id(filter.legal_entity_id)),
         ("org_unit_id", id(filter.org_unit_id)),
