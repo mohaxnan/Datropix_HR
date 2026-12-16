@@ -2950,6 +2950,21 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
         ),
+        // T-0206: every request of the people in the reader's reach.
+        case(
+            "GET",
+            "/v1/approvals/all-requests",
+            "/v1/approvals/all-requests?status=IN_APPROVAL&overdue=false&from=2026-01-01".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/xlsx",
+            "/v1/approvals/all-requests/xlsx?q=synthetic".into(),
+            None,
+            HR,
+        ),
         // `target`'s request: HR scope reads it, the `owner` role pool also may decide it.
         case(
             "GET",

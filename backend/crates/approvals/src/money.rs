@@ -12,10 +12,63 @@
 //! [`crate::config::ensure_builtin_type`] refuses an unlisted one, so a new module cannot forget to
 //! decide.
 
+use access::Permission;
 use kernel::{AppError, FieldError};
 
 use crate::chain::{IfNoActor, OnTimeout, StepSpec};
+use crate::condition::Facts;
 use crate::field_error;
+
+/// The right that shows what a person is paid, owes or loses, and which facts of a built-in type
+/// say it (T-0206).
+pub struct PayFacts {
+    pub permission: Permission,
+    /// The module asks for a company-wide right (it has no reach inside the company).
+    pub company_wide: bool,
+    keys: &'static [&'static str],
+}
+
+impl PayFacts {
+    /// Takes the amounts out of `facts`; true when there was one.
+    pub fn take_from(&self, facts: &mut Facts) -> bool {
+        let before = facts.len();
+        facts.retain(|key, _| !self.keys.contains(&key.as_str()));
+        facts.len() < before
+    }
+}
+
+fn pay(permission: &'static str, company_wide: bool, keys: &'static [&'static str]) -> PayFacts {
+    PayFacts {
+        permission: Permission::new(permission),
+        company_wide,
+        keys,
+    }
+}
+
+/// The pay facts of a built-in type; `None` when it has none. The codes are those of the owning modules: this crate is below them and cannot name their
+/// constants. `the_rights_of_pay_facts_exist` (bins/api) holds them against the registry.
+pub fn pay_facts(code: &str) -> Option<PayFacts> {
+    Some(match code {
+        "payroll_run" => pay(
+            "payroll.run.read",
+            true,
+            &["gross_total", "deduction_total", "net_total"],
+        ),
+        "eos_settlement" => pay("eos.settlement.read", true, &["net_amount"]),
+        "loan" => pay(
+            "loans.loan.read",
+            false,
+            &["principal", "installment_share_bp"],
+        ),
+        "loan_change" => pay(
+            "loans.loan.read",
+            false,
+            &["postponed_amount", "monthly_amount", "settle_amount"],
+        ),
+        "discipline_penalty" => pay("discipline.violation.read", false, &["deduction_amount"]),
+        _ => return None,
+    })
+}
 
 /// Built-in request type codes whose approval moves money.
 pub const MONEY_TYPES: &[&str] = &[
@@ -103,6 +156,8 @@ pub fn timeout_override(on_timeout: OnTimeout, last: bool) -> Option<OnTimeout> 
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::chain::StepActor;
 
@@ -172,5 +227,32 @@ mod tests {
         assert_eq!(timeout_override(OnTimeout::AutoSkip, false), None);
         assert_eq!(timeout_override(OnTimeout::Delegate, true), None);
         assert_eq!(timeout_override(OnTimeout::Escalate, true), None);
+    }
+
+    /// Every name is one its module really sends: a renamed fact would be shown to everybody.
+    #[test]
+    fn pay_facts_are_facts_of_their_type() {
+        for code in MONEY_TYPES.iter().chain(OTHER_BUILTIN_TYPES) {
+            let sent = crate::request_names::builtin_facts(code).unwrap();
+            if let Some(pay) = pay_facts(code) {
+                assert!(pay.keys.iter().all(|key| sent.contains(key)), "{code}");
+            }
+            // A new amount is listed, or it would be shown to everybody.
+            for key in sent.iter().filter(|key| {
+                key.ends_with("_total") || key.ends_with("amount") || **key == "principal"
+            }) {
+                assert!(pay_facts(code).unwrap().keys.contains(key), "{code} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_amounts_are_taken_out() {
+        let mut facts: Facts =
+            serde_json::from_value(json!({"month": "2026-11", "net_total": 5})).unwrap();
+        let pay = pay_facts("payroll_run").unwrap();
+        assert!(pay.take_from(&mut facts));
+        assert_eq!(json!(facts), json!({"month": "2026-11"}));
+        assert!(!pay.take_from(&mut facts));
     }
 }
