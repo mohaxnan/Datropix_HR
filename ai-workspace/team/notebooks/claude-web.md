@@ -568,6 +568,18 @@
   approvals `FormDialog`). Native `<select>` options also have role `option` → scope tests to the listbox. A fresh worktree needs
   `npm run tokens` before `npx vite`. eslint refuses ranges of combining marks in ONE character class → use alternation.
 - Browser check without Docker: `vite --mode mock --port 5198` + `playwright-core` (channel msedge) in the scratchpad.
+## 30. 2026-12-16 — T-0184 faults of the demo walk (IN REVIEW, branch `task/T-0184-demo-walk-fixes`)
+- `approvals/requestFacts.ts` = THE list of facts per built-in request type (key, label, format). A module that sends a new fact
+  needs a line there and `fact.label.*`, else the page only counts it ("1 more detail"). `requestFactsUi` draws list and line.
+- `payroll/PayrollApprovalDetails` = card of a run on the request page. Run totals are used only while the run still belongs to
+  this request (`approval_request_id` and net equal); otherwise the submitted facts with a note.
+- `approvalsUi`: `useRoleName` / `useRoleNamesFor` (never a role code), `useChainName` (the seeded `Default`).
+- `payroll/useClearedErrors` clears the error of a changed field; deletes the key, because `hasErrors` counts keys.
+- Trap: clearing errors while typing + "focus the first invalid field" in a frame = focus jumps to the NEXT field. `approvalsUi.FormDialog`
+  guards it; the other dialogs with their own `requestAnimationFrame` focus do not (only a problem if they clear errors on typing).
+- Day counts: plural keys. `dayWords(n)` in `leaveModel` for values with a minus or a fraction («-2» must not become «يومان»).
+- Nav: an employee-only user gets «الموافقات» from one inbox row; before the session is known the full menu is drawn (tests wait).
+- Looking: headless Edge over CDP with node's own `WebSocket` + `vite --mode mock --port 5199`; no Playwright needed.
 ## 31. 2026-12-16 — T-0111 F2 shared attachment control (IN REVIEW, branch `task/T-0111-f2-attachment`)
 - `components/attachments`: `attachmentQueue.ts` holds ALL behaviour without React (subscribe/getSnapshot); the view only
   draws. Screens import `Attachments` from the index. Use: `web/README.md` "Attachments". Mock: `mocks/filesHandlers.ts`.

@@ -66,7 +66,6 @@
     "recalculate": "Recalculate",
     "calculating": "Calculating…",
     "review": "Reviewed — send for approval",
-    "sending": "Sending…",
     "reviewHint": "Check the table and the changes from last month, then send the run for approval. After that it can't be edited.",
     "lock": "Lock run",
     "wps": "Download WPS file",
@@ -76,7 +75,10 @@
     "report": "Run report (names and net, print and Excel)",
     "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
-    "warnings": "This run has {{n}} warning(s). Check the marked employees before sending it.",
+    "openWarnings_one": "This run has 1 warning. Check the marked employee before sending it.",
+    "openWarnings_other": "This run has {{count}} warnings. Check the marked employees before sending it.",
+    "keptWarnings_one": "This run has 1 warning. The employee is marked in the run's table.",
+    "keptWarnings_other": "This run has {{count}} warnings. The employees are marked in the run's table.",
     "notPriced": "Attendance recorded but not deducted. Employees: {{employees}}. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before sending the run for approval.",
     "sections": "Run sections",
     "tab": {
@@ -99,6 +101,21 @@
     "loansChanged": "Not locked: a loan installment changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
     "recalculateNow": "Recalculate now"
   },
+  "send": {
+    "title": "Send this run for approval?",
+    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected or cancelled.",
+    "confirm": "Yes, send for approval",
+    "refusedTitle": "The run was not sent for approval.",
+    "refused": "Its items changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+  },
+  "approval": {
+    "title": "The payroll run to approve",
+    "open": "Open the run",
+    "noAccess": "You don't have access to the run, so only the request's data shows here. Ask the requester about the legal entity and the total earnings and deductions.",
+    "failed": "The run couldn't be loaded, so only the request's data shows here.",
+    "retry": "Try again",
+    "changed": "The run changed after this request. The numbers here are the ones sent with the request."
+  },
   "totals": {
     "label": "Run totals",
     "employees": "Employees",
@@ -117,7 +134,8 @@
     "count": "Showing {{shown}} of {{total}} employees",
     "emptyTitle": "No matching employees",
     "empty": "Change the search or clear the filters.",
-    "hasWarnings": "{{n}} warning(s)",
+    "hasWarnings_one": "1 warning",
+    "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
     "openHint": "Press “Allowances and additions” or “Deductions” in the table header to see one column per item.",
     "byItem": "item by item",
@@ -132,6 +150,7 @@
   },
   "diff": {
     "NEW": "New this month",
+    "NOT_PREVIOUS": "Not in last month's run",
     "same": "No change",
     "up": "increase",
     "down": "decrease"
@@ -276,7 +295,8 @@
     "amount": "Amount (SAR)",
     "none": "None",
     "rate": "rate {{rate}}%",
-    "days": "{{n}} days",
+    "days_one": "1 day",
+    "days_other": "{{count}} days",
     "hours": "{{h}} h",
     "total": "Total",
     "net": "Net pay",

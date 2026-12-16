@@ -20,7 +20,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { Ltr, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { custodyApi } from '@/modules/custody/custodyApi';
 import type { Assignment } from '@/modules/custody/custodyTypes';
-import { formatDaysX100 } from '@/modules/leave/leaveModel';
+import { dayWords, formatDaysX100 } from '@/modules/leave/leaveModel';
 import { useLeaveTypes } from '@/modules/leave/leaveUi';
 import { DownloadButton, LetterStatusBadge, useLetterDownload } from '@/modules/letters/lettersUi';
 import { useLettersTranslation } from '@/modules/letters/useLettersTranslation';
@@ -150,7 +150,7 @@ function LeaveCard({ balances }: { balances: BalanceList }) {
             <li key={balance.leave_type_code} className="flex items-baseline justify-between gap-3 py-2 first:pt-0 last:pb-0">
               <span className="min-w-0 truncate text-sm">{types.name(balance.leave_type_code)}</span>
               <span className="whitespace-nowrap text-lg font-semibold tabular-nums">
-                {t('leave.days', { n: formatDaysX100(balance.available_x100) })}
+                {t('leave.days', { ...dayWords(formatDaysX100(balance.available_x100)) })}
               </span>
             </li>
           ))}

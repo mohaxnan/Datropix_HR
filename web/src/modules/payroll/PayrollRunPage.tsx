@@ -56,6 +56,7 @@ import {
   type WpsFile,
 } from './payrollTypes';
 import {
+  PhoneNet,
   RecalculateNotice,
   RunStatusBadge,
   RunSteps,
@@ -129,11 +130,11 @@ export function PayrollRunPage({ runId }: { runId: string }) {
       </p>
       <RunSteps run={current} />
       <Notice text={notice} />
-      <RunActions run={current} onChanged={changed} />
+      <RunActions run={current} entityName={entities.name(current.legal_entity_id)} onChanged={changed} />
       <RunTotals run={current} version={version} />
       {current.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
-          {t('run.warnings', { n: current.warning_count })}
+          {t(actionsFor(current.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: current.warning_count })}
         </InlineMessage>
       ) : null}
       <FilterTabs<Tab>
@@ -158,9 +159,11 @@ export function PayrollRunPage({ runId }: { runId: string }) {
 
 function RunActions({
   run,
+  entityName,
   onChanged,
 }: {
   run: PayrollRun;
+  entityName: string;
   onChanged: (next: PayrollRun, message: string | null, reloadTables: boolean) => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -177,29 +180,58 @@ function RunActions({
    * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
    */
   const [refusal, setRefusal] = useState<LockRefusal | null>(null);
-  /** Counts "send for approval" refused because entries changed (T-0168): the notice is announced again. */
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
+  /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
+  const refusedRef = useRef<HTMLDivElement>(null);
+  const monthLabel = useMonthLabel();
+  useEffect(() => {
+    if (sendRefused > 0) refusedRef.current?.focus();
+  }, [sendRefused]);
 
   function recalculated() {
     setRefusal(null);
     setSendRefused(0);
   }
 
-  async function act(name: 'calculate' | 'review') {
-    setBusy(name);
+  async function calculate() {
+    setBusy('calculate');
     setFailure(null);
-    const outcome = await callApi(() => (name === 'calculate' ? payrollApi.calculate(client, run.id) : payrollApi.review(client, run.id)));
+    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    setBusy(null);
+    if (!outcome.ok) return setFailure(outcome.failure);
+    recalculated();
+    onChanged(outcome.data, t('run.done.calculated'), true);
+  }
+
+  function askSend() {
+    setSendFailure(null);
+    // Known to be refused: say so here instead of asking first.
+    if (run.needs_recalculation) return setSendRefused((n) => n + 1);
+    setConfirmSend(true);
+  }
+
+  async function send() {
+    setBusy('review');
+    setSendFailure(null);
+    const outcome = await callApi(() => payrollApi.review(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
       if (!outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
-        return setFailure(outcome.failure);
+        setSendFailure(outcome.failure);
+        return false;
       }
+      setConfirmSend(false);
       setRefusal(null);
+      onChanged({ ...run, needs_recalculation: true }, null, false);
       setSendRefused((n) => n + 1);
-      return onChanged({ ...run, needs_recalculation: true }, null, false);
+      return false;
     }
-    if (name === 'calculate') recalculated();
-    onChanged(outcome.data, t(name === 'calculate' ? 'run.done.calculated' : 'run.done.reviewed'), name === 'calculate');
+    setConfirmSend(false);
+    setSendRefused(0);
+    onChanged(outcome.data, t('run.done.reviewed'), false);
+    return false;
   }
 
   async function lock() {
@@ -239,15 +271,15 @@ function RunActions({
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const buttons = [
     actions.includes('calculate') && mayManage ? (
-      <Button key="calc" type="button" variant={run.status === 'DRAFT' ? 'default' : 'outline'} disabled={!!busy} onClick={() => void act('calculate')}>
+      <Button key="calc" type="button" variant={run.status === 'DRAFT' ? 'default' : 'outline'} disabled={!!busy} onClick={() => void calculate()}>
         <CalculatorIcon aria-hidden="true" />
         {busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate')}
       </Button>
     ) : null,
     actions.includes('review') && mayManage ? (
-      <Button key="review" type="button" disabled={!!busy} onClick={() => void act('review')}>
+      <Button key="review" type="button" disabled={!!busy} onClick={askSend}>
         <SendIcon aria-hidden="true" />
-        {busy === 'review' ? t('run.sending') : t('run.review')}
+        {t('run.review')}
       </Button>
     ) : null,
     actions.includes('lock') && permissions.can(PERMISSION.payrollRunLock) ? (
@@ -290,13 +322,12 @@ function RunActions({
         </InlineMessage>
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
           {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
           {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
           {mayManage ? (
-            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={() => void act('calculate')}>
+            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={() => void calculate()}>
               <CalculatorIcon aria-hidden="true" />
               {busy === 'calculate' ? t('run.calculating') : t('lock.recalculateNow')}
             </Button>
@@ -305,10 +336,8 @@ function RunActions({
       ) : null}
       {run.needs_recalculation && !refusal ? (
         <RecalculateNotice
-          key={sendRefused}
           run={run}
           mayManage={mayManage}
-          alert={sendRefused > 0}
           onRecalculated={(next) => {
             recalculated();
             onChanged(next, t('run.done.calculated'), true);
@@ -316,7 +345,51 @@ function RunActions({
         />
       ) : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      {run.needs_recalculation && sendRefused > 0 ? (
+        <div
+          key={sendRefused}
+          ref={refusedRef}
+          role="alert"
+          tabIndex={-1}
+          className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <InlineMessage tone="danger">
+            <p className="font-semibold">{t('send.refusedTitle')}</p>
+            <p>{t('send.refused')}</p>
+          </InlineMessage>
+        </div>
+      ) : null}
+      {failure ? <SaveFailureMessage failure={failure} /> : null}
       {wps ? <WpsResult file={wps} /> : null}
+      {confirmSend ? (
+        <FormDialog
+          title={t('send.title')}
+          description={t('send.description')}
+          saving={busy === 'review'}
+          failure={sendFailure}
+          hasErrors={false}
+          onClose={() => setConfirmSend(false)}
+          onSubmit={send}
+          submitLabel={t('send.confirm')}
+        >
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+            {[
+              { label: t('col.entity'), value: entityName },
+              { label: t('col.month'), value: monthLabel(run.month) },
+              { label: t('totals.employees'), value: <span className="tabular-nums">{run.employee_count}</span> },
+              { label: t('totals.net'), value: <Sar halalas={run.net_total} unit /> },
+            ].map(({ label, value }) => (
+              <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {run.warning_count > 0 ? (
+            <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
+          ) : null}
+        </FormDialog>
+      ) : null}
       {confirmLock ? (
         <FormDialog
           title={t('lock.title')}
@@ -498,7 +571,9 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
   if (payslips.state.status === 'loading') return <LoadingState lines={8} />;
   if (payslips.state.status === 'failed') return <ApiFailureState failure={payslips.state.failure} onRetry={payslips.reload} />;
 
-  const diffs = comparisonByEmployee(comparison.state.status === 'ready' ? comparison.state.data.items : undefined);
+  // Without a run last month the server marks everybody as new: then there is nothing to compare with.
+  const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
+  const diffs = comparisonByEmployee(compared);
   const nameOf = (id: string) => {
     const found = directory.byId.get(id);
     return found ? pick(found.full_name_ar, found.full_name_en) : t('common.unknownEmployee');
@@ -636,10 +711,11 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
                         {payslip.warnings.length > 0 ? (
                           <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
                             <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-                            {t('table.hasWarnings', { n: payslip.warnings.length })}
+                            {t('table.hasWarnings', { count: payslip.warnings.length })}
                           </span>
                         ) : null}
                       </span>
+                      <PhoneNet halalas={columns.net} />
                       <CarriedForwardNote lines={carriedOf(payslip)} />
                     </th>
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
@@ -651,7 +727,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
                     <td className={moneyClasses}><Sar halalas={columns.gosi} /></td>
                     <td className={`${moneyClasses} font-semibold`}><Sar halalas={columns.net} /></td>
                     <td className={moneyClasses}>
-                      <DiffCell diff={diff} />
+                      <DiffCell diff={diff} joined={directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month} />
                     </td>
                   </tr>
                 );
@@ -683,13 +759,13 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
 }
 
 /** Net difference vs last month: the signed amount + a word (never colour alone). */
-function DiffCell({ diff }: { diff: ComparisonItem | undefined }) {
+function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hired in this month: only then is he "new". */ joined: boolean }) {
   const { t } = usePayrollTranslation();
   if (!diff) return <span className="text-muted-foreground">—</span>;
   if (diff.change === 'NEW') {
     return (
       <Badge tone="info" icon={PlusIcon}>
-        {t('diff.NEW')}
+        {t(joined ? 'diff.NEW' : 'diff.NOT_PREVIOUS')}
       </Badge>
     );
   }

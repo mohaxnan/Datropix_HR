@@ -86,6 +86,16 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
   };
 }
 
+/** The net under the row's name on a phone, where the net column is off the screen (T-0184). Hidden when the column is in view. */
+export function PhoneNet({ halalas }: { halalas: number }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <span className="block text-sm font-semibold whitespace-nowrap text-foreground md:hidden">
+      {t('col.net')} <Sar halalas={halalas} unit />
+    </span>
+  );
+}
+
 /**
  * "Items changed after the calculation": the run cannot be sent for approval until it is calculated
  * again (T-0168 G2). On the run page and on the month card of the employee's file.
@@ -93,14 +103,11 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
 export function RecalculateNotice({
   run,
   mayManage,
-  alert = false,
   onRecalculated,
   onStale,
 }: {
   run: PayrollRun;
   mayManage: boolean;
-  /** Announced at once (after the server refused to send the run). */
-  alert?: boolean;
   onRecalculated: (run: PayrollRun) => void;
   /** The run closed meanwhile: the screen reads it again. */
   onStale?: () => void;
@@ -124,7 +131,7 @@ export function RecalculateNotice({
 
   return (
     <div className="flex flex-col gap-2">
-      <InlineMessage tone="warning" role={alert ? 'alert' : 'status'}>
+      <InlineMessage tone="warning" role="status">
         <p>{t('recalc.need', { month: monthLabel(run.month) })}</p>
         {mayManage ? (
           <>
