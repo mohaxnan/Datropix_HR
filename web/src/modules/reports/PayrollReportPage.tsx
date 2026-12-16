@@ -21,7 +21,7 @@ import {
   numClasses,
   tdClasses,
   thClasses,
-  useFilterOptions,
+  useEntityOptions,
   usePickName,
 } from './reportsUi';
 import { useLineLabel } from '@/modules/payroll/payrollUi';
@@ -56,10 +56,10 @@ function RunPicker({ filters }: { filters: ReportFilters }) {
   const { t } = useReportsTranslation();
   const monthLabel = useMonthLabel();
   const client = useApiClient();
-  const options = useFilterOptions();
+  const entities = useEntityOptions();
   const entity = filters.legal_entity_id;
   const runs = useApiLoad(() => reportsApi.runs(client, entity), [client, entity]);
-  const entityName = (id: string) => options.entities.find((item) => item.id === id)?.name ?? '';
+  const entityName = (id: string) => entities.find((item) => item.id === id)?.name ?? '';
   const go = (next: ReportFilters) => navigate(`${PATH}${filtersQuery({ org_unit_id: filters.org_unit_id, ...next })}`);
   const list = runs.state.status === 'ready' ? runs.state.data.items : [];
 
@@ -69,7 +69,7 @@ function RunPicker({ filters }: { filters: ReportFilters }) {
         {(control) => (
           <Select {...control} value={entity ?? ''} onChange={(event) => go({ legal_entity_id: event.target.value || undefined })}>
             <option value="">{t('filters.allEntities')}</option>
-            {options.entities.map((item) => (
+            {entities.map((item) => (
               <option key={item.id} value={item.id}>{item.name}</option>
             ))}
           </Select>

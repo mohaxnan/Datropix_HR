@@ -170,7 +170,7 @@ describe('/notifications', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'الإشعارات' })).toBeInTheDocument();
     const list = await screen.findByRole('list', { name: 'قائمة الإشعارات' });
     const rows = within(list).getAllByRole('listitem');
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(8);
     expect(rows[0]).toHaveTextContent('طلب الإجازة لـموظف تجريبي بانتظار قرارك.');
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/requests/${db.items[0]!.entity_id}`);
     expect(screen.getByRole('link', { name: /تنتهي صلاحية الإقامة لـموظف تجريبي خلال 30 يومًا/ })).toHaveAttribute(
@@ -234,6 +234,41 @@ describe('/notifications', () => {
     expect(await screen.findByText('لديك إشعار جديد.')).toBeInTheDocument();
     expect(screen.getByText('تم تغيير الحساب البنكي (الآيبان) لـموظف غير معروف.')).toBeInTheDocument();
     expect(screen.getByText('طلب لـموظف تجريبي بانتظار قرارك.')).toBeInTheDocument();
+  });
+
+  describe('payroll run (T-0191)', () => {
+    const KINDS = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'] as const;
+    const legal_entity = { id: 'le1', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' };
+    const payroll = (over: Over) => ({ ...over, params: { request_type_code: 'payroll_run', pending_days: 3, ...over.params } });
+    const month = { period: '2026-11' };
+
+    async function sentences(over: Over, locale: 'ar' | 'en') {
+      const items = KINDS.map((kind, index) => notification({ ...payroll(over), id: notificationId(300 + index), kind }));
+      const { client } = mockApi(createNotificationsDb(items));
+      const view = renderScreen(<NotificationsPage />, { client, locale });
+      const list = await screen.findByRole('list');
+      const texts = within(list).getAllByRole('listitem').map((row) => row.textContent);
+      view.unmount();
+      for (const text of texts) expect(text).not.toMatch(/غير معروف|unknown|\{\{/);
+      return texts;
+    }
+
+    it.each([
+      ['month and entity', { employee: null, legal_entity, params: month }, 'مسير رواتب نوفمبر 2026 لـشركة المثال للتجارة', 'The November 2026 payroll run for Example Trading Co.'],
+      ['month only', { employee: null, params: month }, 'مسير رواتب نوفمبر 2026', 'The November 2026 payroll run'],
+      ['entity only', { employee: null, legal_entity }, 'مسير رواتب لـشركة المثال للتجارة', 'The payroll run for Example Trading Co.'],
+      ['written before: the employee is its sender', {}, 'مسير رواتب مُرسَل من موظف تجريبي', 'The payroll run sent by Test Employee'],
+      ['written before, the sender is gone', { employee: null }, 'مسير رواتب', 'The payroll run'],
+    ] as Array<[string, Over, string, string]>)('%s, in Arabic and English', async (_, over, ar, en) => {
+      const arabic = await sentences(over, 'ar');
+      [`${ar} بانتظار قرارك.`, `تمت الموافقة على ${ar}.`, `تم رفض ${ar}.`, `${ar} بانتظار القرار منذ 3 أيام.`].forEach((text, index) =>
+        expect(arabic[index]).toContain(text),
+      );
+      const english = await sentences(over, 'en');
+      [`${en} is waiting for your decision.`, `${en} was approved.`, `${en} was rejected.`, `${en} has been waiting for a decision for 3 days.`].forEach(
+        (text, index) => expect(english[index]).toContain(text),
+      );
+    });
   });
 
   it('pages with "show more" and filters unread in the URL', async () => {

@@ -12,7 +12,7 @@ import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { readFilters } from '@/modules/reports/reportsModel';
-import { useFilterOptions } from '@/modules/reports/reportsUi';
+import { useUnitOptions } from '@/modules/reports/reportsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import {
   HANDOVER_MAX_CHOSEN,
@@ -82,7 +82,7 @@ export function HandoverPage({ runId }: { runId: string }) {
 function Sheet({ run, onRunChanged }: { run: PayrollRun; onRunChanged: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const options = useFilterOptions();
+  const { units } = useUnitOptions();
   const language = usePdfLanguage();
   const unit = readFilters(useLocationSearch()).org_unit_id;
   const [choice, setChoice] = useState<HandoverChoice>(unit ? 'dept' : 'all');
@@ -208,7 +208,7 @@ function Sheet({ run, onRunChanged }: { run: PayrollRun; onRunChanged: () => voi
                 }}
               >
                 <option value="">{t('hs.pickDepartment')}</option>
-                {options.units.map((item) => (
+                {units.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>

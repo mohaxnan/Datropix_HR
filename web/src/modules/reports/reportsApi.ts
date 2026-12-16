@@ -90,5 +90,7 @@ export const reportsApi = {
     client.GET('/v1/payroll/runs', { params: { query: { legal_entity_id: legalEntityId, limit: RUNS_PAGE } } }),
   /** Filter options; a failure only leaves the select with "all". */
   legalEntities: (client: ApiClient) => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 100 } } }),
-  orgUnits: (client: ApiClient) => client.GET('/v1/people/org-units'),
+  /** With an entity: the departments its employees are or were in, and the ones above them (T-0191). */
+  orgUnits: (client: ApiClient, legalEntityId?: string) =>
+    client.GET('/v1/people/org-units', { params: { query: { legal_entity_id: legalEntityId } } }),
 };
