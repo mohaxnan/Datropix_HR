@@ -1064,3 +1064,6 @@
 - 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
   merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
   review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.
+- 2026-12-16 04:50: demo walk 2 at `1712494e` → payroll ready, reports CHANGES REQUESTED (entity filter ignored, double form). Lessons: compare
+  the employee count after every filter, not only the totals; wait for the sign-in button or the menu before deciding who is signed in;
+  test settings (head, letter path) can be undone on the screens if the form is saved to a file first; requests stay in the history.
