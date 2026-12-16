@@ -15,6 +15,10 @@ wrote it. Reviewers (claude-qa) check against this file line by line.
 5. **Evidence, not claims.** "Done" = commands run + results pasted into the card.
 6. **Leave it better documented than you found it:** notebook, folder README, context/ map.
 7. **Stop and escalate** on conflict, ambiguity in money/law/permissions, or anything irreversible.
+8. **Every feature card names the row IDs it closes** (field "Rows closed"; the list is named in `phases/ROADMAP_CORE_HR.md`).
+   A known need without a card stands in the roadmap as a line with its row ID: never only in a chat or a report.
+9. **Done = found on the screen.** A feature card is done only when a first-time user finds the function and uses it,
+   without help, where he works. A server part without its screen stays open.
 
 ## B. Code
 - Clear module boundaries (architecture/module-boundaries.md); a module only calls another through
@@ -61,4 +65,5 @@ CI blocks merge on any failure. Coverage is not a target; meaningful cases are.
 - [ ] Matches the spec and the card's acceptance criteria, with evidence
 - [ ] Sections B–F respected
 - [ ] No scope creep; ideas moved to IDEAS.md
+- [ ] Feature cards: row IDs named, and the function found on the screen by a first-time user (A.8, A.9)
 - [ ] Notebook + daily report + HANDOFF written
