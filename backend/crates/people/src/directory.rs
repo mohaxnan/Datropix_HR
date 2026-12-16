@@ -522,6 +522,42 @@ impl OrgDirectory for PeopleDirectory {
         Box::pin(crate::insights::refs_by_employee_or_membership(tx, refs))
     }
 
+    fn subjects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        refs: &'a [Uuid],
+    ) -> OrgFuture<'a, HashMap<Uuid, Subject>> {
+        Box::pin(async move {
+            let mut found = subjects_of(tx, refs).await?;
+            let others: Vec<Uuid> = refs
+                .iter()
+                .copied()
+                .filter(|reference| !found.contains_key(reference))
+                .collect();
+            // Not an employee: a membership, as [`MembershipDirectory`] reads it.
+            for member in approvals::org::active_members(tx, &others).await? {
+                found.insert(
+                    member,
+                    Subject {
+                        membership_id: Some(member),
+                        ..Subject::default()
+                    },
+                );
+            }
+            Ok(found)
+        })
+    }
+
+    fn matching<'a>(&'a self, tx: &'a mut TenantTx, text: &'a str) -> OrgFuture<'a, Vec<Uuid>> {
+        Box::pin(async move {
+            let mut refs = crate::insights::ids_matching_name(tx, text, i64::MAX).await?;
+            // A request made before the people module has the person's membership as its subject.
+            let members = memberships_of(tx, &refs).await?;
+            refs.extend(members.into_values());
+            Ok(refs)
+        })
+    }
+
     fn audience_candidates<'a>(
         &'a self,
         tx: &'a mut TenantTx,

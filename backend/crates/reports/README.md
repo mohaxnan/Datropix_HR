@@ -29,12 +29,15 @@ and Excel. Permission, reach, filters and audit event are the sheet's (`time.she
 The employee list as a file (`employee_list.rs`, T-0210): the right, the filters and the query of the list (`people::employees::matching`),
 with the columns the reader chose from a closed set. Limit 10,000 people, then refused.
 
+The list of the company's requests (`all_requests.rs`, T-0206): Excel only, the rows of `approvals::overview` with its
+permission (`approvals.request.read`), reach, filters and audit event (`approvals.request.export`). Limit 5,000 requests.
+
 The printed summary of one person's file (`person_summary.rs` + `person_summary.typ`, T-0210): chosen parts, each read through its own
 service; one part without its right refuses the paper. Audited on the employee.
 
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
-- No identity number, IBAN, birth date or mobile is read by any report.
+- No identity number, IBAN, birth date or mobile is read by any report (the summary of one person, above, is not a report).
 - `xlsx.rs` is the only place that writes a workbook: right-to-left sheets, Arabic headers, real number / date
   cells, text ALWAYS as a string cell (never a formula); money stays integer halalas until the cell.
 - The information sheet names the legal entity and the department, never an id. Unknown, another company's or out of

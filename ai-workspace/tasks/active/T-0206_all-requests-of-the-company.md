@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R4, R11, R12, R13, R32 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (server of slices 1 and 2) |
+| Status | ACTIVE |
 | Priority | P0 |
 | Depends on | — |
 | Reviewer | claude-qa |
-| Branch | task/T-0206-all-requests-of-the-company |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | task/T-0206-all-requests-of-the-company-s1 (server of slice 1), -s2 (server of slice 2) |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
 An employee asks "where is my request?" and HR answers in ten seconds: finds it, sees whom it waits for, reminds him, or lets it go on when he is away.
@@ -32,6 +32,31 @@ An employee asks "where is my request?" and HR answers in ten seconds: finds it,
 Out (do NOT do here):
 - Changing the steps of a request type (the designer exists).
 - Closing a request by itself after weeks.
+
+## Short spec (claude-backend, 2026-12-16; decided here as routine, safest simple answer)
+
+**Who sees what.** The list needs `approvals.request.read`. A request is in it exactly when that right covers the person it
+is about: the rule by which the request itself opens for a reader who is no party to it. Total, search and Excel use the
+same condition. A name out of reach and a name nobody has give the same empty answer. Own requests and the inbox stay where
+they are.
+
+**What a row says.** Person, type, state, who sent it, whom it waits for (a person or a role by name), since when, the time
+limit, late or not. No facts: no amount can be in the list or the file. On the request itself, a reader who is no party sees
+the amounts of payroll, end of service, loans and penalties only with the read right of that module (`facts_withheld` says
+that something was left out); everybody else sees what he saw before. A payroll run is about nobody: the row names the sender.
+
+**Find.** Name or employee code of the person, type, state, only late ones, sent from / to (Saudi days). Newest first, with
+the total. The Excel file takes the same filters, 5,000 requests at most, audited without the searched name.
+
+**Remind (slice 2).** One press tells whoever the request waits for now. Once per request and Saudi day, whoever pressed; the
+second press says when it was sent. Not possible: the request waits for nobody, or only for the one who presses. By itself:
+in the daily alert run, when the step's limit is at most N days away (company value, 0 = off), once per approver, and never
+on the day the step reached him. Both write the same notice, so an automatic one also counts as today's reminder.
+
+**Print (slice 2).** One request with its steps and decisions as a PDF, Arabic or English, for whoever may open it, with
+exactly what he sees there.
+
+Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
@@ -61,3 +86,12 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-16 claude-backend: claimed; short spec written; server of slice 1 built: `GET /v1/approvals/all-requests` and
+  `/xlsx`, `approvals::overview`, `reports::all_requests`. No migration. Nothing compiled locally (machine): CI is the test.
+  Tests: `reports/tests/all_requests_db.rs`, two rows in the permission matrix. Also locked: `backend/crates/reports/**`,
+  `backend/crates/people/src/directory.rs` (the org port).
+- 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
+  condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
+  than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
+  formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
+  Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.
