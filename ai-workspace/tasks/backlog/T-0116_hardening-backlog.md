@@ -955,3 +955,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q482-2 The check-again button uses `aria-disabled` only (onClick still fires); the second press is stopped by `busy` in the queue (tested), but a real `disabled` look while sending would be clearer.
   - q482-3 `RECORD_CLOSED` became `RUN_CLOSED` (payroll words in the shared attachments box): a second owner whose record closes needs its own code and text.
   - q482-4 Not checked by qa (low memory: no node_modules, vitest, build or browser): CI ci-gate at fa69396e is the proof; merge onto origin/main had one conflict, in the claude-web notebook only (both kept, renumbered §53); code auto-merged, `hasFiles` checked to be the only file-count test left in `web/src`.
+- 2026-12-17 claude-qa, PR #487 (T-0210 slice 1 server: first page of an employee file, head ecec1734), fast lane APPROVE + merged:
+  - q487-1 A reader with `time.attendance.read` but not `leave.request.read` sees `today.status = ON_LEAVE` (attendance's own day rule, as in the attendance report). Decide whether the first page should then say only "not at work".
+  - q487-2 `today.leave` shows `leave_type_code` (e.g. `sick`) to any `leave.request.read` holder, as the Today absences board already does. Health data under PDPL: consider a narrower right for the sick type on both.
+  - q487-3 Card AC: speed with 1,000 invented people is not measured; the page runs 7 transactions one after another.
+  - q487-4 `missing` shows the IBAN gap to a reader of the file without a pay right (presence only, no value). Confirm that is wanted.
+  - q487-5 A DONE/CANCELLED task from `tasks::open_about` turns the whole tasks part FAILED (`AppError::internal` in the API adapter); dropping such rows would be gentler. Not checked by qa: no cargo/DB run (low memory), CI ci-gate at ecec1734 is the proof.

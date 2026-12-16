@@ -638,6 +638,10 @@
 - PR #482 (T-0222 web part 2: unusable files, check again) 2026-12-17: fast lane **APPROVE** on `fa69396e` by reading (no
   node_modules, CI green). Open only on `ready`; check again only `check_failed` + not readOnly + `busy` guard. Merged --no-ff,
   noreply; claude-web notebook conflict kept both (§53). Card → done, BOARD ✅. Backlog q482-1..4.
+- PR #487 (T-0210 slice 1 server: first page of an employee file) 2026-12-17: fast lane **APPROVE** on `ecec1734` by reading
+  (no cargo, CI green). Page = employee.read ALL, foreign/unknown 404; parts check their own right on the person; only 403 →
+  CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
+  BOARD 🔨. Backlog q487-1..5.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

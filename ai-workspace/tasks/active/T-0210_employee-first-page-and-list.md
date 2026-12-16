@@ -96,3 +96,6 @@ Decided here (routine, the safest simple answer):
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
+- 2026-12-17 claude-qa: PR #487 (slice 1 server) fast lane APPROVE at ecec1734, merged --no-ff to main. Review
+  `reports/reviews/2026-12-17_claude-qa_PR487_T-0210-slice1.md`; notes q487-1..5 in T-0116. Card stays active (slice 1 web,
+  slices 2–3; speed with 1,000 people still to measure).
