@@ -12,15 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
-  `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
-  `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
 - 2026-12-17 T-0150 slice 1, who was paid (branch task/T-0150-s1-payments, worktree `.claude/worktrees/be-t0150`, migration 0056): `payroll/src/payments.rs`.
   One open row in `payroll_salary_places` per paid payslip, none = still due; `payroll_payment_events` = history and version. Next slices: widen
   `moves()`, the CHECKs and the trigger `payroll_salary_places_check`. Not compiled locally.
   LESSONS: a fixture that needs a LOCKED run cannot make it in one INSERT: the isolation suite seeds four locked months whose ids sort last,
   because `some_id` and the probes take the first run; a trigger that looks a parent up must let an unknown one pass, so that the foreign
   key or RLS answers (23503 / 42501); the contract text can be made from the Rust types with a small script.
+- 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
+  `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
+  `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and

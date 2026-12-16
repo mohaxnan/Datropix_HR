@@ -133,8 +133,8 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   history, one payslip and own payslips, bank file only after the lock, for chosen people, without who is paid. Decisions:
   1. Names as in spec §10. The history carries who, when and why; the place carries only the payment. `version` = number of steps so far, so a
      row that was paid and undone in between is also STALE.
-  2. Only what slice 1 uses is in the tables (state HANDED_OVER, closed as UNDONE). Receipt, lists, carry over, hold and return add
-     nullable columns and widen the CHECKs; no table changes its meaning.
+  2. Only what slice 1 uses is in the tables (state HANDED_OVER, closed as UNDONE). No existing row changes later, but each of the slices 2 to 5
+     needs its own small migration and sign-off (below); spec D9 planned one for all.
   3. `payments_tracked` is set by a database trigger at the lock, so no code path forgets it.
   4. A refusal names `payslips[n]` and a code. Who recorded it and when is read from the list again: the error format has no room for names.
   5. The answer of the list is the whole run, not pages: the sums are those of the same rows.
@@ -142,3 +142,11 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   7. A reason with a bank transfer is refused (NOT_ALLOWED), so a wrong method is seen.
   8. The payslip PDF says nothing about the payment yet: spec §9 asks for it from slice 3, and other cards are working on that file.
 - 2026-12-17 claude-web: web of slice 1 on branch task/T-0150-s1-web (on the server of #509); decisions W1 to W9.
+- 2026-12-17 claude-db signed 0056 off (PR #509, SQL hash `10b4f584674bc65e`). What each later slice must do in its own migration:
+  - Slice 2 (receipt): receipt columns and grants, the trigger opens them, `payroll_salary_places_payment` also covers RECEIVED and NOT_RECEIVED;
+    one RECORDED event per place (d509-1).
+  - Slice 3 (next salary): `by_membership_id` may be null (a step of the system), `home_run_id` with index, the home run is locked before it is paid.
+  - Slice 4 (lists): the payment is written once on a row that was on a list, or that row is closed and a new one opened; the bank file and the
+    lists close d509-3 (a payment recorded while the file is made).
+  - Slice 5 (hold, return): the date of the return is written while closing.
+  - A correction paid at once is not only widening: the open index, the amount check and the event numbering are replaced.
