@@ -163,6 +163,10 @@ contract lint and client generation run, contract tool tests 21 of 21. CI is the
 `what_cannot_be_joined_is_refused`, `a_join_and_a_new_entry_at_once_both_hold`, `a_deduction_name_says_what_allows_it`),
 `entry_import_db.rs` (`a_file_with_a_joined_name_finds_the_name_that_stayed`), `entry_files_db.rs`
 (`the_paper_of_a_written_consent_is_a_file_of_the_entry`), permission matrix (two rows).
+CI 2026-12-17 (runs 49912407682 and 49912458695, all Rust tests with `--no-fail-fast`): green except the two number tests and one line of
+`a_deduction_name_says_what_allows_it`. All four changes were audited, but audit keeps changed fields only: the rename did not repeat the
+basis (2 rows with it is right, 3 was counted wrongly), and the line code was dropped from every row, so a row did not say WHICH name
+changed (since #448). Repaired: the rows carry the name's id as `entity_id`; the test reads all four. Rows written before stay without it.
 Known gap: a save whose answer was lost, sent again after its name was joined, answers KEY_REUSED. Nothing is stored twice.
 
 Server part 1 (PR #443):
@@ -223,3 +227,12 @@ Server part 2 (PR #448, migration 0044):
   entry form opens the page in a new window (nothing typed lost), re-reads the names on return, and still accepts a new free name; a corrected
   entry keeps its stopped name (mock = daccb892). No join/basis/kind change is pretended (issue 2026-12-16_2350). Not run locally: vitest,
   build, browser. Backlog q491-1..5. Card stays active (monthly deductions, join, legal basis, T-0157 keys, split column).
+- 2026-12-16 claude-web: small web leftovers on branch task/T-0170-web-leftovers: q398-3 (a test holds the names of the screen and of the printed
+  payslip together; it found two English names that differed, ABSENCE and LATE, and the screen now says what is printed), q443-2, q443-4,
+  q443-5, q465-1, q465-3. Still open for the server: q398-1, q398-2, q465-2. The split of the deductions column is in T-0201.
+- 2026-12-17 claude-qa: PR #494 (web leftovers) fast lane APPROVE @ b4b7c065 (ci-gate green); merged locally --no-ff (noreply) onto main.
+  Checked by reading: ABSENCE "Absence" and LATE "Late arrival" equal backend/crates/payroll/src/payslip_pdf.rs (and the new test reads that
+  file, so the two cannot drift); `changedUnsure` is shown only when the previous save got no answer and the retry hit CHANGED/NOTHING_TO_SAVE
+  (it says the first try *may* have saved, the last saved nothing = true); `begin`/`choose` reset it; no message claims a save that did not
+  happen. Only text and one state type changed; no money, rights or data path touched. Not run locally: vitest, build, browser (low memory).
+  Backlog q494-1. Card stays active.

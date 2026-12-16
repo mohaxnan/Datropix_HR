@@ -447,7 +447,8 @@ impl DayPlan {
         }
     }
 
-    fn bounds(&self, date: NaiveDate) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    /// Scheduled start and end of `date`; none for an OPEN pattern.
+    pub(crate) fn bounds(&self, date: NaiveDate) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
         match &self.kind {
             PlanKind::Fixed(periods) => {
                 let periods = if periods.is_empty() {

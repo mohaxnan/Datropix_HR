@@ -276,6 +276,63 @@ describe('section page (spec 08 §2.2)', () => {
     expect(screen.getByRole('link', { name: 'GOSI rates' })).toHaveAttribute('href', '/admin/settings/pay-components');
   });
 
+  describe('the overtime hour (T-0218)', () => {
+    const KEY = 'payroll.overtime_day_hours';
+    const overtime = (value: string, can_change = true): SettingView => ({
+      key: KEY,
+      group: 'PAYROLL',
+      value_type: 'STRING',
+      value,
+      default_value: 'EIGHT_OR_CONTRACT',
+      is_default: value === 'EIGHT_OR_CONTRACT',
+      can_change,
+      changed_at: null,
+      changed_by: null,
+    });
+    const open = (setting: SettingView, locale: 'ar' | 'en' = 'en') => {
+      const { client, requests } = api({}, [setting]);
+      return { requests, ...renderScreen(<SettingsSectionPage def={def('payroll')} />, { client, locale }) };
+    };
+    const lawyer = /No labour lawyer has confirmed yet/;
+
+    it('both choices with one example; the contract\'s day warns, and saving says what happens to the runs', async () => {
+      const { user, requests } = open(overtime('EIGHT_OR_CONTRACT'));
+      const group = await screen.findByRole('group', { name: 'Hours in a day for the overtime rate' });
+      const rows = within(group).getAllByRole('row').slice(1).map((row) => row.textContent);
+      expect(rows).toEqual([expect.stringMatching(/8 hours.*SAR 190\.42$/), expect.stringMatching(/9\.6 hours.*SAR 158\.68$/)]);
+      expect(screen.queryByText(lawyer)).toBeNull();
+      await user.click(within(group).getByRole('radio', { name: "The contract's day as it is" }));
+      expect(within(group).getByText(lawyer)).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByText(lawyer)).toBeVisible();
+      expect(dialog.getByText('A calculated run must be calculated again before it is sent for approval.')).toBeVisible();
+      expect(dialog.getByText('A locked run keeps its figures.')).toBeVisible();
+      expect(requests.some((request) => request.method === 'PATCH')).toBe(false);
+      await user.click(dialog.getByRole('button', { name: 'Save 1 change' }));
+      await waitFor(() => expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ changes: [{ key: KEY, value: 'CONTRACT' }] }));
+    });
+
+    it('back to 8 hours: no lawyer, but the runs are named too', async () => {
+      const { user } = open(overtime('CONTRACT'));
+      await user.click(await screen.findByRole('radio', { name: /^8 hours, or/ }));
+      expect(screen.queryByText(lawyer)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByText('A locked run keeps its figures.')).toBeVisible();
+      expect(dialog.queryByText(lawyer)).toBeNull();
+    });
+
+    it('who may only read sees the choice and the example, and nothing to press; in Arabic', async () => {
+      open(overtime('CONTRACT', false), 'ar');
+      const group = await screen.findByRole('group', { name: 'ساعات اليوم عند حساب أجر الساعة الإضافية' });
+      expect(within(group).getByText(/لم يؤكد محامٍ عمالي بعد/)).toBeVisible();
+      expect(within(group).getByText('190.42 ريالًا')).toBeVisible();
+      expect(screen.queryByRole('radio')).toBeNull();
+    });
+  });
+
   it('arriving from search focuses the setting control', async () => {
     window.history.replaceState(null, '', '/admin/settings/leave?focus=leave.annual_carry_over_max_days');
     const { client } = api();

@@ -11,7 +11,8 @@
 //! The legal basis of a deduction is a record for HR ([`DeductionBasis`]): it changes no amount and no limit
 //! of the calculation. Without one, entries are still saved; the entry list warns ([`legal_warnings`]).
 //!
-//! The names themselves and the note of a basis are in no log and no audit row (the codes are).
+//! The names themselves and the note of a basis are in no log and no audit row. The row points to the name by
+//! its id (`entity_id`): audit keeps changed fields only, and the code never changes.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -208,7 +209,7 @@ pub async fn list(module: &Payroll, caller: &Caller<'_>) -> Result<CompanyEntryN
 /// Needs `payroll.run.manage`. 404 unknown code; 400 as for the name of a new entry, and for a legal basis
 /// see [`CompanyEntryNamePatch`]; 409 `name_ar` NAME_TAKEN (another name of the kind is the same name) or
 /// LISTED_NAME (every company has that type); 409 `code` NAME_JOINED (it lives on as another name).
-/// Audited (the code and what kind of change, no name).
+/// Audited (the id of the name and what kind of change, no name).
 pub async fn update(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -280,6 +281,7 @@ pub async fn update(
         .await
         .map_err(query_failed("mark runs for recalculation"))?;
     }
+    let name_id = id_of(&mut tx, code).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -287,12 +289,12 @@ pub async fn update(
         AuditEvent {
             action: ENTRY_NAME_UPDATED,
             entity_type: "payroll_entry_name",
-            entity_id: None,
+            entity_id: Some(name_id),
             before: Some(json!({
-                "code": code, "stopped": before.stopped_at.is_some(), "legal_basis": before.legal_basis,
+                "stopped": before.stopped_at.is_some(), "legal_basis": before.legal_basis,
             })),
             after: Some(json!({
-                "code": code, "stopped": stopped, "renamed": renamed, "legal_basis": basis,
+                "stopped": stopped, "renamed": renamed, "legal_basis": basis,
                 "legal_basis_note_changed": basis_note != before.legal_basis_note,
             })),
         },
@@ -424,6 +426,16 @@ pub(crate) async fn lock_names(tx: &mut TenantTx, codes: &[&str]) -> Result<(), 
     .await
     .map_err(query_failed("lock entry names"))?;
     Ok(())
+}
+
+/// The id of a known name: what its audit rows point to.
+pub(crate) async fn id_of(tx: &mut TenantTx, code: &str) -> Result<Uuid, AppError> {
+    sqlx::query_scalar("SELECT id FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(code)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("find the id of an entry name"))
 }
 
 pub(crate) async fn one(

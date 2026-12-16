@@ -326,3 +326,46 @@ async fn an_invalid_event_is_refused_and_nothing_is_written() {
     tx.rollback().await.unwrap();
     db.drop_database().await;
 }
+
+/// T-0223: the number moves when somebody else commits a change, and for nothing else.
+#[tokio::test]
+async fn the_trail_counts_what_others_committed_meanwhile() {
+    let db = TestDb::create().await;
+    let principal = tenant(&db).await;
+    let stranger = tenant(&db).await;
+    let mut mine = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
+    let count = async |tx: &mut TenantTx| {
+        audit::trail::committed_by_others(tx, &["security_alert"])
+            .await
+            .unwrap()
+    };
+    assert_eq!(count(&mut mine).await, 0);
+    let change = || event(UPDATE, "thing", None);
+
+    // My own row, another company's, a module left out, and a change that is not committed yet.
+    let meta = RequestMeta::default();
+    audit::record(&mut mine, &Actor::System, &meta, change())
+        .await
+        .unwrap();
+    record(&db, &stranger, Actor::System, change()).await;
+    record(&db, &principal, Actor::System, event(ALERT, "role", None)).await;
+    let mut open = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
+    audit::record_decision(
+        &mut open,
+        UPDATE,
+        ("thing", Uuid::now_v7()),
+        "PENDING",
+        "APPROVED",
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&mut mine).await, 0);
+
+    // Written before this look, committed after it: it counts from its commit on.
+    open.commit().await.unwrap();
+    assert_eq!(count(&mut mine).await, 1);
+    record(&db, &principal, Actor::System, change()).await;
+    assert_eq!(count(&mut mine).await, 2);
+    mine.rollback().await.unwrap();
+    db.drop_database().await;
+}
