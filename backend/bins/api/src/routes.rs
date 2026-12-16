@@ -22,6 +22,7 @@ pub mod letters;
 pub mod loans;
 pub mod me;
 pub mod payroll;
+pub mod payroll_payments;
 pub mod people;
 pub mod people_file;
 pub mod reports;
@@ -388,6 +389,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(payroll_payments::list_run_payments))
+        .routes(routes!(payroll_payments::record_run_payments))
+        .routes(routes!(payroll_payments::undo_run_payments))
+        .routes(routes!(payroll_payments::get_payslip_payment_history))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

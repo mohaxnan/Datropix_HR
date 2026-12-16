@@ -26,14 +26,14 @@ use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
-use payroll::wps::WpsFile;
+use payroll::wps::{WpsFile, WpsFileInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, OptionalApiJson};
 use crate::routes::AppState;
 use crate::routes::files::{FileContent, receive};
 use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
@@ -889,8 +889,9 @@ pub async fn get_payroll_comparison(
     tag = "payroll",
     operation_id = "exportWpsFile",
     params(PayrollRunPath),
+    request_body = Option<WpsFileInput>,
     responses(
-        (status = 200, description = "The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers).", body = WpsFile),
+        (status = 200, description = "The WPS bank file of a LOCKED run, for everyone (no body) or for chosen people (export only: never sent anywhere; contains IBANs and identity numbers). Whoever is recorded as paid is left out, with the reason ALREADY_PAID in `skipped`. 409 `status` RUN_NOT_LOCKED before the lock.", body = WpsFile),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -899,9 +900,11 @@ pub async fn export_wps_file(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    OptionalApiJson(input): OptionalApiJson<WpsFileInput>,
 ) -> Result<ApiJson<WpsFile>, ApiError> {
     let caller = caller(&state, principal);
+    let input = input.unwrap_or_default();
     Ok(ApiJson(
-        payroll::wps::export(&module(&state), &caller, &meta, path.run_id).await?,
+        payroll::wps::export(&module(&state), &caller, &meta, path.run_id, &input).await?,
     ))
 }
