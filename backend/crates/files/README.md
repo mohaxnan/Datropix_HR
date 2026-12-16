@@ -10,6 +10,7 @@ attach, open or remove its files; this crate does everything else.
 | `POST /v1/files` | name, type, size and SHA-256 are declared and checked; no byte is sent before | `AWAITING_UPLOAD` |
 | `PUT /v1/files/{file_id}/content` | size, SHA-256 and the real type are checked on the bytes, then encrypted and stored | `QUARANTINED` |
 | job `files.file.scan` | the scanner decides | `CLEAN`, `INFECTED` or `SCAN_FAILED` |
+| `POST /v1/files/{file_id}/check` | a file that could not be checked goes through the scanner again (right of attaching); never a harmful one | `SCAN_FAILED` → `QUARANTINED` |
 | `POST /v1/files/{file_id}/links`, `GET /v1/files/links/{token}` | a link for this person and this file, 60 seconds | only `CLEAN` |
 | `DELETE /v1/files/{file_id}` | gone from every answer at once | `REMOVED` |
 | job `files.file.sweep` | the bytes are deleted when no retention date and no legal hold keeps them | row stays |
@@ -33,7 +34,7 @@ means that no address of the storage is ever public, and that every opening is c
    The owner is asked before the bytes are sent and again before they count. An owner that locks its own record
    for a change does so in `authorize`, and before it calls `lifecycle` (one lock order).
 2. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
-   For a list that shows which records have files: `lifecycle::count_of_records`.
+   For a list that shows which records have files: `lifecycle::count_of_records` (usable and unusable files apart).
 3. Retention and hold: `lifecycle::set_retention`, `lifecycle::set_legal_hold`. The period is not decided (counsel).
 
 ## Settings (api and worker, `.env.example`)

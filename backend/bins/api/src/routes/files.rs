@@ -192,6 +192,32 @@ pub async fn upload_file_content(
 
 #[utoipa::path(
     post,
+    path = "/v1/files/{file_id}/check",
+    tag = "files",
+    operation_id = "checkFileAgain",
+    params(FilePath),
+    responses(
+        (status = 200, description = "The file is being checked again (QUARANTINED), or as it is when it is already being checked or CLEAN.", body = FileRecord),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn check_file_again(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<FilePath>,
+) -> Result<ApiJson<FileRecord>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        state
+            .files
+            .check_again(&caller, &meta, path.file_id)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
     path = "/v1/files/{file_id}/links",
     tag = "files",
     operation_id = "createFileLink",

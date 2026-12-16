@@ -286,11 +286,16 @@ impl World {
     }
 
     async fn listed_count(&self) -> i64 {
+        self.listed_counts().await.0
+    }
+
+    /// (files that can be used, files that cannot) of the only entry.
+    async fn listed_counts(&self) -> (i64, i64) {
         let list = payroll::runs::list_entries(&self.module, &caller(&self.officer), self.run)
             .await
             .unwrap();
         assert_eq!(list.items.len(), 1);
-        list.items[0].file_count
+        (list.items[0].file_count, list.items[0].unusable_file_count)
     }
 
     /// (status, bytes deleted) of a file, whoever may see it.
@@ -375,6 +380,10 @@ async fn the_rights_of_the_entry_are_the_rights_of_its_files() {
                 .await
                 .unwrap_err(),
             w.files.remove(&as_who, &meta(), file).await.unwrap_err(),
+            w.files
+                .check_again(&as_who, &meta(), file)
+                .await
+                .unwrap_err(),
         ] {
             assert_eq!(error, AppError::not_found());
         }
@@ -419,14 +428,16 @@ async fn a_file_that_failed_the_check_is_not_counted_but_listed() {
             .unwrap();
     }
     // Still being checked: each of them may become usable.
-    assert_eq!(w.listed_count().await, 3);
+    assert_eq!(w.listed_counts().await, (3, 0));
     w.run_jobs().await;
-    assert_eq!(w.listed_count().await, 1);
+    // T-0222: the two that nobody can open have their own number.
+    assert_eq!(w.listed_counts().await, (1, 2));
     let history =
         payroll::history::pay_history(&w.module, &caller(&w.officer), w.employee, Some(2026))
             .await
             .unwrap();
-    assert_eq!(history.months[0].entries[0].file_count, 1);
+    let stored = &history.months[0].entries[0];
+    assert_eq!((stored.file_count, stored.unusable_file_count), (1, 2));
     let list = w.files.list(&hr, ENTRY_OWNER_TYPE, entry.id).await.unwrap();
     assert_eq!(list.items.len(), 3);
     for status in [
@@ -439,6 +450,14 @@ async fn a_file_that_failed_the_check_is_not_counted_but_listed() {
             "{status:?} is missing in the list"
         );
     }
+    // Another check of the one nobody could judge: meanwhile it may become usable. The other stays out.
+    for file in &list.items {
+        let again = w.files.check_again(&hr, &meta(), file.id).await;
+        assert_eq!(again.is_err(), file.status == FileStatus::Infected);
+    }
+    assert_eq!(w.listed_counts().await, (2, 1));
+    w.run_jobs().await;
+    assert_eq!(w.listed_counts().await, (1, 2));
 }
 
 #[tokio::test]
@@ -477,6 +496,7 @@ async fn files_are_read_only_once_the_run_is_not_open() {
             w.register(&w.hr, entry.id).await.unwrap_err(),
             w.files.begin_upload(&hr, waiting).await.unwrap_err(),
             w.files.remove(&hr, &meta(), file).await.unwrap_err(),
+            w.files.check_again(&hr, &meta(), file).await.unwrap_err(),
         ] {
             assert_eq!(reason(&refused), (ErrorCode::Conflict, "RUN_NOT_OPEN"));
         }

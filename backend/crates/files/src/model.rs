@@ -26,7 +26,8 @@ pub enum FileStatus {
     Clean,
     /// Found harmful: never opens, the bytes are deleted.
     Infected,
-    /// The check could not decide. Cannot be opened: remove it and send another file.
+    /// The check could not decide. Cannot be opened: have it checked again, or remove it and send
+    /// another file.
     ScanFailed,
     /// Removed. Never returned by the API.
     Removed,

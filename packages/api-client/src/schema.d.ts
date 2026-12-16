@@ -1270,6 +1270,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/files/{file_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
+        post: operations["checkFileAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files/{file_id}/content": {
         parameters: {
             query?: never;
@@ -6895,7 +6912,7 @@ export interface components {
             uploaded_by_membership_id: string;
         };
         /**
-         * @description AWAITING_UPLOAD: registered, the bytes have not arrived. QUARANTINED: being checked. CLEAN: can be opened. INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, remove it and send another. REMOVED: never returned.
+         * @description AWAITING_UPLOAD: registered, the bytes have not arrived. QUARANTINED: being checked. CLEAN: can be opened. INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, have it checked again or remove it and send another. REMOVED: never returned.
          * @enum {string}
          */
         FileStatus: "AWAITING_UPLOAD" | "QUARANTINED" | "CLEAN" | "INFECTED" | "SCAN_FAILED" | "REMOVED";
@@ -9972,6 +9989,12 @@ export interface components {
             overtime_minutes: number | null;
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int64
+             * @description Files of this entry that nobody can open: refused as harmful, or the check could not be done
+             *     (T-0222). They are not in `file_count`; the list of the files says which is which.
+             */
+            unusable_file_count?: number;
             /**
              * Format: int32
              * @description Grows by one on every change; sent back as `expected_version`.
@@ -15388,6 +15411,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkFileAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, QUARANTINED until it is checked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRecord"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
