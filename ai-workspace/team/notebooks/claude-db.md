@@ -20,6 +20,9 @@
   the same time: use a subfolder per card. (4) `cargo test` in CI stops at the first red binary, so the expected-red gapless check hides
   everything after `db`: push a copy with the next free number to a scratch branch and start `ci.yml` by hand on it. (5) `routes.rs`:
   routes are registered in groups, because one function for all of them overflowed the 2 MB test stack; add to a group, not to `documented()`.
+- 2026-12-16: SQL sign-off of **0044** (#448, blob c0449dd2), **0046** (#445, blob 6f1173e7), **0047** (#463, blob 08145223):
+  all SIGNED OFF, no blockers; notes d448-1..2, d445-1..3, d463-1..3 in T-0116; records branch `records/db-signoff-0044-0047`.
+  Lesson: a `CREATE OR REPLACE` of a trigger function must be diffed against the earlier body line by line (0047 kept 0036's).
 - 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
   `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
   `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run
