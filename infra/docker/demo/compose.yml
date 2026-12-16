@@ -17,7 +17,7 @@ name: ${DEMO_PROJECT:-datropix-demo}
 services:
   # The APP database: same image, init scripts and roles as datropix-local (infra/docker/docker-compose.yml).
   db:
-    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?run scripts/demo-up.sh (generates infra/docker/demo/.env)}
@@ -46,7 +46,7 @@ services:
 
   # Keycloak's OWN database (ADR-0017 D6): internal network only, never published.
   kc-db:
-    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
       POSTGRES_USER: keycloak
       POSTGRES_PASSWORD: ${DEMO_KC_DB_PASSWORD:?run scripts/demo-up.sh}
@@ -64,7 +64,7 @@ services:
 
   # Mail catcher: verify-e-mail / reset mails land here, nothing is relayed (no MP_SMTP_RELAY_*).
   mail:
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: ghcr.io/axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     environment:
       MP_MAX_MESSAGES: "200"
     networks: [kc-db, kc-front]
