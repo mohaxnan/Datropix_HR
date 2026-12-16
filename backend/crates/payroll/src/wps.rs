@@ -57,10 +57,7 @@ pub struct WpsFileInput {
 }
 
 /// The chosen people only; all of them must be in the run.
-fn choose(
-    mut payslips: Vec<Payslip>,
-    chosen: Option<&Vec<Uuid>>,
-) -> Result<Vec<Payslip>, AppError> {
+fn choose(mut payslips: Vec<Payslip>, chosen: Option<&[Uuid]>) -> Result<Vec<Payslip>, AppError> {
     let Some(chosen) = chosen else {
         return Ok(payslips);
     };
@@ -256,7 +253,7 @@ pub async fn export(
         .await?
         .ok_or_else(AppError::internal)?;
     let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let payslips = choose(payslips, input.employee_ids.as_ref())?;
+    let payslips = choose(payslips, input.employee_ids.as_deref())?;
     let paid = paid_in(&mut tx, run_id).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let bank = people::payroll::bank_details(&mut tx, module.keyring.as_deref(), &ids).await?;

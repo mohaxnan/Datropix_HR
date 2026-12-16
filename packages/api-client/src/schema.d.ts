@@ -2561,6 +2561,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/payslips/{payslip_id}/payment-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayslipPaymentHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs": {
         parameters: {
             query?: never;
@@ -2793,6 +2809,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["lockPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRunPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payments/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordRunPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payments/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["undoRunPayments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8918,6 +8982,8 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             net_amount: components["schemas"]["Money"];
+            /** @description Whether this salary was paid, and when (T-0150). Left out for a month locked before payments were recorded. */
+            payment?: null | components["schemas"]["PayslipPayment"];
             /** Format: uuid */
             payslip_id: string;
             period_end: components["schemas"]["CivilDate"];
@@ -9696,6 +9762,8 @@ export interface components {
             month: string;
             /** @description As on the run. */
             needs_recalculation: boolean;
+            /** @description Whether this salary was paid, and when (T-0150). Sent for a LOCKED month with a payslip, except one locked before payments were recorded. */
+            payment?: null | components["schemas"]["PayslipPayment"];
             payslip: components["schemas"]["PayHistoryPayslip"] | null;
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
@@ -9958,6 +10026,8 @@ export interface components {
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
+            /** @description Who was paid and who is still due (T-0150). Sent for a LOCKED run only. */
+            payment?: null | components["schemas"]["RunPaymentSummary"];
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
             reviewed_at: components["schemas"]["Timestamp"] | null;
@@ -10008,6 +10078,8 @@ export interface components {
             lines: components["schemas"]["PayLine"][];
             /** @description gross − deductions (may be negative: warning NET_NEGATIVE). */
             net_amount: components["schemas"]["Money"];
+            /** @description Whether this salary was paid, and when (T-0150). Sent when ONE payslip of a LOCKED run is read; left out in the list of a run, and for a month locked before payments were recorded. */
+            payment?: null | components["schemas"]["PayslipPayment"];
             /** Format: uuid */
             run_id: string;
             /**
@@ -10109,6 +10181,14 @@ export interface components {
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description What the owner of a payslip may know about its payment (also shown to HR beside the payslip). */
+        PayslipPayment: {
+            /** @description HANDED_OVER only. */
+            method: components["schemas"]["PayoutMethod"] | null;
+            /** @description HANDED_OVER only. */
+            paid_on: components["schemas"]["CivilDate"] | null;
+            status: components["schemas"]["SalaryPaymentStatus"];
         };
         /**
          * @description Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
@@ -11170,8 +11250,161 @@ export interface components {
              */
             overtime_minutes?: number | null;
         };
+        /** @description One person of a run and where his net pay is. */
+        RunPaymentItem: {
+            /** @description What the caller may do now; empty for a reader, for his own salary and when there is nothing to do. */
+            allowed_actions: components["schemas"]["SalaryPaymentAction"][];
+            /** @description The whole net pay of the locked payslip. Never split or changed. */
+            amount: components["schemas"]["Money"];
+            /** @description DUE only: since when, that is since the lock or since the last undo. */
+            due_since: components["schemas"]["Timestamp"] | null;
+            /** @description As in the payslip list of the run. */
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own salary: somebody else records it. */
+            is_own: boolean;
+            /** @description HANDED_OVER only. */
+            payment: components["schemas"]["SalaryPayment"] | null;
+            /** Format: uuid */
+            payslip_id: string;
+            status: components["schemas"]["SalaryPaymentStatus"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version`. 0 = nothing was ever recorded; grows with every change.
+             */
+            version: number;
+        };
+        /** @description The payments of a run. */
+        RunPayments: {
+            /** @description By employee code. The full list: everybody in the run, not in pages. After a change: the changed people. Empty when `summary.state` is NOT_TRACKED. */
+            items: components["schemas"]["RunPaymentItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Always of the whole run: the sums of the rows of the full list. */
+            summary: components["schemas"]["RunPaymentSummary"];
+        };
+        /**
+         * @description How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due. DONE: Nobody is due.
+         * @enum {string}
+         */
+        RunPaymentState: "NOT_TRACKED" | "NOT_STARTED" | "PARTLY" | "DONE";
+        /** @description People and the sum of their amounts. */
+        RunPaymentSum: {
+            amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            people: number;
+        };
+        /** @description The payment of a whole run. Always `to_pay` = `due` + `paid`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED. */
+        RunPaymentSummary: {
+            /** @description Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount is the negative sum. */
+            below_zero: components["schemas"]["RunPaymentSum"];
+            /** @description Not paid yet. */
+            due: components["schemas"]["RunPaymentSum"];
+            paid: components["schemas"]["RunPaymentSum"];
+            state: components["schemas"]["RunPaymentState"];
+            /** @description Everybody with a net pay above zero. */
+            to_pay: components["schemas"]["RunPaymentSum"];
+        };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
+        SalaryPayment: {
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Why it was not paid through a bank. */
+            method_reason: string | null;
+            note: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description The person behind it; null for a user without an employee record. */
+            recorded_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            recorded_by_membership_id: string;
+            /** @description The transfer or cheque number. */
+            reference: string | null;
+        };
+        /**
+         * @description What the caller may do with one amount now.
+         * @enum {string}
+         */
+        SalaryPaymentAction: "RECORD" | "UNDO";
+        /** @description One step in the payment of a payslip. */
+        SalaryPaymentEvent: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            by_membership_id: string;
+            kind: components["schemas"]["SalaryPaymentEventKind"];
+            /** @description The payment that was recorded, or that was undone. */
+            payment: components["schemas"]["SalaryPayment"];
+            /** @description UNDONE: why. */
+            reason: string | null;
+        };
+        /** @enum {string} */
+        SalaryPaymentEventKind: "RECORDED" | "UNDONE";
+        /** @description The payment of one payslip with everything that happened to it. */
+        SalaryPaymentHistory: {
+            /** @description Newest first. */
+            events: components["schemas"]["SalaryPaymentEvent"][];
+            /** @description Now, as in the list of the run. */
+            item: components["schemas"]["RunPaymentItem"];
+            /** @description The amount became payable here. */
+            locked_at: components["schemas"]["Timestamp"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /** @description One payment, or the same payment for several people: one date, one method, one reference. The money was given or sent BEFORE this is saved; the system sends nothing. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (the row changed since it was read). 400 `payslips` REQUIRED (an empty list) or TOO_MANY. */
+        SalaryPaymentInput: {
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat answers with the rows as they are now. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED), refused for BANK_TRANSFER (NOT_ALLOWED). HR only. */
+            method_reason?: string | null;
+            /** @description Up to 300 characters (TOO_LONG). HR only. */
+            note?: string | null;
+            /** @description From the first day of the salary month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE). */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 1–500 people. */
+            payslips: components["schemas"]["SalaryPaymentTarget"][];
+            /** @description The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED). The bank's batch number is enough for everybody. */
+            reference?: string | null;
+        };
+        /**
+         * @description Where the net pay of one locked payslip is. Derived by the server. NOTHING_TO_PAY: The net pay is zero or below. DUE: Not paid yet. HANDED_OVER: HR recorded that the money was given or sent.
+         * @enum {string}
+         */
+        SalaryPaymentStatus: "NOTHING_TO_PAY" | "DUE" | "HANDED_OVER";
+        /** @description One amount of a change, as the caller saw it. */
+        SalaryPaymentTarget: {
+            /**
+             * Format: int32
+             * @description `version` of the row on the screen.
+             */
+            expected_version: number;
+            /**
+             * Format: uuid
+             * @description A payslip of this run.
+             */
+            payslip_id: string;
+        };
+        /** @description Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more. */
+        SalaryPaymentUndoInput: {
+            /**
+             * Format: uuid
+             * @description As in SalaryPaymentInput.
+             */
+            idempotency_key: string;
+            /** @description 1–500 people. */
+            payslips: components["schemas"]["SalaryPaymentTarget"][];
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+        };
         /** @description One person's resolved schedule of one date. */
         ScheduleDay: {
             /**
@@ -12126,10 +12359,10 @@ export interface components {
             yes?: boolean | null;
         };
         /**
-         * @description Why an employee is left out of the file.
+         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID";
         /** @description The employee's written statement on a recorded violation. */
         StatementInput: {
             /** @description 1–4000 characters. */
@@ -13474,6 +13707,11 @@ export interface components {
             skipped: components["schemas"]["WpsSkipped"][];
             /** @description Sum of the EDR amounts (halalas). */
             total_amount: components["schemas"]["Money"];
+        };
+        /** @description Whom the bank file is for. */
+        WpsFileInput: {
+            /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
+            employee_ids?: string[] | null;
         };
         WpsSkipped: {
             employee_code: string;
@@ -19487,6 +19725,37 @@ export interface operations {
             };
         };
     };
+    getPayslipPaymentHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payslip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment of one payslip now, and every step so far, the newest first. Needs payroll.run.read. 404 unknown payslip; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryPaymentHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayrollRuns: {
         parameters: {
             query?: {
@@ -20017,6 +20286,107 @@ export interface operations {
             };
         };
     };
+    listRunPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who was paid and who is still due in a LOCKED run, everybody in one answer, with the sums of these rows. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. A run locked before payments were recorded answers `summary.state` NOT_TRACKED and nobody. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordRunPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Records that these people were paid, each his whole net pay: the changed rows and the new sums of the run. All of them or nobody. The system sends no money. Needs payroll.run.manage; nobody records his own salary. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in SalaryPaymentInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undoRunPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryPaymentUndoInput"];
+            };
+        };
+        responses: {
+            /** @description Takes recorded payments back, with a reason: the changed rows, due again, and the new sums of the run. All of them or none. Needs payroll.run.manage; nobody undoes the payment of his own salary. Refusals as for recording. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayslips: {
         parameters: {
             query?: {
@@ -20195,9 +20565,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WpsFileInput"] | null;
+            };
+        };
         responses: {
-            /** @description The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers). */
+            /** @description The WPS bank file of a LOCKED run, for everyone (no body) or for chosen people (export only: never sent anywhere; contains IBANs and identity numbers). Whoever is recorded as paid is left out, with the reason ALREADY_PAID in `skipped`. 409 `status` RUN_NOT_LOCKED before the lock. */
             200: {
                 headers: {
                     [name: string]: unknown;
