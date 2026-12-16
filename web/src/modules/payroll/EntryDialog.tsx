@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Attachments, type AttachmentsSummary } from '@/components/attachments';
+import type { AttachmentsSummary } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -7,7 +7,7 @@ import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
-import { ENTRY_OWNER_TYPE } from './EntryFiles';
+import { EntryFilesField } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
@@ -394,16 +394,13 @@ export function EntryDialog({
           </Field>
         </>
       )}
-      <Attachments
-        ownerType={ENTRY_OWNER_TYPE}
-        ownerId={saved?.entry.id ?? null}
+      <EntryFilesField
+        entryId={saved?.entry.id ?? null}
         onSummaryChange={(summary) => {
           filesNow.current = summary;
           setFiles(summary);
         }}
       />
-      {/* Before a file is chosen: a medical or police paper is read by everybody named here. */}
-      {saved ? null : <p className="text-xs text-muted-foreground">{t('files.audience')}</p>}
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {saved ? (

@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (F1 merged, PR #408; F2 merged, PR #416; F3 draft PR #419, stacked on #412) |
+| Status | ACTIVE (F1 merged, PR #408; F2 merged, PR #416; F3 in review, PR #419) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
@@ -146,3 +146,14 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   F3 evidence, PR #419, CI on 6a11c576: `ci-gate` green; payroll `entry_files_db` 4 of 4, api `files_api` 3 of 3, web 1234 of 1234.
   Details: `reports/daily/2026-12-16_0330_claude-backend_T-0111-F3.md`.
   Not tested: a real storage server, the demo, a real phone and its camera, a screen reader, Safari and Firefox.
+  **The file field in another dialog** (for T-0197 and later screens):
+  - A dialog that shows `EntryDialog` (the one from the employee's row does) has the field already: nothing to add. It saves the entry,
+    stays open while the files go, closes by itself, and gives the right `file_count` to `onSaved`.
+  - Any other form: `<EntryFilesField entryId={stored?.id ?? null} onSummaryChange={setFiles} />` from `payroll/EntryFiles.tsx`. Save the
+    entry first, set `entryId`, and keep the field on the screen until `files.pending === 0`; leaving earlier stops the upload.
+    Close by itself only when `loaded`, `pending === 0`, `notUploaded === 0` and `attached` is at least the number chosen.
+    A file never undoes the saved entry. The new count for the list is `attached - checkFailed`, once `loaded` is true.
+  - A row of the table: `EntryFilesButton` (with the number) opens `EntryFilesDialog`; `editable` / `readOnly` follow the run's state.
+- 2026-12-16 claude-backend: T-0180 (#412) is on main and merged into this branch, so PR #419 is ready for review. New since the approved
+  4e59b406: the fix of q419-2 and q419-4 (c45cc819), the hand-merged lines of two merges, and `EntryFilesField` taken out of `EntryDialog`
+  without a change in behaviour, with a test of its own.

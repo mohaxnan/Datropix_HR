@@ -10,6 +10,21 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 /** The code payroll registered for its entries: `payroll::entry_files::ENTRY_OWNER_TYPE`. */
 export const ENTRY_OWNER_TYPE = 'payroll_run_entry';
 
+/**
+ * The file field of a form that adds an entry. `entryId` is null until the entry is stored: chosen files wait,
+ * then go by themselves. Keep it on the screen until `pending` is 0 (card T-0111, "The file field in another dialog").
+ */
+export function EntryFilesField({ entryId, onSummaryChange }: { entryId: string | null; onSummaryChange: (summary: AttachmentsSummary) => void }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <>
+      <Attachments ownerType={ENTRY_OWNER_TYPE} ownerId={entryId} onSummaryChange={onSummaryChange} />
+      {/* Before a file is chosen: a medical or police paper is read by everybody named here. */}
+      {entryId === null ? <p className="text-xs text-muted-foreground">{t('files.audience')}</p> : null}
+    </>
+  );
+}
+
 /** Opens the files of a saved entry. Nothing to show: no file, and none can be added. */
 export function EntryFilesButton({
   entry,

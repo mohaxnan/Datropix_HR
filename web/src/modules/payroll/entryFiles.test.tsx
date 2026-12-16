@@ -1,4 +1,5 @@
 import { todayCivilDate } from '@datropix/date-utils';
+import { useState } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,7 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
-import { ENTRY_OWNER_TYPE } from './EntryFiles';
+import { ENTRY_OWNER_TYPE, EntryFilesField } from './EntryFiles';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayTab } from './PayTab';
 import type { RunStatus } from './payrollTypes';
@@ -73,6 +74,32 @@ function heldUpload() {
 }
 
 describe('a file on a new addition or deduction', () => {
+  it('the file field works in any other form: it waits for the id of the stored entry, then uploads', async () => {
+    const api = await setup({ withEntry: true });
+    const entryId = api.db.entries[0]!.id;
+    const onSummaryChange = vi.fn();
+    function OtherForm() {
+      const [id, setId] = useState<string | null>(null);
+      return (
+        <>
+          <EntryFilesField entryId={id} onSummaryChange={onSummaryChange} />
+          <button type="button" onClick={() => setId(entryId)}>
+            Store
+          </button>
+        </>
+      );
+    }
+    const { user } = renderScreen(<OtherForm />, { client: api.client, permissions: grantedPermissions(MANAGE), locale: 'en' });
+    expect(await screen.findByText(/Everyone in the company who may view payroll runs/)).toBeInTheDocument();
+    fireEvent.change(await screen.findByTestId('attachments-file'), { target: { files: [pdf()] } });
+    expect(await screen.findByText('Uploads after saving')).toBeInTheDocument();
+    expect(api.files.files).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Store' }));
+    await waitFor(() => expect(onSummaryChange).toHaveBeenLastCalledWith({ loaded: true, pending: 0, notUploaded: 0, attached: 1, checkFailed: 0 }));
+    expect(api.files.files[0]?.record).toMatchObject({ owner_type: ENTRY_OWNER_TYPE, owner_id: entryId });
+  });
+
   it('saves the entry, uploads, and closes by itself when the file has arrived', async () => {
     const upload = heldUpload();
     const api = await setup({ extra: [upload.handler] });
