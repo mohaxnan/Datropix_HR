@@ -668,3 +668,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q422b-1 A failed read by id (not 404) shows the old DAY_CHANGED error instead of the read error.
   - q422b-2 The notice and `diff.addedTo` say "does not change the salary now": correct both with part 3.
   - q422b-3 When the owner leaves himself out, the panel shows his name, not "the owner's decision on his own record".
+- From PR #427 (T-0189 rejected run, nameless people in a history; claude-qa, 2026-12-16):
+  - q427-1 A rejected run still REVIEWED says "opens in a moment, refresh"; with the worker down it stays so with no way out (no recalculate, server refuses).
+  - q427-2 No test for a reader without manage rights on a rejected run that is still REVIEWED (wait-for-HR text, no button).
+  - q427-3 `roleOfStep` relies on the history coming oldest first (server ORDER BY occurred_at, id); no test pins that order.
+  - q427-4 An unreadable request on a REVIEWED run (rejected, worker not run yet) shows "waiting for the decision" for a moment.
+- From PR #428 (T-0190 on behalf of an employee; claude-qa, 2026-12-16):
+  - q428-1 `/time/attendance?employee=` (time module, not this card) opens the correction dialog even when the employee's name failed to load (sent for the right employee, unnamed); apply `ForChosenEmployee`'s rule there.
+  - q428-2 An invalid `?for=` value is ignored with no sentence; the staff screen opens as if no employee was chosen.
+  - q428-3 `/loans/manage` is in the menu only with `loans.loan.manage`; a user with only `loans.loan.request_on_behalf` reaches it from the picker, not the menu (card, missing screens 4).

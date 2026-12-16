@@ -2,6 +2,8 @@
 export const LETTERS_PATHS = {
   mine: '/letters/mine',
   manage: '/letters/manage',
+  /** The staff screen with a request for this employee open. */
+  manageFor: (employeeId: string) => `/letters/manage?for=${encodeURIComponent(employeeId)}`,
   templates: '/admin/letter-templates',
   /** The public check (no sign-in) — the QR code on a letter points here. */
   verify: '/verify',

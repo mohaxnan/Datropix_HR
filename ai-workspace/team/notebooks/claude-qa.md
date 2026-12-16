@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #427 T-0189 (rejected run says why; no ids in history, web) fast lane **APPROVE @ 7387cc75 + MERGED**
+  (local --no-ff, noreply id, merge branch from fresh origin/main, records on top); card → done, BOARD ✅ (#427), next ID T-0193.
+  Backlog q427-1..4. Reading vs backend (payroll decision.rs / runs.rs reopen_returned, approvals authority/fallback/names) + CI log.
 - 2026-12-16 (newest): demo walk of spec 14 §8 + T-0171 at 6b619e78: flow and totals right, 11 faults, fix 1 (approval page
   shows raw facts, net in halalas) and 2 (warning codes without text) before the Owner tries it. Record
   `2026-12-16_claude-qa_demo-walk-payroll.md`. Lessons: restore beside the live database, compare a per-table hash, then
@@ -1103,3 +1106,6 @@
 - 2026-12-16: fast lane #424 (T-0186 + T-0188 web) → APPROVE, merged locally (noreply); q424-1..5, q420-4 + q423-4 closed;
   cards done. Lesson: to check "how to correct" sentences, read each module's decision job (what CANCELLED does to the record)
   and its uniqueness guard (only PENDING blocks a new correction); `BuiltinType.module` proves web "built-in = module" is safe.
+- 2026-12-16: fast lane #428 (T-0190 on behalf of an employee, web) → APPROVE, merged locally (noreply); q428-1..3; card done,
+  BOARD row ✅ (#428). Lesson: for "filed for the right person" follow the id from the URL into the form's initial state AND the
+  validator that builds the body (`validateLoan` adds `employee_id` only when `onBehalf`); `routePermissions.ts` is menu-only.

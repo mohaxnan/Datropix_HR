@@ -302,7 +302,7 @@ function RunActions({
   return (
     <section aria-label={t('run.actions')} className="mb-6 flex flex-col gap-3">
       <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
-      {run.status === 'REVIEWED' && !stuck && returned.kind !== 'loading' ? (
+      {run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' ? (
         <InlineMessage tone="info" role="status">
           {t('run.waitingApproval')}{' '}
           {run.approval_request_id ? (

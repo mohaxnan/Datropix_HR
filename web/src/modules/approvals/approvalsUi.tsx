@@ -47,11 +47,12 @@ export function useMemberLabel() {
   const { t } = useApprovalsTranslation();
   const me = useMyMembershipId();
   const person = usePersonLabel();
-  return (id: string | null | undefined, employee?: EmployeeRef | null): string => {
+  /** `unnamed`: what to say instead of the short reference (T-0189). */
+  return (id: string | null | undefined, employee?: EmployeeRef | null, unnamed?: string): string => {
     if (!id) return employee ? person(employee) : t('common.system');
     if (me && id === me) return t('common.you');
     if (employee) return person(employee);
-    return t('common.member', { ref: shortRef(id) });
+    return unnamed ?? t('common.member', { ref: shortRef(id) });
   };
 }
 
