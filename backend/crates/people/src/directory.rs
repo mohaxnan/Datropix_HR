@@ -84,6 +84,27 @@ pub async fn employee_facts_of(
         .map_err(query_failed("decode employee facts"))
 }
 
+/// [`employee_facts_of`], and nobody changes these people until the transaction ends (T-0149): a
+/// change that already runs (a move to another legal entity) is waited for and then seen.
+pub async fn hold_facts_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<Vec<EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR SHARE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("hold employee facts"))?;
+    rows.iter()
+        .map(to_facts)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode employee facts"))
+}
+
 /// The facts of several employees (loans list / summary, T-0154); unknown ids are missing. When
 /// `legal_entity_id` / `org_unit_id` are given, only employees of that entity / unit are returned
 /// and `ids` may be empty (= every employee of the tenant).
