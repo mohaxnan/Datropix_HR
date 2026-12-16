@@ -45,6 +45,7 @@ pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
 /// The run went back to CALCULATED: a refused lock (T-0140) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
+pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
 const MAX_AMOUNT: i64 = 100_000_000_000;
 /// Days of one entry: no month is longer.
@@ -61,7 +62,8 @@ macro_rules! run_columns {
 
 macro_rules! entry_columns {
     () => {
-        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, days, note, created_at"
+        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, days, note, created_at, \
+         version"
     };
 }
 
@@ -224,6 +226,9 @@ pub struct RunEntry {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     pub created_at: Timestamp,
+    /// Grows by one on every change; sent back as `expected_version`.
+    #[serde(default)]
+    pub version: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -981,6 +986,192 @@ pub async fn list_entries(
     Ok(RunEntryList { items })
 }
 
+/// A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+/// that. What is not sent stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntryUpdate {
+    /// The `version` of the entry that the person saw.
+    pub expected_version: i32,
+    /// ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+    /// `name_ar`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
+    pub code: Option<String>,
+    /// ADDITION / DEDUCTION: another free name, as in RunEntryInput.
+    pub name_ar: Option<String>,
+    /// The English name that goes with `name_ar`; only together with it.
+    pub name_en: Option<String>,
+    /// ADDITION / DEDUCTION: the new amount in halalas, > 0. An entry in `days` becomes one with an
+    /// amount.
+    pub amount: Option<Money>,
+    /// OVERTIME: the new minutes, 1–20000.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
+    pub overtime_minutes: Option<i32>,
+    /// ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+    /// its type or name goes. Not together with `amount`.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
+    pub days: Option<i32>,
+    /// The new note, up to 500 characters; an empty one removes it, where none is required.
+    pub note: Option<String>,
+}
+
+/// What `stored` would be as a new entry after `change`: it is then checked like one.
+fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
+    let sent = change.code.is_some() || change.name_ar.is_some() || change.name_en.is_some();
+    // Days and an amount replace each other, and the type of an entry in days is fixed.
+    let turns = (change.days.is_some() && stored.days.is_none())
+        || (change.amount.is_some() && stored.days.is_some());
+    let (code, name_ar, name_en) = if sent {
+        (
+            change.code.clone(),
+            change.name_ar.clone(),
+            change.name_en.clone(),
+        )
+    } else if turns {
+        (None, None, None)
+    } else {
+        (Some(stored.code.clone()), None, None)
+    };
+    let (amount, days) = if change.amount.is_some() || change.days.is_some() {
+        (change.amount, change.days)
+    } else {
+        (stored.amount, stored.days)
+    };
+    RunEntryInput {
+        employee_id: stored.employee_id,
+        kind: stored.kind,
+        code,
+        name_ar,
+        name_en,
+        amount,
+        overtime_minutes: change.overtime_minutes.or(stored.overtime_minutes),
+        days,
+        note: change.note.clone().or_else(|| stored.note.clone()),
+        idempotency_key: None,
+    }
+}
+
+/// What an audit row says about an entry: no name and no note text.
+fn audited(entry: &RunEntry) -> serde_json::Value {
+    json!({
+        "run_id": entry.run_id, "employee_id": entry.employee_id, "kind": entry.kind, "code": entry.code,
+        "amount": entry.amount, "overtime_minutes": entry.overtime_minutes, "days": entry.days,
+        "version": entry.version,
+    })
+}
+
+/// Needs `payroll.run.manage`. Changes one entry of an open run (T-0198). 404 unknown run or entry; 409
+/// RUN_NOT_OPEN; 409 STALE_VERSION when someone else changed it since it was read; the 400s of
+/// [`add_entry`]. The same change sent again finds the entry as it wants it and changes nothing, whatever
+/// the version and the run's status are. Audited with before and after.
+pub async fn update_entry(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    entry_id: Uuid,
+    change: &RunEntryUpdate,
+) -> Result<RunEntry, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    // The run's row lock serialises every change of its entries.
+    let run = lock_status(&mut tx, run_id).await?;
+    let stored = entry_of(&mut tx, run_id, entry_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let wanted = changed(&stored, change);
+    let item = check_entry(&wanted)?;
+    let (code, name_ar, name_en) = stored_item(&mut tx, caller, stored.kind, item).await?;
+    let same_pay = stored.code == code
+        && stored.name_ar == name_ar
+        && stored.name_en == name_en
+        && stored.amount == wanted.amount
+        && stored.overtime_minutes == wanted.overtime_minutes
+        && stored.days == wanted.days;
+    let same_note = stored.note.as_deref() == note_of(&wanted);
+    if same_pay && same_note {
+        return Ok(stored);
+    }
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    if stored.version != change.expected_version {
+        return Err(conflict(
+            "Someone else changed this entry. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        ));
+    }
+    let row = sqlx::query(concat!(
+        "UPDATE payroll_run_entries SET code = $4, name_ar = $5, name_en = $6, amount = $7, \
+         overtime_minutes = $8, days = $9, note = $10, version = version + 1 \
+         WHERE tenant_id = $1 AND run_id = $2 AND id = $3 RETURNING ",
+        entry_columns!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(entry_id)
+    .bind(code)
+    .bind(name_ar)
+    .bind(name_en)
+    .bind(wanted.amount.map(Money::halalas))
+    .bind(wanted.overtime_minutes)
+    .bind(wanted.days)
+    .bind(note_of(&wanted))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("update payroll entry"))?;
+    let entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    // The note is for HR only: it changes no payslip.
+    if !same_pay {
+        mark_stale(&mut tx, &run).await?;
+    }
+    let mut after = audited(&entry);
+    after["note_changed"] = json!(!same_note);
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: ENTRY_UPDATED,
+            entity_type: "payroll_run_entry",
+            entity_id: Some(entry_id),
+            before: Some(audited(&stored)),
+            after: Some(after),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+/// One entry of the run.
+async fn entry_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    entry_id: Uuid,
+) -> Result<Option<RunEntry>, AppError> {
+    sqlx::query(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(entry_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read payroll entry"))?
+    .as_ref()
+    .map(to_entry)
+    .transpose()
+    .map_err(query_failed("decode payroll entry"))
+}
+
 /// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. Audited.
 pub async fn delete_entry(
     module: &Payroll,
@@ -1107,6 +1298,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         overtime_minutes: row.try_get("overtime_minutes")?,
         days: row.try_get("days")?,
         note: row.try_get("note")?,
+        version: row.try_get("version")?,
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -2116,6 +2308,7 @@ mod tests {
             days: None,
             note: None,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
+            version: 1,
         };
         let entries = [
             named("NAME_1", Some(("عجز الصندوق", None))),
