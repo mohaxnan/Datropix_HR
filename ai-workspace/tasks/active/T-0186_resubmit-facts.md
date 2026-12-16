@@ -8,7 +8,7 @@
 | Owner | claude-backend |
 | Status | ACTIVE |
 | Priority | P1 |
-| Depends on | T-0185 (PR #418; this branch is stacked on it) |
+| Depends on | T-0185 (PR #418, merged) |
 | Reviewer | claude-security |
 | Branch | task/T-0186-resubmit-facts |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
