@@ -816,7 +816,7 @@
 - A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
 - `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
 
-## 51. 2026-12-17 — T-0206 web: all requests, remind, print (IN REVIEW, branch `task/T-0206-web`, on the server of #483 and #490)
+## 55. 2026-12-17 — T-0206 web: all requests, remind, print (IN REVIEW, branch `task/T-0206-web`, on the server of #483 and #490)
 - `/all-requests`: `AllRequestsPage` (right, count, Excel), `AllRequestsFilters`, `AllRequestsTable`; the pure parts are in `allRequests.ts`.
   Not under `/requests` or `/approvals`: the menu marks a parent path as current too.
 - Without the right: `NotFoundPage`, also on a 403, and no title before the first answer. Copy this where a page itself must stay unknown.
@@ -828,7 +828,8 @@
 - `node_modules` came from `web-t0221` (merged). The links in `node_modules/@datropix` are absolute: after a move point them to the new
   worktree, or the app runs the old packages and strings.
 - Vite refuses a second dev server of the same project; a command moved to the background keeps the first one alive until it ends.
-- Waits for the server: `can_decide` on the request (T0206-W1). Next: slice 3 (decide for an absent approver).
+- Approve, return and reject stand on the request page only with `can_decide` of the server; who may decide is never worked out in the web.
+- Next: slice 3 (decide for an absent approver).
 ## 51. 2026-12-16 — T-0170 web part 2: the company's names (IN REVIEW, branch `task/T-0170-web-names`)
 - `/payroll/names` = `EntryNamesPage.tsx`. The server only renames, stops and uses again: no join, no legal basis, no other kind (issue of 2350).
 - `useEntryNames` puts the company's names first and reads again when the window is visible again (the page opens in a new window).

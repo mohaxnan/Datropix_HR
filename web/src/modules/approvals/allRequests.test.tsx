@@ -284,6 +284,48 @@ describe('the request itself', () => {
   });
 });
 
+describe('who decides', () => {
+  const decisions = () => screen.queryByRole('group', { name: 'Your decision' });
+
+  it('HR reads a request that waits for somebody else: whom it waits for, the history and the print, no decision', async () => {
+    const { client, db } = mockApi();
+    const theirs = submitMockRequest(db, MOCK_COLLEAGUE, { request_type_code: 'leave.annual' }, '2026-12-11T06:00:00Z');
+    renderScreen(withSession(<RequestDetailPage id={theirs.id} />), { client, locale: 'en' });
+    expect(await screen.findByText(/^Now with: Mona Salem/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Remind Mona Salem/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Print (PDF)' })).toBeInTheDocument();
+    expect(decisions()).toBeNull();
+    for (const name of ['Approve', 'Return for changes', 'Reject']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('whom it waits for decides, and so does his delegate of today', async () => {
+    const { client, db } = mockApi();
+    const toMe = db.requests.find((request) => request.assignee_membership_id === MOCK_ME)!;
+    const first = renderScreen(withSession(<RequestDetailPage id={toMe.id} />), { client, locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(decisions()).toBeInTheDocument();
+    first.unmount();
+
+    const theirs = submitMockRequest(db, MOCK_COLLEAGUE, { request_type_code: 'leave.annual' }, '2026-12-11T06:00:00Z');
+    db.delegations.push({
+      id: '50000000-0000-4000-8000-000000000001',
+      from_membership_id: theirs.assignee_membership_id!,
+      to_membership_id: MOCK_ME,
+      request_type_id: null,
+      starts_on: '2026-12-11',
+      ends_on: '2026-12-11',
+      revoked_at: null,
+      created_by_membership_id: theirs.assignee_membership_id!,
+      created_at: '2026-12-10T06:00:00Z',
+      from_employee: null,
+      to_employee: null,
+    });
+    renderScreen(withSession(<RequestDetailPage id={theirs.id} />), { client, locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Reject' })).toBeInTheDocument();
+  });
+});
+
 describe('the address and the question', () => {
   it('keeps what it knows and drops the rest', () => {
     const filters = readAllFilters('?q=sara&state=LATE&type=leave&from=2026-12-01&to=2026-13-99');

@@ -142,7 +142,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         <RequestTasks request={request} module={type?.module ?? null} />
       ) : null}
       <HistorySection detail={state.data} className="mt-6" />
-      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
+      <Actions request={request} mine={mine} canDecide={state.data.can_decide === true} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -348,12 +348,15 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
 function Actions({
   request,
   mine,
+  canDecide,
   canCancel,
   canEdit,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
+  /** The step is his to decide now: assigned to him, delegated to him, or to a role he holds. The server says so. */
+  canDecide: boolean;
   /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
   canCancel: boolean;
   /** Something can be changed before sending again (T-0186). */
@@ -363,10 +366,10 @@ function Actions({
   const { t } = useApprovalsTranslation();
   const open = request.status === 'IN_APPROVAL' || request.status === 'RETURNED';
   if (!open) return null;
-  // The server checks who may decide (step actor, role pool, delegation); the requester never can.
-  const mayDecide = request.status === 'IN_APPROVAL' && !mine;
+  // Everybody else reads the request: the path above says whom it waits for.
+  const mayDecide = request.status === 'IN_APPROVAL' && canDecide;
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-2">
+    <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
       {mayDecide ? (
         <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">
           <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>

@@ -559,6 +559,29 @@ function reminderOf(db: ApprovalsDb, request: MockRequest) {
   return { last_reminded_at: last, can_remind };
 }
 
+/** Is the waiting step the reader's: assigned to him, delegated to him today, or to a role he holds? Never the requester's or the subject's. */
+function canDecide(db: ApprovalsDb, request: MockRequest): boolean {
+  const me = mockPersonOf(db.me);
+  if (request.status !== 'IN_APPROVAL' || request.requester_membership_id === db.me) return false;
+  if (request.subject_ref === db.me || (me && request.subject?.id === me.id)) return false;
+  const assigned = request.assignee_membership_id;
+  if (assigned === db.me) return true;
+  const today = saudiDay(db.now().toISOString());
+  if (assigned) {
+    return db.delegations.some(
+      (one) =>
+        one.from_membership_id === assigned &&
+        one.to_membership_id === db.me &&
+        !one.revoked_at &&
+        (!one.request_type_id || one.request_type_id === request.request_type_id) &&
+        one.starts_on <= today &&
+        today <= one.ends_on,
+    );
+  }
+  const roles = db.members.find((one) => one.membership_id === db.me)?.roles ?? [];
+  return roles.some((one) => one.role_code === request.assignee_role_code);
+}
+
 /** The requests in reach that fit the query, newest first: the rows of the list and of the Excel file. */
 export function overviewRows(db: ApprovalsDb, url: URL): RequestOverviewItem[] {
   const ask = (name: string) => url.searchParams.get(name);
@@ -1141,6 +1164,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           answers: request.answers ? asApiObject(request.answers) : null,
           form_fields: request.form_fields ?? [],
           facts_withheld: false,
+          can_decide: canDecide(db, request),
           ...reminderOf(db, request),
         });
       }),

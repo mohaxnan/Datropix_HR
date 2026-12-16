@@ -68,9 +68,8 @@ and holds all of the counted requests, also those not loaded yet. The button "re
 (`can_remind`); the line under it names the last reminder, the automatic one included. The PDF is offered in both languages to whoever
 opens the request. The company's value is on the settings page "التنبيهات".
 
-**Missing in the server contract (for claude-orch, not worked around):**
-- **T0206-W1** `RequestDetail` does not say whether the reader may decide now. HR opens requests of others from the list and sees
-  "approve / return / reject", which the server then refuses with 403. This existed before; now it is met often. Wanted: `can_decide`.
+**Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
+Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
 
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
@@ -115,7 +114,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   already written say when a request was last reminded. Also locked: `backend/crates/{alerts,today,tenancy,leave}` (one function or
   entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
 - 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
-  (one kind, one key). One note on the contract above (T0206-W1). Slice 3 is open.
+  (one kind, one key). `can_decide` of the server is used. Slice 3 is open.
 - 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
   condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
