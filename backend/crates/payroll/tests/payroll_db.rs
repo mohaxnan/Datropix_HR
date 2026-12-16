@@ -4273,3 +4273,173 @@ async fn a_change_is_refused_without_the_right_or_an_open_run() {
     assert_eq!(entries(&w, run).await, [stored]);
     w.db.drop_database().await;
 }
+
+/// The company's choice of the day an overtime hour is priced with; `None` = the default again.
+async fn set_overtime_day(w: &World, value: Option<&str>) {
+    tenancy::settings::update_settings(
+        w.db.app_user(),
+        &caller(&w.owner),
+        &meta(),
+        &[tenancy::settings::SettingChange {
+            key: "payroll.overtime_day_hours".to_owned(),
+            value: value.map(serde_json::Value::from),
+        }],
+    )
+    .await
+    .unwrap();
+}
+
+/// The stored basis of the overtime line.
+fn overtime_basis(payslip: &Payslip) -> payroll::calc::OvertimeBasis {
+    payslip
+        .lines
+        .iter()
+        .find(|l| l.code == "OVERTIME")
+        .and_then(|l| l.overtime.clone())
+        .unwrap()
+}
+
+/// T-0218, the example of the card: basic 12 000, full wage 16 850, 48 hours over five days, two
+/// hours of overtime. An open run asks for a calculation after the rule changes; a run that is
+/// approved or locked keeps its figures.
+#[tokio::test]
+async fn the_overtime_hour_follows_the_company_rule_until_the_run_is_sent() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE contracts SET basic_salary = 1200000, housing_allowance = 400000, other_allowances = 85000, \
+         weekly_hours = 48 WHERE employee_id = $1",
+    )
+    .bind(w.saudi)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let run = calculated(&w, "2026-11").await;
+    let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(19_042));
+    // 16 850 / 30 / 9.6 hours for 45 late minutes: the real day, under both rules.
+    assert_eq!(amount(&slip, "LATE"), Some(4_388));
+    let basis = overtime_basis(&slip);
+    assert_eq!((basis.month_days, basis.day_minutes), (30, 480));
+    assert_eq!((basis.hourly_wage, basis.hour_amount), (7_021, 9_521));
+
+    // The other rule: the run, the list of runs and the pay history all ask for a calculation.
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    assert_review_refused(&w, run).await;
+    let hr = caller(&w.hr);
+    let history = payroll::history::pay_history(&w.module, &hr, w.saudi, None)
+        .await
+        .unwrap();
+    assert!(history.months[0].needs_recalculation);
+    let runs = payroll::runs::list(
+        &w.module,
+        &hr,
+        payroll::runs::RunFilter::default(),
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(runs.items.iter().all(|r| r.needs_recalculation));
+    // Nothing is calculated behind anybody's back.
+    let unchanged = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(unchanged.lines, slip.lines);
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(15_868));
+    assert_eq!(amount(&slip, "LATE"), Some(4_388));
+    assert_eq!(overtime_basis(&slip).day_minutes, 576);
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+
+    // Approved, then locked: a change of the rule moves nothing.
+    approve(&w, run).await;
+    set_overtime_day(&w, None).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Approved, false));
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, slip.lines);
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    lock(&w, run).await;
+    set_overtime_day(&w, None).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, slip.lines);
+    w.db.drop_database().await;
+}
+
+/// A run calculated before T-0218 has no basis on its overtime line: it may be priced with the old
+/// hour, so it asks for a calculation. A run without overtime is not touched.
+#[tokio::test]
+async fn an_open_run_from_before_the_overtime_rule_asks_for_a_calculation() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let without = calculated_for(&w, w.other_entity, "2026-11").await;
+    let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE payroll_payslips SET lines = (SELECT jsonb_agg(line - 'overtime') \
+         FROM jsonb_array_elements(lines) AS l(line)) WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(run)
+    .bind(w.saudi)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // The old payslip is still read.
+    assert!(amount(&payslip_of(&w, run, w.saudi).await, "OVERTIME").is_some());
+    assert_review_refused(&w, run).await;
+    assert_eq!(state(&w, without).await, (RunStatus::Calculated, false));
+    calculate(&w, run).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    w.db.drop_database().await;
+}
+
+/// An employee on a six-day pattern in a five-day company: his 40 hours are days of 6 h 40 min.
+#[tokio::test]
+async fn an_employee_is_divided_by_the_days_of_his_own_pattern() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let overtime = entry(w.expat, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    // 9 000 / 240 × 2, the company's five days.
+    let slip = payslip_of(&w, run, w.expat).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(7_500));
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let six_days: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+         VALUES ($1, 'SIX', 'ستة أيام', 'Six days', '08:00', '15:00', ARRAY[6, 7, 1, 2, 3, 4]::smallint[]) \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+         VALUES ($1, $2, $3, DATE '2026-11-16')",
+    )
+    .bind(t)
+    .bind(six_days)
+    .bind(w.expat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    calculate(&w, run).await;
+    // 9 000 / 200 × 2.
+    let slip = payslip_of(&w, run, w.expat).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(9_000));
+    assert_eq!(overtime_basis(&slip).day_minutes, 400);
+    w.db.drop_database().await;
+}

@@ -8,7 +8,8 @@
 //! One-off entries (additions, deductions, overtime minutes, days more or less) belong to the run and
 //! change only while it is DRAFT or CALCULATED. Changing one after the calculation raises
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
-//! second layer: the status trigger of migration 0037).
+//! second layer: the status trigger of migration 0037). A calculated run whose overtime was priced with
+//! another company rule shows it too ([`crate::overtime`], T-0218).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -26,7 +27,7 @@ use uuid::Uuid;
 
 use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
-    manual_deductions, monthly_penalty_cap,
+    late_within_the_day, manual_deductions, monthly_penalty_cap,
 };
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
@@ -377,12 +378,13 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_run)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(&mut tx, &mut items).await?;
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -433,10 +435,28 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find payroll run"))?;
-    row.as_ref()
+    let mut run = row
+        .as_ref()
         .map(to_run)
         .transpose()
-        .map_err(query_failed("decode payroll run"))
+        .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(tx, run.as_mut_slice()).await?;
+    Ok(run)
+}
+
+/// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
+/// for a new calculation. Runs already sent, approved or locked keep their figures.
+async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
+    let calculated: Vec<Uuid> = runs
+        .iter()
+        .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
+        .map(|run| run.id)
+        .collect();
+    let outdated = crate::overtime::outdated(tx, &calculated).await?;
+    for run in runs {
+        run.needs_recalculation |= outdated.contains(&run.id);
+    }
+    Ok(())
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
@@ -1426,7 +1446,8 @@ pub async fn calculate_in(
         people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     let settings = tenancy::current_settings(tx).await?;
-    let work_days_per_week = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    // For an employee without any work pattern.
+    let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
     let late_rule = LateRule {
         by_minute: settings.late_deduction_by_minute,
         allowance_minutes: i64::from(settings.late_allowance_minutes),
@@ -1442,6 +1463,7 @@ pub async fn calculate_in(
         .filter(|e| ids.contains(&e.id))
         .collect();
     attendance::ensure_setup(tx).await?;
+    let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
     // T-0182: when nobody in the run punched all month, the default shift would count every work day
     // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
     // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
@@ -1532,6 +1554,15 @@ pub async fn calculate_in(
             carried_forward: Vec::new(),
             employment: None,
         };
+        let work_days_per_week = own_work_days
+            .get(&employee.id)
+            .copied()
+            .unwrap_or(company_work_days);
+        let late_by_day = days
+            .get(&employee.id)
+            .into_iter()
+            .flatten()
+            .map(|day| day.result.late_minutes);
         let month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
@@ -1542,7 +1573,11 @@ pub async fn calculate_in(
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
-            late_minutes: attendance.late_minutes,
+            late_minutes: late_within_the_day(
+                late_by_day,
+                i64::from(contract.weekly_hours),
+                work_days_per_week,
+            ),
             unpaid_leave_days,
             sick_reduced: sick
                 .get(&employee.id)
@@ -1560,6 +1595,7 @@ pub async fn calculate_in(
             deductions: minus,
             gosi: terms_on(&rates, regime, to),
             late_rule,
+            overtime_day: settings.overtime_day,
         });
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),

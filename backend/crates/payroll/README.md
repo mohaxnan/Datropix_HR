@@ -88,9 +88,15 @@ layout grows, run the ignored test `the_longest_file_fits`.
 - early leave, short hours and missing punches are NOT deducted: counts in `facts` + warning `ATTENDANCE_NOT_PRICED`;
 - no punch of any source by any employee of the run in the month (Saudi days) → attendance changes no pay (no absence,
   lateness, early leave, short hours) + warning `NO_ATTENDANCE_RECORDED`; unpaid leave and sick tiers still apply (T-0182);
-- minute wage = monthly wage / (30 × contract weekly hours × 60 / company work days); late minutes above the monthly
-  allowance deducted at it when `payroll.late_deduction = MINUTE_RATE` (default `NONE`);
-- overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute;
+- work days in a week come from the employee's lasting work pattern at the end of the month (own, else org unit, else company
+  default; `attendance::book::work_days_per_week`); the company weekend only when he has no pattern (T-0218);
+- minute wage = monthly wage / (30 × contract weekly hours × 60 / work days); late minutes above the monthly
+  allowance deducted at it when `payroll.late_deduction = MINUTE_RATE` (default `NONE`); one day counts at most its own length;
+- overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute. Hour = monthly wage / 30 / 8, or / the
+  contract's day when shorter (`payroll.overtime_day_hours` = `EIGHT_OR_CONTRACT`, default); `CONTRACT` = always the contract's day.
+  The line carries the calculation (`overtime`: rule, divisor, hourly wages, amount of one hour). A CALCULATED run priced with
+  another rule, or before T-0218, reads as `needs_recalculation` (`src/overtime.rs`); sent, approved and locked runs keep
+  their figures. Sources: `ai-workspace/knowledge/overtime-hourly-wage.md`;
 - GOSI: contribution wage basic + housing within the regime's bounds, pro rata; regime derived from nationality and
   hire date (`SAUDI_LEGACY` / `SAUDI_NEW` from 2024-07-03 / `NON_SAUDI`). Seeded rates are the commonly published
   figures and are flagged `needs_verification` — verify against GOSI before production.

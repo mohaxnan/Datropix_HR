@@ -16,6 +16,7 @@
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
+//! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -35,6 +36,7 @@ pub mod entry_files;
 pub mod entry_names;
 pub mod gosi;
 pub mod history;
+mod overtime;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;

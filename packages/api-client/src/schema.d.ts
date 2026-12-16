@@ -3624,6 +3624,7 @@ export interface paths {
          *     (Sunday, default) · `work.weekend_days` 0–6 distinct ISO weekdays (default [5, 6]) ·
          *     `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
          *     `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
+         *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
@@ -7833,6 +7834,65 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             stage: components["schemas"]["LoanStage"];
         };
+        /**
+         * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
+         *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
+         *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours (the line's
+         *     minutes / 60) × the hour amount. Every figure here is rounded for reading; the line itself is rounded
+         *     once, at the end, so it can differ by a few halalas from the product of the rounded figures.
+         */
+        OvertimeBasis: {
+            /**
+             * Format: int64
+             * @description Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
+             */
+            day_minutes: number;
+            day_rule: components["schemas"]["OvertimeDayRule"];
+            /**
+             * Format: int64
+             * @description What one hour of overtime pays.
+             */
+            hour_amount: number;
+            /**
+             * Format: int64
+             * @description The hour of the basic wage.
+             */
+            hourly_basic: number;
+            /**
+             * Format: int64
+             * @description The hour of the full wage.
+             */
+            hourly_wage: number;
+            /**
+             * Format: int64
+             * @description Days the month was divided by: 30.
+             */
+            month_days: number;
+            /**
+             * Format: int64
+             * @description The basic wage of a full month.
+             */
+            monthly_basic: number;
+            /**
+             * Format: int64
+             * @description Every fixed component of a full month.
+             */
+            monthly_wage: number;
+            /**
+             * Format: int32
+             * @description The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
+             */
+            premium_bp: number;
+        };
+        /**
+         * @description The hours of a day when the overtime hour is priced (setting `payroll.overtime_day_hours`, T-0218).
+         *     EIGHT_OR_CONTRACT = 8 hours, or the day of the contract when it is shorter (default); CONTRACT = the
+         *     day of the contract. With more than 8 hours a day CONTRACT pays less than the ministry's example.
+         *     After a change every CALCULATED run with overtime has `needs_recalculation` true; runs sent, approved
+         *     or locked keep their figures.
+         * @enum {string}
+         */
+        OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
         /** @description The `page` object of every list response. */
@@ -8015,6 +8075,7 @@ export interface components {
             name_ar?: string | null;
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
+            overtime?: components["schemas"]["OvertimeBasis"] | null;
             /**
              * Format: int64
              * @description Days or minutes the amount is for, when it is counted.
