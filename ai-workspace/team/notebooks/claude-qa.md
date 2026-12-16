@@ -1155,3 +1155,7 @@
 - 2026-12-16: review #440 (T-0198 item 1, payslips in one PDF) @ af3d6c6e → APPROVE, merged locally (noreply); q440-1..5. Lesson: for a
   "many in one file" endpoint, check that the single path now runs through the same code (so "equals the single one" holds by
   construction) and where the count limit sits relative to the DB read and the render; a render pool without a semaphore is a load point.
+- 2026-12-16: delta #415 (T-0149 part 2b, migration 0042) after main with 0041 → APPROVE; merged current main (#434/#439/#440) into
+  the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
+  prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —
+  only the conflict resolutions remain to read.
