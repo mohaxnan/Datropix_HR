@@ -23,7 +23,8 @@ use chrono::{TimeZone, Utc};
 use custody::Custody;
 use custody::assets::{AssetCategory, AssetInput, AssetStatus, AssetUpdate};
 use custody::assignments::{
-    AcknowledgedVia, AssignmentFilter, AssignmentInput, AssignmentStatus, Condition, ReturnInput,
+    AcknowledgeInput, AcknowledgedVia, AssignmentFilter, AssignmentInput, AssignmentStatus,
+    Condition, ReturnInput,
 };
 use db::testing::TestDb;
 use discipline::Discipline;
@@ -286,6 +287,7 @@ async fn custody_end_to_end() {
     let laptop = AssetInput {
         asset_code: "LT-0001".into(),
         category: AssetCategory::Laptop,
+        type_id: None,
         name: "Laptop 14\"".into(),
         serial_number: Some("SN-SYNTH-1".into()),
         value: Some(Money::from_halalas(450_000)),
@@ -314,6 +316,9 @@ async fn custody_end_to_end() {
         condition: Condition::Good,
         signed_form: false,
         note: Some("synthetic".into()),
+        expected_return_on: None,
+        accessories: None,
+        request_id: None,
     };
     let error = custody::assignments::assign(
         &w.custody,
@@ -371,18 +376,29 @@ async fn custody_end_to_end() {
     assert_eq!(error.details[0].code, "NOT_AVAILABLE");
 
     // --- acknowledge: the employee himself --------------------------------------------------------
-    let acknowledged =
-        custody::assignments::acknowledge(&w.custody, &staff, &meta(), assignment.id)
-            .await
-            .unwrap();
+    let acknowledged = custody::assignments::acknowledge(
+        &w.custody,
+        &staff,
+        &meta(),
+        assignment.id,
+        &AcknowledgeInput::default(),
+    )
+    .await
+    .unwrap();
     assert!(acknowledged.acknowledged);
     assert_eq!(
         acknowledged.acknowledged_via,
         Some(AcknowledgedVia::Employee)
     );
-    let error = custody::assignments::acknowledge(&w.custody, &hr, &meta(), assignment.id)
-        .await
-        .unwrap_err();
+    let error = custody::assignments::acknowledge(
+        &w.custody,
+        &hr,
+        &meta(),
+        assignment.id,
+        &AcknowledgeInput::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.details[0].code, "ALREADY_ACKNOWLEDGED");
 
     // --- clearance --------------------------------------------------------------------------------
@@ -432,6 +448,7 @@ async fn custody_end_to_end() {
         returned_on: day(2026, 12, 10),
         condition: Condition::Damaged,
         note: Some("screen cracked".into()),
+        accessories_missing: None,
     };
     let error = custody::assignments::return_asset(
         &w.custody,
@@ -471,6 +488,7 @@ async fn custody_end_to_end() {
         asset.id,
         &AssetUpdate {
             category: AssetCategory::Laptop,
+            type_id: None,
             name: "x".into(),
             serial_number: None,
             value: None,
