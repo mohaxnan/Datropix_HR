@@ -10,10 +10,12 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { OvertimeDayRuns, OvertimeDayWarning } from './OvertimeDayHelp';
 import { SettingControl, formatSettingValue } from './SettingControl';
 import { SettingsHistory } from './SettingsHistory';
 import {
   DEDUCTION_KEYS,
+  OVERTIME_DAY_KEY,
   type Drafts,
   type SettingChange,
   type SettingView,
@@ -114,7 +116,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
 
   // No key listed and no right that reads this section's groups (the server rule: settings read, settings
   // update, or the section's change right) → a deep link the caller may not open: the denied pattern,
-  // nothing about the section shown (spec 08 §1, D1). A readable section without keys (PAYROLL today)
+  // nothing about the section shown (spec 08 §1, D1). A readable section without keys
   // still explains itself below.
   const mayReadKeys =
     permissions.can(PERMISSION.settingsRead) ||
@@ -184,6 +186,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     return isDefault ? t('settings.review.default', { value: text }) : text;
   };
   const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && change.value === 'MINUTE_RATE');
+  const overtimeDay = pending.find((change) => change.key === OVERTIME_DAY_KEY);
   const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
 
   return (
@@ -290,6 +293,8 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
             })}
           </ul>
           {startsDeducting ? <InlineMessage tone="warning">{t('settings.review.deduction')}</InlineMessage> : null}
+          {overtimeDay?.value === 'CONTRACT' ? <OvertimeDayWarning /> : null}
+          {overtimeDay ? <OvertimeDayRuns /> : null}
           {touchesSecurity ? <InlineMessage>{t('settings.review.security')}</InlineMessage> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setReviewing(false)} autoFocus>
