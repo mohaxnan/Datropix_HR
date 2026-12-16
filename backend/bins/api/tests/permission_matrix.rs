@@ -2810,10 +2810,11 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
     let time = time_ids(db, tenant, legal_entity_id, employee_id).await;
-    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
     let custody = custody_ids(db, tenant, employee_id).await;
+    // Last: the rows above (employees, loans) would make its calculated runs out of date (T-0217).
+    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     (
         tenant,
         Fixture {
