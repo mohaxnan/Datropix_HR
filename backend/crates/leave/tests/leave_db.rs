@@ -15,6 +15,10 @@ use jobs::{DomainEvent, Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
 use leave::Leave;
 use leave::balances::LeaveBalance;
+use leave::cancel::{
+    CancelLeaveInput, LeaveCancellationRefusal, LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns,
+    PayRunsFuture,
+};
 use leave::law::PayTier;
 use leave::requests::{LeaveRequest, LeaveRequestInput, LeaveStatus};
 use serde_json::json;
@@ -23,6 +27,7 @@ use uuid::Uuid;
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
+    alerts::PERMISSIONS,
     tenancy::PERMISSIONS,
     approvals::PERMISSIONS,
     people::PERMISSIONS,
@@ -905,4 +910,338 @@ async fn the_attendance_calendar_sees_holidays_and_approved_leave_only() {
         (w.staff_employee, ymd(2026, 10, 30), "annual")
     );
     w.db.drop_database().await;
+}
+
+// --- T-0221: taking back an approved leave ----------------------------------------------------------
+
+fn coded(field: &str, code: &str) -> (String, String) {
+    (field.to_owned(), code.to_owned())
+}
+
+/// Payroll with one run of December 2026 in a given state (the real one is tested in payroll).
+struct December(LeavePayRunStatus);
+
+impl PayRuns for December {
+    fn with_days_of<'a>(
+        &'a self,
+        _: &'a mut db::TenantTx,
+        days: LeaveDays<'a>,
+        _: bool,
+    ) -> PayRunsFuture<'a> {
+        let run = LeavePayRun {
+            run_id: Uuid::nil(),
+            legal_entity_id: days.legal_entities[0],
+            period_start: date(2026, 12, 1),
+            period_end: date(2026, 12, 31),
+            status: self.0,
+        };
+        Box::pin(async move { Ok(vec![run]) })
+    }
+}
+
+fn with_december(w: &World, status: LeavePayRunStatus) -> Leave {
+    w.leave.clone().with_pay_runs(Arc::new(December(status)))
+}
+
+fn because(reason: &str) -> CancelLeaveInput {
+    CancelLeaveInput {
+        reason: reason.into(),
+    }
+}
+
+/// An approved leave as imported history has it: no approval run, its days in no balance.
+async fn imported(w: &World, employee: Uuid, code: &str, start: CivilDate, days: i32) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT tenant_id, $2, id, code, $4, $4 + $5 - 1, $5, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = $3 LIMIT 1 RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(start.as_naive())
+    .bind(days)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn balances_on(w: &World, day: CivilDate) -> Vec<LeaveBalance> {
+    leave::balances::get(&w.leave, &caller(&w.hr), w.staff_employee, Some(day))
+        .await
+        .unwrap()
+        .items
+}
+
+async fn leave_days(w: &World) -> usize {
+    use attendance::AbsenceCalendar;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let spans = leave::calendar::LeaveCalendar
+        .approved_leave(
+            &mut tx,
+            &[w.staff_employee],
+            date(2026, 1, 1).as_naive(),
+            date(2027, 12, 31).as_naive(),
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    spans.len()
+}
+
+/// A leave over the new year, and over the end of a service year with its carry-over cap: every
+/// number goes back to what it was, on days before and after it, and pressing twice does it once.
+#[tokio::test]
+async fn an_approved_leave_is_taken_back_exactly_and_once() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let leave = with_december(&w, LeavePayRunStatus::Calculated);
+    let days_checked = [date(2026, 12, 11), date(2027, 1, 1), date(2027, 6, 30)];
+    let mut before = Vec::new();
+    for day in days_checked {
+        before.push(balances_on(&w, day).await);
+    }
+    let over_new_year = input(None, "annual", date(2026, 12, 27), date(2027, 1, 7));
+    let request = leave::requests::submit(&leave, &caller(&w.staff), &meta, &over_new_year)
+        .await
+        .unwrap();
+    // Waiting: it is cancelled in its approval, not here.
+    let error = leave::cancel::preview(&leave, &caller(&w.hr), request.id)
+        .await
+        .unwrap_err();
+    assert_eq!(field_codes(&error), [coded("status", "NOT_APPROVED")]);
+    decide(&w, &w.manager, &request, Decision::Approve).await;
+    decide(&w, &w.hr, &request, Decision::Approve).await;
+    drain(&w).await;
+    let approved = reload(&w, &request).await;
+    assert_eq!(approved.status, LeaveStatus::Approved);
+    assert_eq!(approved.cancellation, None);
+    let used = annual(&w, w.staff_employee, &w.hr).await;
+    let days_x100 = i64::from(request.days) * 100;
+    assert_eq!((used.used_x100, leave_days(&w).await), (days_x100, 1));
+
+    // The preview says what will happen and changes nothing.
+    let seen = leave::cancel::preview(&leave, &caller(&w.hr), request.id)
+        .await
+        .unwrap();
+    let balance = seen.balance.unwrap();
+    assert_eq!((seen.days, seen.refusal), (request.days, None));
+    assert_eq!(balance.available_before_x100, used.available_x100);
+    assert_eq!(
+        balance.available_after_x100,
+        used.available_x100 + days_x100
+    );
+    assert_eq!(seen.pay_runs.len(), 1);
+    assert_eq!(reload(&w, &request).await, approved);
+    assert_eq!(annual(&w, w.staff_employee, &w.hr).await, used);
+
+    let why = because("  Entered for the wrong person  ");
+    let gone = leave::cancel::cancel(&leave, &caller(&w.hr), &meta, request.id, &why)
+        .await
+        .unwrap();
+    assert_eq!(gone.status, LeaveStatus::Cancelled);
+    assert_eq!(gone.decided_at, approved.decided_at);
+    let cancellation = gone.cancellation.clone().unwrap();
+    assert_eq!(cancellation.reason, "Entered for the wrong person");
+    assert_eq!(cancellation.cancelled_by_membership_id, w.hr.membership_id);
+
+    // Pressed again, also with other words: the first one counts.
+    let again = leave::cancel::cancel(
+        &leave,
+        &caller(&w.owner),
+        &meta,
+        request.id,
+        &because("Another reason altogether"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again, gone);
+    drain(&w).await;
+    for (day, before) in days_checked.into_iter().zip(before) {
+        assert_eq!(balances_on(&w, day).await, before);
+    }
+    assert_eq!(leave_days(&w).await, 0);
+
+    // One notice and one audit row, without the reason; the open tasks of the leave and of its request
+    // are ended by the task engine.
+    let admin = w.db.admin_pool().await;
+    let notices: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT recipient_membership_id, params::text FROM notifications WHERE kind = 'LEAVE_CANCELLED'",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        notices,
+        [(
+            w.staff.membership_id,
+            r#"{"due_date": "2026-12-27"}"#.to_owned()
+        )]
+    );
+    let audits: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE action = 'leave.request.cancel_approved'",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["balance_returned_x100"], json!(days_x100));
+    assert!(!audits[0].to_string().contains("wrong person"));
+    let ended: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox_events WHERE event_type = 'record.state_changed' ORDER BY payload->>'record_type'",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    let record = |kind: &str, id: Uuid| json!({"record_type": kind, "record_id": id, "state": "CANCELLED", "cancelled": true});
+    assert_eq!(
+        ended,
+        [
+            record("LEAVE_REQUEST", request.id),
+            record("REQUEST", request.approval_request_id.unwrap())
+        ]
+    );
+    admin.close().await;
+
+    // The database keeps it: neither approved again nor taken back a second time.
+    for statement in [
+        "UPDATE leave_requests SET status = 'APPROVED' WHERE id = $1",
+        "UPDATE leave_requests SET cancel_reason = 'Another reason' WHERE id = $1",
+    ] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let error = sqlx::query(statement)
+            .bind(request.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        let code = error.as_database_error().and_then(|e| e.code());
+        assert_eq!(code.as_deref(), Some("23514"), "{statement}");
+    }
+    // The same days are free again.
+    leave::requests::submit(&leave, &caller(&w.staff), &meta, &over_new_year)
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
+/// Two people press at the same moment: one cancelling, the same answer for both.
+#[tokio::test]
+async fn two_cancellings_at_once_return_the_days_once() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let leave = with_december(&w, LeavePayRunStatus::Reviewed);
+    let id = imported(&w, w.staff_employee, "annual", date(2026, 12, 13), 2).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, used_x100) VALUES ($1, $2, 'annual', 700)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff_employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let why = because("Entered by mistake");
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let (first, second) = tokio::join!(
+        leave::cancel::cancel(&leave, &hr, &meta, id, &why),
+        leave::cancel::cancel(&leave, &owner, &meta, id, &why)
+    );
+    assert_eq!(first.unwrap(), second.unwrap());
+    assert_eq!(annual(&w, w.staff_employee, &w.hr).await.used_x100, 500);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_approved_leave_is_not_taken_back_by_the_wrong_person_or_too_late() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let open = with_december(&w, LeavePayRunStatus::Approved);
+    let why = because("Entered by mistake");
+    let sick = imported(&w, w.staff_employee, "sick", date(2026, 12, 6), 3).await;
+    let try_as = async |leave: &Leave, who: &Principal, id: Uuid, why: &CancelLeaveInput| {
+        leave::cancel::cancel(leave, &caller(who), &meta, id, why)
+            .await
+            .unwrap_err()
+    };
+    // The employee himself and his manager have no right to it, also not to look.
+    for who in [&w.staff, &w.manager] {
+        assert_eq!(
+            try_as(&open, who, sick, &why).await.code,
+            ErrorCode::Forbidden
+        );
+        let error = leave::cancel::preview(&open, &caller(who), sick)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    for (who, id) in [(&w.hr, Uuid::now_v7()), (&stranger(&w).await, sick)] {
+        assert_eq!(try_as(&open, who, id, &why).await.code, ErrorCode::NotFound);
+    }
+    let error = try_as(&open, &w.hr, sick, &because("  short  ")).await;
+    assert_eq!(field_codes(&error), [coded("reason", "LENGTH")]);
+
+    // HR does not take back his own leave; somebody else does.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.newbie_employee, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let own = imported(&w, w.newbie_employee, "unpaid", date(2026, 12, 6), 1).await;
+    let error = try_as(&open, &w.hr, own, &why).await;
+    assert_eq!(
+        field_codes(&error),
+        [coded("leave_request_id", "OWN_LEAVE")]
+    );
+    leave::cancel::cancel(&open, &caller(&w.owner), &meta, own, &why)
+        .await
+        .unwrap();
+
+    // A locked month: the preview says it, the cancelling refuses it. Without payroll: no answer.
+    let locked = with_december(&w, LeavePayRunStatus::Locked);
+    let seen = leave::cancel::preview(&locked, &caller(&w.hr), sick)
+        .await
+        .unwrap();
+    assert_eq!(seen.refusal, Some(LeaveCancellationRefusal::PayrollLocked));
+    let error = try_as(&locked, &w.hr, sick, &why).await;
+    assert_eq!(
+        (error.code, field_codes(&error)),
+        (
+            ErrorCode::Conflict,
+            vec![coded("pay_run", "PAYROLL_LOCKED")]
+        )
+    );
+    assert_eq!(
+        try_as(&w.leave, &w.hr, sick, &why).await.code,
+        ErrorCode::Internal
+    );
+
+    // Sick days come back to their tiers, which are counted from the approved requests.
+    let seen = leave::cancel::preview(&open, &caller(&w.hr), sick)
+        .await
+        .unwrap();
+    let balance = seen.balance.unwrap();
+    assert_eq!(
+        balance.available_after_x100 - balance.available_before_x100,
+        300
+    );
+    leave::cancel::cancel(&open, &caller(&w.hr), &meta, sick, &why)
+        .await
+        .unwrap();
+
+    // Imported days that are in no balance are not given back to one.
+    let history = imported(&w, w.staff_employee, "annual", date(2026, 12, 1), 2).await;
+    let error = try_as(&open, &w.hr, history, &why).await;
+    assert_eq!(field_codes(&error), [coded("balance", "DAYS_NOT_COUNTED")]);
+    w.db.drop_database().await;
+}
+
+async fn stranger(w: &World) -> Principal {
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await
 }

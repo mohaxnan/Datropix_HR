@@ -21,6 +21,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::balances::{balance_of, days_with_status, sick_window};
+use crate::cancel::LeaveCancellation;
 use crate::law::{self, BalanceRule, DayCount, PayTier};
 use crate::types::{LeaveType, version_at};
 use crate::{
@@ -38,7 +39,8 @@ const SUBMIT_LOCK_CLASS: i32 = 0x1ea7_0001;
 macro_rules! request_columns {
     () => {
         "id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, \
-         approval_request_id, requested_by_membership_id, note, decided_at, created_at"
+         approval_request_id, requested_by_membership_id, note, decided_at, created_at, \
+         cancelled_at, cancelled_by_membership_id, cancel_reason"
     };
 }
 
@@ -50,6 +52,7 @@ pub enum LeaveStatus {
     Pending,
     Approved,
     Rejected,
+    /// Withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
     Cancelled,
 }
 
@@ -114,6 +117,9 @@ pub struct LeaveRequest {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// Only when HR took the leave back after it was approved. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancellation: Option<LeaveCancellation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -611,6 +617,15 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
     let end: NaiveDate = row.try_get("end_date")?;
     let decided_at: Option<DateTime<Utc>> = row.try_get("decided_at")?;
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
+    let cancelled_at: Option<DateTime<Utc>> = row.try_get("cancelled_at")?;
+    let cancellation = match cancelled_at {
+        Some(at) => Some(LeaveCancellation {
+            cancelled_at: Timestamp::from_datetime(at),
+            cancelled_by_membership_id: row.try_get("cancelled_by_membership_id")?,
+            reason: row.try_get("cancel_reason")?,
+        }),
+        None => None,
+    };
     Ok(LeaveRequest {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -626,5 +641,6 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         note: row.try_get("note")?,
         decided_at: decided_at.map(Timestamp::from_datetime),
         created_at: Timestamp::from_datetime(created_at),
+        cancellation,
     })
 }

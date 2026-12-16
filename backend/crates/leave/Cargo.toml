@@ -13,6 +13,7 @@ openapi = ["dep:utoipa", "kernel/openapi"]
 
 [dependencies]
 access = { workspace = true }
+alerts = { workspace = true }
 approvals = { workspace = true }
 # Implements the attendance calendar port (leave depends on time, module-boundaries.md; T-0120).
 attendance = { workspace = true }

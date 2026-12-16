@@ -11,6 +11,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
 | `requests` | submit (leave row + approvals request in ONE transaction), get, list, day count, `me` |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
+| `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |
 | `demo` | synthetic demo data (bin `demo-seed-leave`, local only) |
 
 - First use seeds the company's data (`ensure_setup`): 8 types, the holidays, the approvals type `leave` with the
@@ -20,6 +21,9 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 - Carry-over cap (T-0118b) = company setting `leave.annual_carry_over_max_days` (default 30, 0–366): at the end of
   every completed SERVICE year (hire date + k years) annual days held above the cap are forfeited
   (`forfeited_x100` on the balance). Approved requests count in the service year they start in.
+- Taking back (T-0221, `leave.type.manage`, never one's own): APPROVED → CANCELLED with who, when and why (migration 0048);
+  `used_x100` gets its days back, all else is computed from APPROVED requests. Refused when a day is in a LOCKED pay run:
+  the port `cancel::PayRuns`, implemented by payroll; a composition root that forgets it gets an error, never a cancel.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.
 - Permissions: `leave.request.read` (everyone, scoped on the employee), `leave.request.submit` (everyone, self),
   `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin). Approvals permissions apply as well.

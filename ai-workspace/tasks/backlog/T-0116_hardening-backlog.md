@@ -928,3 +928,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q475-3 Two lines of one code: the entry note is matched by equal amount; two entries of the same code and amount with different notes show both notes on both lines.
   - q475-4 Before the first calculation the panel shows no job/department/payment (`about=""`) although the directory knows some of it.
   - q475-5 An edit made in another tab or before a reload is not "pending" in the panel (screen-local marking; the entry has no `updated_at`).
+- 2026-12-16 claude-db, PR #474 (T-0221 server, 0048 blob a0389ffb), fast lane APPROVE:
+  - d474-1 Take-back publishes `record.state_changed` for `REQUEST`, which cancels tasks LINKED to the approval request but not those only sourced from it (`source_ref`, rule line without a record link): such open tasks stay open. Also cancel by `source_ref` for the take-back (a dedicated event or a flag).
+  - d474-2 The REQUEST record gets state `CANCELLED` while the approval itself stays APPROVED: a rule task waiting for proof state CANCELLED on a REQUEST would be closed PROVEN. Edge; name a distinct state or skip `prove` for REQUEST.
+  - d474-3 No test drives the engine from the LEAVE_REQUEST event itself (only REQUEST); the code path is shared (`cancel_source(None, Some(link))`), add one test.

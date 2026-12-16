@@ -89,10 +89,12 @@ pub enum NotificationKind {
     /// A day of yours that changed after the confirmation was added to a later salary (`period` =
     /// the attendance month). Not sent before payroll reads the sheet (T-0149 part 3).
     AttendanceDifferenceAdded,
+    /// HR took back an approved leave of yours (`due_date` = its first day, T-0221).
+    LeaveCancelled,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 36] = [
+    pub const ALL: [NotificationKind; 37] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -129,6 +131,7 @@ impl NotificationKind {
         NotificationKind::AttendanceOpenDays,
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
+        NotificationKind::LeaveCancelled,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -169,6 +172,7 @@ impl NotificationKind {
             NotificationKind::AttendanceOpenDays => "ATTENDANCE_OPEN_DAYS",
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
+            NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
         }
     }
 
@@ -199,10 +203,12 @@ pub enum EntityType {
     Loan,
     /// A monthly attendance sheet; the employee opens his own month (`period`, T-0149).
     AttendanceSheet,
+    /// A leave request (T-0221).
+    LeaveRequest,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 12] = [
+    pub const ALL: [EntityType; 13] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -215,6 +221,7 @@ impl EntityType {
         EntityType::Task,
         EntityType::Loan,
         EntityType::AttendanceSheet,
+        EntityType::LeaveRequest,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -231,6 +238,7 @@ impl EntityType {
             EntityType::Task => "TASK",
             EntityType::Loan => "LOAN",
             EntityType::AttendanceSheet => "ATTENDANCE_SHEET",
+            EntityType::LeaveRequest => "LEAVE_REQUEST",
         }
     }
 
@@ -257,7 +265,8 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over;
-    /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline.
+    /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
+    /// LEAVE_CANCELLED: the first day of the leave.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).

@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use kernel::{CivilDate, PageRequest, SystemClock};
 use leave::Leave;
 use leave::balances::{BalanceAdjustmentInput, BalanceList, LeaveBalance};
+use leave::cancel::{CancelLeaveInput, LeaveCancellationPreview};
 use leave::holidays::{Holiday, HolidayInput, HolidayList};
 use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
@@ -35,6 +36,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 
 pub(crate) fn module(state: &AppState) -> Leave {
     Leave::new(state.database.clone(), Arc::new(SystemClock))
+        .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -394,5 +396,59 @@ pub async fn get_leave_request(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         leave::requests::get(&module(&state), &caller, path.leave_request_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/requests/{leave_request_id}/cancellation",
+    tag = "leave",
+    operation_id = "previewLeaveCancellation",
+    params(LeaveRequestPath),
+    responses(
+        (status = 200, description = "What taking this approved leave back would do: the days, the balance before and after, and the pay runs it touches. Nothing is changed. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE` for one's own leave; 409 `status: NOT_APPROVED` unless it is approved. A locked pay run is no error here but `refusal`.", body = LeaveCancellationPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_leave_cancellation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+) -> Result<ApiJson<LeaveCancellationPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::cancel::preview(&module(&state), &caller, path.leave_request_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/requests/{leave_request_id}/cancellation",
+    tag = "leave",
+    operation_id = "cancelApprovedLeave",
+    params(LeaveRequestPath),
+    request_body = CancelLeaveInput,
+    responses(
+        (status = 200, description = "HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited.", body = LeaveRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn cancel_approved_leave(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+    ApiJson(input): ApiJson<CancelLeaveInput>,
+) -> Result<ApiJson<LeaveRequest>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::cancel::cancel(
+            &module(&state),
+            &caller,
+            &meta,
+            path.leave_request_id,
+            &input,
+        )
+        .await?,
     ))
 }
