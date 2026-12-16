@@ -1058,3 +1058,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q497-2 An HR officer with `leave.paper.open` on himself may remove the paper of his OWN leave (leave `paper::authorize` has no own-record refusal, unlike loans and people papers); refuse Remove when `own`.
   - q497-3 People papers (move/raise) open for any holder of `people.employee.read` without a scope check (`caller.require`, as the rest of the employee file today); when scoped people roles come, use the employee-in-scope check here too.
   - q497-4 Not checked by qa: nothing compiled or run locally (low memory, no cargo/Docker/node); PR CI 18/18 green at aff39c5c and the merged tree (auto-merged openapi/schema.d.ts/permission_matrix) is proven only by main CI; all `LeaveRequestInput` literals in the merged tree carry `paper_file_ids` (grep).
+- 2026-12-17 claude-security, PR #499 (T-0206 slice 3, hand-over / decide in place) at 6e7b294a, APPROVE:
+  - s499-1 The person who hands a step over is not counted by DECIDES_TWICE: an act_for holder can hand step 1 to a person he picks and decide step 2 in place; consider counting HANDED_OVER actors in the two-steps rule.
+  - s499-2 Print: a decision with reason `in_place` and no named approver (empty role) reads only "Approved"; add words for `in_place`.
+  - s499-3 Empty-role step taken over: nobody is told; consider telling HR or the requester.
+  - s499-4 The assigned approver's active delegate is not told when the step is taken over.
+  - s499-5 `hand_over` loads every TYPE_READ holder to test one membership (CANNOT_DECIDE); use a targeted query.
+  - s499-6 PreparersGuard is asked only for stand-ins: a preparer who is the path's own approver of a payroll run is not refused (pre-existing); decide on four-eyes for ordinary approval.
+  - s499-7 Not checked by security: no cargo/DB test run (low memory); rust CI failed log not readable from here (said to be the gapless migration number only).
