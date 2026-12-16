@@ -1322,6 +1322,7 @@ async fn nobody_records_or_cancels_his_own_penalty() {
             start_date: day(2027, 2, 1),
             end_date: day(2027, 2, 1),
             note: None,
+            paper_file_ids: Vec::new(),
         },
     )
     .await

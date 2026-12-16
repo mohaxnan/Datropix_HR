@@ -83,3 +83,13 @@ Out (do NOT do here):
   - No file field on built-in types (leave, loans ...): everyone who sees the answers would open it. Their papers are slices 2 and 3.
   - 0052 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
     Until slice 2 is merged that permission opens nothing.
+- 2026-12-16 claude-backend: **slice 2, server built** on top of slice 1 (no further migration). Not compiled locally: CI is the evidence. Decisions:
+  - `paper_after_days` is part of a leave type's version: a paper is required for MORE counted days than it says. Every type starts
+    without the rule, as today. The rule holds for HR's requests on behalf too. It looks at one request: two short ones in a row are
+    not added up (open, for the Owner if he wants it).
+  - Everyone who sees the request sees only ATTACHED / BEING_CHECKED / UNUSABLE. Name and content: the employee himself and holders of
+    `leave.paper.open` with him in scope (by default HR administrator and HR officer). The manager gets 403 on the list and 404 on a file.
+  - A paper may come later, while the request is PENDING or APPROVED. The employee only adds; HR removes a wrong one, audited, also when the
+    type requires one (HR answers for it).
+  - A refused, withdrawn or taken-back request keeps its papers, closed to changes. How long: retention (counsel).
+  - The name is in no request, trail, event, job or notice (test).

@@ -11496,6 +11496,9 @@ components:
           description: The days this type counts (calendar or working days).
         leave_type_code:
           type: string
+        paper_required:
+          type: boolean
+          description: A request for these days is not taken without a paper.
         working_days:
           type: integer
           format: int64
@@ -11775,6 +11778,10 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveCancellationRefusal"
           description: Null = it can be taken back.
+    LeavePaper:
+      type: string
+      description: "ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked."
+      enum: [ ATTACHED, BEING_CHECKED, UNUSABLE ]
     LeaveRequest:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
@@ -11814,6 +11821,15 @@ components:
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+        paper:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeavePaper"
+          description: |-
+            Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
+            `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
+            with him in scope; 403 for others who see the request. More papers can be added there while the request is
+            PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
         pay_breakdown:
           type: array
           items:
@@ -11843,6 +11859,15 @@ components:
         note:
           type: [ string, "null" ]
           description: Up to 500 characters.
+        paper_file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
+            REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
+            NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
         start_date:
           $ref: "#/components/schemas/CivilDate"
       additionalProperties: false
@@ -11906,6 +11931,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: A paper must come with a request of more counted days than this (0 = always). Left out = never.
         pay_bp:
           type: integer
           format: int32
@@ -11962,6 +11991,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "0–366: a paper must come with a request of more counted days than this (0 = always). Omit = never, also when the version before had a rule."
         pay_bp:
           type: integer
           format: int32
