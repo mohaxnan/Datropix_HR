@@ -6,7 +6,7 @@
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
 | Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · rest of W1, B2, B3, W2 open |
-| Status | ACTIVE — B1 loans backend DONE (PR #392 merged 2026-12-14, claude-security single fast-lane review) · B2, B3, W1, W2 not started |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server IN REVIEW (2026-12-16) · B3, W2 not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -185,6 +185,52 @@ Before this part a loan approved in the web waited for a payout that nobody coul
 - Not tested: against the real server (no Docker here), the decision of a change request by a real approver, a real payroll run after a payout, and a
   second browser (looked at with Edge and mock data only).
 
+## Part B2, custody server (claude-backend, 2026-12-16, branch `task/T-0154-b2-custody-lifecycle`, migration 0049)
+Not cut into two PRs: the request, the hand-over and the return change each other's state in one transaction, and one migration means one
+claude-db sign-off. The screens are W2. Damage and what is charged for it stay B3.
+
+### What works (server; the screens still show the part of T-0124)
+1. **Types and the undertaking.** The company's own item types (9 built-in ones written on first use, renamed or archived, never deleted): kind of number,
+   accessories, usual months, undertaking required or not. Every edit of the undertaking is a new version; a receipt points at the accepted one.
+2. **Request.** The employee asks for an item of a type (approvals type `custody_request`, direct manager, 3 days then escalate; editable) or to give one
+   back (no decision). Requests stay listed in every status. An approved one waits for the hand-over, which completes it; a cancelled hand-over opens it again.
+3. **Receipt.** He confirms, with the undertaking when the type needs it, or objects with a reason. HR corrects and asks again, or cancels.
+4. **Return, transfer, expected return.** Return with condition and missing accessories; DAMAGED goes to maintenance, LOST stays lost. Transfer to another
+   employee in one step, both rows kept. Reminders 7 days and 1 day before the expected return (employee), and once it has passed (HR and manager).
+5. **Papers.** Hand-over receipt, return receipt and clearance as PDF, Arabic and English, rendered on demand. History of an item = the assignments by `asset_id`.
+
+### Contract for W2 (all in `contracts/openapi.yaml`, client generated)
+| Call | For |
+|------|-----|
+| `GET/POST /v1/custody/types`, `PUT /v1/custody/types/{type_id}`, `GET/PUT /v1/custody/undertaking` | settings; GET is for everyone |
+| `GET /v1/custody/assets` + `state`, `type_id`, `q` · `POST …/assets/{id}/maintenance {in_maintenance}` | catalog; `false` also takes back a lost item that was found |
+| `GET /v1/custody/assignments` + `stage`, `type_id`, `legal_entity_id`, `expected_before` · `GET /v1/custody/summary` | open assignments with counts |
+| `POST …/assignments/{id}/acknowledge` with optional `{undertaking_id}`, `/dispute` | the employee |
+| `POST …/assignments/{id}/correct`, `/cancel`, `/expected-return`, `/transfer`, `/return` + `accessories_missing` | HR |
+| `GET …/assignments/{id}/receipt/pdf?kind=HANDOVER|RETURN&language=AR|EN`, `GET …/employees/{id}/clearance/pdf?language=` | papers |
+| `GET/POST /v1/custody/requests`, `GET …/{id}`, `POST …/{id}/cancel` | requests; a PENDING one is cancelled through its approval |
+
+New on `Assignment`: `stage`, `custody_type`, `expected_return_on`, `overdue`, `accessories`, `accessories_missing`, `undertaking_required`, `undertaking_id`,
+`request_id`, `dispute`; on `Asset`: `state`, `custody_type`. They are optional in the contract, so today's mocks compile. `AssignmentStatus` gained
+`CANCELLED`. W2 also needs words for the notices CUSTODY_DISPUTED, CUSTODY_REQUEST_WAITING, CUSTODY_RETURN_DUE, CUSTODY_RETURN_OVERDUE (today the general
+sentence), the facts of `custody_request` (`kind`, `category`) and the code OWN_CUSTODY.
+
+### Decisions (claude-backend)
+- B2-1 (P1) A request is decided by the direct manager only; the company edits the chain like any other.
+- B2-2 (P2) HR puts a lost item that was found back into stock; it is audited.
+- B2-3 (P3) Nobody returns, transfers, corrects, cancels or re-dates his OWN custody (400 `employee_id` OWN_CUSTODY), as with loans. A company with one
+  officer needs a second one (the owner) for that officer's items. Today's return button of such an officer is now refused.
+- B2-4 (P4) HR moves or removes the expected return; the employee is told, the audit keeps the day before.
+- B2-5 (P5) Giving back needs no approval (D10); the company setting `custody.return_needs_approval` is not built.
+- B2-6 (P6) Items charged or waived at the exit stay open, so the printed clearance is refused for them: to be solved with B3.
+- B2-7 The old `status` of an asset keeps its three values (maintenance and lost read as RETIRED); `state` is exact.
+- B2-8 An asset without a type counts as the built-in type of its category, so no row is rewritten.
+- B2-9 The usual months of a type are only a proposal for the form; the server sets no expected return by itself.
+- B2-10 The task rules for custody (`CUSTODY_REQUEST_APPROVED`, `CUSTODY_RETURN_REQUESTED`) stay switched off; the events for them are published.
+
+### Not tested
+Nothing was compiled or run here (machine rule): CI is the first compiler. Not looked at: the printed papers.
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -207,3 +253,5 @@ Before this part a loan approved in the web waited for a payout that nobody coul
   ci-gate green on 78c0b2da and on the head (7b184103 = ai-workspace only); merged locally with the noreply identity
   (migrations 0035 → 0036 gapless). No blocker. Non-blocking s392-1..6 in T-0116. Card stays open for B2, B3, W1, W2.
 - 2026-12-16 claude-web: W1 loan part built on `task/T-0154-loan-screens` (payout, cancel, postpone, reschedule, change requests, history). Custody and the rest of W1 stay open.
+- 2026-12-16 claude-backend: B2 custody server started, paused as WIP for T-0198; state above.
+- 2026-12-16 claude-backend: B2 resumed as `task/T-0154-b2-custody-lifecycle` (the paused branch merged on main, 0043 became 0049), finished on the server, PR opened.
