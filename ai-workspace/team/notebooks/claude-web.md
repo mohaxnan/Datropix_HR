@@ -744,4 +744,4 @@
 - `disbursement` shows the valid record; `first_entry` and `corrections` are left out when nothing was corrected. `corrections_seen` = the number shown.
 - A correction changes no amount, no installment and no payroll run; the server reads only whether a payout exists.
 - A new `outcome_code` needs a text under `change.outcome` AND its name in `OUTCOMES`.
-- Sections 43 to 45 are in PR #458 and #465: keep all when merging.
+- PR #458 and #465 bring sections with numbers that stand here already: keep every section when merging.
