@@ -7,13 +7,17 @@ use std::sync::Arc;
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::{PageRequest, SystemClock};
+use kernel::{AppError, PageRequest, SystemClock};
 use people::documents::DocumentType;
 use serde::Deserialize;
+use tasks::model::TaskState;
 use today::Today;
 use today::alerts::{AlertFilter, AlertPage};
 use today::board::{
     Absences, ContractDateList, ExpiringDocumentList, Headcount, PeopleEvents, TodaySummary,
+};
+use today::person::{
+    EmployeeOverview, OverviewTask, OverviewTaskState, PersonTasks, PersonTasksFuture,
 };
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -22,6 +26,7 @@ use crate::auth::Authenticated;
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::people::EmployeePath;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -32,6 +37,52 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 
 fn module(state: &AppState) -> Today {
     Today::new(state.database.clone(), Arc::new(SystemClock))
+}
+
+/// The tasks module as the first page of a person sees it.
+struct ApiPersonTasks {
+    state: AppState,
+}
+
+impl PersonTasks for ApiPersonTasks {
+    fn open_about<'a>(
+        &'a self,
+        caller: Caller<'a>,
+        employee_id: Uuid,
+        limit: u32,
+    ) -> PersonTasksFuture<'a> {
+        Box::pin(async move {
+            let module = crate::routes::tasks::module(&self.state);
+            let page = PageRequest::new(Some(limit), None)?;
+            let found = tasks::tasks::open_about(&module, &caller, employee_id, &page).await?;
+            let more = found.page.next_cursor().is_some();
+            let items = found
+                .items
+                .into_iter()
+                .map(|task| {
+                    Ok(OverviewTask {
+                        id: task.id,
+                        number: task.number,
+                        title: task.title,
+                        title_key: task.title_key,
+                        state: match task.state {
+                            TaskState::Open => OverviewTaskState::Open,
+                            TaskState::InProgress => OverviewTaskState::InProgress,
+                            TaskState::Waiting => OverviewTaskState::Waiting,
+                            // Only open tasks were asked for.
+                            TaskState::Done | TaskState::Cancelled => {
+                                return Err(AppError::internal());
+                            }
+                        },
+                        due_on: task.due_on,
+                        overdue_days: task.overdue_days,
+                        assignee: task.assignee.and_then(|member| member.employee),
+                    })
+                })
+                .collect::<Result<Vec<_>, AppError>>()?;
+            Ok((items, more))
+        })
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -71,6 +122,31 @@ pub struct AlertQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/overview",
+    tag = "people",
+    operation_id = "getEmployeeOverview",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The first page of the employee's file. A part you may not read is CLOSED and empty.", body = EmployeeOverview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_overview(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<EmployeeOverview>, ApiError> {
+    let caller = caller(&state, principal);
+    let tasks = ApiPersonTasks {
+        state: state.clone(),
+    };
+    Ok(ApiJson(
+        today::person::overview(&module(&state), &caller, path.employee_id, &tasks).await?,
+    ))
 }
 
 #[utoipa::path(

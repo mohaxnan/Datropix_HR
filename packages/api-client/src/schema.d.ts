@@ -2895,6 +2895,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The first page of a person's file: where he is today, his job, what is missing, what ends within 90
+         *     days, and the requests and tasks that wait. Needs `people.employee.read` for the whole company.
+         *     Every other part needs the right of its own screen on this person (`time.attendance.read`,
+         *     `leave.request.read`, `approvals.request.read`, `tasks.task.read`, `people.personal.read`): without it
+         *     its `state` is CLOSED and the part is empty, whether or not something is there. FAILED = it could not
+         *     be loaded; the rest of the page is still right.
+         */
+        get: operations["getEmployeeOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/qualifications": {
         parameters: {
             query?: never;
@@ -6414,6 +6438,21 @@ export interface components {
              */
             work_location_id?: string | null;
         };
+        /** @description The first page of a person's file. */
+        EmployeeOverview: {
+            /** @description Today (Asia/Riyadh). */
+            as_of: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            end_date: null | components["schemas"]["CivilDate"];
+            ending: components["schemas"]["OverviewEnding"];
+            hire_date: components["schemas"]["CivilDate"];
+            job: components["schemas"]["OverviewJob"];
+            missing: components["schemas"]["OverviewMissing"];
+            requests: components["schemas"]["OverviewRequests"];
+            status: components["schemas"]["EmployeeStatus"];
+            tasks: components["schemas"]["OverviewTasks"];
+            today: components["schemas"]["OverviewToday"];
+        };
         /** @description A page of employees, by employee code. */
         EmployeePage: {
             items: components["schemas"]["EmployeeSummary"][];
@@ -6624,6 +6663,29 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /** @description One thing that ends soon or has ended. */
+        EndingItem: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Days from today (Asia/Riyadh); negative = already ended.
+             */
+            days_left: number;
+            document_type: null | components["schemas"]["DocumentType"];
+            kind: components["schemas"]["EndingKind"];
+            /** @description The subject of a QUALIFICATION, as entered. */
+            qualification_subject: string | null;
+            /**
+             * Format: uuid
+             * @description The document, qualification or contract.
+             */
+            record_id: string;
+        };
+        /**
+         * @description What ends.
+         * @enum {string}
+         */
+        EndingKind: "IDENTITY_DOCUMENT" | "QUALIFICATION" | "CONTRACT_END" | "PROBATION_END";
         /** @description What saving this file would do now. */
         EntryFileCheck: {
             /** Format: int64 */
@@ -6922,6 +6984,11 @@ export interface components {
          * @description The bytes of a file.
          */
         FileContent: string;
+        /**
+         * @description Something the file should have and does not. `NATIONAL_ID`: The national ID of a Saudi. `IQAMA_NUMBER`: The iqama number of a resident (citizens of the other Gulf states need none). `IDENTITY_DOCUMENT`: The identity card or iqama with its expiry date, so nobody is warned before it ends. `CONTRACT`: No contract that is valid today or starts later (ACTIVE employees only). `MANAGER_INACTIVE`: The manager has left. `WORK_LOCATION`: Only in a company that has work locations. `EMERGENCY_CONTACT`: Only for a reader with `people.personal.read`. `NATIONAL_ADDRESS`: Only for a reader with `people.personal.read`.
+         * @enum {string}
+         */
+        FileGap: "NATIONAL_ID" | "IQAMA_NUMBER" | "IDENTITY_DOCUMENT" | "CONTRACT" | "IBAN" | "MOBILE" | "BIRTH_DATE" | "ORG_UNIT" | "POSITION" | "MANAGER" | "MANAGER_INACTIVE" | "WORK_LOCATION" | "EMERGENCY_CONTACT" | "NATIONAL_ADDRESS";
         FileLink: {
             expires_at: components["schemas"]["Timestamp"];
             /** @description Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it. */
@@ -8790,6 +8857,139 @@ export interface components {
         OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
+        /** @description Today's check-in and check-out (`time.attendance.read`). */
+        OverviewAttendance: {
+            check_in: null | components["schemas"]["Timestamp"];
+            check_out: null | components["schemas"]["Timestamp"];
+            shift_end: null | components["schemas"]["Timestamp"];
+            shift_start: null | components["schemas"]["Timestamp"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description The latest contract, without pay. */
+        OverviewContract: {
+            contract_type: components["schemas"]["ContractType"];
+            end_date: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            probation_end_date: null | components["schemas"]["CivilDate"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description What ends soon or has ended, soonest first. */
+        OverviewEnding: {
+            items: components["schemas"]["EndingItem"][];
+            state: components["schemas"]["OverviewPartState"];
+            /**
+             * Format: int32
+             * @description Days ahead that are looked at.
+             */
+            within_days: number;
+        };
+        /** @description The job and who he reports to. */
+        OverviewJob: {
+            contract: null | components["schemas"]["OverviewContract"];
+            legal_entity: components["schemas"]["OverviewName"];
+            manager: null | components["schemas"]["EmployeeRef"];
+            next_change: null | components["schemas"]["OverviewNextChange"];
+            org_unit: null | components["schemas"]["OverviewName"];
+            position: null | components["schemas"]["OverviewName"];
+            work_location: null | components["schemas"]["OverviewName"];
+        };
+        /** @description Approved leave (`leave.request.read`). */
+        OverviewLeave: {
+            current: null | components["schemas"]["OverviewLeaveItem"];
+            next: null | components["schemas"]["OverviewLeaveItem"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description One approved leave. */
+        OverviewLeaveItem: {
+            end_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description What the file lacks, most important first. */
+        OverviewMissing: {
+            items: components["schemas"]["FileGap"][];
+            /** @description Whether emergency contact and national address were looked at (`people.personal.read`). */
+            personal: components["schemas"]["OverviewPartState"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description A unit, position, work location or legal entity with its present name. */
+        OverviewName: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description The next job change that waits for its date. */
+        OverviewNextChange: {
+            effective_date: components["schemas"]["CivilDate"];
+            fields: components["schemas"]["EmploymentField"][];
+            /** Format: uuid */
+            id: string;
+        };
+        /**
+         * @description Whether a part of the page could be read. `CLOSED`: The reader has no right to it. The part is empty and tells nothing. `FAILED`: It could not be loaded. The part is empty.
+         * @enum {string}
+         */
+        OverviewPartState: "OPEN" | "CLOSED" | "FAILED";
+        /** @description A request about the person that waits, without its content. */
+        OverviewRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description The step that waits is past its due time. */
+            overdue: boolean;
+            request_type_code: string;
+            /** @description Sent back: the requester must correct it and send it again. */
+            returned: boolean;
+            submitted_at: components["schemas"]["Timestamp"];
+            type_name_ar: string;
+            type_name_en: string;
+            waits_for: null | components["schemas"]["EmployeeRef"];
+            waits_for_role_code: string | null;
+        };
+        /** @description Open requests about the person, oldest first (`approvals.request.read`). */
+        OverviewRequests: {
+            /** @description At most 20. */
+            items: components["schemas"]["OverviewRequest"][];
+            /** @description There are more than the ones shown. */
+            more: boolean;
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description An open task about the person. */
+        OverviewTask: {
+            assignee: null | components["schemas"]["EmployeeRef"];
+            due_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: int32 */
+            overdue_days: number | null;
+            state: components["schemas"]["OverviewTaskState"];
+            title: string;
+            /** @description The text key of an automatic task, as in the task list. */
+            title_key: string | null;
+        };
+        /** @description Open tasks about the person, newest first (`tasks.task.read`). */
+        OverviewTasks: {
+            /** @description At most 20. */
+            items: components["schemas"]["OverviewTask"][];
+            /** @description There are more than the ones shown. */
+            more: boolean;
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /**
+         * @description OverviewTaskState
+         * @enum {string}
+         */
+        OverviewTaskState: "OPEN" | "IN_PROGRESS" | "WAITING";
+        /** @description Where the person is today. */
+        OverviewToday: {
+            attendance: components["schemas"]["OverviewAttendance"];
+            leave: components["schemas"]["OverviewLeave"];
+            status: null | components["schemas"]["PresenceStatus"];
+        };
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -9401,6 +9601,11 @@ export interface components {
              */
             schedule_version: number;
         };
+        /**
+         * @description Where an employee is today. `AT_WORK`: Checked in and not out again, also on a day off. `CHECKED_OUT`: Was at work today and checked out. `NOT_CHECKED_IN`: A work day without a check-in, and the working hours are not over. `ABSENT`: The working hours are over without a check-in. `ON_LEAVE`: Approved leave. `HOLIDAY`: A public holiday. `DAY_OFF`: Not a work day of his pattern. `NOT_SCHEDULED`: No work pattern applies, or it names no days. `EXEMPT`: Does not have to check in. `NOT_EMPLOYED`: Before the first or after the last day of employment.
+         * @enum {string}
+         */
+        PresenceStatus: "AT_WORK" | "CHECKED_OUT" | "NOT_CHECKED_IN" | "ABSENT" | "ON_LEAVE" | "HOLIDAY" | "DAY_OFF" | "NOT_SCHEDULED" | "EXEMPT" | "NOT_EMPLOYED";
         PreviewCount: {
             code: string;
             /**
@@ -19606,6 +19811,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeHome"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The first page of the employee's file. A part you may not read is CLOSED and empty. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOverview"];
                 };
             };
             /** @description Any error, in the standard error format. */

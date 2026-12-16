@@ -1206,6 +1206,78 @@ pub async fn waiting_counts(
     Ok(WaitingCounts { pending, overdue })
 }
 
+/// A request about one person that is not decided yet (T-0210, the first page of his file). No facts
+/// and no answers: the request itself is opened through [`get`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenRequest {
+    pub id: Uuid,
+    pub request_type_code: String,
+    pub type_name_ar: String,
+    pub type_name_en: String,
+    pub status: RequestStatus,
+    pub submitted_at: DateTime<Utc>,
+    pub step_due_at: Option<DateTime<Utc>>,
+    /// Who decides now; for a RETURNED request its requester, who must send it again.
+    pub waits_for_membership_id: Option<Uuid>,
+    /// Or the role whose members decide.
+    pub waits_for_role_code: Option<String>,
+}
+
+/// The requests about the person `subject` that still wait, oldest first, at most `limit`. Needs
+/// `approvals.request.read` covering him, like opening one of them. `refs` are his employee id and,
+/// for requests from before the people module, his membership. A payroll run is never about one person:
+/// its subject is only who sent it.
+pub async fn open_about(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    subject: &Subject,
+    refs: &[Uuid],
+    limit: i64,
+) -> Result<Vec<OpenRequest>, AppError> {
+    crate::require_module_access(tx, caller).await?;
+    let target = Target::Subject(subject.clone());
+    caller.require_for(tx, REQUEST_READ, &target).await?;
+    let rows = sqlx::query(
+        "SELECT r.id, t.code, t.name_ar, t.name_en, r.status, r.submitted_at, r.step_due_at, \
+           r.requester_membership_id, r.assignee_membership_id, r.assignee_role_code \
+         FROM approval_requests r JOIN approval_request_types t \
+           ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
+           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> 'payroll_run' \
+         ORDER BY r.submitted_at, r.id LIMIT $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(refs)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list open requests about a person"))?;
+    rows.iter()
+        .map(to_open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode open request"))
+}
+
+fn to_open(row: &sqlx::postgres::PgRow) -> Result<OpenRequest, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let status = RequestStatus::from_db(&status);
+    let returned = status == RequestStatus::Returned;
+    let requester: Uuid = row.try_get("requester_membership_id")?;
+    let assignee: Option<Uuid> = row.try_get("assignee_membership_id")?;
+    let role: Option<String> = row.try_get("assignee_role_code")?;
+    Ok(OpenRequest {
+        id: row.try_get("id")?,
+        request_type_code: row.try_get("code")?,
+        type_name_ar: row.try_get("name_ar")?,
+        type_name_en: row.try_get("name_en")?,
+        status,
+        submitted_at: row.try_get("submitted_at")?,
+        step_due_at: row.try_get("step_due_at")?,
+        waits_for_membership_id: if returned { Some(requester) } else { assignee },
+        waits_for_role_code: role.filter(|_| !returned),
+    })
+}
+
 /// A request whose active step is past its due time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverdueRequest {
