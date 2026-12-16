@@ -707,3 +707,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q434-5 #434 and #439 merged onto a main with T-0180 (#412) without a CI run of the combined tree: only a notebook conflict; `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
   - q439-1 The approval facts of a loan change show amounts and months to any decider of that request, also one without `loans.loan.read` (same as the loan request's own facts since T-0194; no reason is shown).
   - q439-2 en `col.notPaidOut` has one/other only; the `_zero` text exists in ar alone and is never shown (the row is hidden at 0).
+  - q440-1 No bound on parallel payslip renders: one caller with `payroll.run.read` can start many 200-payslip Typst compiles at once on the blocking pool (no semaphore in `documents`, no API rate limit beyond sign-in); add a small render semaphore or a per-caller limit.
+  - q440-2 Whole-run file: every payslip of the run (lines JSON) is read before the 200 check; a `COUNT(*)` first would refuse a large run without reading it.
+  - q440-3 `RenderError::TooLarge` now maps to 400 `employee_ids` TOO_MANY also on the single-payslip routes (`pdf`, `pdf_own`), which have no such field; unlikely (one payslip ≪ 2 MB) but the code names a field the request lacks.
+  - q440-4 Files above 40 payslips carry no accessibility tags (card decision, as the handover report); note it in the contract text so the web can say so.
+  - q440-5 Merged onto a main with #434/#439 without a CI run of the combined tree: `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+- From PR #436 (T-0195 report files warn as the screens; claude-qa, 2026-12-16):
+  - q436-1 The dates inside file notes (rules date, «محسوب حتى») are ISO `YYYY-MM-DD`; the screen shows `dates.civil` (dd/mm/yyyy). Same date, different form.
+  - q436-2 The attendance screen shows «محسوب حتى» whenever `computed_to` is set (also at the period end); the file only when it ends earlier. Choose one rule for both.
+  - q436-3 The handover sheet (`render_printed`) carries no run-status note; check that it can only be made for an approved/locked run, or add the note.
+  - q436-4 No T-0195 file has been opened in Excel: check in the next demo walk that the bold notes above the header read well (RTL, long text over empty cells).
+  - q436-5 The web `DisciplineReportPage.tsx` still shows the violation code column (the card's web follow-up); the file no longer does.
+  - q436-6 #436 (CI green at c3c8f6fd with #412) merged onto a main with #434/#440 without a CI run of the combined tree: `loans.rs` and `reports_db.rs` auto-merged, #434 only adds a loans column and test, no overlap with T-0195 words or notes; main CI after the push is the check.
+- From PR #446 (T-0201..T-0215 gap cards, roadmap 1.2; claude-qa, 2026-12-16):
+  - q446-1 Card IDs T-0058 and T-0109 each have two card files under `tasks/` (on main before #446); give one of each a new ID or a suffix.
+  - q446-2 QUALITY A.9 ("a first-time user finds it without help") needs a named check: who tries it, and where the result is recorded.

@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, month_start, range,
-    roster,
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, month_start,
+    range, roster,
 };
 
 /// The longest period (as the attendance module's employee days).
@@ -65,9 +65,20 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Attendance).await?;
     let report = build(reports, &mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(Some((report.from, report.to)), None),
+        notes: notes(&report),
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Attendance, filter, sheets)
+        .export(
+            opened,
+            caller,
+            meta,
+            ReportCode::Attendance,
+            filter,
+            figures,
+        )
         .await
 }
 
@@ -117,6 +128,15 @@ async fn build(
     })
 }
 
+/// As the screen: how far the days of the period are computed, when that is not all of it.
+fn notes(report: &AttendanceReport) -> Vec<String> {
+    match report.computed_to {
+        None => vec!["لم يُحسب الحضور لهذه الفترة بعد.".to_owned()],
+        Some(last) if last < report.to => vec![format!("محسوب حتى {last}.")],
+        Some(_) => vec![],
+    }
+}
+
 fn sheets(report: &AttendanceReport) -> Vec<Sheet> {
     let line = |cells: [Cell; 3], t: &AttendanceTotals| {
         let mut row = cells.to_vec();
@@ -147,7 +167,7 @@ fn sheets(report: &AttendanceReport) -> Vec<Sheet> {
         columns: vec![
             column("الرقم الوظيفي", 12.0),
             column("الاسم", 30.0),
-            column("القسم", 20.0),
+            column("الإدارة", 20.0),
             column("أيام العمل المجدولة", 12.0),
             column("أيام الحضور", 10.0),
             column("أيام الغياب", 10.0),
@@ -191,6 +211,13 @@ mod tests {
             }],
             totals,
         };
+        assert_eq!(notes(&report), ["لم يُحسب الحضور لهذه الفترة بعد."]);
+        let computed = |day| AttendanceReport {
+            computed_to: CivilDate::from_ymd(2026, 12, day),
+            ..report.clone()
+        };
+        assert_eq!(notes(&computed(10)), ["محسوب حتى 2026-12-10."]);
+        assert!(notes(&computed(11)).is_empty());
         let sheets = sheets(&report);
         assert_eq!(sheets[0].rows.len(), 2);
         assert_eq!(sheets[0].rows[0][9], Cell::Hundredths(150));
