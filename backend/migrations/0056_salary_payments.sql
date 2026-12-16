@@ -7,9 +7,11 @@
 --                            payslip at most (partial unique index), always for the whole amount.
 --   payroll_payment_events   insert-only history: what was done with that amount, by whom, when, why.
 --
--- Later slices only add: states and closing reasons widen the CHECKs and the trigger below, their own columns are
--- nullable (receipt, list_id, home_run_id, hold, return), and so is correction_id for a correction paid at once. The
--- payment columns are nullable already, because a place that is not paid yet has none.
+-- Slices 2 to 5 keep these rows as they are, and each brings its own small migration: more states and closing reasons in
+-- the CHECKs, its own nullable columns (receipt, list_id, home_run_id, hold, return), and what the trigger below opens for
+-- them. The payment columns are nullable already, because a place that is not paid yet has none. A correction paid at
+-- once (correction_id) is more than that: the open index, the check "amount = net pay" and the numbering of the events
+-- count per payslip and would be replaced by versions that include the correction.
 --
 -- Months locked before this migration are not tracked: payments_tracked stays false and nothing is written for them.
 -- Works with the code of the release before it. No row is changed.
