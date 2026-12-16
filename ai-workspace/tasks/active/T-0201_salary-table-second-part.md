@@ -100,6 +100,10 @@ Out (do NOT do here):
   `editEntry`: 11 of 12; the one that fails ("the way back from the payslip") fails on main too and is repaired by `fix/editentry-after-panel`.
 - Seen in a browser with invented data: Arabic at 1280 px (beside a side menu, the standard table needs no sideways scrolling) and at 375 px, English at 1280 px (there "Columns" wraps to a second line).
 - Not tested: the Rust test (no cargo here, CI runs it), the real server, several hundred people, a screen reader, the steps on the demo by a first-time user.
+- Slice 2, 2026-12-17, run locally one file at a time after main with #506 was merged in: `amountPanel` (new) 10, `tableView` 10, `runSelection` 17, `runTable` 13,
+  `freeNames` 15, `payroll` 20, `editEntry` 14, `employeePanel` 5, `cellEntries` 6, `returnedRun` 19, the two model files 72, i18n 32: all pass; types and lint clean.
+- Seen in a browser with invented data: table, both kinds of panel and the overtime steps in Arabic at 1280 px and 375 px, the table in English at 1280 px.
+- Not tested: the Rust code and its tests (no cargo here: CI compiles and runs them), the file opened in Excel, the real server, several hundred people, a screen reader.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.

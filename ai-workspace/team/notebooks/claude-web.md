@@ -858,4 +858,4 @@
 - The country names of the server are generated from the web's list (`people/src/countries.rs`).
 - A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
 - Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
-- With less than about 0.5 GB free, Chrome and the dev server hang without a word: check the memory before suspecting the page.
+- `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.
