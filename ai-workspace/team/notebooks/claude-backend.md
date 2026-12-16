@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
+  `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
+  stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo
+  walk 5 (notices that stay open) is analysed in the card, not built.
 - 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
   task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
   and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by
@@ -59,6 +63,15 @@
   refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
   features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
   is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
+- 2026-12-16 DRAFT PR #415: T-0149 part 2b confirm, reopen, differences (branch task/T-0149-sheet-confirm, worktree
+  `.claude/worktrees/be-t0149b`, migration 0042). Design: `backend/crates/attendance/README.md`. A new writer of a punch, leave or holiday must
+  call `attendance::sheet::fact_changed` in its transaction; a new writer of a schedule must call `refuse_confirmed_days`;
+  a new writer of hire or end dates must use the port `people::service_dates`. Next: part 3 (payroll), waits for the Owner.
+  LESSONS: `#[path]` and `include!` are refused in `backend/`, so a test world is shared only inside one crate's `tests/`; the isolation suite
+  accepts SQL only as a literal or an UPPER_CASE constant in the `sqlx::query` call, not a variable; its fixtures COMMIT, so a deferred
+  constraint trigger needs a step in `tests/isolation/src/fixture.rs`; who employed a person on a past day comes from
+  `people::entities` (TRANSFER events), never from the present row; a fact still holds the employee rows
+  (`hold_facts_of`) against a change of his service dates, a confirmation does not; a new always-present response field breaks the web mocks' type check.
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

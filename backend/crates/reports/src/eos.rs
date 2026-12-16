@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
-use crate::{Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, roster};
+use crate::{
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, roster,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -77,7 +79,11 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::EosLiability).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(None, Some(report.as_of)),
+        notes: notes(&report),
+        sheets: sheets(&report),
+    };
     reports
         .export(
             opened,
@@ -85,7 +91,7 @@ pub async fn export(
             meta,
             ReportCode::EosLiability,
             filter,
-            sheets,
+            figures,
         )
         .await
 }
@@ -133,6 +139,35 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
     })
 }
 
+/// As the screen: figures of rules nobody verified are estimates, and the totals leave people out.
+fn notes(report: &EosLiabilityReport) -> Vec<String> {
+    let mut notes = Vec::new();
+    if report.rules_need_verification {
+        notes.push(format!(
+            "قواعد الحساب السارية من {} بانتظار التحقق القانوني. استخدم الأرقام للتقدير فقط.",
+            report.rules_effective_from
+        ));
+    }
+    if report.missing_wage_count > 0 {
+        notes.push(format!(
+            "موظفون بلا أجر معتمد (غير محسوبين في الإجمالي): {}",
+            report.missing_wage_count
+        ));
+    }
+    notes
+}
+
+/// The words of the screen for the codes of [`EosLiabilityRow::warnings`].
+fn warning_label(code: &str) -> &str {
+    match code {
+        "NO_CONTRACT" => {
+            "لا يوجد عقد سارٍ في هذا التاريخ: الأجر غير متوفر، والموظف غير محسوب في الإجمالي"
+        }
+        "NO_ANNUAL_LEAVE_TYPE" => "لا يوجد نوع إجازة سنوية",
+        other => other,
+    }
+}
+
 fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
     let mut rows: Vec<Vec<Cell>> = report
         .items
@@ -143,6 +178,12 @@ fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
             let money = |value: Option<Money>| {
                 value.map_or_else(|| Cell::text("غير متوفر"), |m| Cell::Money(m.halalas()))
             };
+            let warnings = item
+                .warnings
+                .iter()
+                .map(|code| warning_label(code))
+                .collect::<Vec<_>>()
+                .join("؛ ");
             row.extend([
                 Cell::Date(item.hire_date.as_naive()),
                 Cell::Int(i64::from(item.service.years)),
@@ -153,7 +194,7 @@ fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
                 Cell::Hundredths(item.leave_days_x100),
                 money(item.leave_encashment),
                 money(item.total),
-                Cell::text(item.warnings.join(", ")),
+                Cell::text(warnings),
             ]);
             row
         })
@@ -177,7 +218,7 @@ fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
         columns: vec![
             column("الرقم الوظيفي", 12.0),
             column("الاسم", 30.0),
-            column("القسم", 20.0),
+            column("الإدارة", 20.0),
             column("تاريخ التعيين", 12.0),
             column("سنوات", 7.0),
             column("أشهر", 7.0),
@@ -187,8 +228,69 @@ fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
             column("رصيد الإجازة (أيام)", 12.0),
             column("بدل الإجازة", 14.0),
             column("الإجمالي", 16.0),
-            column("تنبيهات", 22.0),
+            column("ملاحظات", 60.0),
         ],
         rows,
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(rules_need_verification: bool, warnings: &[&str]) -> EosLiabilityReport {
+        let day = CivilDate::from_ymd(2026, 12, 16).unwrap();
+        EosLiabilityReport {
+            as_of: day,
+            rules_effective_from: CivilDate::from_ymd(2025, 2, 18).unwrap(),
+            rules_need_verification,
+            award_total: Money::from_halalas(0),
+            leave_encashment_total: Money::from_halalas(0),
+            total: Money::from_halalas(0),
+            missing_wage_count: i64::from(warnings.contains(&"NO_CONTRACT")),
+            items: vec![EosLiabilityRow {
+                employee: ReportEmployee {
+                    id: Uuid::nil(),
+                    employee_code: "E1".into(),
+                    full_name_ar: "اسم".into(),
+                    full_name_en: "Name".into(),
+                    org_unit_id: None,
+                    org_unit_name_ar: None,
+                    org_unit_name_en: None,
+                },
+                hire_date: day,
+                service_days: 1,
+                service: ServicePeriod {
+                    years: 0,
+                    months: 0,
+                    days: 1,
+                },
+                wage_base: None,
+                award: None,
+                leave_days_x100: 0,
+                leave_encashment: None,
+                total: None,
+                warnings: warnings.iter().map(|w| (*w).to_owned()).collect(),
+            }],
+        }
+    }
+
+    /// T-0195: the warnings of the screen, in words.
+    #[test]
+    fn unverified_rules_and_missing_wages_are_said_in_words() {
+        let plain = report(false, &[]);
+        assert!(notes(&plain).is_empty());
+        assert_eq!(sheets(&plain)[0].rows[0].last(), Some(&Cell::text("")));
+
+        let warned = report(true, &["NO_CONTRACT", "NO_ANNUAL_LEAVE_TYPE"]);
+        let notes = notes(&warned);
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].contains("2025-02-18") && notes[0].contains("للتقدير فقط"));
+        assert!(notes[1].ends_with(": 1"));
+        let Some(Cell::Text(words)) = sheets(&warned)[0].rows[0].last().cloned() else {
+            panic!("the notes cell is text");
+        };
+        assert!(words.contains("لا يوجد عقد سارٍ") && words.contains("؛ لا يوجد نوع إجازة سنوية"));
+        assert!(!words.contains('_'), "no raw code: {words}");
+    }
 }

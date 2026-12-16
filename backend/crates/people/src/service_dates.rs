@@ -1,0 +1,59 @@
+//! Port for what follows from a changed hire date or end of service, in the SAME transaction
+//! (T-0149): a confirmed attendance sheet keeps days that are now outside his service, or misses
+//! days that are now inside it. The higher layer implements it (`attendance::sheet::SheetDates`) and
+//! the binaries pass it to [`crate::employees::update`] and [`crate::employees::deactivate`].
+
+use std::future::Future;
+use std::pin::Pin;
+
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use uuid::Uuid;
+
+pub type DatesFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// The days on which somebody is employed now and was not before, or the other way round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceDaysChanged {
+    pub employee_id: Uuid,
+    pub from: NaiveDate,
+    /// `None` = every later day.
+    pub to: Option<NaiveDate>,
+}
+
+pub trait ServiceDates: Send + Sync {
+    /// Called BEFORE the employee row is locked, so that whoever confirms numbers is waited for here
+    /// and never meets that row lock.
+    fn before_change<'a>(&'a self, tx: &'a mut TenantTx) -> DatesFuture<'a>;
+
+    /// Called after the row was written.
+    fn changed<'a>(&'a self, tx: &'a mut TenantTx, days: ServiceDaysChanged) -> DatesFuture<'a>;
+}
+
+/// Nothing follows (tests, and a deployment without attendance).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NothingFollows;
+
+impl ServiceDates for NothingFollows {
+    fn before_change<'a>(&'a self, _tx: &'a mut TenantTx) -> DatesFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn changed<'a>(&'a self, _tx: &'a mut TenantTx, _days: ServiceDaysChanged) -> DatesFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// The days between two hire dates.
+pub(crate) fn hire_days(
+    employee_id: Uuid,
+    before: NaiveDate,
+    after: NaiveDate,
+) -> Option<ServiceDaysChanged> {
+    (before != after).then(|| ServiceDaysChanged {
+        employee_id,
+        from: before.min(after),
+        to: before.max(after).pred_opt(),
+    })
+}

@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG |
 | Priority | P0 |
-| Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180 · T-0181 part B2 (payer's right). Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
+| Depends on | T-0168 (tried by the Owner) · T-0169 · T-0180. Not blocking: T-0148 A3 (the task event), T-0111 (receipt files) |
 | Reviewer | claude-qa |
 | Branch | task/T-0150-pay-month-and-proof |
 | Created / Started / Done | 2026-12-15 / — / — |
@@ -27,7 +27,7 @@ In:
 - Check before approval: missing or invalid IBAN or identity number, by name, with a link to fix it. Today this shows only at bank-file export, without a name. An IBAN changed after approval is confirmed by a second person before that person is paid (rule 4 of T-0181).
 - Hold one person's whole net pay, with reason and review date. Returned transfer: changes that person only; correct the IBAN and pay again.
 - Status on the run page, handover sheet, payslip and previous salaries; every list prints and exports.
-- Recording payments needs the payer's right (T-0181). The "pay salaries" task closes when nobody is due, not when the run is locked.
+- Recording payments uses today's payroll right until T-0181 splits it (claude-orch, 2026-12-16: permissions last). The "pay salaries" task closes when nobody is due, not when the run is locked.
 
 Out (do NOT do here):
 - A separate calculation and approval for each payday (a later line, only if the Owner needs it).
@@ -93,3 +93,5 @@ Out (do NOT do here):
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-research: updated with the Owner's answers of the same day.
+- 2026-12-16 claude-research: no longer waits for T-0181 (decision of claude-orch, 2026-12-16). Closes rows P23, P24, P25, P26 of (private:
+  Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). The check for missing IBAN and identity number is shared with T-0202.

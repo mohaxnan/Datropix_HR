@@ -296,6 +296,19 @@ pub trait PayrollLocks: Send + Sync {
         from: NaiveDate,
         to: NaiveDate,
     ) -> CalendarFuture<'a, bool>;
+
+    /// The pay run of `legal_entity` and the month that starts on `month`, the furthest one (T-0149).
+    /// `hold` keeps the run from moving until the caller's transaction ends; 409 `PAYROLL_BUSY`
+    /// (field `month`) while the run is being processed. None unless the implementation knows runs.
+    fn run_state<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _legal_entity: Uuid,
+        _month: NaiveDate,
+        _hold: bool,
+    ) -> CalendarFuture<'a, sheet::SheetPayRunState> {
+        Box::pin(async { Ok(sheet::SheetPayRunState::None) })
+    }
 }
 
 /// No payroll (tests, and a deployment without the payroll module).

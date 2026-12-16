@@ -1273,6 +1273,12 @@ pub const FK_PROBES: &[FkProbe] = &[
              WHERE tenant_id = $2 AND current_version_id IS NULL ORDER BY id LIMIT 1)",
     },
     FkProbe {
+        constraint: "public.time_sheets.time_sheets_later_days_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: "UPDATE time_sheets SET later_days_version_id = $1::uuid WHERE id = (SELECT id FROM time_sheets \
+             WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.time_sheet_versions.time_sheet_versions_sheet_fk",
         target: FkTarget::TimeSheet,
         statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
