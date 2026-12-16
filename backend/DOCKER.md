@@ -21,7 +21,7 @@ ask for SCRAM-SHA-256. Output = step lines only. Full proof against a TLS Postgr
 `cargo run -p db --bin migrate` as before.
 
 ## Design rules
-- **Pinned bases, by digest.** Builder `rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
+- **Pinned bases, by digest.** Builder `public.ecr.aws/docker/library/rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
   runtime `gcr.io/distroless/cc-debian13:nonroot@sha256:…` (glibc + libgcc + CA certs; no shell, no package
   manager). Both are Debian 13, so the glibc the binary links against is the one it runs with.
   Bump: change tag AND digest in the same commit; resolve the digest with
