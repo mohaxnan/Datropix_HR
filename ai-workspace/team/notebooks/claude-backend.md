@@ -41,6 +41,10 @@
 - 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
   words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
   A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
+- 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
+  `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 (remind, print) = branch `…-s2`.
+  LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
+  equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

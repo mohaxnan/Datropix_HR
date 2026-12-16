@@ -17,13 +17,15 @@ use approvals::designer::{
     AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
     RequestForm, RequestFormInput,
 };
+use approvals::overview::{OverviewFilter, RequestOverviewPage};
 use approvals::requests::{
     ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
-    ResubmitInput, SubmitRequest,
+    RequestStatus, ResubmitInput, SubmitRequest,
 };
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::{PageRequest, SystemClock};
+use axum::response::Response;
+use kernel::{CivilDate, PageRequest, SystemClock};
 use people::directory::PeopleDirectory;
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -33,6 +35,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 use crate::routes::tenancy::PageQuery;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
@@ -73,6 +76,27 @@ fn cancel_guards() -> Vec<Arc<dyn approvals::CancelGuard>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The amounts of a request are shown by the rights of the owning modules (T-0206), whose codes the
+    /// approvals crate can only spell out.
+    #[test]
+    fn the_rights_of_pay_facts_exist() {
+        let rights = approvals::money::MONEY_TYPES
+            .iter()
+            .chain(approvals::money::OTHER_BUILTIN_TYPES)
+            .filter_map(|code| approvals::money::pay_facts(code));
+        let mut checked = 0;
+        for pay in rights {
+            let code = pay.permission.code();
+            assert!(
+                crate::routes::PERMISSION_REGISTRY.get(code).is_some(),
+                "{code}"
+            );
+            assert_eq!(access::catalog::meta(code).scoped, !pay.company_wide);
+            checked += 1;
+        }
+        assert_eq!(checked, 5);
+    }
 
     /// The generic cancel endpoint's engine refuses the subject's own penalty cancel and nothing
     /// else (leave stays cancellable by its employee).
@@ -128,6 +152,51 @@ pub struct HistoryQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+/// The list of every request in the reader's reach.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AllRequestsQuery {
+    /// Part of the name or the employee code of the person the request is about (at most 100 characters).
+    pub q: Option<String>,
+    pub request_type_code: Option<String>,
+    #[param(inline)]
+    pub status: Option<RequestStatus>,
+    /// Only requests whose approver is past the time limit.
+    pub overdue: Option<bool>,
+    /// Sent on or after this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Sent on or before this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+/// [`AllRequestsQuery`] without pages.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AllRequestsFileQuery {
+    /// Part of the name or the employee code of the person the request is about (at most 100 characters).
+    pub q: Option<String>,
+    pub request_type_code: Option<String>,
+    #[param(inline)]
+    pub status: Option<RequestStatus>,
+    /// Only requests whose approver is past the time limit.
+    pub overdue: Option<bool>,
+    /// Sent on or after this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Sent on or before this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
 }
 
 // --- request types --------------------------------------------------------------------------------
@@ -677,6 +746,68 @@ pub async fn submit_request(
         approvals::requests::submit(&engine(&state), &caller(&state, principal), &meta, input)
             .await?;
     Ok((StatusCode::CREATED, ApiJson(request)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/all-requests",
+    tag = "approvals",
+    operation_id = "listAllRequests",
+    params(AllRequestsQuery),
+    responses(
+        (status = 200, description = "Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO.", body = RequestOverviewPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_all_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<AllRequestsQuery>,
+) -> Result<ApiJson<RequestOverviewPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = OverviewFilter {
+        q: query.q,
+        request_type_code: query.request_type_code,
+        status: query.status,
+        overdue: query.overdue.unwrap_or(false),
+        from: query.from,
+        to: query.to,
+    };
+    let requests =
+        approvals::overview::list(&engine(&state), &caller(&state, principal), &filter, &page)
+            .await?;
+    Ok(ApiJson(requests))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/all-requests/xlsx",
+    tag = "approvals",
+    operation_id = "exportAllRequests",
+    params(AllRequestsFileQuery),
+    responses(
+        (status = 200, description = "The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_all_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiQuery(query): ApiQuery<AllRequestsFileQuery>,
+) -> Result<Response, ApiError> {
+    let filter = OverviewFilter {
+        q: query.q,
+        request_type_code: query.request_type_code,
+        status: query.status,
+        overdue: query.overdue.unwrap_or(false),
+        from: query.from,
+        to: query.to,
+    };
+    let file =
+        reports::all_requests::export(&engine(&state), &caller(&state, principal), &meta, &filter)
+            .await?;
+    xlsx_attachment(&file.file_name, file.bytes)
 }
 
 #[utoipa::path(
