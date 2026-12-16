@@ -141,7 +141,10 @@ pub struct Payslip {
     /// ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
     /// deducted for them; the counts are in `facts`, T-0169),
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
-    /// pay, T-0182).
+    /// pay, T-0182),
+    /// DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
+    /// leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
+    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
