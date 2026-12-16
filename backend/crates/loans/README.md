@@ -23,6 +23,9 @@ Loans and salary advances of employees.
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.
 - **Change requests** (`loan_change`): the approval facts say what is asked (months, amounts, new plan), never the
   reason; the record keeps the same facts in `payload.facts`.
+- **Signed paper** (T-0208, `paper`, owner type `loan_paper`): the employee and HR (request on behalf, pay out, manage) open and add
+  it while the loan is PENDING or ACTIVE; only `loans.loan.manage` removes one, never on one's own loan. Who merely sees the loan
+  (`loans.loan.read`, a manager) sees `file_count`. A closed loan keeps its papers. The payout does not wait for the paper.
 - **End of service** (`loans::settlement`, called by the eos crate): outstanding balance, settled when the
   settlement is confirmed (COMPLETED via EOS).
 

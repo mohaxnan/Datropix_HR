@@ -5,7 +5,8 @@
 //! Checks on submit, in this order: permission (self, or on behalf + scope on the employee), type
 //! version in force on the start date and enabled, employment (active, dates inside it), gender,
 //! minimum service, counted days > 0, per-request min / max, once per employment, no overlap with
-//! a PENDING / APPROVED request, then the balance (annual) or the sick tiers. A per-employee
+//! a PENDING / APPROVED request, the balance (annual) or the sick tiers, then the paper the type asks
+//! for ([`crate::paper`]). A per-employee
 //! advisory lock serializes concurrent submits of one employee.
 
 use access::Caller;
@@ -23,6 +24,7 @@ use uuid::Uuid;
 use crate::balances::{balance_of, days_with_status, sick_window};
 use crate::cancel::LeaveCancellation;
 use crate::law::{self, BalanceRule, DayCount, PayTier};
+use crate::paper::{self, LeavePaper};
 use crate::types::{LeaveType, version_at};
 use crate::{
     APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
@@ -90,6 +92,10 @@ pub struct LeaveRequestInput {
     pub end_date: CivilDate,
     /// Up to 500 characters.
     pub note: Option<String>,
+    /// The paper of the leave, at most 10 files, sent before as `unsent` files (T-0208). Needed when the
+    /// type asks for it (`paper_after_days`). Who sees the request sees only that it is there.
+    #[serde(default)]
+    pub paper_file_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +126,10 @@ pub struct LeaveRequest {
     /// Only when HR took the leave back after it was approved. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellation: Option<LeaveCancellation>,
+    /// Is there a paper, and can it be opened by those who may? Left out when there is none. Its name
+    /// and content: `/v1/files`, owner type `leave_request_paper`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper: Option<LeavePaper>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -148,6 +158,9 @@ pub struct DayCountResult {
     pub working_days: i64,
     /// The days this type counts (calendar or working days).
     pub days: i64,
+    /// A request for these days is not taken without a paper (T-0208).
+    #[serde(default)]
+    pub paper_required: bool,
 }
 
 /// The caller's own employee record, if his user is linked to one.
@@ -185,6 +198,9 @@ pub async fn submit(
     }
     if !is_type_code(&input.leave_type_code) {
         problems.push(field_error("leave_type_code", "NOT_FOUND"));
+    }
+    if i64::try_from(input.paper_file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
+        problems.push(field_error("paper_file_ids", "TOO_MANY"));
     }
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
@@ -233,6 +249,10 @@ pub async fn submit(
         });
     }
     let pay_breakdown = pay_of(&mut tx, &employee, &leave_type, start, days).await?;
+    // Last, so that nobody photographs a paper for a request that could not be sent anyway.
+    if input.paper_file_ids.is_empty() && paper::is_required(leave_type.paper_after_days, days) {
+        return Err(invalid("paper_file_ids", "REQUIRED"));
+    }
     let days = i32::try_from(days).map_err(|_| AppError::internal())?;
 
     let id: Uuid = sqlx::query_scalar(
@@ -253,6 +273,7 @@ pub async fn submit(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert leave request"))?;
+    paper::take(&mut tx, caller, meta, id, &input.paper_file_ids).await?;
     let approval = approvals::requests::submit_in(
         &leave.approvals,
         &mut tx,
@@ -514,7 +535,6 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list leave requests"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_request)
@@ -531,6 +551,12 @@ pub async fn list(
     } else {
         PageInfo::last()
     };
+    let ids: Vec<Uuid> = items.iter().map(|request| request.id).collect();
+    let papers = paper::of_requests(&mut tx, &ids).await?;
+    for request in &mut items {
+        request.paper = papers.get(&request.id).copied();
+    }
+    tx.commit().await?;
     Ok(LeaveRequestPage { items, page })
 }
 
@@ -576,6 +602,7 @@ pub async fn day_count(
         calendar_days: counted.calendar,
         working_days: counted.working,
         days: counted.days,
+        paper_required: paper::is_required(leave_type.paper_after_days, counted.days),
     })
 }
 
@@ -603,12 +630,18 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<LeaveRequ
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find leave request"))?;
-    row.as_ref()
+    let mut request = row
+        .as_ref()
         .map(to_request)
         .transpose()
-        .map_err(query_failed("read leave request"))
+        .map_err(query_failed("read leave request"))?;
+    if let Some(request) = &mut request {
+        request.paper = paper::of_requests(tx, &[id]).await?.remove(&id);
+    }
+    Ok(request)
 }
 
+/// Without its paper: [`load`] and [`list`] fill it.
 fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> {
     let decode = |what: &str| sqlx::Error::Decode(format!("unknown {what}").into());
     let status: String = row.try_get("status")?;
@@ -642,5 +675,6 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         decided_at: decided_at.map(Timestamp::from_datetime),
         created_at: Timestamp::from_datetime(created_at),
         cancellation,
+        paper: None,
     })
 }
