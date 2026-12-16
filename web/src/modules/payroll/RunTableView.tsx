@@ -1,8 +1,8 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, Columns3Icon, ListFilterIcon, XIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, ListFilterIcon, XIcon } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
+import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/field';
-import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { useOptionalSession } from '@/modules/auth/session';
 import {
   type ColumnId,
@@ -14,12 +14,9 @@ import {
   type Sort,
   type SortBy,
   type TableView,
-  isItemColumn,
   loadView,
-  movedColumn,
   nextSort,
   saveView,
-  withColumn,
 } from './tableView';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -147,7 +144,20 @@ export function TableTools({
           </div>
         </fieldset>
       ) : null}
-      {wide && open === 'columns' ? <ColumnPanel view={view} offered={offered} labelOf={labelOf} onView={onView} /> : null}
+      {wide && open === 'columns' ? (
+        <ColumnPanel
+          columns={view.columns}
+          offered={offered}
+          labelOf={labelOf}
+          hiddenGroups={[
+            { key: 'allowances', label: t('view.itemsOf.allowances'), has: (id) => id.startsWith('EARNING:') },
+            { key: 'deductions', label: t('view.itemsOf.deductions'), has: (id) => id.startsWith('DEDUCTION:') },
+          ]}
+          // Nobody can see any more what the table is sorted by when that column is hidden.
+          onChange={(columns, hidden) => onView({ columns, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
+          onReset={() => onView(DEFAULT_VIEW)}
+        />
+      ) : null}
       {options && active.length > 0 ? (
         <ul aria-label={t('view.active')} className="flex basis-full flex-wrap gap-2">
           {active.map((fact) => (
@@ -171,77 +181,5 @@ export function TableTools({
         </ul>
       ) : null}
     </>
-  );
-}
-
-/** The shown columns in the order of the table, each with its two arrows, and below them the hidden ones. */
-function ColumnPanel({ view, offered, labelOf, onView }: { view: TableView; offered: readonly ColumnId[]; labelOf: (id: ColumnId) => string; onView: (next: TableView) => void }) {
-  const { t } = usePayrollTranslation();
-  const ref = useRef<HTMLFieldSetElement>(null);
-  const [said, setSaid] = useState('');
-  /** What was pressed moves to another place in the page: the focus follows it. */
-  const [follow, setFollow] = useState<{ id: ColumnId; part: 'box' | 'earlier' | 'later' } | null>(null);
-  useEffect(() => {
-    if (!follow) return;
-    const place = ref.current?.querySelector(`[data-column="${follow.id}"]`);
-    const part = follow.part === 'box' ? null : place?.querySelector<HTMLElement>(`[data-move="${follow.part}"]:not(:disabled)`);
-    (part ?? place?.querySelector<HTMLElement>('input'))?.focus();
-  }, [follow]);
-
-  const shown = view.columns.filter((id) => offered.includes(id));
-  const hidden = offered.filter((id) => !shown.includes(id));
-  const groups = [
-    { key: 'columns', label: t('view.hidden'), ids: hidden.filter((id) => !isItemColumn(id)) },
-    { key: 'allowances', label: t('view.itemsOf.allowances'), ids: hidden.filter((id) => id.startsWith('EARNING:')) },
-    { key: 'deductions', label: t('view.itemsOf.deductions'), ids: hidden.filter((id) => id.startsWith('DEDUCTION:')) },
-  ].filter(({ ids }) => ids.length > 0);
-
-  function set(id: ColumnId, on: boolean) {
-    const columns = withColumn(view.columns, id, on, offered);
-    // Nobody can see any more what the table is sorted by.
-    onView({ columns, sort: !on && view.sort?.by === id ? null : view.sort });
-    setSaid(t(on ? 'view.shownNow' : 'view.hiddenNow', { name: labelOf(id) }));
-    setFollow({ id, part: 'box' });
-  }
-  function move(id: ColumnId, step: 1 | -1) {
-    const columns = movedColumn(view.columns, id, step, offered);
-    onView({ ...view, columns });
-    setSaid(t('view.movedTo', { name: labelOf(id), n: columns.filter((one) => offered.includes(one)).indexOf(id) + 1, of: shown.length }));
-    setFollow({ id, part: step === 1 ? 'later' : 'earlier' });
-  }
-  const box = (id: ColumnId, on: boolean) => <CheckboxField name={`column-${id}`} label={labelOf(id)} checked={on} onChange={(next) => set(id, next)} />;
-
-  return (
-    <fieldset ref={ref} className="basis-full rounded-card border border-border bg-card p-4 text-sm">
-      <legend className="sr-only">{t('facts.choose')}</legend>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground">{t('view.columnsHint')}</p>
-        <Button type="button" variant="ghost" size="sm" onClick={() => { onView(DEFAULT_VIEW); setSaid(t('view.isReset')); }}>
-          {t('view.reset')}
-        </Button>
-      </div>
-      <ol aria-label={t('view.shown')} className="mt-2 flex flex-wrap gap-2">
-        {shown.map((id, index) => (
-          <li key={id} data-column={id} className="flex items-center gap-1 rounded-input border border-border ps-3 pe-1">
-            {box(id, true)}
-            <Button type="button" variant="ghost" size="icon" data-move="earlier" disabled={index === 0} aria-label={t('view.earlier', { name: labelOf(id) })} onClick={() => move(id, -1)}>
-              <ChevronLeftIcon className="rtl:rotate-180" aria-hidden="true" />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" data-move="later" disabled={index === shown.length - 1} aria-label={t('view.later', { name: labelOf(id) })} onClick={() => move(id, 1)}>
-              <ChevronRightIcon className="rtl:rotate-180" aria-hidden="true" />
-            </Button>
-          </li>
-        ))}
-      </ol>
-      {groups.map(({ key, label, ids }) => (
-        <div key={key} role="group" aria-label={label} className="mt-3">
-          <p className="font-medium text-muted-foreground" aria-hidden="true">{label}</p>
-          <div className="flex flex-wrap gap-x-6">
-            {ids.map((id) => <div key={id} data-column={id}>{box(id, false)}</div>)}
-          </div>
-        </div>
-      ))}
-      <p role="status" className="sr-only">{said}</p>
-    </fieldset>
   );
 }

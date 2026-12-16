@@ -17,13 +17,16 @@
 //!
 //! The salary handover sheet of a payroll run ([`handover`], T-0168) follows the same rules; it is a
 //! PDF to print or an Excel workbook, never JSON. The files of the monthly attendance sheet
-//! ([`month_sheet`], T-0149) and the list of the company's requests ([`all_requests`], T-0206), and one request on paper ([`request_print`]), carry
-//! the permission and the audit event of their module.
+//! ([`month_sheet`], T-0149), the list of the company's requests ([`all_requests`]) and one request on paper
+//! ([`request_print`], both T-0206) carry the permission and the audit event of their module. The download
+//! of the employee list ([`employee_list`], T-0210) carries the list's permission and the export's audit
+//! event.
 
 pub mod all_requests;
 pub mod attendance;
 pub mod discipline;
 pub mod documents;
+pub mod employee_list;
 pub mod eos;
 pub mod handover;
 pub mod headcount;

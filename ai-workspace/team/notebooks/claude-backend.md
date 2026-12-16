@@ -17,6 +17,9 @@
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
   LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
   equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
+- 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
+  `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
+  `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
