@@ -95,6 +95,16 @@ async fn run_of(
     Ok(id)
 }
 
+/// The pay changed since the calculation, or something changed during the check (T-0223): the next
+/// turn looks at the run again.
+fn check_again(error: &kernel::AppError) -> bool {
+    let again = ["INPUTS_CHANGED", "PAYROLL_BUSY"];
+    error
+        .details
+        .iter()
+        .any(|d| again.contains(&d.code.as_str()))
+}
+
 /// Moves one run to LOCKED through the services (calculate → review → approve → [worker] → lock).
 async fn lock_run(
     module: &Payroll,
@@ -119,7 +129,7 @@ async fn lock_run(
             RunStatus::Calculated => {
                 // T-0217: refused and marked when the pay changed since; the next turn calculates.
                 match runs::review(module, officer, &meta, run_id).await {
-                    Err(error) if error.details.iter().any(|d| d.code == "INPUTS_CHANGED") => {}
+                    Err(error) if check_again(&error) => {}
                     Err(error) => return Err(error.into()),
                     Ok(_) => {}
                 }
@@ -127,7 +137,7 @@ async fn lock_run(
             RunStatus::Approved => {
                 // T-0219: refused when the pay changed since; the run is back to CALCULATED.
                 match runs::lock(module, officer, &meta, run_id).await {
-                    Err(error) if error.details.iter().any(|d| d.code == "INPUTS_CHANGED") => {}
+                    Err(error) if check_again(&error) => {}
                     Err(error) => return Err(error.into()),
                     Ok(_) => {}
                 }
