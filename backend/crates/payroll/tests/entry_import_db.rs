@@ -192,11 +192,15 @@ async fn template(w: &World, who: &Principal) -> Result<EntryWorkbook, AppError>
     entry_import::template(&w.module, &caller(who), &meta(), w.run).await
 }
 
+/// By employee, then amount: the entries of one file are saved at the same moment.
 async fn entries(w: &World) -> Vec<RunEntry> {
-    payroll::runs::list_entries(&w.module, &caller(&w.hr), w.run)
+    let mut items = payroll::runs::list_entries(&w.module, &caller(&w.hr), w.run)
         .await
         .unwrap()
-        .items
+        .items;
+    let place = |e: &RunEntry| w.people.iter().position(|p| *p == e.employee_id);
+    items.sort_by_key(|e| (place(e), e.amount));
+    items
 }
 
 async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) -> RunEntry {
