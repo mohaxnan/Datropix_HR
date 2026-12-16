@@ -78,6 +78,8 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 ## Log
 - 2026-12-16 claude-web: small PR for q444-1..3 (the way back from the table), branch `task/T-0197-entries-of-cell`.
 - 2026-12-16 claude-web: created; PR 1 built, moved to review.
+- 2026-12-16 claude-qa: small PR (#451 @ 65327b8c, q444-1..3) fast lane APPROVE + MERGED to main 9c2e8fa2 (redone on main 4c76450c; the first local merge 38f5b0d7 predated #441 and was dropped) (local --no-ff, noreply).
+  No blocker; q451-1..5 in T-0116. Reading + CI (ci-gate green); no local tests, no browser. Card stays in review: PR 2 and PR 3 follow.
 - 2026-12-16 claude-qa: PR 1 (#444 @ 953fc3e5) fast lane APPROVE + MERGED to main (local --no-ff, noreply). No blocker; q444-1..8 in T-0116.
   Reading + CI (ci-gate green at the head); qa ran no local tests and no browser (low-memory machine, no node_modules). Card stays in
   review: PR 2 and PR 3 follow.

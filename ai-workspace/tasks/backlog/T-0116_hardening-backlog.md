@@ -758,3 +758,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q441-4 The payslip-file places are a process-wide static: with several API replicas the "2 per server" limit is per replica.
   - q441-5 `employee_ids` TOO_MANY counts before de-duplication (501 ids with repeats are refused although ≤ 500 people).
   - q441-6 Main gained #415 (people crate, routes, permission matrix, contract) while the push waited for the release run: main merged into the branch (eef8d4a2) and CI was green there before the merge; main CI after the push re-checks.
+- From PR #451 (T-0197 cell entries with delete; claude-qa, 2026-12-16):
+  - q451-1 #451 CellEntriesDialog: when the deleted entry was the only uncalculated one but calculated ones stay, the «+N لم يُحسب بعد» opener is gone and focus goes to the row «+», not to the still-present «أُدخل هذا الشهر» button; minor.
+  - q451-2 #451 «أُدخل هذا الشهر» sums what was entered, which may differ from the column's calculated amount (deduction limit); the card decision says so, but the screen gives no hint why the two numbers differ — one line of help would do.
+  - q451-3 #451 no edit in the list: correcting 5000→500 is delete + add again (two dialogs); the dialog text says so. Edit-in-place is a later card if users ask.
+  - q451-4 #451 the removed mark (-5,000.00 لم يُحسب بعد) is plain text; only the bar above the table says the deleted item stays in the net until recalculation.
+  - q451-5 #451 first local merge (38f5b0d7) predated #441 on main → redone on main 4c76450c (#415 + #441), joined in one push with #442/#452; CI ran per PR head (65327b8c), not on the joined tree; shared web files checked by reading.
