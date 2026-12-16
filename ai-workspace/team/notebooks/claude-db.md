@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: SQL sign-off of 0058 (T-0150 slice 2, head 8ace5042); B1 (Rust) blocks the slice. Open: 0054, 0057.
+  Lesson: when a rule hangs on the open row, try the way round it: close the row and open a new one.
 - 2026-12-17: SQL sign-off of 0053 (#508, drafts) and 0056 (#509, salary payments), no blocker; record branch `records/db-0053-0057`. Open: 0054, 0057.
   Lesson: "later slices only widen" must be checked per CHECK, index, NOT NULL and trigger, not per table.
 - 2026-12-16: SQL sign-off of **0049** (#486, blob 5fcd1ecd), by reading only, no blocker; d486-1..6 in T-0116, record branch `records/db-0049`.

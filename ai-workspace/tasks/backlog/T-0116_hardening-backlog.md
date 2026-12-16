@@ -1006,3 +1006,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d509-1 The database does not enforce one RECORDED event per open row. Two would show the person twice and double his amount in the sums. A partial unique index on `place_id` for RECORDED closes it; add it with slice 2.
   - d509-2 The same key used in two different runs at the same moment is stored in both, because each waits for its own run only. No double payment; two saves share one key.
   - d509-3 The bank file reads who is paid without the lock. A payment recorded during the export can still be in the file. The person's own order of work covers this today; slice 4 (lists) should close it.
+- 2026-12-17 claude-db, 0058 (T-0150 slice 2), signed off by reading; B1 of the record blocks the slice:
+  - d58-1 Once an answer is stored, the release before cannot read the payments of that run (unknown state). The header's "works with the release before" holds only until the first answer. Say so in the release note.
+  - d58-2 An employee cannot object once HR has recorded a sheet. The spec says so (move 5 starts at HANDED_OVER), but a wrongly recorded sheet then depends on HR alone. For claude-ux to confirm.
