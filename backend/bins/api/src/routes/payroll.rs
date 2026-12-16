@@ -19,8 +19,8 @@ use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::runs::{
-    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList,
-    RunFilter, RunStatus,
+    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
+    RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::wps::WpsFile;
 use serde::Deserialize;
@@ -387,13 +387,38 @@ pub async fn create_payroll_entry(
 }
 
 #[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries/bulk",
+    tag = "payroll",
+    operation_id = "createPayrollEntries",
+    params(PayrollRunPath),
+    request_body = RunEntriesInput,
+    responses(
+        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new.", body = RunEntryList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunEntriesInput>,
+) -> Result<(StatusCode, ApiJson<RunEntryList>), ApiError> {
+    let caller = caller(&state, principal);
+    let entries =
+        payroll::runs::add_entries(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(entries)))
+}
+
+#[utoipa::path(
     delete,
     path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
     tag = "payroll",
     operation_id = "deletePayrollEntry",
     params(PayrollEntryPath),
     responses(
-        (status = 204, description = "Deleted."),
+        (status = 204, description = "Deleted, with its files."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -407,6 +432,38 @@ pub async fn delete_payroll_entry(
     payroll::runs::delete_entry(&module(&state), &caller, &meta, path.run_id, path.entry_id)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+    tag = "payroll",
+    operation_id = "updatePayrollEntry",
+    params(PayrollEntryPath),
+    request_body = RunEntryUpdate,
+    responses(
+        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited.", body = RunEntry),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_payroll_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollEntryPath>,
+    ApiJson(input): ApiJson<RunEntryUpdate>,
+) -> Result<ApiJson<RunEntry>, ApiError> {
+    let caller = caller(&state, principal);
+    let entry = payroll::runs::update_entry(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        path.entry_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(entry))
 }
 
 #[utoipa::path(
@@ -588,7 +645,7 @@ pub async fn download_payslip_pdf(
     params(PayrollRunPath),
     request_body = PayslipsPdfInput,
     responses(
-        (status = 200, description = "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited.", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = 200, description = "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited.", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -1,7 +1,8 @@
 {
   "common": {
     "sar": "SAR",
-    "unknownEmployee": "Unknown employee"
+    "unknownEmployee": "Unknown employee",
+    "close": "Close"
   },
   "status": {
     "DRAFT": "Draft",
@@ -52,7 +53,8 @@
     "code": "Code",
     "value": "Value",
     "note": "Note",
-    "actions": "Actions"
+    "actions": "Actions",
+    "files": "Files"
   },
   "run": {
     "title": "Payroll {{month}}",
@@ -429,7 +431,9 @@
   "saved": {
     "draft": "Item saved. It shows in the salary when the run is calculated.",
     "calculated": "Item saved, but it isn't in the net yet.",
-    "deleted": "Item deleted."
+    "deleted": "Item deleted.",
+    "many_one": "Item saved for 1 employee.",
+    "many_other": "Item saved for {{count}} employees."
   },
   "recalc": {
     "need": "Items of the {{month}} run changed after it was calculated. Recalculate to include them; the run can't be sent for approval before that.",
@@ -444,7 +448,8 @@
   },
   "del": {
     "title": "Delete “{{type}}” from the {{month}} salary?",
-    "text": "It won't count in the salary. The deletion stays in the audit log."
+    "text": "It won't count in the salary. The deletion stays in the audit log.",
+    "files": "Its files are removed with it."
   },
   "hist": {
     "title": "Previous salaries",
@@ -499,8 +504,21 @@
     "count_one": "{{count}} employee",
     "count_other": "{{count}} employees"
   },
+  "files": {
+    "count": "Files: {{n}}",
+    "add": "Add a file",
+    "title": "Files of “{{type}}”",
+    "audience": "Everyone in the company who may view payroll runs can open these files, not only HR. The employee doesn't see them.",
+    "hint": "They can be changed until the run is sent for approval.",
+    "readOnly": "The files can be opened. They can't be changed at this stage.",
+    "wait": "Uploading. Keep this window open until it finishes.",
+    "uploading": "Uploading…",
+    "savedUploading": "The item is saved. Its files are uploading now; keep this window open until they finish.",
+    "savedNotUploaded": "The item is saved, but not every file was uploaded. Try again here, or finish now. While the run is open you can attach the file later from the list of items.",
+    "done": "Done"
+  },
   "row": {
-    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row.",
+    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row. For several employees at once, tick the box beside each name.",
     "add": "Add:",
     "kind": {
       "ADDITION": "Addition",
@@ -524,6 +542,20 @@
     "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
     "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."
   },
+  "cell": {
+    "title": {
+      "ADDITION": "This month's additions: {{name}}",
+      "DEDUCTION": "This month's deductions: {{name}}",
+      "OVERTIME": "This month's overtime hours: {{name}}"
+    },
+    "fix": "This is what was entered for this month. To correct a number, delete the item and add it again.",
+    "readOnly": "This is what was entered for this month.",
+    "empty": "There are no items here now.",
+    "entered": "entered this month",
+    "hours": "h",
+    "show": "({{name}}): show the items",
+    "close": "Close"
+  },
   "bar": {
     "label": "Not calculated yet",
     "changed": "Items of this run changed after it was calculated.",
@@ -541,5 +573,63 @@
     "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
     "LOCKED": "This run is locked: its numbers and payslips never change, and nobody can open it. Enter the correction in next month's run.",
     "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
+  },
+  "pick": {
+    "all": "Select all employees shown ({{n}})",
+    "one": "Select {{name}}",
+    "bar": "Selected employees",
+    "clear": "Clear selection",
+    "count_one": "1 employee selected",
+    "count_other": "{{count}} employees selected",
+    "hidden_one": "1 of them isn't in the current search, but what you do here includes them.",
+    "hidden_other": "{{count}} of them aren't in the current search, but what you do here includes them."
+  },
+  "print": {
+    "all": "Print all payslips",
+    "chosen": "Print selected payslips",
+    "preparing": "Preparing the payslips in one file. A large file can take a while…",
+    "done_one": "A file with 1 payslip was downloaded. Open it and print it.",
+    "done_other": "A file with {{count}} payslips was downloaded. Open it and print it.",
+    "draft": "Every page says DRAFT, because the run isn't locked yet.",
+    "outdated": "Items were added or deleted after the last calculation. They aren't in these payslips.",
+    "busy": "Another payslip file is being prepared now, so yours wasn't made. Wait a moment, then press print again.",
+    "tooMany": "One file holds {{max}} payslips, and this is more. Select fewer, then print.",
+    "notInRun": "These employees have no payslip in this run: {{names}}. The file wasn't made. Clear their selection, then print.",
+    "notCalculated": "There are no payslips before the run is calculated. Calculate it first.",
+    "parts": "One file holds {{max}} payslips, so that it is ready quickly, and you asked for {{total}}. Choose a part, then the next one after it is downloaded. They are in order of employee number.",
+    "part": "Payslips {{from}} to {{to}}",
+    "partDone": "(downloaded)"
+  },
+  "many": {
+    "title": {
+      "ADDITION_one": "Add to the pay of 1 employee",
+      "ADDITION_other": "Add to the pay of {{count}} employees",
+      "DEDUCTION_one": "Deduct from the pay of 1 employee",
+      "DEDUCTION_other": "Deduct from the pay of {{count}} employees",
+      "OVERTIME_one": "Overtime hours for 1 employee",
+      "OVERTIME_other": "Overtime hours for {{count}} employees"
+    },
+    "each_one": "Saved for 1 employee.",
+    "each_other": "Saved for each of {{count}} employees.",
+    "total": "Total {{amount}} SAR.",
+    "who": "Employee names ({{n}})",
+    "dup": "These employees already have an item with the same type and value this month: {{names}}. Save only if this is another item.",
+    "outside": "The item wasn't saved for anyone, because these employees aren't paid in {{month}}: {{names}}.",
+    "drop_one": "Continue without them (1 employee left)",
+    "drop_other": "Continue without them ({{count}} employees left)",
+    "tooMany": "An item can be saved for {{max}} employees at a time. Close the form and select fewer.",
+    "stored": "This item was saved by an earlier try, before you changed it, so it wasn't saved again. Close the form and check the table.",
+    "retry": "We don't know if the save arrived. Press save again without changes: the item won't be saved twice."
+  },
+  "facts": {
+    "choose": "Columns",
+    "search": "Search by name, number, department or job title",
+    "department": "Department",
+    "jobTitle": "Job title",
+    "payment": "Payment method",
+    "method": {
+      "BANK_TRANSFER": "Bank transfer",
+      "NO_BANK_ACCOUNT": "No bank account on file"
+    }
   }
 }

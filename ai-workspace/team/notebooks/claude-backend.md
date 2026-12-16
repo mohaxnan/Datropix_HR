@@ -12,6 +12,25 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
+  Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
+  rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
+  LESSONS: two bases are in force (part month / calendar days, single day / 30): never derive an amount from day counts; a new line code the
+  calculation writes = `SYSTEM_LABELS` + the doc of `PayLine.code`.
+- 2026-12-16 PRs #440 → #441 → #442 (stacked): T-0198 payroll work table, server (branches task/T-0198-payslips-pdf, -bulk-entry,
+  -row-facts; worktrees `be-t0198a`, `be-t0198b`), all on main; then #450 (edit an entry, worktree `be-t0198c`), which goes to main
+  in place of #447 and brings T-0198d. Corrected entry = `version` > 1 (no `updated_at` column). One PDF for chosen people or a
+  whole run (max 200: 1.53 MB of 2 MB with 8 extra lines each); one entry for up to 500 people, keys derived by `bulk_keys`; `employees` in the payslip list.
+  Several payslips in one file: 2 at a time per server, 1 per company (`payslip_pdf::place`, 429 BUSY). Edit = `runs::update_entry`:
+  `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
+  LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
+  a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0047.
+- 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
+  `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
+  LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
+  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
+  `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.
 - 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
   `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
   stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo

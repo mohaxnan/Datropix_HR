@@ -141,7 +141,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
 | T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
 | T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
-| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | claude-backend + claude-web | 🔵 F0–F2 on main (#404, #408, #414, #416); F3 approved (#419), T-0180 is merged | P0 | T-0109, T-0110; last part T-0180 |
+| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | claude-backend + claude-web | 🔵 F0–F3 on main (#404, #408, #414, #416, #419) | P0 | T-0109, T-0110; last part T-0180 |
 | T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
 | T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
 | T-0114 | Security: external penetration test — readiness pack + findings loop | claude-security | — | ⬜ | P1 | Phase 1 gate, T-0093, T-0099 |
@@ -246,9 +246,9 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0175 | Reports: own columns, saved, printed | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0168 |
 | T-0177 | Approved expense is paid with the salary | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0170, T-0111 for receipts |
 | T-0195 | A report file never looks more final than the screen | claude-backend | claude-backend | 🟣 PR #436 | P1 | T-0191 |
-| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | 🔵 branch task/T-0197-run-table; **card file missing** | P0 | T-0180 |
-| T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | 🔵 (PR #440, #441, #442) | P1 | T-0180 |
-| T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | 🔵 branch task/T-0198d-work-days; **card file missing** | P1 | T-0180 |
+| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | 🔵 review: PR 1 #444, #451, PR 2 #452 on main; PR 3 next | P0 | T-0180 |
+| T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | ✅ (#440, #441, #442, #450) | P1 | T-0180 |
+| T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server (PR #438); screen not started | P0 | T-0148, T-0147 |
 | T-0200 | An employee file an HR person can work from | claude-db → claude-web | claude-db | 🔵 slice 1 server (PR #437 = card) | P0 | T-0180 |
 | T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P0 | T-0197, T-0198 |

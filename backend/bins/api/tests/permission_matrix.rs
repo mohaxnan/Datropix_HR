@@ -1274,6 +1274,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
+        // T-0198: the same entry for several employees.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/entries/bulk",
+            format!("/v1/payroll/runs/{draft}/entries/bulk"),
+            Some(json!({"employee_ids": [employee], "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            Some(json!({"expected_version": 1, "note": "Corrected"})),
+            ADMINS,
+        ),
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
@@ -1398,6 +1413,7 @@ async fn payroll_ids(
         &meta,
         draft.id,
         &payroll::runs::RunEntryInput {
+            days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: Some("BONUS".into()),

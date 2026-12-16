@@ -65,6 +65,8 @@ export interface RunEntry {
   amount: number | null;
   overtime_minutes: number | null;
   note: string | null;
+  /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
+  file_count: number;
   created_at: string;
 }
 
@@ -85,6 +87,11 @@ export interface RunEntryInput {
   note?: string | null;
   /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
   idempotency_key?: string | null;
+}
+
+/** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2, PR #441). */
+export interface RunEntriesInput extends Omit<RunEntryInput, 'employee_id'> {
+  employee_ids: string[];
 }
 
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
@@ -144,8 +151,21 @@ export interface Payslip {
 export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
+/** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
+export interface PayslipEmployee {
+  employee_id: string;
+  employee_code: string;
+  org_unit_name_ar: string | null;
+  org_unit_name_en: string | null;
+  job_title_ar: string | null;
+  job_title_en: string | null;
+  payment_method: 'BANK_TRANSFER' | 'NO_BANK_ACCOUNT';
+}
+
 export interface PayslipPage {
   items: Payslip[];
+  /** The people of `items`; missing from a server before #442. */
+  employees?: PayslipEmployee[];
   page: PageInfo;
 }
 

@@ -121,7 +121,7 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       }
       if (!/^[0-9a-f]{64}$/.test(input.sha256)) return refuse(400, 'VALIDATION_FAILED', 'sha256', 'INVALID_FORMAT');
       if (db.hidden.has(input.owner_id)) return refuse(403, 'FORBIDDEN');
-      if (db.closed.has(input.owner_id)) return refuse(409, 'CONFLICT');
+      if (db.closed.has(input.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
       const held = db.files.filter(({ record }) => record.owner_id === input.owner_id && record.status !== 'REMOVED');
       if (held.length >= MAX_FILES) return refuse(409, 'CONFLICT', 'owner_id', 'TOO_MANY_FILES');
       const record = seedFile(db, input.owner_type, input.owner_id, {
@@ -129,6 +129,7 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
         status: 'AWAITING_UPLOAD',
         size: input.size_bytes,
       });
+      record.sha256 = input.sha256;
       Object.assign(db.files.at(-1) ?? {}, { sha256: input.sha256, bytes: null });
       return HttpResponse.json(record, { status: 201 });
     }),
@@ -148,7 +149,7 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       if (db.storageOff) return off();
       const file = find(params.id);
       if (!file) return refuse(404, 'NOT_FOUND');
-      if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT');
+      if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
       file.record.status = 'REMOVED';
       return new HttpResponse(null, { status: 204 });
     }),
@@ -156,7 +157,7 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       if (db.storageOff) return off();
       const file = find(params.id);
       if (!file) return refuse(404, 'NOT_FOUND');
-      if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT');
+      if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
       if (file.record.status !== 'AWAITING_UPLOAD') return refuse(409, 'CONFLICT', 'status', 'ALREADY_UPLOADED');
       const bytes = await request.arrayBuffer();
       if (bytes.byteLength !== file.record.size_bytes) return refuse(400, 'VALIDATION_FAILED', 'content', 'SIZE_MISMATCH');
@@ -164,6 +165,7 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
         return refuse(400, 'VALIDATION_FAILED', 'content', 'CHECKSUM_MISMATCH');
       }
       file.bytes = bytes;
+      delete file.record.sha256;
       Object.assign(file.record, { status: 'QUARANTINED', uploaded_at: new Date().toISOString() });
       return HttpResponse.json(file.record);
     }),

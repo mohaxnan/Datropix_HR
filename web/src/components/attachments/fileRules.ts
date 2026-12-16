@@ -34,6 +34,7 @@ export const PROBLEMS = [
   'SESSION',
   'FORBIDDEN',
   'RECORD_CLOSED',
+  'CONFLICT',
   'LEGAL_HOLD',
   'NOT_REMOVED',
   'NOT_OPENED',
@@ -52,6 +53,8 @@ const DETAIL_PROBLEMS: Readonly<Record<string, Problem>> = {
   SIZE_MISMATCH: 'DAMAGED',
   CHECKSUM_MISMATCH: 'DAMAGED',
   LEGAL_HOLD: 'LEGAL_HOLD',
+  // The owning module's reason why its record takes no change. Payroll: the run was sent for approval or locked.
+  RUN_NOT_OPEN: 'RECORD_CLOSED',
 };
 
 const CODE_PROBLEMS: Readonly<Record<string, Problem>> = {
@@ -62,8 +65,8 @@ const CODE_PROBLEMS: Readonly<Record<string, Problem>> = {
   FORBIDDEN: 'FORBIDDEN',
   PAYLOAD_TOO_LARGE: 'FILE_TOO_LARGE',
   UNSUPPORTED_MEDIA_TYPE: 'TYPE_NOT_ALLOWED',
-  // The owning module answers CONFLICT when the record may no longer change (a locked month).
-  CONFLICT: 'RECORD_CLOSED',
+  // No known reason with it: say only what is certain.
+  CONFLICT: 'CONFLICT',
 };
 
 /** The reason of a refused call, in the words of this control. */
