@@ -14,6 +14,8 @@ How a request flows:
    COPIED into the request (snapshot), step 1's actor is resolved (requester / subject excluded → HR_ADMIN → OWNER).
 3. **Decide** (`requests::decide`): APPROVE moves to the next step (or APPROVED after the last), REJECT / RETURN end
    the round. RETURNED → the requester edits facts and **resubmits** (new round, chain chosen again, history kept).
+   Request facts come from the record on resubmit: for a built-in type the facts its module sent stay, whatever the body says
+   (T-0186). Only a company-defined type takes new facts.
    Exception (T-0185): a returned `payroll_run` is never resubmitted (409 `request_type_code: SENT_FROM_RECORD`); payroll
    reopens the run and sends a NEW request, the returned one stays as history.
 4. **Timeouts** (`timeout`, job `approvals.step.timeout`): AUTO_SKIP / ESCALATE / DELEGATE, idempotent by `activation`.
