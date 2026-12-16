@@ -5605,6 +5605,23 @@ async fn a_later_run_asks_for_a_calculation_when_something_becomes_free() {
     w.db.drop_database().await;
 }
 
+/// Two months deleted at the same moment, each touching the other's people: both go.
+#[tokio::test]
+async fn two_runs_are_deleted_at_once() {
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    let november = calculated_for(&w, w.entity, "2026-11").await;
+    let december = calculated_for(&w, w.entity, "2026-12").await;
+    let (one, two) = tokio::join!(
+        delete_run(&w, &w.hr, november),
+        delete_run(&w, &w.owner, december)
+    );
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(number_of(&w, "SELECT count(*) FROM payroll_runs").await, 0);
+    w.db.drop_database().await;
+}
+
 /// Deleting and calculating at the same moment: one waits for the other, and nothing is left held by a
 /// run that is gone.
 #[tokio::test]

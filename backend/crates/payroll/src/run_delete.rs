@@ -139,6 +139,17 @@ async fn deletable(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // This run and every open one, by id and at once, as a change of an entry name locks them: the later
+    // runs are marked below, and two such actions at the same moment never wait for each other.
+    sqlx::query(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND (id = $2 OR status IN ('DRAFT', 'CALCULATED')) \
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock open payroll runs"))?;
     let run = lock_status(&mut tx, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
@@ -224,6 +235,7 @@ fn count(number: impl TryInto<i64>) -> i64 {
 }
 
 /// The later runs with a payslip of `people`; those that are only calculated ask for a new calculation.
+/// The open ones are held already ([`deletable`]).
 async fn ask_later_runs(
     tx: &mut TenantTx,
     after: NaiveDate,
@@ -233,19 +245,6 @@ async fn ask_later_runs(
         return Ok(Vec::new());
     }
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // Held in the order of the months, as every deletion does; a calculation that is running is waited for.
-    sqlx::query(
-        "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.period_start > $2 AND r.status <> 'LOCKED' \
-           AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
-                       AND p.employee_id = ANY($3)) \
-         ORDER BY r.period_start, r.id FOR UPDATE OF r",
-    )
-    .bind(tenant)
-    .bind(after)
-    .bind(people)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("hold later runs"))?;
     let rows: Vec<(Uuid, Uuid, NaiveDate, String, i64)> = sqlx::query_as(
         "SELECT r.id, r.legal_entity_id, r.period_start, r.status, count(*) FROM payroll_runs r \
          JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = ANY($3) \

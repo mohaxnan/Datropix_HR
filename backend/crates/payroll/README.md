@@ -103,8 +103,8 @@ RUN_NOT_OPEN or WAS_SENT. Entries, their files and payslips go with it; loan ins
 again (`release_run` of loans and discipline). Later CALCULATED runs with somebody for whom something became free get
 `needs_recalculation`; a later run that was sent is refused at its lock by `inputs.rs`. `GET …/deletion` shows all of it before (the same
 work, rolled back). The trigger of 0059 refuses a run that was ever sent as well, so no other code can delete one.
-To add with the payslip corrections (migration 0055): free the corrections the run holds in `take_apart`, count them as `corrections`, and
-add their employees to `freed`.
+Whoever merges second of #516 (payslip corrections) and #519 adds in `take_apart`: free the corrections the run holds, add the employees
+with correction lines to `freed`, and count them in the preview.
 
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
