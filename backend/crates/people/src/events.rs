@@ -9,7 +9,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::query_failed;
-use crate::{Ctx, EMPLOYEE_READ};
+use crate::{Ctx, EMPLOYEE_READ, papers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -74,6 +74,17 @@ pub struct EmploymentEvent {
     pub changes: Vec<FieldChange>,
     /// Why, when the line comes from a dated employment change; null otherwise.
     pub reason: Option<String>,
+    /// The dated employment change the line comes from. Left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub employment_change_id: Option<Uuid>,
+    /// Papers of the decision that can be opened or are still being checked (T-0208): `/v1/files`, owner
+    /// type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or
+    /// CONTRACT_CHANGE line, `employment_event_paper` with the line's own `id`.
+    #[serde(default)]
+    pub file_count: i64,
+    /// Papers nobody can open: harmful, or the check could not be done.
+    #[serde(default)]
+    pub unusable_file_count: i64,
     pub created_at: Timestamp,
 }
 
@@ -93,7 +104,8 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventLis
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     crate::employees::ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(
-        "SELECT id, employee_id, event_type, effective_date, changes, reason, created_at \
+        "SELECT id, employee_id, event_type, effective_date, changes, reason, employment_change_id, \
+           created_at \
          FROM employment_events \
          WHERE tenant_id = $1 AND employee_id = $2 ORDER BY created_at DESC, id DESC",
     )
@@ -102,23 +114,39 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventLis
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list employment events"))?;
-    tx.commit().await?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(to_event)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read employment event"))?;
+    let lines: Vec<Uuid> = items.iter().map(|line| line.id).collect();
+    let mut moves: Vec<Uuid> = items
+        .iter()
+        .filter_map(|line| line.employment_change_id)
+        .collect();
+    moves.sort_unstable();
+    moves.dedup();
+    let of_lines = papers::counts(&mut tx, papers::EVENT_PAPER, &lines).await?;
+    let of_moves = papers::counts(&mut tx, papers::CHANGE_PAPER, &moves).await?;
+    tx.commit().await?;
+    for line in &mut items {
+        let count = match line.employment_change_id {
+            Some(id) => of_moves.get(&id),
+            None => of_lines.get(&line.id),
+        };
+        (line.file_count, line.unusable_file_count) = count.copied().unwrap_or_default();
+    }
     Ok(EmploymentEventList { items })
 }
 
-/// Appends one event (caller's transaction).
+/// Appends one event (caller's transaction) and returns its id.
 pub(crate) async fn append(
     tx: &mut TenantTx,
     employee_id: Uuid,
     event_type: EmploymentEventType,
     effective_date: NaiveDate,
     changes: &[FieldChange],
-) -> Result<(), AppError> {
+) -> Result<Uuid, AppError> {
     append_for(tx, employee_id, event_type, effective_date, changes, None).await
 }
 
@@ -130,12 +158,12 @@ pub(crate) async fn append_for(
     effective_date: NaiveDate,
     changes: &[FieldChange],
     cause: Option<(&str, Uuid)>,
-) -> Result<(), AppError> {
+) -> Result<Uuid, AppError> {
     let changes = serde_json::to_value(changes).map_err(|_| AppError::internal())?;
-    sqlx::query(
+    sqlx::query_scalar(
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes, \
            reason, employment_change_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -144,10 +172,9 @@ pub(crate) async fn append_for(
     .bind(changes)
     .bind(cause.map(|(reason, _)| reason))
     .bind(cause.map(|(_, id)| id))
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("append employment event"))?;
-    Ok(())
+    .map_err(query_failed("append employment event"))
 }
 
 /// A change entry when `before != after`.
@@ -177,6 +204,9 @@ fn to_event(row: &sqlx::postgres::PgRow) -> Result<EmploymentEvent, sqlx::Error>
         changes: serde_json::from_value(changes)
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
         reason: row.try_get("reason")?,
+        employment_change_id: row.try_get("employment_change_id")?,
+        file_count: 0,
+        unusable_file_count: 0,
         created_at: Timestamp::from(created_at),
     })
 }

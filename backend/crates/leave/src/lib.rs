@@ -7,6 +7,7 @@
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
@@ -25,6 +26,7 @@ pub mod decision;
 pub mod demo;
 pub mod holidays;
 pub mod law;
+pub mod paper;
 pub mod payroll;
 pub mod reporting;
 pub mod requests;
@@ -50,7 +52,7 @@ pub const REQUEST_SUBMIT_ON_BEHALF: Permission = Permission::new("leave.request.
 /// Manage leave types, public holidays and balance adjustments.
 pub const LEAVE_MANAGE: Permission = Permission::new("leave.type.manage");
 /// Open the paper of a leave request (T-0208). Apart from [`LEAVE_READ`], which a manager has too: he
-/// sees only that a paper is there. Checked from slice 2 of T-0208 on.
+/// sees only that a paper is there ([`paper`]).
 pub const PAPER_OPEN: Permission = Permission::new("leave.paper.open");
 
 const EVERYONE: &[DefaultRole] = &[

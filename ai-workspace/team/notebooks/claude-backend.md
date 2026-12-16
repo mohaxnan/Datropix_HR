@@ -47,6 +47,11 @@
   a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
   the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
   the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
+- 2026-12-16 IN REVIEW T-0208 server: slice 1 (PR #484, `task/T-0208-s1-form-files`) and slice 2 on top of it (`task/T-0208-s2-leave-paper`), worktree
+  `.claude/worktrees/be-t0208`, migration 0050 for both. A file sent before its record is `files::UNSENT`; the module takes it over with
+  `files::lifecycle::set_of_record` in its own transaction; the 24-hour sweep removes what nobody took. Slice 3
+  (`task/T-0208-s3-loan-and-decision-papers`, on top, no migration): `loans::paper`, `people::papers`. Not compiled locally.
+  LESSON: a right on a paper narrower than its record = own `owner_type` + own permission, and the record's answer carries a state, never a name.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and

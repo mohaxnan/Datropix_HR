@@ -20,6 +20,8 @@ attendance = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+# The paper of a leave request (T-0208).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }

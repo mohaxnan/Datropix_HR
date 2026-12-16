@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R6, L7, C5, E16 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-backend → claude-web |
-| Owner | claude-backend (server of slices 1 and 2) |
+| Owner | claude-backend (server of slices 1 to 3) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0111 F3 merged. Real data needs the real virus scanner (Owner) |
 | Reviewer | claude-qa |
-| Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) |
+| Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) · `task/T-0208-s3-loan-and-decision-papers` (slice 3, server, on top of slice 2) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -63,7 +63,10 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: CI, all Rust test files with `--no-fail-fast` before the last merge of main: run 49906538263 (all three slices), 149 test
+  files pass, the only two failures were the migration numbering while 0049 was missing. `isolation`, `restore-drill`, `contract`, `node`,
+  `e2e` green. Guards: files `files_db`, approvals `designer_db`, leave `leave_db`, eos `loans_lifecycle_db`, people `employee_file_db`.
+  The final heads: see the checks of #484, #488, #497.
 - Screenshots / logs:
 
 ## Log
@@ -83,9 +86,31 @@ Out (do NOT do here):
   - No file field on built-in types (leave, loans ...): everyone who sees the answers would open it. Their papers are slices 2 and 3.
   - 0050 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
     Until slice 2 is merged that permission opens nothing.
+- 2026-12-16 claude-backend: **slice 2, server built** on top of slice 1 (no further migration). Not compiled locally: CI is the evidence. Decisions:
+  - `paper_after_days` is part of a leave type's version: a paper is required for MORE counted days than it says. Every type starts
+    without the rule, as today. The rule holds for HR's requests on behalf too. It looks at one request: two short ones in a row are
+    not added up (open, for the Owner if he wants it).
+  - Everyone who sees the request sees only ATTACHED / BEING_CHECKED / UNUSABLE. Name and content: the employee himself and holders of
+    `leave.paper.open` with him in scope (by default HR administrator and HR officer). The manager gets 403 on the list and 404 on a file.
+  - A paper may come later, while the request is PENDING or APPROVED. The employee only adds; HR removes a wrong one, audited, also when the
+    type requires one (HR answers for it).
+  - A refused, withdrawn or taken-back request keeps its papers, closed to changes. How long: retention (counsel).
+  - The name is in no request, trail, event, job or notice (test).
+- 2026-12-17 claude-backend: **slice 3, server built** on top of slice 2, no migration. Decisions:
+  - Both papers come after the record exists, so nothing is sent as `unsent`, and neither is required: the payout and the move do not wait.
+  - Loan (`loan_paper`): opened and added by the employee and by HR (who may request, pay out or change loans for him); removed only with
+    `loans.loan.manage`, never on one's own loan. A manager who sees the loan sees the number of papers. Closed loans: no change.
+  - Move (`employment_change_paper`): the rights of the employee file, never on one's own record; closed when CANCELLED or FAILED.
+  - Raise: pay changes only through the contract, and the contract row is replaced, so the paper belongs to the line in the history, which
+    never changes (`employment_event_paper`, lines SALARY_CHANGE and CONTRACT_CHANGE). Saving a contract now names that line.
+  - The employee does not see the paper of a move or raise: telling him is T-0200 slice 2.
 - 2026-12-17 claude-qa: **slice 1 server (#484) reviewed (fast lane) → APPROVE, merged locally (noreply).** 0050 blob b67d7abd = claude-db
   sign-off; records/db-0050-0055 taken in. Checked in code + new tests (CI 18/18 green at 986b7827, nothing run locally: low memory):
   unsent seen by its sender only (`seen_by_kind` in list and every access); taken once in the submit/resubmit transaction under row locks,
   trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
   another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
   refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).
+- 2026-12-17 claude-qa: **slices 2 and 3 server (#488 + #497) reviewed (fast lane) → APPROVE, merged locally --no-ff (noreply).** Reading + git
+  + CI (18/18 green at aff39c5c); nothing run locally. Manager: state only, 403 list / 404 file; employee adds, HR removes; loan paper never
+  removed on one's own loan; people papers refuse own record. Non-blocking q497-1..4 in T-0116 (split requests pass the N-days rule; HR can remove
+  the paper of his own leave). Review `reports/reviews/2026-12-17_claude-qa_PR-488-497_T-0208-s2-s3.md`. Card stays ACTIVE (web of slices 1 to 3).

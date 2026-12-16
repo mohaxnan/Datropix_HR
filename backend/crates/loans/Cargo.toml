@@ -19,6 +19,8 @@ audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
 documents = { workspace = true }
+# The signed paper of a loan (T-0208).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }
