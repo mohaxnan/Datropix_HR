@@ -1,6 +1,8 @@
 import type { Schemas } from '@datropix/api-client';
 import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
+import { type ConditionModel, conditionModel, opTakesValue, toCondition } from '@/modules/approvals/approvalsForms';
+import { type FormField, asApiObject } from '@/modules/approvals/approvalsTypes';
 import { parseSar, sarInputValue } from '@/modules/payroll/payrollModel';
 import { TITLE_MAX, TITLE_MIN } from '../tasksModel';
 import type { TaskPriority, TaskRecordType, TaskTemplate } from '../tasksTypes';
@@ -10,6 +12,7 @@ export type TaskRuleInput = Schemas['TaskRuleInput'];
 export type TaskRuleLine = Schemas['TaskRuleLine'];
 export type TaskRuleCondition = Schemas['TaskRuleCondition'];
 export type TaskEventDef = Schemas['TaskEventDef'];
+export type TaskAssigneeSpec = Schemas['TaskAssigneeSpec'];
 export type TaskAssigneeKind = Schemas['TaskAssigneeKind'];
 
 export const RULES_PATH = '/tasks/rules';
@@ -22,8 +25,10 @@ export const CHECKLIST_MAX = 50;
 export const CONDITION_MAX = 50;
 export const DUE_MAX = 365;
 export const ESCALATION_MAX = 60;
+export const RESULT_FIELDS_MAX = 10;
+export const RESULT_TO_MAX = 10;
 
-export const ASSIGNEE_KINDS: readonly TaskAssigneeKind[] = ['ROLE', 'PERSON', 'SUBJECT_MANAGER', 'SUBJECT', 'LAST_APPROVER'];
+export const ASSIGNEE_KINDS: readonly TaskAssigneeKind[] = ['ROLE', 'PERSON', 'SUBJECT_MANAGER', 'SUBJECT', 'REQUESTER', 'LAST_APPROVER'];
 
 /** The event a module's own request raises beside REQUEST_APPROVED, and the record its tasks link to. */
 const MODULE_EVENTS: Readonly<Record<string, { event: string; record: TaskRecordType }>> = {
@@ -56,6 +61,12 @@ export function isSkippedLine(line: TaskRuleLine): boolean {
   return (line.termination_reasons ?? []).length > 0 || (line.contract_types ?? []).length > 0;
 }
 
+export interface ReceiverDraft {
+  kind: TaskAssigneeKind;
+  membershipId: string;
+  roleId: string;
+}
+
 export interface LineDraft {
   /** Stable React key. */
   key: number;
@@ -72,6 +83,12 @@ export interface LineDraft {
   membershipId: string;
   roleId: string;
   days: string;
+  /** `key` of the step it opens after; null = with the event. */
+  after: number | null;
+  condition: ConditionModel;
+  /** What closing asks for; empty = what the template asks for. */
+  resultFields: FormField[];
+  resultTo: ReceiverDraft[];
 }
 
 export interface RuleDraft {
@@ -91,7 +108,7 @@ export interface RuleDraft {
 
 let lineKey = 0;
 
-export function newLine(days: number): LineDraft {
+export function newLine(days: number, after: number | null = null): LineDraft {
   lineKey += 1;
   return {
     key: lineKey,
@@ -105,6 +122,10 @@ export function newLine(days: number): LineDraft {
     membershipId: '',
     roleId: '',
     days: String(days),
+    after,
+    condition: { kind: 'simple', join: 'all', rows: [] },
+    resultFields: [],
+    resultTo: [],
   };
 }
 
@@ -132,6 +153,7 @@ export function newRule(eventCode: string, days: number, preset: Partial<RuleDra
 
 export function draftOf(rule: TaskRule): RuleDraft {
   const condition = rule.condition;
+  const blank = rule.lines.map((line) => newLine(line.due.days));
   return {
     eventCode: rule.event_code,
     nameAr: rule.name_ar,
@@ -140,8 +162,8 @@ export function draftOf(rule: TaskRule): RuleDraft {
     entityIds: [...(condition?.legal_entity_ids ?? [])],
     unitIds: [...(condition?.org_unit_ids ?? [])],
     minAmount: typeof condition?.min_amount === 'number' ? sarInputValue(condition.min_amount) : '',
-    lines: rule.lines.map((line) => ({
-      ...newLine(line.due.days),
+    lines: rule.lines.map((line, index) => ({
+      ...blank[index]!,
       stored: line,
       templateId: line.template_id ?? '',
       title: line.title ?? '',
@@ -151,6 +173,10 @@ export function draftOf(rule: TaskRule): RuleDraft {
       kind: line.assignee.kind,
       membershipId: line.assignee.membership_id ?? '',
       roleId: line.assignee.role_id ?? '',
+      after: line.after ? (blank[line.after.line]?.key ?? null) : null,
+      condition: conditionModel(line.condition),
+      resultFields: [...(line.result_fields ?? [])],
+      resultTo: (line.result_to ?? []).map((spec) => ({ kind: spec.kind, membershipId: spec.membership_id ?? '', roleId: spec.role_id ?? '' })),
     })),
     escalationRoleId: rule.escalation_role_id ?? '',
     escalationDays: rule.escalation_days ? String(rule.escalation_days) : '',
@@ -170,6 +196,73 @@ export function withTemplate(line: LineDraft, template: TaskTemplate | null): Li
     next.roleId = template.assignee.role_id ?? '';
   }
   return next;
+}
+
+type Templates = readonly TaskTemplate[] | null | undefined;
+
+/** What closing the task of a line asks for: its own fields, else the template's. */
+export function asksOfLine(line: Pick<TaskRuleLine, 'result_fields' | 'template_id'>, templates: Templates): readonly FormField[] {
+  if (line.result_fields?.length) return line.result_fields;
+  return (templates ?? []).find((item) => item.id === line.template_id)?.result_fields ?? [];
+}
+
+export function asksOf(line: LineDraft, templates: Templates): readonly FormField[] {
+  return asksOfLine({ result_fields: line.resultFields, template_id: line.templateId }, templates);
+}
+
+/** The server takes the keys and option codes of the client, so that a condition in the same save can name them. */
+export function withKeys(fields: readonly FormField[]): FormField[] {
+  const next = (prefix: string, taken: ReadonlyArray<string | null | undefined>) => {
+    let last = Math.max(0, ...taken.map((key) => (key?.startsWith(prefix) ? Number(key.slice(prefix.length)) || 0 : 0)));
+    return () => `${prefix}${(last += 1)}`;
+  };
+  const key = next('f', fields.map((field) => field.key));
+  return fields.map((field) => {
+    const code = next('o', (field.options ?? []).map((option) => option.code));
+    return { ...field, key: field.key ?? key(), options: field.options?.map((option) => ({ ...option, code: option.code ?? code() })) };
+  });
+}
+
+/** Which question `result.{key}` means for a line: the same key under another step is another question. */
+function questionOf(line: LineDraft, lines: readonly LineDraft[], templates: Templates, path: string): string | null {
+  const parent = lines.find((other) => other.key === line.after);
+  const field = parent ? asksOf(parent, templates).find((item) => `result.${item.key}` === path) : undefined;
+  return parent && field ? [parent.key, parent.resultFields.length > 0 ? 'own' : parent.templateId, field.key, field.field_type].join(' ') : null;
+}
+
+const asksAboutResult = (model: ConditionModel) =>
+  model.kind === 'complex' ? JSON.stringify(model.raw).includes('"result.') : model.rows.some((row) => row.field.startsWith('result.'));
+
+/**
+ * After any change of the steps: a condition whose question is gone, or now means another question, is
+ * emptied. The save then asks for it, instead of a step that opens for the wrong reason.
+ */
+export function reconcile(before: readonly LineDraft[], after: readonly LineDraft[], templates: Templates): LineDraft[] {
+  return after.map((line) => {
+    const old = before.find((other) => other.key === line.key);
+    if (!old || !asksAboutResult(line.condition)) return line;
+    const same = (path: string) => questionOf(old, before, templates, path) === questionOf(line, after, templates, path);
+    const { condition } = line;
+    if (condition.kind === 'complex') {
+      const paths = JSON.stringify(condition.raw).match(/result\.[a-z0-9_]+/g) ?? [];
+      return paths.every(same) ? line : { ...line, condition: { kind: 'simple', join: 'all', rows: [{ field: '', op: 'eq', value: '' }] } };
+    }
+    const rows = condition.rows.map((row) => (row.field.startsWith('result.') && !same(row.field) ? { field: '', op: 'eq' as const, value: '' } : row));
+    return { ...line, condition: { ...condition, rows } };
+  });
+}
+
+/** Without the step; what came after it now comes after the step before it. */
+export function removeLine(lines: readonly LineDraft[], key: number): LineDraft[] {
+  const gone = lines.find((line) => line.key === key);
+  return lines.filter((line) => line.key !== key).map((line) => (line.after === key ? { ...line, after: gone?.after ?? null } : line));
+}
+
+/** A step stays below the step it opens after. */
+export function canMove(lines: readonly LineDraft[], index: number, delta: -1 | 1): boolean {
+  const upper = lines[Math.min(index, index + delta)];
+  const lower = lines[Math.max(index, index + delta)];
+  return !!upper && !!lower && lower.after !== upper.key;
 }
 
 export function checklistItems(text: string): string[] {
@@ -203,7 +296,77 @@ export function inputOf(rule: TaskRule, enabled: boolean): TaskRuleInput {
   };
 }
 
-export function validateRule(draft: RuleDraft, version: number | null): { errors: RuleErrors; input: TaskRuleInput | null } {
+function dueKindOf(line: LineDraft) {
+  return line.stored?.due.kind ?? 'AFTER_EVENT';
+}
+
+const specOf = (who: ReceiverDraft): TaskAssigneeSpec => ({
+  kind: who.kind,
+  membership_id: who.kind === 'PERSON' ? who.membershipId : null,
+  role_id: who.kind === 'ROLE' ? who.roleId : null,
+});
+
+/** The steps as the server takes them. Also read while the form is not complete, for the summary of a step. */
+export function apiLines(lines: readonly LineDraft[]): TaskRuleLine[] {
+  return lines.map((line) => {
+    const above = lines.findIndex((other) => other.key === line.after);
+    const { condition } = toCondition(line.condition, { withResult: true });
+    const started = line.condition.kind === 'simple' && line.condition.rows.length > 0;
+    return {
+      ...line.stored,
+      template_id: line.templateId || null,
+      title: line.title.trim() || null,
+      details: line.details.trim() || null,
+      checklist: checklistItems(line.checklist),
+      priority: line.priority || null,
+      assignee: specOf(line),
+      due: { kind: dueKindOf(line), days: wholeNumber(line.days) ?? 0 },
+      after: above < 0 ? null : { line: above },
+      // An unfinished condition reads as one: the summary says so.
+      condition: condition || started ? asApiObject(condition ?? { all: [{ field: '', op: 'eq', value: '' }] }) : null,
+      result_fields: line.resultFields,
+      result_to: line.resultTo.map(specOf),
+    };
+  });
+}
+
+/** What a condition may ask the request: path → how it is compared. */
+export type AskedTypes = ReadonlyMap<string, FormField['field_type']>;
+const COUNTED: ReadonlySet<FormField['field_type']> = new Set(['NUMBER', 'AMOUNT', 'DATE', 'DATE_RANGE']);
+
+function conditionErrors(line: LineDraft, at: string, asks: readonly FormField[], request: AskedTypes | null, sameScope: boolean): RuleErrors {
+  const errors: RuleErrors = {};
+  if (line.condition.kind === 'complex') return errors;
+  const { rows, join } = line.condition;
+  const checked = toCondition(line.condition, { withResult: true });
+  rows.forEach((row, n) => {
+    const path = `${at}.condition.${join}[${n}]`;
+    const answer = row.field.startsWith('result.') ? asks.find((field) => `result.${field.key}` === row.field) : undefined;
+    if (!row.field) errors[`${path}.field`] = 'REQUIRED';
+    else if (row.field.startsWith('result.') && !answer) errors[`${path}.field`] = 'UNKNOWN_FIELD';
+    // The server does not refuse a name the request does not carry: the step would just never open.
+    else if (!answer && request && !request.has(row.field) && !(sameScope && JSON.stringify(line.stored?.condition ?? null).includes(`"${row.field}"`))) {
+      errors[`${path}.field`] = 'NOT_IN_REQUEST';
+    }
+    if (errors[`${path}.field`]) return;
+    const type = answer?.field_type ?? request?.get(row.field);
+    if (checked.errors[n]?.value) errors[`${path}.value`] = row.value.trim() ? 'INVALID_VALUE' : 'REQUIRED';
+    else if (opTakesValue(row.op) && type && COUNTED.has(type) && !/^-?\d{1,15}$/.test(toLatinDigits(row.value.trim()))) errors[`${path}.value`] = 'NOT_A_NUMBER';
+  });
+  return errors;
+}
+
+export function validateRule(
+  draft: RuleDraft,
+  version: number | null,
+  known: {
+    templates?: Templates;
+    /** Null = not all of it could be read, so nothing is refused for it. */
+    request?: AskedTypes | null;
+    /** The rule still covers the requests it was saved for. */
+    sameScope?: boolean;
+  } = {},
+): { errors: RuleErrors; input: TaskRuleInput | null } {
   const errors: RuleErrors = {};
   const nameAr = draft.nameAr.trim();
   const nameEn = draft.nameEn.trim();
@@ -225,7 +388,7 @@ export function validateRule(draft: RuleDraft, version: number | null): { errors
     errors.escalation_days = 'OUT_OF_RANGE';
   }
 
-  const lines = draft.lines.map((line, index): TaskRuleLine => {
+  draft.lines.forEach((line, index) => {
     const at = `lines[${index}]`;
     const title = line.title.trim();
     const size = [...title].length;
@@ -238,23 +401,14 @@ export function validateRule(draft: RuleDraft, version: number | null): { errors
     if (checklist.length > CHECKLIST_MAX) errors[`${at}.checklist`] = 'TOO_MANY';
     if (line.kind === 'PERSON' && !line.membershipId) errors[`${at}.assignee.membership_id`] = 'REQUIRED';
     if (line.kind === 'ROLE' && !line.roleId) errors[`${at}.assignee.role_id`] = 'REQUIRED';
-    const dueKind = line.stored?.due.kind ?? 'AFTER_EVENT';
     const days = wholeNumber(line.days);
-    if (days === null || days > DUE_MAX || days < (dueKind === 'EVENT_DATE' ? -DUE_MAX : 0)) errors[`${at}.due.days`] = 'OUT_OF_RANGE';
-    return {
-      ...line.stored,
-      template_id: line.templateId || null,
-      title: title || null,
-      details: details || null,
-      checklist,
-      priority: line.priority || null,
-      assignee: {
-        kind: line.kind,
-        membership_id: line.kind === 'PERSON' ? line.membershipId : null,
-        role_id: line.kind === 'ROLE' ? line.roleId : null,
-      },
-      due: { kind: dueKind, days: days ?? 0 },
-    };
+    if (days === null || days > DUE_MAX || days < (dueKindOf(line) === 'EVENT_DATE' ? -DUE_MAX : 0)) errors[`${at}.due.days`] = 'OUT_OF_RANGE';
+    line.resultTo.forEach((who, n) => {
+      if (who.kind === 'PERSON' && !who.membershipId) errors[`${at}.result_to[${n}].membership_id`] = 'REQUIRED';
+      if (who.kind === 'ROLE' && !who.roleId) errors[`${at}.result_to[${n}].role_id`] = 'REQUIRED';
+    });
+    const parent = draft.lines.find((other) => other.key === line.after);
+    Object.assign(errors, conditionErrors(line, at, parent ? asksOf(parent, known.templates) : [], known.request ?? null, known.sameScope ?? false));
   });
   if (Object.keys(errors).length > 0) return { errors, input: null };
 
@@ -273,7 +427,7 @@ export function validateRule(draft: RuleDraft, version: number | null): { errors
             min_amount: minAmount,
           }
         : null,
-      lines,
+      lines: apiLines(draft.lines),
       escalation_role_id: draft.escalationRoleId || null,
       escalation_days: escalationDays,
       reassign_allowed: draft.reassignAllowed,

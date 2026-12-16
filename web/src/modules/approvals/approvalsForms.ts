@@ -31,6 +31,8 @@ export const MAX_FACT_TEXT = 200;
 const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
 const FACT_KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 const FIELD_PATTERN = /^(request|employee)\.[a-z][a-z0-9_]{0,62}$/;
+/** A step of a task rule may also ask about the answers of the step before it (T-0199). */
+const FIELD_PATTERN_WITH_RESULT = /^(request|employee|result)\.[a-z][a-z0-9_]{0,62}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INTEGER_PATTERN = /^-?[0-9]{1,15}$/;
 
@@ -238,7 +240,10 @@ function rowValue(row: ConditionRow): { value?: unknown; error?: string } {
 }
 
 /** Editor model → API condition (null = no condition) with per-row errors. */
-export function toCondition(model: ConditionModel): {
+export function toCondition(
+  model: ConditionModel,
+  { withResult = false }: { withResult?: boolean } = {},
+): {
   condition: Record<string, unknown> | null;
   errors: ConditionRowErrors;
   hasErrors: boolean;
@@ -249,7 +254,7 @@ export function toCondition(model: ConditionModel): {
   const errors: ConditionRowErrors = model.rows.map((row) => {
     const error: { field?: string; value?: string } = {};
     const field = row.field.trim();
-    if (!FIELD_PATTERN.test(field)) error.field = field ? 'approvals:chains.fieldInvalid' : REQUIRED;
+    if (!(withResult ? FIELD_PATTERN_WITH_RESULT : FIELD_PATTERN).test(field)) error.field = field ? 'approvals:chains.fieldInvalid' : REQUIRED;
     const { value, error: valueError } = rowValue(row);
     if (valueError) error.value = valueError;
     if (error.field || error.value) hasErrors = true;

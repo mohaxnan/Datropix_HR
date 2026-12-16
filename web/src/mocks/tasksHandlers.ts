@@ -268,7 +268,7 @@ export function seedAnswerTasks(db: TasksDb): void {
 /** A task an approval opened (demo + tests of the request page). */
 export function addOpenedTask(
   db: TasksDb,
-  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef'] },
+  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef']; asks?: Task['result_fields'] },
 ): Task {
   db.seq += 1;
   const task = blankTask(db, db.seq, {
@@ -282,6 +282,7 @@ export function addOpenedTask(
     pool_role: opened.byRole ? ROLE_FINANCE : null,
     in_pool: opened.byRole,
     due_on: addDays(db.today, opened.dueDays),
+    result_fields: opened.asks ?? [],
   });
   db.tasks.unshift(task);
   db.events.set(task.id, []);

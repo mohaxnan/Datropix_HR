@@ -7,7 +7,7 @@ import { tasksApi } from '../tasksApi';
 import type { TaskTemplate } from '../tasksTypes';
 import { useTaskDirectory } from '../useTaskDirectory';
 import { useTasksTranslation } from '../useTasksTranslation';
-import type { TaskRule, TaskRuleLine } from './ruleModel';
+import type { TaskAssigneeSpec, TaskRule, TaskRuleLine } from './ruleModel';
 
 /** `undefined` = still loading, `null` = could not load. */
 function listOf<R, T>(state: LoadState<R>, items: (data: R) => readonly T[] | undefined): readonly T[] | null | undefined {
@@ -73,8 +73,9 @@ export function useRuleText(lookups: RuleLookups) {
     return role ? t('people.pool', { role: lookups.directory.roleName(role) }) : t('rule.who.role_unnamed');
   }
 
-  function assignee(line: TaskRuleLine): string {
-    const { kind, membership_id, role_id } = line.assignee;
+  const assignee = (line: TaskRuleLine): string => whoText(line.assignee);
+
+  function whoText({ kind, membership_id, role_id }: TaskAssigneeSpec): string {
     if (kind === 'ROLE') return roleName(role_id);
     if (kind === 'PERSON') {
       const employee = (lookups.directory.members ?? []).find((item) => item.membership_id === membership_id)?.employee;
@@ -99,5 +100,5 @@ export function useRuleText(lookups: RuleLookups) {
       .trim();
   }
 
-  return { conditions, assignee, title, titleText, roleName };
+  return { conditions, assignee, person: whoText, title, titleText, roleName };
 }

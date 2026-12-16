@@ -1,14 +1,17 @@
-import { PlusIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { moveItem } from '@/modules/approvals/approvalsForms';
 import { CheckboxField, FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { tasksApi } from '../tasksApi';
 import { useTasksTranslation } from '../useTasksTranslation';
 import { LineFields, RoleField } from './LineFields';
+import { StepText } from './RulePath';
+import { scopeOf, useRequestSources } from './conditionSources';
 import {
   CONDITION_MAX,
   ESCALATION_MAX,
@@ -20,10 +23,14 @@ import {
   type RuleErrors,
   type TaskEventDef,
   type TaskRule,
+  apiLines,
+  canMove,
   defaultDays,
   draftOf,
   newLine,
   newRule,
+  reconcile,
+  removeLine,
   serverRuleErrors,
   validateRule,
 } from './ruleModel';
@@ -150,13 +157,33 @@ export function RuleDialog({
       nameEn: t('rule.form.default_name', { type: forType.name_en, lng: 'en' }).slice(0, NAME_MAX),
     });
   });
+  // One step is written at a time; the others are read as sentences.
+  const [openStep, setOpenStep] = useState<number | null>(() => (draft.lines.length === 1 ? draft.lines[0]!.key : null));
   const [errors, setErrors] = useState<RuleErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
   const set = (patch: Partial<RuleDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
-  const setLine = (key: number, change: (line: LineDraft) => LineDraft) =>
-    setDraft((prev) => ({ ...prev, lines: prev.lines.map((line) => (line.key === key ? change(line) : line)) }));
+  const setLines = (change: (lines: readonly LineDraft[]) => LineDraft[]) =>
+    setDraft((prev) => ({ ...prev, lines: reconcile(prev.lines, change(prev.lines), lookups.templates) }));
+  /** Errors are named by position, so they go when the positions change. */
+  const reorder = (change: (lines: readonly LineDraft[]) => LineDraft[]) => {
+    setErrors({});
+    setLines(change);
+  };
+  const addStep = (after: number | null) => {
+    const line = newLine(defaultDays(events, draft.eventCode), after);
+    setDraft((prev) => ({ ...prev, lines: [...prev.lines, line] }));
+    setOpenStep(line.key);
+  };
+  const oneType = draft.eventCode !== REQUEST_APPROVED || draft.typeCodes.length === 1;
+  const request = useRequestSources(scopeOf(draft.eventCode, draft.typeCodes, lookups.types), { form: true, leaveTypes: true });
+  const steps = apiLines(draft.lines);
+  const errorsAt = (index: number, found: RuleErrors) => Object.keys(found).some((field) => field.startsWith(`lines[${index}]`));
+  const openFirstError = (found: RuleErrors) => {
+    const line = draft.lines.find((_, index) => errorsAt(index, found));
+    if (line) setOpenStep(line.key);
+  };
   const message = (code: string | undefined, params: Record<string, unknown> = {}) =>
     code ? t(`rule.err.${code}`, { ...params, defaultValue: t('rule.err.INVALID_VALUE') }) : undefined;
   const err = (field: string, params?: Record<string, unknown>) => message(errors[field], params);
@@ -170,8 +197,14 @@ export function RuleDialog({
 
   async function submit(): Promise<boolean> {
     setFailure(null);
-    const checked = validateRule(draft, rule?.version ?? null);
+    const checked = validateRule(draft, rule?.version ?? null, {
+      templates: lookups.templates,
+      request: request.loading || request.failed ? null : new Map(request.sources.map((source) => [source.path, source.field.field_type])),
+      sameScope:
+        !!rule && rule.event_code === draft.eventCode && [...(rule.condition?.request_type_codes ?? [])].sort().join() === [...draft.typeCodes].sort().join(),
+    });
     setErrors(checked.errors);
+    openFirstError(checked.errors);
     const { input } = checked;
     if (!input) return true;
     setSaving(true);
@@ -183,6 +216,7 @@ export function RuleDialog({
     }
     const refused = serverRuleErrors(outcome.failure);
     setErrors(refused);
+    openFirstError(refused);
     setFailure(outcome.failure);
     return Object.keys(refused).length > 0;
   }
@@ -262,34 +296,106 @@ export function RuleDialog({
         </Field>
       </Group>
 
-      <Group title={t('rule.form.then')} hint={draft.lines.length > 1 ? t('rule.form.together') : undefined}>
+      <Group title={t('rule.form.then')} hint={draft.lines.length > 1 && draft.lines.every((line) => line.after === null) ? t('rule.form.together') : undefined}>
         {err('lines', { max: LINES_MAX }) ? <p className="text-xs font-medium text-danger-fg">{err('lines', { max: LINES_MAX })}</p> : null}
         <ol className="flex flex-col gap-4">
-          {draft.lines.map((line, index) => (
-            <li key={line.key}>
-              <LineFields
-                line={line}
-                index={index}
-                removable={draft.lines.length > 1}
-                lookups={lookups}
-                error={(field, params) => {
-                  const at = `lines[${index}].${field}`;
-                  // A checklist item is named by its own place: `lines[0].checklist[2]`.
-                  return message(errors[at] ?? Object.entries(errors).find(([key]) => key.startsWith(`${at}[`))?.[1], params);
-                }}
-                onChange={(change) => setLine(line.key, change)}
-                onRemove={() => {
-                  // The errors are named by position.
-                  setErrors({});
-                  set({ lines: draft.lines.filter((other) => other.key !== line.key) });
-                }}
-              />
-            </li>
-          ))}
+          {draft.lines.map((line, index) => {
+            const n = index + 1;
+            const open = openStep === line.key;
+            return (
+              <li key={line.key}>
+                <div
+                  role="group"
+                  aria-label={t('rule.form.step', { n })}
+                  className="flex min-w-0 flex-col gap-4 rounded-card border border-border bg-background p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{t('rule.form.step', { n })}</h3>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {open && draft.lines.length === 1 ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-expanded={open}
+                          aria-label={t(open ? 'rule.form.close_step' : 'rule.form.open_step', { n })}
+                          onClick={() => setOpenStep(open ? null : line.key)}
+                        >
+                          {open ? null : <PencilIcon aria-hidden="true" />}
+                          {t(open ? 'rule.form.close' : 'rule.edit')}
+                        </Button>
+                      )}
+                      {draft.lines.length > 1 ? (
+                        <>
+                          {([-1, 1] as const).map((delta) => (
+                            <Button
+                              key={delta}
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={t(delta < 0 ? 'rule.form.move_up' : 'rule.form.move_down', { n })}
+                              disabled={!canMove(draft.lines, index, delta)}
+                              onClick={() => reorder((lines) => moveItem([...lines], index, delta))}
+                            >
+                              {delta < 0 ? <ArrowUpIcon aria-hidden="true" /> : <ArrowDownIcon aria-hidden="true" />}
+                            </Button>
+                          ))}
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={t('rule.form.remove_step', { n })}
+                            onClick={() => reorder((lines) => removeLine(lines, line.key))}
+                          >
+                            <Trash2Icon aria-hidden="true" />
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  {open ? (
+                    <LineFields
+                      line={line}
+                      lines={draft.lines}
+                      index={index}
+                      lookups={lookups}
+                      request={request}
+                      oneType={oneType}
+                      error={(field, params) => {
+                        const at = `lines[${index}].${field.replace('!', '')}`;
+                        // A checklist item or an asked field is named by its own place: `lines[0].checklist[2]`.
+                        const inside = field.endsWith('!') ? undefined : Object.entries(errors).find(([key]) => key.startsWith(`${at}[`))?.[1];
+                        return message(errors[at] ?? inside, params);
+                      }}
+                      onChange={(change) => setLines((lines) => lines.map((other) => (other.key === line.key ? change(other) : other)))}
+                    />
+                  ) : (
+                    <div className="text-sm">
+                      <StepText lines={steps} index={index} lookups={lookups} request={request} opens />
+                      {errorsAt(index, errors) ? <p className="mt-2 text-xs font-medium text-danger-fg">{t('rule.form.step_incomplete')}</p> : null}
+                    </div>
+                  )}
+                  {draft.lines.length < LINES_MAX ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="self-start"
+                      aria-label={t('rule.form.add_after_named', { n })}
+                      onClick={() => addStep(line.key)}
+                    >
+                      <PlusIcon aria-hidden="true" />
+                      {t('rule.form.add_after')}
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ol>
         {draft.lines.length < LINES_MAX ? (
           <div>
-            <Button type="button" variant="outline" onClick={() => set({ lines: [...draft.lines, newLine(defaultDays(events, draft.eventCode))] })}>
+            <Button type="button" variant="outline" onClick={() => addStep(null)}>
               <PlusIcon aria-hidden="true" />
               {t('rule.form.add_step')}
             </Button>

@@ -153,6 +153,8 @@ export function linkTaskRules(rules: TaskRulesDb, tasks: TasksDb, approvals: App
       const codes = rule.condition?.request_type_codes ?? [];
       if (!rule.enabled || rule.event_code !== 'REQUEST_APPROVED' || (codes.length > 0 && !codes.includes(request.request_type_code))) continue;
       for (const line of rule.lines) {
+        // Opens when the task before it is done, not now.
+        if (line.after) continue;
         const template = rules.templates.find((item) => item.id === line.template_id);
         addOpenedTask(tasks, {
           title: (line.title ?? template?.title_pattern ?? '').replaceAll('{employee}', request.subject?.full_name_ar ?? '').trim(),
@@ -160,6 +162,7 @@ export function linkTaskRules(rules: TaskRulesDb, tasks: TasksDb, approvals: App
           subject: request.subject ?? null,
           byRole: line.assignee.kind === 'ROLE',
           dueDays: line.due.days,
+          asks: line.result_fields?.length ? line.result_fields : template?.result_fields,
           rule: { id: rule.id, name_ar: rule.name_ar, name_en: rule.name_en },
         });
       }
