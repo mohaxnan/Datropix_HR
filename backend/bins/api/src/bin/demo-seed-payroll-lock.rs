@@ -117,10 +117,20 @@ async fn lock_run(
                 runs::calculate_run(module, officer, &meta, run_id).await?;
             }
             RunStatus::Calculated => {
-                runs::review(module, officer, &meta, run_id).await?;
+                // T-0217: refused and marked when the pay changed since; the next turn calculates.
+                match runs::review(module, officer, &meta, run_id).await {
+                    Err(error) if error.details.iter().any(|d| d.code == "INPUTS_CHANGED") => {}
+                    Err(error) => return Err(error.into()),
+                    Ok(_) => {}
+                }
             }
             RunStatus::Approved => {
-                runs::lock(module, officer, &meta, run_id).await?;
+                // T-0219: refused when the pay changed since; the run is back to CALCULATED.
+                match runs::lock(module, officer, &meta, run_id).await {
+                    Err(error) if error.details.iter().any(|d| d.code == "INPUTS_CHANGED") => {}
+                    Err(error) => return Err(error.into()),
+                    Ok(_) => {}
+                }
             }
             RunStatus::Reviewed => {
                 let request_id = run

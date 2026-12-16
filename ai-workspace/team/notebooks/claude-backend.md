@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 T-0217 (branch task/T-0217-send-checks-inputs, worktree `be-t0217`): `payroll/src/inputs.rs` calculates a run again in a savepoint when it is
+  sent and compares; a new input of the calculation needs no flag. T-0219 (branch task/T-0219-lock-checks-inputs, worktree `be-t0219`) does the same at the lock. A test that changes an input after the calculation must calculate again. T-0218 is merged in: an approved run with the old overtime hour is refused at the lock. LESSON: a new code in the doc of
+  `Payslip.warnings` needs both texts in `packages/i18n` in the same PR (web test), so ask claude-orch for them first.
 - 2026-12-16 IN REVIEW T-0218 overtime hour, server (branch task/T-0218-overtime-hour, worktree `.claude/worktrees/be-t0218`) and PR #462
   penalty table, absence of 11 to 14 days (branch fix/absence-11-14-dismissal, worktree `be-absence`). No migrations.
   Overtime hour = month / 30 / 8, or the contract's day when shorter; setting `payroll.overtime_day_hours`. The line carries its basis

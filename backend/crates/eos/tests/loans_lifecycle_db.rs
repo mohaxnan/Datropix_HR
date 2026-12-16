@@ -1261,8 +1261,8 @@ async fn run_status(w: &World, run: Uuid) -> RunStatus {
         .status
 }
 
-/// The refusal of a stale run: `run`/`LOANS_CHANGED` + the senior (LN01) as `LOAN_CHANGED`.
-fn assert_loans_changed(error: &kernel::AppError) {
+/// The refusal of a stale run: `run`/`INPUTS_CHANGED` + the senior (LN01) as `LOAN_CHANGED`.
+fn assert_inputs_changed(error: &kernel::AppError) {
     assert_eq!(error.code, ErrorCode::Conflict);
     let details: Vec<(&str, &str)> = error
         .details
@@ -1271,7 +1271,7 @@ fn assert_loans_changed(error: &kernel::AppError) {
         .collect();
     assert_eq!(
         details,
-        vec![("run", "LOANS_CHANGED"), ("employee:LN01", "LOAN_CHANGED")]
+        vec![("run", "INPUTS_CHANGED"), ("employee:LN01", "LOAN_CHANGED")]
     );
 }
 
@@ -1289,9 +1289,10 @@ async fn recalculate_and_lock(w: &World, run: Uuid) -> Option<i64> {
 }
 
 /// T-0164 (s394-2): February is calculated (the loan starts in March: nothing held), then HR
-/// moves the schedule to start in February (still open). The stale run cannot be locked: 409
-/// `LOANS_CHANGED`, back to CALCULATED. Recalculated it locks with the installment, and March
-/// takes one installment, not two. The other employee (no loan) is untouched throughout.
+/// moves the schedule to start in February (still open). The stale run cannot even be sent: 409
+/// `INPUTS_CHANGED` (T-0217; the next tests have the lock's own check). Recalculated it locks with
+/// the installment, and March takes one installment, not two. The other employee (no loan) is
+/// untouched throughout.
 #[tokio::test]
 async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductions() {
     let w = world().await;
@@ -1305,11 +1306,10 @@ async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductio
     assert_eq!(first_open(&moved), "2027-02");
     assert_balanced(&moved);
 
-    approve_run(&w, february).await;
-    let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+    let error = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
         .await
         .unwrap_err();
-    assert_loans_changed(&error);
+    assert_inputs_changed(&error);
     assert_eq!(run_status(&w, february).await, RunStatus::Calculated);
     let still = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
         .await
@@ -1319,7 +1319,7 @@ async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductio
             .installments
             .iter()
             .all(|i| i.status != InstallmentStatus::Deducted),
-        "nothing deducted by the refused lock"
+        "nothing deducted by the refused run"
     );
 
     assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));
@@ -1363,7 +1363,7 @@ async fn a_loan_change_against_an_approved_month_is_refused() {
 /// below); the change's month check meets that lock.
 /// - Transition first: the change is refused at once (409 `PAYROLL_BUSY`), nothing moved.
 /// - Change first: the approval waits for the change to commit, and the lock then sees it
-///   (`LOANS_CHANGED`). After recalculation: one installment in February, one in March.
+///   (`INPUTS_CHANGED`). After recalculation: one installment in February, one in March.
 #[tokio::test]
 async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     use loans::PayrollMonths;
@@ -1443,7 +1443,7 @@ async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
         .await
         .unwrap_err();
-    assert_loans_changed(&error);
+    assert_inputs_changed(&error);
 
     // Neither lost nor doubled.
     assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));

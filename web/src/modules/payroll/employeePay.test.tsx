@@ -357,14 +357,15 @@ describe('the same guard on the run page', () => {
     expect(refused).toHaveTextContent('Press “Recalculate”');
     await waitFor(() => expect(refused).toHaveFocus());
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText(/changed after it was calculated/)).toBeInTheDocument();
+    // It counts the item when the list was read after it was added, and says "something changed" otherwise.
+    expect(screen.getByRole('region', { name: 'Not calculated yet' })).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
     // Known to be refused now: no question first, the same words again.
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(screen.getByText('The run was not sent for approval.').closest('[role="alert"]')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
-    await waitFor(() => expect(screen.queryByText(/changed after it was calculated/)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull());
     expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
