@@ -6,7 +6,7 @@
 | Deliverable | Gaps G1–G8 of card T-0154 (loan screens, PR #432) and the review comment there |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | IN_PROGRESS |
+| Status | IN_REVIEW |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -74,9 +74,21 @@ each option but A needs a migration. Since this card such a request also keeps t
 G3 preview and limit of a postpone · G5 names and carried months in the history · G7 reach of a permission · G8 "this loan is yours".
 
 ## Acceptance criteria
-- [ ] one early payment: not linked, two windows, two people at once, a retry, a request approved after the payment; other company, no right
-- [ ] nothing is owed before the payout: loan, summary, report
-- [ ] facts for each kind, without the reason; the operator check covers them
+- [x] one early payment: not linked, two windows, two people at once, a retry, a request approved after the payment; other company, no right
+- [x] nothing is owed before the payout: loan, summary, report
+- [x] facts for each kind, without the reason; the operator check covers them
+
+## Evidence
+- PR #434, CI run 49724434436 on 13abc6b2: every job that ran succeeded (rust, isolation, contract, node, e2e). Later commit: workspace files.
+- Passed in the rust job: `an_approved_early_payment_is_recorded_once_and_only_on_its_request`,
+  `an_early_payment_recorded_before_the_approval_closes_the_request`, `nothing_is_owed_before_the_payout_and_payroll_keeps_only_what_it_holds`,
+  `the_approver_sees_what_a_loan_change_asks`, `the_builtin_request_fact_check_lists_only_what_differs`,
+  `hr_gets_every_report_and_every_export_is_audited`.
+- Not tested: the new refusal over HTTP (service tests only); a request approved when the loan is already closed (`NOT_REPAYING`);
+  `this_month_total` with a loan due this month that is not paid out; the new line of the PDF statement and the new Excel columns by their
+  content; a request stored before this card; the web of #432 built against the new client. Nothing ran locally.
+- Merge with #431: conflicts in `builtin_request_facts.sql` (two comment lines, keep both) and `permission_matrix.rs` (keep the `loan`
+  line of #431 and the `loan_change` lines of this card). #432 merges without conflict.
 
 ## For the web
 1. Record a payment on the approved request: send its `change_request_id` from every "early settlement" button, and wait until the requests are
@@ -92,3 +104,4 @@ G3 preview and limit of a postpone · G5 names and carried months in the history
 
 ## Log
 - 2026-12-16 claude-backend: card created, built.
+- 2026-12-16 claude-backend: CI green, moved to review.
