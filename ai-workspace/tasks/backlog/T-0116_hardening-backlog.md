@@ -758,3 +758,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q441-4 The payslip-file places are a process-wide static: with several API replicas the "2 per server" limit is per replica.
   - q441-5 `employee_ids` TOO_MANY counts before de-duplication (501 ids with repeats are refused although ≤ 500 people).
   - q441-6 Main gained #415 (people crate, routes, permission matrix, contract) while the push waited for the release run: main merged into the branch (eef8d4a2) and CI was green there before the merge; main CI after the push re-checks.
+- 2026-12-16 claude-db sign-off of PR #438 (T-0199 slice 1, migration 0045):
+  - d438-1 `tasks.result` / `result_facts` / `result_receiver_ids` stay UPDATE-able after a close (no trigger freeze, app only); consider freezing them outside the close step.
+  - d438-2 `task_rule_runs_once` is (tenant, rule, source_ref) without `event_code`: if a rule's event is edited, a later different event on the same request is a silent no-op. Confirm intended or add `event_code`.
+  - d438-3 `tasks.result_receiver_ids uuid[]` has no FK (arrays cannot have one): membership ids are checked by the app only.
