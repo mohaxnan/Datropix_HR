@@ -729,6 +729,14 @@
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
 
+## 45. 2026-12-16 — T-0170 part 1: items from one Excel file (IN REVIEW, branch `task/T-0170-excel-web`)
+- `useEntryFile(run)` holds the steps (check, save, download), `EntryFileDialog.tsx` shows them; `PayrollRunPage` only has `EntryFileSection`.
+- The dialog lives outside the `editable` check: when the run closes under it, it stays and says so.
+- Problem texts: `excel.problem.<field>.<CODE>`, else `<field>.other`. A new server code works without a change, only less exact.
+- Mock: `mocks/entryFileHandlers.ts` reads comma text with `MOCK_FILE_HEADER`, not a real workbook.
+- Trap: stopping the background task of `npx vite` leaves its node child on the port. Look at the port and end that process.
+- Moving `node_modules` to another worktree: re-create the five junctions in `node_modules/@datropix`.
+
 ## 45a. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (IN REVIEW, branch `task/T-0200-web-job-changes`)
 - Each opening of a private part is recorded by the server: load only after "Show", and after a save use `setData`, never a reload.
 - Names of two scripts in one line turn the line around: `JoinedParts` in `people/file/fileUi.tsx`.

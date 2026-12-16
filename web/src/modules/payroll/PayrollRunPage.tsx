@@ -30,6 +30,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog, EditEntryButton, EditEntryDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
@@ -168,6 +169,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     void reread(t('saved.many', { count: added.length }));
   }
 
+  function fileClosed({ saved: count, reread: doubt }: EntryFileEnd) {
+    if (count > 0 || doubt) {
+      void refreshEntries();
+      void reread(count > 0 ? t('excel.saved', { count }) : null);
+    }
+  }
+
   function removed(entry: RunEntry) {
     entries.setData({ items: items.filter((item) => item.id !== entry.id) });
     setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
@@ -244,6 +252,16 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
         </InlineMessage>
       ) : null}
+      <EntryFileSection
+        run={run}
+        editable={open && mayManage}
+        onClosed={fileClosed}
+        onCalculate={() => {
+          // If calculating fails, the bar still says which items are not in the numbers.
+          void refreshEntries();
+          void calculate();
+        }}
+      />
       <FilterTabs<Tab>
         label={t('run.sections')}
         value={tab}
