@@ -184,7 +184,7 @@ It turns on by itself when the owning card lands the file below. **Owning cards:
 
 Notes for the owning cards:
 - **Database (T-0009, wired by T-0030):** the `rust` job has a throwaway PostgreSQL service,
-  `postgres:17.6-alpine` pinned by digest — the same version as `infra/docker/docker-compose.yml`. Job env:
+  `public.ecr.aws/docker/library/postgres:17.6-alpine` pinned by digest — the same version as `infra/docker/docker-compose.yml`. Job env:
   - `TEST_DATABASE_ADMIN_URL=postgres://postgres:ci-throwaway@localhost:5432/postgres` — superuser of that
     throwaway instance (CI only, not a secret). The db harness (`backend/crates/db/src/testing.rs`) runs
     `bootstrap/roles.sql` with it and creates one migrated database per test.
@@ -192,11 +192,27 @@ Notes for the owning cards:
   - The first `rust` step checks the server answers as superuser and is exactly `17.6`; it fails otherwise.
   - Without a reachable Postgres the db tests **fail** (by design, they never skip).
   - **Changing the Postgres version** = one PR that changes the compose image, the CI `image:` (tag + digest; get the
-    digest with `docker buildx imagetools inspect postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together.
+    digest with `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together.
   The catalog test also runs inside `cargo test --workspace`; the named step exists so the gate shows it explicitly.
 - **Contract (T-0010):** `contract:check` must exit non-zero on drift and must work on a clean checkout after `npm ci`
   (it may call `cargo`). It must not need secrets or network services.
 - **Web (T-0011):** nothing to wire — `@datropix/web`'s `lint`, `test` and `build` scripts are picked up automatically.
+
+## Images: no pull from Docker Hub (T-0224)
+
+On 2026-12-16 Docker Hub refused the login that GitHub's hosted runners use by themselves, and every job with a
+Postgres service failed. Nothing CI needs comes from Docker Hub any more; no source below needs a login or a secret,
+and every image keeps the same sha256 digest it has on Docker Hub:
+
+| Image | Source |
+|-------|--------|
+| `postgres`, `alpine`, `rust` (Docker official images) | `public.ecr.aws/docker/library/…` |
+| `mailpit`, `seaweedfs` | `ghcr.io/axllent/mailpit`, `ghcr.io/chrislusf/seaweedfs` (the publishers' own copies) |
+| BuildKit Dockerfile frontend (`# syntax=` in `backend/Dockerfile`) | `mirror.gcr.io/docker/dockerfile`, now pinned by digest |
+| Keycloak, distroless | `quay.io`, `gcr.io` (unchanged) |
+
+A new image: same rule, tag **and** digest; check that the source serves the digest
+(`docker buildx imagetools inspect <source>:<tag>`). `infra/docker/docker-compose.yml` (local dev only) still names Docker Hub.
 
 ## Time budget
 

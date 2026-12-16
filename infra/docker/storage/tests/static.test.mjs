@@ -18,7 +18,7 @@ const dev = code(read('infra/docker/docker-compose.yml'));
 const storageOf = (text) => text.slice(text.indexOf('\n  storage:\n'), text.indexOf('\nnetworks:\n'));
 
 test('SeaweedFS pinned by tag and digest, limited, unprivileged, telemetry off', () => {
-  assert.match(service, /image: chrislusf\/seaweedfs:\d+\.\d+@sha256:[0-9a-f]{64}$/m);
+  assert.match(service, /image: ghcr\.io\/chrislusf\/seaweedfs:\d+\.\d+@sha256:[0-9a-f]{64}$/m);
   assert.match(service, /mem_limit: \d+m$/m);
   assert.match(service, /user: "1000:1000"/);
   assert.match(service, /cap_drop: \[ALL\]/);
