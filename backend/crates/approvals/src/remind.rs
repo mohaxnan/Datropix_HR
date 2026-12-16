@@ -232,7 +232,7 @@ fn already_sent() -> AppError {
 /// Everybody who may decide `request` now, as `requests::decide` judges it: the assigned person and his
 /// delegate of today, or the active members of the role whose scope covers the subject. Never the
 /// requester or the subject.
-async fn deciders(
+pub(crate) async fn deciders(
     tx: &mut TenantTx,
     org: &dyn OrgDirectory,
     request: &RequestRow,

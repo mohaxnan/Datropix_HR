@@ -48,6 +48,7 @@ pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;
 pub mod runs;
+pub mod stand_in;
 pub mod time_locks;
 pub mod work_days;
 pub mod wps;

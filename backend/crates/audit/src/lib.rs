@@ -13,6 +13,7 @@
 //! [`SECURITY_ALERT`] category until the alerts module (wave 2) exists.
 
 mod access_log;
+pub mod actors;
 pub mod denial_limit;
 pub mod latest;
 pub mod pii;

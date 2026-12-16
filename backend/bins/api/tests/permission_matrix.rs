@@ -118,9 +118,13 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
-/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
-/// is tested in crates/reports tests/all_requests_db.rs.
-const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
+/// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
+/// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 3] = [
+    ("POST", "/v1/approvals/requests/{request_id}/remind"),
+    ("POST", "/v1/approvals/requests/{request_id}/hand-over"),
+    ("POST", "/v1/approvals/requests/{request_id}/decide-for"),
+];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for

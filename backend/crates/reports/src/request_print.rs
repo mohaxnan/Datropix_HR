@@ -119,6 +119,9 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
         (HistoryEvent::Approve, _) => ("اعتُمد", "Approved"),
         (HistoryEvent::Reject, _) => ("رُفض", "Rejected"),
         (HistoryEvent::Return, _) => ("أُعيد للتعديل", "Returned for changes"),
+        (HistoryEvent::Delegate, "handed_over") => {
+            ("أُعطيت الخطوة لشخص آخر", "Step given to somebody else")
+        }
         (HistoryEvent::Delegate, _) => ("فُوِّض", "Delegated"),
         (HistoryEvent::Cancel, _) => ("أُلغي الطلب", "Request cancelled"),
         (HistoryEvent::Skip, "no_actor") => (
@@ -593,6 +596,7 @@ mod tests {
                 facts_withheld: false,
                 last_reminded_at: None,
                 can_remind: false,
+                can_act_for: false,
             },
             type_ar: "سلفة".to_owned(),
             type_en: "Loan".to_owned(),

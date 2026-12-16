@@ -56,6 +56,18 @@ on the day the step reached him. Both write the same notice, so an automatic one
 **Print (slice 2).** One request with its steps and decisions as a PDF, Arabic or English, for whoever may open it, with
 exactly what he sees there.
 
+**The approver is away (slice 3).** The right `approvals.request.act_for`, held by default by the **owner and the HR admin** (the HR
+admin can already delegate anybody's approvals, so nothing new opens to him); it can be given to other roles, with a reach. With it
+one gives this one step to another person, or decides it in the approver's place. A reason of 10 to 500 characters; everybody who
+may open the request reads it. Both names stand in the history and on the paper; the absent approver is told, and so is the person
+who got the step. The system does not ask for proof that the approver is away: the reason says it, and he is told.
+- Never on a request one sent or that is about oneself, neither for the one who acts nor for the one who gets the step.
+- Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
+  asked again when he approves. A path that itself names a person twice stays as it was.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
+- Two at the same moment: one decision counts, the other one gets "changed since you opened it".
+
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
 ## Files / areas locked
@@ -94,3 +106,6 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   `GET …/{id}/pdf`, setting `approvals.remind_before_days` (0 to 14, default 1), notice APPROVAL_REMINDER. No migration: the notices
   already written say when a request was last reminded. Also locked: `backend/crates/{alerts,today,tenancy,leave}` (one function or
   entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
+- 2026-12-17 claude-backend: server of slice 3 built on branch -s3, on top of -s2: `POST …/{id}/hand-over` and `…/{id}/decide-for`.
+  Migration 0050 = one permission row (claude-db sign-off needed). Also locked: `backend/crates/{audit,payroll,access}` (one file or
+  entry each). For the web: the two dialogs, words for the right, the notice APPROVAL_STEP_TAKEN and the reason `handed_over`.

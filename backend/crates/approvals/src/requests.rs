@@ -345,6 +345,11 @@ pub struct RequestDetail {
     /// waits for somebody else and no reminder went out today.
     #[serde(default)]
     pub can_remind: bool,
+    /// The step waits for a person or role that is not you, and `approvals.request.act_for` covers the
+    /// subject: you may give it to somebody else or decide it in his place (T-0206). The server may still
+    /// refuse, with the reason.
+    #[serde(default)]
+    pub can_act_for: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -735,17 +740,10 @@ pub async fn decide(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    engine
-        .check_decide(
-            &mut tx,
-            crate::DecideAttempt {
-                request_type_code: &request.type_code,
-                module: request.module.as_deref(),
-                entity_ref: request.entity_ref,
-                decision: input.decision,
-            },
-        )
-        .await?;
+    if input.decision == Decision::Approve {
+        let me = caller.principal.membership_id;
+        crate::stand_in::check_ordinary_approval(engine, &mut tx, &request, me).await?;
+    }
     let event = match input.decision {
         Decision::Approve => HistoryEvent::Approve,
         Decision::Reject => HistoryEvent::Reject,
@@ -760,12 +758,7 @@ pub async fn decide(
         comment,
     );
     row.on_behalf_of = on_behalf_of;
-    engine::insert_history(&mut tx, row).await?;
-    match input.decision {
-        Decision::Approve => engine::advance(engine, &mut tx, &request, now).await?,
-        Decision::Reject => engine::finish(&mut tx, &request, RequestStatus::Rejected, now).await?,
-        Decision::Return => engine::finish(&mut tx, &request, RequestStatus::Returned, now).await?,
-    }
+    conclude(engine, &mut tx, &request, input.decision, row).await?;
     record(
         &mut tx,
         caller,
@@ -784,6 +777,35 @@ pub async fn decide(
     let view = named(engine, &mut tx, &after).await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// Carries a decision out, after the decider's authority was checked: the owning modules' guards, the
+/// history `row`, then the next step or the end of the round.
+pub(crate) async fn conclude(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    decision: Decision,
+    row: History,
+) -> Result<(), AppError> {
+    engine
+        .check_decide(
+            tx,
+            crate::DecideAttempt {
+                request_type_code: &request.type_code,
+                module: request.module.as_deref(),
+                entity_ref: request.entity_ref,
+                decision,
+            },
+        )
+        .await?;
+    engine::insert_history(tx, row).await?;
+    let now = engine.now();
+    match decision {
+        Decision::Approve => engine::advance(engine, tx, request, now).await,
+        Decision::Reject => engine::finish(tx, request, RequestStatus::Rejected, now).await,
+        Decision::Return => engine::finish(tx, request, RequestStatus::Returned, now).await,
+    }
 }
 
 /// The requester cancels an IN_APPROVAL or RETURNED request; HR with
@@ -1093,6 +1115,18 @@ pub async fn get(
         withhold_pay(engine, &mut tx, caller, &request, &mut view).await?
     };
     let last_reminded = crate::remind::last_sent(&mut tx, &[id]).await?.remove(&id);
+    let may_try = request.status == RequestStatus::InApproval
+        && request.requester != me
+        && request.subject_membership != Some(me)
+        && view.assignee_membership_id != Some(me);
+    let can_act_for = may_try && {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller
+            .access
+            .grants(&mut tx, &caller.principal, crate::REQUEST_ACT_FOR)
+            .await?
+            .covers(&caller.principal, &target)
+    };
     let can_remind = crate::remind::may_remind(
         request.status == RequestStatus::InApproval,
         view.assignee_membership_id,
@@ -1125,6 +1159,7 @@ pub async fn get(
         facts_withheld,
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
+        can_act_for,
     })
 }
 
@@ -1751,7 +1786,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
 }
 
 /// [`to_api`] with the names filled (the caller may see the request).
-async fn named(
+pub(crate) async fn named(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,

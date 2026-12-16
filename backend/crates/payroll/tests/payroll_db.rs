@@ -5255,3 +5255,79 @@ async fn an_approved_leave_is_taken_back_until_its_month_is_locked() {
     assert_eq!(payslip_of(&w, run, w.saudi).await, slip);
     w.db.drop_database().await;
 }
+
+/// T-0206: the owner is away. Whoever opened, calculated or sent the run, or touched an entry of it,
+/// neither approves it in his place nor gets the step; somebody who had no hand in it does.
+#[tokio::test]
+async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
+    use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};
+
+    let w = world().await;
+    let admin = || {
+        member_with_role(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            DefaultRole::HrAdmin,
+        )
+    };
+    let (other, helper) = (admin().await, admin().await);
+    let engine = w
+        .module
+        .attendance
+        .approvals
+        .clone()
+        .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard));
+
+    let run = calculated(&w, "2026-11").await;
+    // The helper wrote an entry and took it out again: nothing of it is left but the log.
+    let gone = payroll::runs::add_entry(
+        &w.module,
+        &caller(&helper),
+        &meta(),
+        run,
+        &entry(w.saudi, EntryKind::Addition, "BONUS", 10_000, 0),
+    )
+    .await
+    .unwrap();
+    payroll::runs::delete_entry(&w.module, &caller(&helper), &meta(), run, gone.id)
+        .await
+        .unwrap();
+    calculate(&w, run).await;
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let id = sent.approval_request_id.unwrap();
+    let activation = approvals::requests::get(&engine, &caller(&w.owner), id)
+        .await
+        .unwrap()
+        .request
+        .activation;
+    let reason = "Synthetic: the owner is travelling";
+    let decision = DecideForInput {
+        decision: Decision::Approve,
+        activation,
+        reason: reason.into(),
+    };
+    let refused = decide_for(&engine, &caller(&helper), &meta(), id, &decision)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    for (to, code) in [(&helper, "PREPARED_THE_RUN"), (&w.hr, "OWN_REQUEST")] {
+        let input = HandOverInput {
+            to_membership_id: to.membership_id,
+            activation,
+            reason: reason.into(),
+        };
+        let refused = hand_over(&engine, &caller(&other), &meta(), id, &input)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.details[0].code, code);
+    }
+    decide_for(&engine, &caller(&other), &meta(), id, &decision)
+        .await
+        .unwrap();
+    drain(&w).await;
+    assert_eq!(state(&w, run).await.0, RunStatus::Approved);
+    w.db.drop_database().await;
+}
