@@ -116,7 +116,13 @@ const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) 
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
 const MyCustodyPage = lazy(() =>
-  import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.MyCustodyPage })),
+  import('@/modules/custody/MyCustodyPage').then((module) => ({ default: module.MyCustodyPage })),
+);
+const CustodyAssetRoutePage = lazy(() => import('@/modules/custody/AssetPage').then((module) => ({ default: module.AssetRoutePage })));
+const AssignmentsPage = lazy(() => import('@/modules/custody/AssignmentsPage').then((module) => ({ default: module.AssignmentsPage })));
+const CustodyTypesPage = lazy(() => import('@/modules/custody/TypesPage').then((module) => ({ default: module.CustodyTypesPage })));
+const CustodyRequestsPage = lazy(() =>
+  import('@/modules/custody/RequestsPage').then((module) => ({ default: module.CustodyRequestsPage })),
 );
 const ViolationsPage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationsPage })),
@@ -249,6 +255,9 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/loans/manage': LoansPage,
   '/custody': AssetsPage,
   '/custody/assets': AssetsPage,
+  '/custody/assignments': AssignmentsPage,
+  '/custody/types': CustodyTypesPage,
+  '/custody/requests': CustodyRequestsPage,
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
@@ -275,6 +284,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/eos/settlements/', page: EosRoutePage },
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
+  { prefix: '/custody/assets/', page: CustodyAssetRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
   { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },

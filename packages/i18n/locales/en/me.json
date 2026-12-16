@@ -66,11 +66,12 @@
     "count": "You hold: {{n}}",
     "pending": "Waiting for your confirmation: {{n}}",
     "empty": "No items are handed to you.",
-    "acknowledge": "I received it",
-    "acknowledgeLabel": "Confirm receipt of {{name}}",
     "acknowledged": "Receipt confirmed",
     "done": "You confirmed receipt of {{name}}.",
-    "open": "All my custody"
+    "open": "All my custody",
+    "review": "Check and confirm",
+    "disputed": "You reported a problem; the custody officer answers it",
+    "objected": "Your message about {{name}} went to the custody officer."
   },
   "violations": {
     "title": "My violations",

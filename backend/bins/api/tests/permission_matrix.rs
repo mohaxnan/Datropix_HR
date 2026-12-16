@@ -125,6 +125,10 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
+/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
+/// is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
+
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
 /// another company in crates/files tests/files_db.rs.
@@ -3327,6 +3331,13 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
         case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/pdf",
+            format!("/v1/approvals/requests/{decide}/pdf?language=EN"),
+            None,
+            HR,
+        ),
+        case(
             "POST",
             "/v1/approvals/requests/{request_id}/decision",
             format!("/v1/approvals/requests/{decide}/decision"),
@@ -4006,6 +4017,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
+        .chain(REMIND_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .copied()

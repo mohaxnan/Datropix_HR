@@ -91,6 +91,9 @@ pub enum NotificationKind {
     AttendanceDifferenceAdded,
     /// HR took back an approved leave of yours (`due_date` = its first day, T-0221).
     LeaveCancelled,
+    /// A request still waits for your decision: somebody reminded you, or its time limit is near
+    /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
+    ApprovalReminder,
     /// An employee reported a problem with a custody hand-over (never his text, T-0154).
     CustodyDisputed,
     /// A custody request waits for the hand-over or the collection (`due_date` = the day wanted,
@@ -113,7 +116,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 46] = [
+    pub const ALL: [NotificationKind; 47] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -151,6 +154,7 @@ impl NotificationKind {
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
         NotificationKind::LeaveCancelled,
+        NotificationKind::ApprovalReminder,
         NotificationKind::CustodyDisputed,
         NotificationKind::CustodyRequestWaiting,
         NotificationKind::CustodyReturnDue,
@@ -201,6 +205,7 @@ impl NotificationKind {
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
+            NotificationKind::ApprovalReminder => "APPROVAL_REMINDER",
             NotificationKind::CustodyDisputed => "CUSTODY_DISPUTED",
             NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
             NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",
@@ -292,7 +297,7 @@ impl EntityType {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NotificationParams {
-    /// APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code.
+    /// APPROVAL_* / REQUEST_*: the request type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub request_type_code: Option<String>,
     /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED; OBJECTION_DECIDED: ACCEPTED /
@@ -308,7 +313,7 @@ pub struct NotificationParams {
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
     /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-    /// LEAVE_CANCELLED: the first day of the leave.
+    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -322,7 +327,8 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
     /// APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
-    /// days since the handover when the notification was written (T-0140).
+    /// days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
+    /// since the request was sent.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pending_days: Option<i32>,
     /// TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here).

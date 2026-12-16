@@ -154,3 +154,5 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   - d58-2: he may say "not received" after a signed sheet. He is told when HR records one (new notice SALARY_SHEET_RECORDED), otherwise he would
     not know that there is something to object to. Spec §4 moves 5 to 7, §5.3, §11 and §13 changed.
   - d58-1: the header of 0058 now says until when the release before works.
+- 2026-12-17 claude-backend: `PayslipEmployee` carries the full names (asked by the web part, #518). It stands in the payments list and in `employees[]`
+  of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.

@@ -322,6 +322,8 @@ async fn a_month_is_paid_in_two_parts_and_a_wrong_record_is_undone() {
         .map(|i| i.employee.employee_code.as_str())
         .collect();
     assert_eq!(codes, CODES);
+    let named = |i: &RunPaymentItem| i.employee.full_name_en == "Synthetic Employee";
+    assert!(start.items.iter().all(named));
     assert_eq!(start.summary.state, RunPaymentState::NotStarted);
     assert_eq!(start.summary.due.people, 3);
     assert_eq!(start.summary.below_zero.people, 1);

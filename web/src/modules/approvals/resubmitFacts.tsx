@@ -36,6 +36,7 @@ const AFTER_CANCEL = [
   'letter',
   'loan',
   'loan_change',
+  'custody_request',
   'discipline_penalty',
   'eos_settlement',
 ] as const;
