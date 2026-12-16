@@ -10,6 +10,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Ltr, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
+import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import type { EmployeeStatus } from '@/modules/people/peopleTypes';
@@ -29,9 +30,14 @@ type View = 'balances' | 'requests';
 export function LeaveBalancesPage() {
   const { t } = useLeaveTranslation();
   const [view, setView] = useState<View>('balances');
+  const leaveTypes = useLeaveTypes();
+  const mayFile = usePermissions().can(PERMISSION.leaveSubmitOnBehalf);
   return (
     <>
       <PageHeader title={t('hr.title')} subtitle={t('hr.subtitle')} />
+      <ForChosenEmployee path="/leave/balances" allowed={mayFile}>
+        {(employee, clear) => <EmployeeLeaveDrawer employee={employee} leaveTypes={leaveTypes} onClose={clear} />}
+      </ForChosenEmployee>
       <FilterTabs
         label={t('hr.title')}
         value={view}

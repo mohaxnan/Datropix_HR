@@ -7236,6 +7236,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["NotificationKind"];
+            /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
+            legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -7257,6 +7259,13 @@ export interface components {
          * @enum {string}
          */
         NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED";
+        /** @description The legal entity a notification is about, read live (T-0191). */
+        NotificationLegalEntity: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
@@ -7269,6 +7278,12 @@ export interface components {
             document_type: string | null;
             /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over. */
             due_date: null | components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+             *     notification's `legal_entity`, read live.
+             */
+            legal_entity_id?: string | null;
             /** @description LETTER_READY: the letter type code. */
             letter_type: string | null;
             /**
@@ -7277,7 +7292,7 @@ export interface components {
              *     since the handover when the notification was written (T-0140), 0–36600.
              */
             pending_days: number | null;
-            /** @description PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`. */
+            /** @description PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`. */
             period: string | null;
             /** @description APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code. */
             request_type_code: string | null;
@@ -16721,7 +16736,13 @@ export interface operations {
     };
     listOrgUnits: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only the units where this legal entity has employees (also former ones) and the units above
+                 *     them. `active_employee_count` still counts the whole unit. Empty for an unknown entity.
+                 */
+                legal_entity_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

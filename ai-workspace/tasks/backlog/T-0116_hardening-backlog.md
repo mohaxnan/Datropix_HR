@@ -673,3 +673,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q427-2 No test for a reader without manage rights on a rejected run that is still REVIEWED (wait-for-HR text, no button).
   - q427-3 `roleOfStep` relies on the history coming oldest first (server ORDER BY occurred_at, id); no test pins that order.
   - q427-4 An unreadable request on a REVIEWED run (rejected, worker not run yet) shows "waiting for the decision" for a moment.
+- From PR #428 (T-0190 on behalf of an employee; claude-qa, 2026-12-16):
+  - q428-1 `/time/attendance?employee=` (time module, not this card) opens the correction dialog even when the employee's name failed to load (sent for the right employee, unnamed); apply `ForChosenEmployee`'s rule there.
+  - q428-2 An invalid `?for=` value is ignored with no sentence; the staff screen opens as if no employee was chosen.
+  - q428-3 `/loans/manage` is in the menu only with `loans.loan.manage`; a user with only `loans.loan.request_on_behalf` reaches it from the picker, not the menu (card, missing screens 4).
+- From PR #429 (T-0191 names in reports, departments of an entity, payroll run notices; claude-qa, 2026-12-16):
+  - q429-1 A run notice finds its entity by (name_ar, name_en) in the request facts: two entities with the same names give the first one's id (same names shown, wrong id); a run id or entity id in the request would be exact.
+  - q429-2 `GET /v1/people/org-units?legal_entity_id=` is tested at service level and by the contract job only; no HTTP test (bad uuid → 400, foreign entity → empty).
+  - q429-3 The web does not use the new notice fields yet: payroll run notices now say the "someone" word (`employee` null) until the web reads `params.period` + `legal_entity` (card "For the web" 2).
+  - q429-4 `reaches_entity` / `reaches_unit` read today's entity and unit of the reached employees; a past-month report of a scoped reader whose people moved shows an empty cell, not the entity of that month.
+- From PR #432 (T-0154 W1 loans web; claude-qa, 2026-12-16; q432-1..2 are the must-change items of the review):
+  - q432-3 `own` comes from `useMyEmployee`; when that load fails the HR actions show on one's own loan (the server refuses with OWN_LOAN and the sentence is clear); offer nothing until it is known.
+  - q432-4 Reference and note lengths are counted in UTF-16 units on the web and in characters on the server; only characters outside the BMP differ.
+  - q432-5 The early-payment endpoint has no guard against a payment without `change_request_id` while an APPROVED SETTLE request is open; "such a request exists → require its id" on the server would close q432-2 for every client.
+  - q432-6 (second look @ 7dbd6614) `ChangeRequests` shows `settle.unread` on a failed load to every HR viewer with `onRecord`, also one whose loan offers no early settlement; tie it to the settle offer.
+  - q432-7 (second look) While the requests re-load inside an open settle dialog, submit shows the saving state with no word why; a short "reading the employee's requests" line would say it.
+- From PR #430 (T-0191w departments of the chosen entity, payroll run notices; claude-qa, 2026-12-16):
+  - q430-1 The handover sheet's department picker still lists every entity's departments; the run knows its entity (`useUnitOptions(run.legal_entity_id)`).
+  - q430-2 Payroll report with a run but no entity in the URL offers all departments; one of another entity than the run's gives an empty report with no message.
+  - q430-3 "Show report" stays enabled while the entity's departments load: a submit sends the old department with the new entity, then the URL is corrected and the report asked again (a brief empty result).
+  - q430-4 When the URL is corrected (department removed), filters typed but not yet applied are lost; "Clear filters" does nothing when the URL has no filters (older).
+- From PRs #435 + #431 (T-0194w / T-0194 the approver sees for whom and what he decides; claude-qa, 2026-12-16):
+  - q435-1 The request page reads the loan or letter only with `loans.loan.read` / `letters.letter.read`: an employee without it sees neither his own note nor purpose there (they are on his own loan/letter page).
+  - q435-2 A returned loan or letter request sent again does not show note, purpose or addressee in the resubmit dialog (card, Open).
+  - q435-3 #435 merged after #432 without a CI run of the combined tree (no text conflict; shared files approvals.json, approvalsUi, loansApi checked by hand); main CI after the push is the check.
+  - q431-1 Open loan requests sent before T-0194 keep no `first_month` (no backfill); a decider without `loans.loan.read` sees no first month on them.
+  - q431-2 On-behalf names are tested for a correction only; loan and letter on behalf, and a decider without the record right, are read in the code, not run.

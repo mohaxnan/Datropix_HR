@@ -130,6 +130,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "tenancy",
  "tokio",
  "tracing",
  "utoipa",

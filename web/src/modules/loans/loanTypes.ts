@@ -1,65 +1,27 @@
-/**
- * `/v1/loans/*` shapes (loans and salary advances — T-0122). Mirrors the backend structs of
- * `backend/crates/loans/src/loans.rs` in the T-0122 backend worktree (not pushed when the screens
- * were built — card T-0122w decision L1). They become `Schemas['…']` once `contracts/openapi.yaml`
- * carries the loans block. Money is integer halalas; months are `YYYY-MM`.
- */
+import type { Schemas } from '@datropix/api-client';
 
-export type LoanKind = 'LOAN' | 'ADVANCE';
-export type LoanStatus = 'PENDING' | 'ACTIVE' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
-export type CompletedVia = 'PAYROLL' | 'EARLY_SETTLEMENT' | 'EOS';
-export type InstallmentStatus = 'SCHEDULED' | 'DEDUCTED' | 'SETTLED' | 'CANCELLED';
-
-export interface LoanInstallment {
-  seq: number;
-  /** `YYYY-MM`: the payroll month it is deducted in. */
-  due_month: string;
-  amount: number;
-  status: InstallmentStatus;
-  /** The payroll run that holds (calculated) or deducted it. */
-  payroll_run_id: string | null;
-  closed_at: string | null;
-}
-
-export interface Loan {
-  id: string;
-  employee_id: string;
-  kind: LoanKind;
-  principal: number;
-  installment_count: number;
-  first_month: string;
-  status: LoanStatus;
-  completed_via: CompletedVia | null;
-  approval_request_id: string | null;
-  repaid: number;
-  /** Still to be repaid (ACTIVE loans only; 0 otherwise). */
-  outstanding: number;
-  note: string | null;
-  installments: LoanInstallment[];
-  decided_at: string | null;
-  completed_at: string | null;
-  created_at: string;
-}
-
-export interface LoanPage {
-  items: Loan[];
-  page: { has_more: boolean; next_cursor?: string | null };
-}
-
-export interface LoanInput {
-  /** Omitted = the signed-in employee's own request. */
-  employee_id?: string;
-  kind: LoanKind;
-  principal: number;
-  installment_count: number;
-  first_month: string;
-  note?: string | null;
-}
-
-export interface EarlySettlement {
-  /** Settled now (paid by the employee outside payroll). */
-  settled_amount: number;
-  /** Installments a calculated payroll run already holds: that run deducts them. */
-  left_in_payroll: number;
-  loan: Loan;
-}
+/** `/v1/loans/*` shapes of the contract (T-0154 B1). Money is integer halalas; months are `YYYY-MM`. */
+export type Loan = Schemas['Loan'];
+export type LoanInput = Schemas['LoanInput'];
+export type LoanInstallment = Schemas['LoanInstallment'];
+export type LoanKind = Schemas['LoanKind'];
+export type LoanStage = Schemas['LoanStage'];
+export type LoanSummary = Schemas['LoanSummary'];
+export type InstallmentState = Schemas['InstallmentState'];
+export type PayoutMethod = Schemas['PayoutMethod'];
+export type DisburseInput = Schemas['DisburseInput'];
+export type EarlySettlement = Schemas['EarlySettlement'];
+export type CancelLoanInput = Schemas['CancelLoanInput'];
+export type PostponeInput = Schemas['PostponeInput'];
+export type PlanInput = Schemas['ReschedulePlanInput'];
+export type RescheduleInput = Schemas['RescheduleInput'];
+export type ReschedulePreview = Schemas['ReschedulePreview'];
+export type EligibilityCheck = Schemas['EligibilityCheck'];
+export type SettleInput = Schemas['SettleInput'];
+export type SettleEffect = Schemas['SettleEffect'];
+export type LoanChangeKind = Schemas['LoanChangeKind'];
+export type LoanChangeStatus = Schemas['LoanChangeStatus'];
+export type LoanChangeInput = Schemas['LoanChangeInput'];
+export type LoanChangeRequest = Schemas['LoanChangeRequest'];
+export type LoanChangeRequestList = Schemas['LoanChangeRequestList'];
+export type LoanTimelineEntry = Schemas['LoanTimelineEntry'];

@@ -20,6 +20,18 @@
   evidence from a scratch branch with the number filled; `python` is a store stub here and hangs, use node;
   isolation test sql7 runs every FK probe as app_user AND app_worker, so a new table needs those INSERT columns for both; a literal UUID
   beside a name like `…_key` trips gitleaks: generate it in the test.
+- 2026-12-16 PR #431: T-0194 the approver sees for whom and what he decides, server part (branch task/T-0194-approver-sees, worktree
+  `.claude/worktrees/be-t0194`). No migration. `subject` was already in the inbox, own list and detail: the web did not use it. New loan fact
+  `first_month`; a loan's note and a letter's purpose are NOT facts (readers of a request may lack the right to the record).
+  LESSONS: check what the answer already carries before building; a new fact of a built-in type needs the ops query `builtin_request_facts.sql`,
+  its test, and the web's `SPECS` first (else "one fact cannot be shown").
+- 2026-12-16 PR #429: T-0191 names in reports and payroll notices, departments of an entity (branch task/T-0191-report-names,
+  worktree `.claude/worktrees/be-t0191`). No migration. Workbooks: `filter_rows` / `unit_row` in `reports/src/lib.rs` name the filter;
+  an id that is unknown, foreign or out of reach = the same empty cell. Notices: `approvals::notices::subject_of` decides whom or what
+  a notice names; a `payroll_run` names entity + month. The entity is found by the names in the facts, a renamed one is not found.
+  Card T-0192 written, not built.
+  LESSONS: query text must be a literal or `concat!(…)` AT the `sqlx::query` call, a macro of ours alone fails the static scan; a test that
+  reads the inbox needs `alerts::PERMISSIONS` in its registry; cargo stops at the first failing test target, later crates did not run.
 - 2026-12-16 PR #423: T-0188 built-in requests start from their module (branch task/T-0188-builtin-create, worktree
   `.claude/worktrees/be-t0188`). No migration. `approvals::requests::submit` (the API) refuses a type with a module or a built-in code
   (STARTS_IN_MODULE); modules use `submit_in`, or `submit_in_with_answers` to pass on extra form fields (no module does yet,

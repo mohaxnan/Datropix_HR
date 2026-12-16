@@ -734,6 +734,89 @@ async fn unit_editor_role(w: &World, code: &str, reach: &str) {
     tx.commit().await.unwrap();
 }
 
+/// T-0191: the departments of one legal entity are those with its employees, former ones included,
+/// and the units above them. An unknown entity, another company's, and a reader of another company
+/// get nothing.
+#[tokio::test]
+async fn the_departments_of_a_legal_entity_are_those_with_its_employees() {
+    let w = World::new().await;
+    let second = insert_legal_entity(&w.db, w.tenant).await;
+    let shop = insert_unit(&w.db, w.tenant, "Shop", Some(w.company)).await;
+    let archive = insert_unit(&w.db, w.tenant, "Archive", None).await;
+    let empty = insert_unit(&w.db, w.tenant, "Empty", Some(w.warehouse)).await;
+    insert_employee(&w.db, w.tenant, second, "SHOP1", Some(shop)).await;
+    insert_employee(&w.db, w.tenant, second, "NOUNIT", None).await;
+    // One department with people of both entities.
+    insert_employee(&w.db, w.tenant, second, "MIXED", Some(w.operations)).await;
+    let former = insert_employee(&w.db, w.tenant, second, "FORMER", Some(archive)).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-01-31' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(former)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let stranger_tenant = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        stranger_tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let foreign = insert_legal_entity(&w.db, stranger_tenant).await;
+    let foreign_unit = insert_unit(&w.db, stranger_tenant, "Foreign", None).await;
+    insert_employee(&w.db, stranger_tenant, foreign, "ALIEN", Some(foreign_unit)).await;
+
+    let units = |who: Principal, entity: Option<Uuid>| {
+        let db = &w.db;
+        async move {
+            let caller = caller(who);
+            let mut ids: Vec<Uuid> = org_units::list_of(&ctx(db, &caller), entity)
+                .await
+                .unwrap()
+                .items
+                .iter()
+                .map(|unit| unit.id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        }
+    };
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(
+        units(w.hr, Some(w.legal_entity)).await,
+        sorted(vec![w.company, w.operations, w.warehouse])
+    );
+    assert_eq!(
+        units(w.hr, Some(second)).await,
+        sorted(vec![w.company, w.operations, shop, archive])
+    );
+    assert_eq!(
+        units(w.hr, None).await,
+        sorted(vec![
+            w.company,
+            w.operations,
+            w.warehouse,
+            shop,
+            archive,
+            empty
+        ])
+    );
+    for nothing in [Uuid::now_v7(), foreign] {
+        assert_eq!(units(w.hr, Some(nothing)).await, Vec::<Uuid>::new());
+    }
+    assert_eq!(units(stranger, Some(second)).await, Vec::<Uuid>::new());
+    assert_eq!(units(stranger, Some(foreign)).await, [foreign_unit]);
+}
+
 /// T-0183: the org tree belongs to the whole company, and a head is an approver. Changing a unit or
 /// its head needs `people.employee.write` company-wide, reading them `people.employee.read`
 /// company-wide. A narrower grant is refused, also inside its own team, unit or legal entity.
@@ -837,6 +920,12 @@ async fn only_a_company_wide_grant_changes_units_and_their_heads() {
             ),
             // The names of the heads are not shown to him either.
             ("list", org_units::list(&ctx).await.map(drop)),
+            (
+                "list of his entity",
+                org_units::list_of(&ctx, Some(w.legal_entity))
+                    .await
+                    .map(drop),
+            ),
             ("get", org_units::get(&ctx, w.warehouse).await.map(drop)),
             ("without head", heads::without_head(&ctx).await.map(drop)),
         ] {

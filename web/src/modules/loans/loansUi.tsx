@@ -1,9 +1,20 @@
-import { BadgeCheckIcon, CircleCheckIcon, CircleMinusIcon, CircleXIcon, ClockIcon, type LucideIcon } from 'lucide-react';
+import {
+  BadgeCheckIcon,
+  CalculatorIcon,
+  CalendarClockIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleMinusIcon,
+  CircleXIcon,
+  ClockIcon,
+  HandCoinsIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { repaidPercent } from './loansModel';
-import type { InstallmentStatus, LoanStatus } from './loanTypes';
+import type { InstallmentState, LoanInstallment, LoanStage } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -23,39 +34,52 @@ export function Money({ halalas, unit = false }: { halalas: number; unit?: boole
 
 type Tone = 'muted' | 'info' | 'success' | 'danger' | 'warning';
 
-const LOAN_LOOK: Record<LoanStatus, { tone: Tone; icon: LucideIcon }> = {
-  PENDING: { tone: 'info', icon: ClockIcon },
-  ACTIVE: { tone: 'warning', icon: CircleCheckIcon },
-  COMPLETED: { tone: 'success', icon: BadgeCheckIcon },
+const STAGE_LOOK: Record<LoanStage, { tone: Tone; icon: LucideIcon }> = {
+  AWAITING_APPROVAL: { tone: 'info', icon: ClockIcon },
+  AWAITING_PAYOUT: { tone: 'warning', icon: HandCoinsIcon },
+  REPAYING: { tone: 'info', icon: CircleCheckIcon },
+  REPAID: { tone: 'success', icon: BadgeCheckIcon },
   REJECTED: { tone: 'danger', icon: CircleXIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
 };
 
-/** Loan status = icon shape + text (never colour alone). */
-export function LoanStatusBadge({ status }: { status: LoanStatus }) {
+/** Loan stage = icon shape + text (never colour alone). */
+export function LoanStageBadge({ stage }: { stage: LoanStage }) {
   const { t } = useLoansTranslation();
-  const look = LOAN_LOOK[status] ?? LOAN_LOOK.PENDING;
+  const look = STAGE_LOOK[stage] ?? STAGE_LOOK.AWAITING_APPROVAL;
   return (
     <Badge tone={look.tone} icon={look.icon}>
-      {t(`status.${status}`)}
+      {t(`stage.${stage}`)}
     </Badge>
   );
 }
 
-const INSTALLMENT_LOOK: Record<InstallmentStatus, { tone: Tone; icon: LucideIcon }> = {
+const STATE_LOOK: Record<InstallmentState, { tone: Tone; icon: LucideIcon }> = {
   SCHEDULED: { tone: 'muted', icon: ClockIcon },
+  IN_RUN: { tone: 'info', icon: CalculatorIcon },
   DEDUCTED: { tone: 'success', icon: CircleCheckIcon },
-  SETTLED: { tone: 'info', icon: BadgeCheckIcon },
+  CARRIED: { tone: 'warning', icon: CircleAlertIcon },
+  POSTPONED: { tone: 'warning', icon: CalendarClockIcon },
+  SETTLED_EARLY: { tone: 'success', icon: BadgeCheckIcon },
+  SETTLED_EOS: { tone: 'success', icon: BadgeCheckIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+  RESCHEDULED: { tone: 'muted', icon: CircleMinusIcon },
 };
 
-export function InstallmentBadge({ status }: { status: InstallmentStatus }) {
+/** The state of one installment as the server gives it, with the month it was moved from. */
+export function InstallmentStateBadge({ installment }: { installment: Pick<LoanInstallment, 'state' | 'postponed_from_month'> }) {
   const { t } = useLoansTranslation();
-  const look = INSTALLMENT_LOOK[status] ?? INSTALLMENT_LOOK.SCHEDULED;
+  const monthLabel = useMonthLabel();
+  const look = STATE_LOOK[installment.state] ?? STATE_LOOK.SCHEDULED;
   return (
-    <Badge tone={look.tone} icon={look.icon}>
-      {t(`installment.${status}`)}
-    </Badge>
+    <>
+      <Badge tone={look.tone} icon={look.icon}>
+        {t(`state.${installment.state}`)}
+      </Badge>
+      {installment.postponed_from_month ? (
+        <span className="mt-1 block text-xs text-muted-foreground">{t('detail.movedFrom', { month: monthLabel(installment.postponed_from_month) })}</span>
+      ) : null}
+    </>
   );
 }
 

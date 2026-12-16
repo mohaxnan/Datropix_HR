@@ -23,8 +23,8 @@ import {
   toAnswers,
 } from './designer/formModel';
 import { RequestFormFields } from './designer/RequestFormFields';
-import { ownScreen, startOf } from './ownScreen';
-import { APPROVALS_PATHS, parseSubject } from './paths';
+import { startOf, startScreen } from './ownScreen';
+import { APPROVALS_PATHS, parseRequestRoute, parseSubject } from './paths';
 import { useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -75,19 +75,20 @@ function BackToPicker({ subject }: { subject: string | null }) {
 }
 
 /**
- * A direct link to a built-in type: on to its own screen. Without an employee screen, or on behalf of
- * someone else (the own screen would open the user's own page), it says where the request starts.
+ * A direct link to a built-in type: on to its own screen, with an employee chosen to the staff screen of
+ * that employee. Without such a screen, or without the right to file for him, it says where it starts.
  */
 function StartsInModule({ type, subject }: { type: AvailableType; subject: string | null }) {
   const { t } = useApprovalsTranslation();
   const pick = usePick();
   const permissions = usePermissions();
-  const screen = subject ? null : ownScreen(type);
+  const screen = startScreen(type, subject, permissions.can);
   useEffect(() => {
-    if (screen) navigate(screen, { replace: true });
+    // Only from this address: once it has changed, `subject` is gone and `screen` would be the user's own page.
+    if (screen && parseRequestRoute(window.location.pathname)?.kind === 'form') navigate(screen, { replace: true });
   }, [screen]);
   if (screen) return <LoadingState lines={6} />;
-  const start = startOf(type);
+  const start = startOf(type, subject);
   return (
     <>
       <BackToPicker subject={subject} />

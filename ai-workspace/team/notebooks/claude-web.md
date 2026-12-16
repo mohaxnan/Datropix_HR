@@ -640,3 +640,37 @@
 - A user without an employee record has no name anywhere in the database (`users` has only the e-mail). In a history use
   `member(id, employee, unnamed)` with `roleOfStep()`; it gives a role only when it is certain.
 - A department does not belong to a legal entity; only employees connect them. Do not filter departments by entity in the web.
+
+## 36. 2026-12-16 — T-0190: on behalf of an employee (IN REVIEW, branch `task/T-0190-on-behalf`)
+- `approvals/ownScreen.ts`: each module has `mine`, `forEmployee(id)` and the permission `onBehalf`. `startScreen(type, subject, can)` is the one
+  place that decides; with a subject it never returns `mine`.
+- `people/ForChosenEmployee.tsx`: wrap a staff screen's request dialog in it to open the screen with `?for=<employee>`. It renders nothing until the name is known.
+- After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
+- The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
+
+## 37. 2026-12-16 — T-0154 W1, loan part (IN REVIEW, branch `task/T-0154-loan-screens`)
+- `loans/loansModel.ts` `loanActions(loan, { own, can })` is the one place that says what is offered; `useLoanSave` turns a refusal into field errors, a
+  sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
+- `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
+- `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- An early payment must carry the approved request's id (server gap G9): `LoanPage` offers it only once the requests are read, and `SettleDialog` sends
+  nothing unlinked while they are unread.
+- Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
+- Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
+- A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
+- Git Bash refuses a very long command: create files with Write and run a short command.
+
+## 37. 2026-12-16 — T-0191w: departments of an entity, payroll notices (IN REVIEW, branch `task/T-0191w-report-names`)
+- Replaces the last line of section 35: the server now filters (`GET /v1/people/org-units?legal_entity_id=`). Use `useUnitOptions(entity)` from
+  `reports/reportsUi.tsx`; it tells a list of an earlier entity from the present one. `useApiLoad` drops late answers, but for one render after
+  its inputs change it still gives the old data.
+- The report form remounts on every URL change. What must outlive that (chosen entity, the "department removed" message) lives in `ReportScreen`.
+- Notices of a payroll run: `payrollRunKey()` picks the words. In one written before #429 `employee` is the sender, not whose pay it is.
+- Mock data: the second entity has people only in Operations and Riyadh Branch (count 8).
+
+## 38. 2026-12-16 — T-0194w: for whom and what the approver decides (IN REVIEW, branch `task/T-0194w-approver-sees`)
+- "Sent for somebody else" = `sentFor(request)` in `approvals/forWhom.tsx`. Never compare `subject_ref` with `requester_membership_id`.
+- Free text (loan note, letter purpose) is not in the facts on purpose. `useRecordDetails` in `requestFactsUi.tsx` reads it from the record; 403 and 404 are silent.
+- A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
+- `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
+- Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.

@@ -1,0 +1,173 @@
+import type { ReactNode } from 'react';
+import { Link } from '@/app/router';
+import { InlineMessage } from '@/components/ui/field';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { TableRegion } from '@/modules/approvals/approvalsUi';
+import { freeInstallments, regularInstallment } from './loansModel';
+import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
+import type { Loan, LoanInstallment } from './loanTypes';
+import { useLoansTranslation } from './useLoansTranslation';
+
+/** What the stage means for this person, and who takes the next step when it is not them. */
+export function StageNote({ loan, own }: { loan: Loan; own: boolean }) {
+  const { t } = useLoansTranslation();
+  const { can } = usePermissions();
+  const acts = can(PERMISSION.loansManage) || can(PERMISSION.loansDisburse);
+
+  if (loan.stage === 'AWAITING_APPROVAL') {
+    return loan.approval_request_id ? (
+      <InlineMessage tone="info" className="mb-4">
+        {t('detail.waiting')}{' '}
+        <Link href={`/requests/${loan.approval_request_id}`} className="underline underline-offset-4">
+          {t('detail.openRequest')}
+        </Link>
+      </InlineMessage>
+    ) : null;
+  }
+  if (loan.stage === 'AWAITING_PAYOUT') {
+    const who = own ? (acts ? 'ownStaff' : 'own') : can(PERMISSION.loansDisburse) ? 'staff' : 'reader';
+    return (
+      <InlineMessage tone="warning" className="mb-4">
+        {t(`awaitingPayout.${who}`)}
+      </InlineMessage>
+    );
+  }
+  if (loan.stage !== 'REPAYING' || !can(PERMISSION.loansManage)) return null;
+  const text = own ? 'repaying.ownStaff' : freeInstallments(loan).length === 0 ? 'repaying.allInRun' : null;
+  return text ? (
+    <InlineMessage tone="info" className="mb-4">
+      {t(text)}
+    </InlineMessage>
+  ) : null;
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-medium">{children}</dd>
+    </div>
+  );
+}
+
+const factsClasses = 'grid gap-x-6 gap-y-3 rounded-card border border-border bg-card p-4 text-sm sm:grid-cols-2 lg:grid-cols-4';
+
+/** Stage, amounts and the next installment, all as the server returns them. */
+export function LoanFacts({ loan }: { loan: Loan }) {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
+  return (
+    <dl className={`mb-6 ${factsClasses}`}>
+      <Fact label={t('detail.stage')}>
+        <span className="flex flex-wrap items-center gap-2">
+          <LoanStageBadge stage={loan.stage} />
+          {loan.completed_via ? <span className="text-xs font-normal text-muted-foreground">{t(`via.${loan.completed_via}`)}</span> : null}
+        </span>
+      </Fact>
+      <Fact label={t('detail.amount')}>
+        <Money halalas={loan.principal} unit />
+      </Fact>
+      <Fact label={t('detail.plan')}>
+        {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} /> · {t('detail.from', { month: monthLabel(loan.first_month) })}
+      </Fact>
+      <Fact label={t('detail.outstanding')}>
+        <Money halalas={loan.outstanding} unit />
+      </Fact>
+      {loan.in_payroll > 0 ? (
+        <Fact label={t('detail.inPayroll')}>
+          <Money halalas={loan.in_payroll} unit />
+        </Fact>
+      ) : null}
+      {loan.stage === 'REPAYING' && loan.next_installment ? (
+        <Fact label={t('detail.next')}>
+          <Money halalas={loan.next_installment.amount} unit /> · {monthLabel(loan.next_installment.due_month)}
+        </Fact>
+      ) : null}
+      <Fact label={t('detail.paid')}>
+        <Money halalas={loan.repaid} unit />
+        {loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : null}
+      </Fact>
+      <Fact label={t('detail.note')}>{loan.note ?? '—'}</Fact>
+      {loan.completed_at ? <Fact label={t('detail.completedOn')}>{dates.instant(loan.completed_at)}</Fact> : null}
+    </dl>
+  );
+}
+
+/** The recorded payout. A loan from before payouts were recorded says that there is no record. */
+export function PayoutFacts({ loan }: { loan: Loan }) {
+  const { t } = useLoansTranslation();
+  const dates = useDateFormatters();
+  const paid = loan.disbursement;
+  if (!paid && loan.stage !== 'REPAYING' && loan.stage !== 'REPAID') return null;
+  return (
+    <section aria-labelledby="loan-payout" className="mb-6">
+      <h2 id="loan-payout" className="mb-2 text-base font-semibold">
+        {t('payout.section')}
+      </h2>
+      {paid ? (
+        <dl className={factsClasses}>
+          <Fact label={t('payment.date')}>{dates.civil(paid.paid_on)}</Fact>
+          <Fact label={t('payment.method')}>{t(`method.${paid.method}`)}</Fact>
+          <Fact label={t('payment.reference')}>{paid.reference ? <bdi dir="ltr">{paid.reference}</bdi> : '—'}</Fact>
+          <Fact label={t('payout.recordedAt')}>{dates.instant(paid.recorded_at)}</Fact>
+          {paid.note ? <Fact label={t('payment.note')}>{paid.note}</Fact> : null}
+        </dl>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('payout.noRecord')}</p>
+      )}
+    </section>
+  );
+}
+
+function ScheduleTable({ caption, rows }: { caption: string; rows: readonly LoanInstallment[] }) {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  return (
+    <TableRegion label={caption}>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            <th scope="col" className={thClasses}>{t('col.seq')}</th>
+            <th scope="col" className={thClasses}>{t('col.month')}</th>
+            <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
+            <th scope="col" className={thClasses}>{t('col.status')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((item) => (
+            <tr key={item.seq} className="border-t border-border">
+              <td className={`${tdClasses} tabular-nums`}>{item.seq}</td>
+              <th scope="row" className={`${thClasses} font-normal`}>{monthLabel(item.due_month)}</th>
+              <td className={moneyClasses}><Money halalas={item.amount} /></td>
+              <td className={tdClasses}><InstallmentStateBadge installment={item} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableRegion>
+  );
+}
+
+/** The schedule in force; installments that a later plan replaced are kept apart, closed. */
+export function Schedule({ loan }: { loan: Loan }) {
+  const { t } = useLoansTranslation();
+  const replaced = loan.installments.filter((item) => item.state === 'RESCHEDULED');
+  const current = loan.installments.filter((item) => item.state !== 'RESCHEDULED');
+  return (
+    <section className="mb-6">
+      <h2 className="mb-2 text-base font-semibold">{t('detail.schedule')}</h2>
+      <ScheduleTable caption={t('detail.schedule')} rows={current} />
+      {replaced.length > 0 ? (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-medium text-primary">{t('detail.replaced')}</summary>
+          <div className="mt-2">
+            <ScheduleTable caption={t('detail.replaced')} rows={replaced} />
+          </div>
+        </details>
+      ) : null}
+    </section>
+  );
+}

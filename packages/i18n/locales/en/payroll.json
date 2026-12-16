@@ -115,6 +115,8 @@
     "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
     "stepsOpening": "The run opens for changes in a moment. Refresh the page, then correct it, recalculate, and send it for approval. It goes out as a new request.",
     "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
+    "stepsSend": "The run was recalculated. Check the numbers, then send it for approval. It goes out as a new request.",
+    "waitForSend": "The run was recalculated and is waiting to be sent for approval as a new request.",
     "openRequest": "Open the returned request",
     "openRejected": "Open the rejected request",
     "reopened": "This run was sent for approval before, then opened again without being locked. You don't have access to the request, so ask the person who sent it for the reason.",

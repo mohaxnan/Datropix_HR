@@ -54,6 +54,8 @@
     "allEntities": "All entities",
     "unit": "Department",
     "allUnits": "All departments",
+    "unitRemoved": "The department you chose is not one of this entity's departments, so it was removed from the filters. Choose another one, or leave “All departments”.",
+    "unitsFailed": "Could not load this entity's departments.",
     "withinDays": "Within (days)",
     "withinHint": "1 to 365 days. Expired documents are always included.",
     "defaultHint": "Leave empty for the default.",

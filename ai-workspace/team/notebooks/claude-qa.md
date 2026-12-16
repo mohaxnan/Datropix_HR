@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #435 T-0194w (web) + #431 T-0194 (server) "approver sees for whom and what" fast lane **APPROVE @ 43126a9e /
+  e95881b9 + MERGED** (local --no-ff, noreply, #435 first, then #431, then records/2026-12-16-demo-walk-5); cards → done, BOARD rows ✅.
+  Backlog q435-1..3, q431-1..2. Review `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`. Reading + CI only (no tsc/vitest/cargo).
+  Lesson: a payroll run's `subject` is its sender — "on behalf" must exclude it by type; compare `subject.id` with `requester?.id`, never ids of two kinds.
+- 2026-12-16 (newest): #429 T-0191 (names in report files, org units per entity, payroll run notices) fast lane **APPROVE @ 2a9dd0b3 +
+  MERGED** (local --no-ff, noreply id, fresh origin/main); card → done, BOARD ✅ (#429) + T-0192 row (⬜), next ID stays T-0193 (no card
+  took it). Backlog q429-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-429_T-0191.md`. Reading + CI only.
 - 2026-12-16 (newest): #427 T-0189 (rejected run says why; no ids in history, web) fast lane **APPROVE @ 7387cc75 + MERGED**
   (local --no-ff, noreply id, merge branch from fresh origin/main, records on top); card → done, BOARD ✅ (#427), next ID T-0193.
   Backlog q427-1..4. Reading vs backend (payroll decision.rs / runs.rs reopen_returned, approvals authority/fallback/names) + CI log.
@@ -1106,3 +1113,20 @@
 - 2026-12-16: fast lane #424 (T-0186 + T-0188 web) → APPROVE, merged locally (noreply); q424-1..5, q420-4 + q423-4 closed;
   cards done. Lesson: to check "how to correct" sentences, read each module's decision job (what CANCELLED does to the record)
   and its uniqueness guard (only PENDING blocks a new correction); `BuiltinType.module` proves web "built-in = module" is safe.
+- 2026-12-16: fast lane #428 (T-0190 on behalf of an employee, web) → APPROVE, merged locally (noreply); q428-1..3; card done,
+  BOARD row ✅ (#428). Lesson: for "filed for the right person" follow the id from the URL into the form's initial state AND the
+  validator that builds the body (`validateLoan` adds `employee_id` only when `onBehalf`); `routePermissions.ts` is menu-only.
+- 2026-12-16: demo walk 4 @fb77b438 (T-0189/T-0190) → passed, 3 medium + 3 low faults. Lesson: for anything sent on behalf,
+  look at every list and dialog of the approver, not only the request page; and look as a manager, who may not read records.
+- 2026-12-16: fast lane #430 (T-0191w departments of the entity, payroll run notices, web) → APPROVE, merged locally (noreply)
+  with the records branch demo-walk-4; q430-1..4; card done, BOARD row ✅ (#430). Lesson: for "a late answer cannot overwrite",
+  check that the stale answer is mapped to `loading` (not just hidden), since the "department gone" effect fires only on `ready`.
+- 2026-12-16: fast lane #432 (T-0154 W1 loans web) → CHANGES REQUESTED, not merged: (1) the settle dialog's "no longer deducted from
+  salary" sentence shows for a part payment too; (2) the header "Early settlement" before the change requests load records a payment
+  without the approved request's id, so its "Record payment" button can record the same money twice. q432-3..5 in T-0116. Lessons: a
+  dialog description written for one choice must follow the choice; when a payment can "answer" a request, check what happens if the
+  request list has not loaded (an empty list must not mean "no request").
+- 2026-12-16: second look #432 @ 7dbd6614 → APPROVE, merged locally (noreply). Both items fixed; q432-6..7. Lesson: for "wait until
+  loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
+- 2026-12-16: demo walk 5 @ce1244c6 (T-0191/T-0191w) → names and figures right, 2 medium + 4 low faults. Lesson: compare the warnings of the
+  screen with the file too, not only the figures; and check first whether the demo's data can show the difference at all.
