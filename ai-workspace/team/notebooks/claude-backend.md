@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
+  migration 0055 became 0054.
+  LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both
+  sides raised it to the same value: count the elements of every `[T; N]` after each merge; a new request type needs its facts in
+  `reports/src/request_words.rs` since the printed request (T-0206).
 - 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
   `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
