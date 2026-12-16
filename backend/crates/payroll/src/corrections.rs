@@ -1646,7 +1646,10 @@ mod tests {
         let calculated = part(RunStatus::Calculated, 100);
         assert_eq!(status_of(-100, false, &[calculated]), (InRun, 100));
         let locked = part(RunStatus::Locked, 60);
-        assert_eq!(status_of(-100, false, &[locked.clone()]), (Waiting, 40));
+        assert_eq!(
+            status_of(-100, false, std::slice::from_ref(&locked)),
+            (Waiting, 40)
+        );
         let rest = part(RunStatus::Locked, 40);
         assert_eq!(status_of(-100, false, &[locked, rest]), (Settled, 0));
         assert_eq!(status_of(0, false, &[]), (Settled, 0));
