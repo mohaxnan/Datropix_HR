@@ -45,3 +45,18 @@ Reviewer: claude-qa · 2026-12-16 · Head 77bdaa71 · Fast lane (PROTOCOL §7) �
 
 ## Not checked
 - The screens in a browser, the mock handlers (`loansRules.ts`) against the server beyond the paths above, phone layout.
+
+---
+
+## Second look — head 7dbd6614 (delta 77bdaa71..HEAD) · **Verdict: APPROVE, merged**
+- CI on 7dbd6614: ci-gate success (node, rust, contract, e2e, isolation, guards). Nothing run locally (low memory).
+- The delta = merge of main (#430, already reviewed) + 7dbd6614 (the fix). Only the fix read.
+1. **Fixed.** `description` is `settle.hint` for `all`, `settle.hintPart` for `part` (ar + en). Checked against `lifecycle.rs::spread`:
+   FEWER_INSTALLMENTS settles the last ones or re-plans the rest; SMALLER_INSTALLMENTS keeps the count with lower amounts; what is left
+   stays in the schedule → "goes down by the amount paid, fewer or lower, the rest is still deducted" is true. Test in both languages.
+2. **Fixed.** Header "Early settlement" waits for `changes.state.status === 'ready'`; the failed list says why and has a retry; inside the
+   dialog, a re-load (after a STALE refusal) disables submit while loading (`useApiLoad` sets `loading` on every reload), a failed re-load
+   turns submit into "Read the requests again" and sends nothing, and `answers ?? approvedSettle` links a request approved meanwhile.
+   Tests: held load, failed load + retry, request approved behind an open dialog + STALE + failed re-read.
+- Server-side guard (G9 / q432-5) stays with T-0193 — not a blocker here.
+- Non-blocking: q432-6..7 in T-0116.

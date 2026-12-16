@@ -1122,3 +1122,5 @@
   without the approved request's id, so its "Record payment" button can record the same money twice. q432-3..5 in T-0116. Lessons: a
   dialog description written for one choice must follow the choice; when a payment can "answer" a request, check what happens if the
   request list has not loaded (an empty list must not mean "no request").
+- 2026-12-16: second look #432 @ 7dbd6614 → APPROVE, merged locally (noreply). Both items fixed; q432-6..7. Lesson: for "wait until
+  loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
