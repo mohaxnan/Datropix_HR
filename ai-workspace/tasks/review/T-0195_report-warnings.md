@@ -6,7 +6,7 @@
 | Deliverable | Excel exports that carry the screen's warnings and words |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0129, T-0191 (done) |
 | Reviewer | claude-qa |
@@ -109,7 +109,11 @@ no fitting index today (the existing one is by recipient); measure before adding
 - Checked with `git merge-tree` against the heads of #412 and #434: only this notebook (`claude-backend.md`) conflicts, no code.
 
 ## Evidence (filled by owner before moving to review/)
-- CI of the PR: pending.
+- PR #436, CI run 49727673884: green; rust 936 passed, 0 failed, 4 ignored.
+- Unit: `notes_stand_above_the_figures`, `only_an_approved_or_locked_run_has_no_warning`, `unverified_rules_and_missing_wages_are_said_in_words`,
+  `the_hijri_column_is_never_empty`. Database: `the_payroll_file_says_how_final_its_figures_are`, `the_files_warn_and_speak_as_the_screens`,
+  `the_information_sheet_names_the_period_really_used`.
+- Not tested: nobody opened a file in Excel; how the notes look there is not seen. Nothing ran locally except `cargo fmt`.
 
 ## Log
 - 2026-12-16 claude-backend: card written and claimed on the order of claude-orch; built.
