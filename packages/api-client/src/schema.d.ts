@@ -5811,6 +5811,11 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
+             */
+            history_event_id?: string | null;
             housing_allowance: components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -6533,12 +6538,22 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
             failure_code: null | components["schemas"]["EmploymentChangeFailure"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED).
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             reason: string;
             /** @description Who entered it; null when that user has no employee record. */
             requested_by: null | components["schemas"]["EmployeeRef"];
             status: components["schemas"]["EmploymentChangeStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /**
          * @description Why a waiting change could not be done on its date.
@@ -6573,11 +6588,26 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: uuid
+             * @description The dated employment change the line comes from. Left out when there is none.
+             */
+            employment_change_id?: string | null;
             event_type: components["schemas"]["EmploymentEventType"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change.
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             /** @description Why, when the line comes from a dated employment change; null otherwise. */
             reason?: string | null;
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's history, newest first. */
         EmploymentEventList: {
@@ -7891,6 +7921,11 @@ export interface components {
             employee_id: string;
             /** @description An open installment falls after the employee's end-of-service month. */
             ends_after_exit: boolean;
+            /**
+             * Format: int64
+             * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
+             */
+            file_count?: number;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
             /** Format: uuid */
@@ -7915,6 +7950,11 @@ export interface components {
             schedule_version: number;
             stage: components["schemas"]["LoanStage"];
             status: components["schemas"]["LoanStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
         LoanChangeInput: {

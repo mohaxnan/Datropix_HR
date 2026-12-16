@@ -13195,6 +13195,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
+        history_event_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists."
         housing_allowance:
           $ref: "#/components/schemas/Money"
         id:
@@ -14285,6 +14291,14 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmploymentChangeFailure"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED)."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
     EmploymentChangeList:
       type: object
       description: An employee's present placement and his changes, latest date first (at most 200).
@@ -14333,8 +14347,22 @@ components:
         employee_id:
           type: string
           format: uuid
+        employment_change_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The dated employment change the line comes from. Left out when there is none.
         event_type:
           $ref: "#/components/schemas/EmploymentEventType"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         id:
           type: string
           format: uuid
@@ -21245,6 +21273,14 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: "Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         first_month:
           type: string
           description: "`YYYY-MM` of the first installment."

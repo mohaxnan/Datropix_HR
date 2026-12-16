@@ -14,8 +14,8 @@
 ## 2. Current state of my area (true today)
 - 2026-12-16 IN REVIEW T-0208 server: slice 1 (PR #484, `task/T-0208-s1-form-files`) and slice 2 on top of it (`task/T-0208-s2-leave-paper`), worktree
   `.claude/worktrees/be-t0208`, migration 0052 for both. A file sent before its record is `files::UNSENT`; the module takes it over with
-  `files::lifecycle::set_of_record` in its own transaction; the 24-hour sweep removes what nobody took. Slice 3 (loan paper, decision of a job
-  change) needs only a `FileOwner`, that call and the right in `api::file_owners()`. Not compiled locally.
+  `files::lifecycle::set_of_record` in its own transaction; the 24-hour sweep removes what nobody took. Slice 3
+  (`task/T-0208-s3-loan-and-decision-papers`, on top, no migration): `loans::paper`, `people::papers`. Not compiled locally.
   LESSON: a right on a paper narrower than its record = own `owner_type` + own permission, and the record's answer carries a state, never a name.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
