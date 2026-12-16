@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | P22, P36 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
-| Owner | claude-backend (server of slices 1 and 2); the screens: claude-web, not claimed yet |
-| Status | ACTIVE: server merged (#485), screens open |
+| Owner | claude-backend (server of slices 1 and 2); claude-web (screens of slices 1 and 2) |
+| Status | ACTIVE: server merged (#485), screens in review (#505) |
 | Priority | P1 |
 | Depends on | T-0201 (same screens). T-0150 uses the check built here |
 | Reviewer | claude-qa |
-| Branch | task/T-0202-before-the-pay-month-server |
+| Branch | task/T-0202-before-the-pay-month-server, then task/T-0202-web |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -68,9 +68,28 @@ Decisions (routine, the safest simple answer):
 
 Not in it: active people the run leaves out (T-0150); whom a delegation covers; penalties that wait for a decision.
 
+## Web part (claude-web, 2026-12-17)
+Page `/payroll/month` ("Payroll month" in the payroll menu), one legal entity and month (this month at first; never a coming one).
+
+| Question | Decision |
+|----------|----------|
+| What stands where | The next step with its button and the six steps on top, the list of people below: the list can be long, and the step must not disappear under it |
+| When is it checked | Each time somebody opens the page, so that a repaired person is gone when HR comes back; after that only on "Check again". The old list stays on screen meanwhile. Never on a timer |
+| Count on the payroll page | A card per legal entity. It shows the last count of this visit (kept in memory) with its time; "Check now" asks for a new one. The payroll page alone costs no calculation |
+| Order | People who are not paid first, with all their reasons; then those whose amount may change. A choice by reason, with numbers, to repair one kind after the other |
+| Button of a reason | Waiting: the approval request. IBAN, identity number: the form of the employee with the focus in the field. Contract: his contracts. Loan: the loan. Attendance: his month. Run: his row in the open run, else his payslip; without a run his pay |
+| No right to the place | No button; the line says that somebody with access repairs it |
+| Main action | Leads to the place and does nothing by itself. "Create the run" opens the dialog of the payroll page with entity and month filled in |
+| Step that is not required | The page says that payroll can go on without it and links the run |
+| 409 PAYROLL_BUSY | A calm note, the old list stays |
+| Code this version does not know | A general sentence, never the code |
+| No `payroll.run.read` | "Page not found", no menu entry, no card, no request |
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result: server: `cargo test -p payroll` (`tests/month_db.rs`, unit tests in `src/month.rs`), `permission_matrix.rs`. Written, not run or compiled here (no cargo on this machine): CI of the PR is the proof.
-- Screenshots / logs:
+- Web, run locally one file at a time: `month` 14, `payroll` 20, `employeePay` 19, `peopleEdit` 13, `App` 18, i18n 32: all pass; types and lint clean.
+- Seen in a browser with invented data: Arabic at 1280 px and 375 px, English at 1280 px, and the card on the payroll page.
+- Not tested (web): the real server, how long the check takes with several hundred people, a screen reader, the steps on the demo by a first-time user.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
