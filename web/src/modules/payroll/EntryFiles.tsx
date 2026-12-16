@@ -1,4 +1,4 @@
-import { PaperclipIcon } from 'lucide-react';
+import { PaperclipIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Attachments, type AttachmentsSummary } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,9 @@ export function EntryFilesField({ entryId, onSummaryChange }: { entryId: string 
   );
 }
 
+/** Files of any state: also those nobody can open. */
+export const hasFiles = (entry: RunEntry) => entry.file_count > 0 || (entry.unusable_file_count ?? 0) > 0;
+
 /** Opens the files of a saved entry. Nothing to show: no file, and none can be added. */
 export function EntryFilesButton({
   entry,
@@ -39,11 +42,19 @@ export function EntryFilesButton({
   onOpen: () => void;
 }) {
   const { t } = usePayrollTranslation();
-  if (entry.file_count === 0 && !editable) return null;
+  const unusable = entry.unusable_file_count ?? 0;
+  if (!hasFiles(entry) && !editable) return null;
   return (
     <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={onOpen}>
       <PaperclipIcon aria-hidden="true" />
-      {entry.file_count > 0 ? t('files.count', { n: entry.file_count }) : t('files.add')} <span className="sr-only">{of}</span>
+      {entry.file_count > 0 ? t('files.count', { n: entry.file_count }) : unusable > 0 ? null : t('files.add')}{' '}
+      {unusable > 0 ? (
+        <span className="inline-flex items-center gap-1 text-warning-fg">
+          <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {t('files.unusable', { n: unusable })}
+        </span>
+      ) : null}{' '}
+      <span className="sr-only">{of}</span>
     </Button>
   );
 }

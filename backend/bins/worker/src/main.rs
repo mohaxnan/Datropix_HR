@@ -186,6 +186,20 @@ fn registry(
         )?;
         registry.subscribe(event, eos::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // Custody requests (T-0154): approved → waits for the hand-over (the custody officers are told);
+    // rejected / cancelled → closed.
+    registry.register_job(
+        custody::decision::DECISION_JOB,
+        custody::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(event, custody::decision::DECISION_JOB, Retry::UpTo(10))?;
+    }
     // HR letters (T-0123): approved → the PDF is rendered and stored (ISSUED); rejected /
     // cancelled → closed. The QR code points at `<WEB_ORIGIN>/verify/<code>`.
     registry.register_job(

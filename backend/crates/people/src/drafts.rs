@@ -1,4 +1,4 @@
-//! People who are not entered completely yet (T-0210, migration 0051): HR starts a person, stops, and
+//! People who are not entered completely yet (T-0210, migration 0053): HR starts a person, stops, and
 //! finishes another day.
 //!
 //! - A draft is NOT an employee: it has its own table that nothing but this module reads, so it counts

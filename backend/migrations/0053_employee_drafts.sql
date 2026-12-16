@@ -1,4 +1,4 @@
--- 0051 — T-0210 slice 3: a person who is not entered completely yet.
+-- 0053 — T-0210 slice 3: a person who is not entered completely yet.
 --
 -- Works with the code of the release before it: one new table, no row is written.
 --
@@ -7,7 +7,7 @@
 -- (ADR-0013), without a blind index: nobody searches by it. It ends 30 days after it was last saved and is then deleted, not
 -- archived.
 --
--- Written by claude-backend (card T-0210; 0051 given by claude-orch), claude-db sign-off pending.
+-- Written by claude-backend (card T-0210; 0053 given by claude-orch), claude-db sign-off pending.
 
 CREATE TABLE employee_drafts (
     id                        uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

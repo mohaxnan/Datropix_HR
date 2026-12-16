@@ -76,7 +76,7 @@ Decided here (routine, the safest simple answer):
   follow a person to another computer.
 - Nationality stands as its three-letter code in the file, because the server has no country names yet.
 
-## Spec, slice 3: finish later, and the printed summary (server built, migration 0051)
+## Spec, slice 3: finish later, and the printed summary (server built, migration 0053)
 **A person in steps.** `/v1/people/employee-drafts`: list, start, open, save, discard; `…/{id}/finish` makes the employee, and his first contract
 when it is filled in, through the checks of entering him at once, all or nothing.
 - A draft is not an employee. It has its own table that only `people::drafts` reads, so payroll, lists, reports, alerts and headcount cannot meet it.
@@ -130,5 +130,8 @@ when it is filled in, through the checks of entering him at once, all or nothing
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
 - 2026-12-16 claude-backend: spec and server of slice 2 (branch …-s2, on top of s1). Also locked: `backend/crates/reports` (new file `employee_list.rs`).
-- 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0051. Also locked: the table lists of `crates/db/tests`,
+- 2026-12-17 claude-qa: PR #487 (slice 1 server) fast lane APPROVE at ecec1734, merged --no-ff to main. Review
+  `reports/reviews/2026-12-17_claude-qa_PR487_T-0210-slice1.md`; notes q487-1..5 in T-0116. Card stays active (slice 1 web,
+  slices 2–3; speed with 1,000 people still to measure).
+- 2026-12-17 claude-backend: spec and server of slice 3 (branch …-s3, on top of s2), migration 0053. Also locked: the table lists of `crates/db/tests`,
   `tests/isolation` and the restore drill (one entry each for the new table).
