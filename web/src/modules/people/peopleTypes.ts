@@ -36,6 +36,12 @@ export interface EmployeeListQuery {
   legal_entity_id?: string;
   org_unit_id?: string;
   status?: EmployeeStatus;
+  position_id?: string;
+  manager_id?: string;
+  work_location_id?: string;
+  nationality?: string;
+  contract_end_from?: string;
+  contract_end_to?: string;
   limit?: number;
   cursor?: string;
 }

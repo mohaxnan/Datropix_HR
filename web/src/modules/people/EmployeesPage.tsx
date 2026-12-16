@@ -1,82 +1,134 @@
-import { FileUpIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { Columns3Icon, DownloadIcon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link, navigate } from '@/app/router';
+import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select, focusRingClasses } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { useOptionalSession } from '@/modules/auth/session';
+import { saveBlob } from '@/modules/letters/lettersModel';
+import { MoreEmployeeFilters } from './EmployeeFilterFields';
+import {
+  DEFAULT_COLUMNS,
+  type EmployeeFilters,
+  LIST_COLUMNS,
+  type ListColumn,
+  MORE_FILTERS,
+  NO_FILTERS,
+  activeFilters,
+  fileColumns,
+  filtersFromUrl,
+  loadColumns,
+  saveColumns,
+} from './listModel';
+import { nationalityName } from './nationalities';
 import { PEOPLE_PAGE_SIZE, peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
-import { EMPLOYEE_STATUSES, type EmployeeStatus } from './peopleTypes';
+import { EMPLOYEE_STATUSES, type EmployeeSummary } from './peopleTypes';
 import { EmployeeStatusBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
 import { usePeopleLookups } from './usePeopleLookups';
 
-function EntityName({ id, lookups }: { id: string; lookups: ReturnType<typeof usePeopleLookups> }) {
-  const { pick } = useBilingual();
-  const entity = lookups.entity(id);
-  return entity ? <>{pick(entity.name_ar, entity.name_en)}</> : <NotSet />;
-}
-
-interface Filters {
-  q: string;
-  legal_entity_id: string;
-  org_unit_id: string;
-  status: '' | EmployeeStatus;
-}
-
-const NO_FILTERS: Filters = { q: '', legal_entity_id: '', org_unit_id: '', status: '' };
-
-/** Filters may arrive in the URL (`/people/employees?org_unit_id=…` from the org chart). */
-function filtersFromUrl(): Filters {
-  const params = new URLSearchParams(window.location.search);
-  const status = params.get('status') ?? '';
+/** The columns of the signed-in person in this company; every change is remembered at once. */
+function useListColumns() {
+  const session = useOptionalSession()?.state;
+  const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
+  const [columns, setColumns] = useState(() => loadColumns(who));
   return {
-    q: params.get('q') ?? '',
-    legal_entity_id: params.get('legal_entity_id') ?? '',
-    org_unit_id: params.get('org_unit_id') ?? '',
-    status: (EMPLOYEE_STATUSES as readonly string[]).includes(status) ? (status as EmployeeStatus) : '',
+    columns,
+    change(next: readonly ListColumn[]) {
+      setColumns(next);
+      saveColumns(who, next);
+    },
   };
 }
 
-/** `/people/employees` — the employee list (search, filters, pages of 25). */
+/** One cell of a row as text or badge; null = not recorded. */
+function useCell(lookups: ReturnType<typeof usePeopleLookups>) {
+  const { t } = usePeopleTranslation();
+  const dates = useDateFormatters();
+  const { pick, locale } = useBilingual();
+  const name = (ar: string | null | undefined, en: string | null | undefined) => (ar || en ? pick(ar || en!, en || ar!) : null);
+  return (employee: EmployeeSummary, column: ListColumn): ReactNode => {
+    switch (column) {
+      case 'EMPLOYEE_CODE':
+        return <Ltr>{employee.employee_code}</Ltr>;
+      case 'POSITION':
+        return name(employee.position_title_ar, employee.position_title_en);
+      case 'ORG_UNIT':
+        return name(employee.org_unit_name_ar, employee.org_unit_name_en);
+      case 'LEGAL_ENTITY': {
+        const entity = lookups.entity(employee.legal_entity_id);
+        return entity ? pick(entity.name_ar, entity.name_en) : null;
+      }
+      case 'MANAGER':
+        return name(employee.manager_name_ar, employee.manager_name_en);
+      case 'WORK_LOCATION':
+        return name(employee.work_location_name_ar, employee.work_location_name_en);
+      case 'NATIONALITY':
+        return nationalityName(employee.nationality, locale);
+      case 'GENDER':
+        return t(`gender.${employee.gender}`);
+      case 'HIRE_DATE':
+        return <span className="whitespace-nowrap">{dates.civil(employee.hire_date)}</span>;
+      case 'END_DATE':
+        return employee.end_date ? <span className="whitespace-nowrap">{dates.civil(employee.end_date)}</span> : null;
+      case 'CONTRACT_TYPE':
+        return employee.contract_type ? t(`contractType.${employee.contract_type}`) : null;
+      case 'CONTRACT_END':
+        return employee.contract_end_date ? <span className="whitespace-nowrap">{dates.civil(employee.contract_end_date)}</span> : null;
+      case 'WORK_EMAIL':
+        return employee.work_email ? <bdi dir="ltr">{employee.work_email}</bdi> : null;
+      case 'STATUS':
+        return <EmployeeStatusBadge status={employee.status} />;
+    }
+  };
+}
+
+/** `/people/employees` — the employee list: whom to show, which columns, and the same as an Excel file (pages of 25). */
 export function EmployeesPage() {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
-  const dates = useDateFormatters();
   const { pick, other, otherLang } = useBilingual();
 
-  const [filters, setFilters] = useState<Filters>(filtersFromUrl);
+  const [filters, setFilters] = useState<EmployeeFilters>(() => filtersFromUrl(window.location.search));
   const [searchText, setSearchText] = useState(filters.q);
+  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== '').length;
+  const [moreOpen, setMoreOpen] = useState(moreCount > 0);
+  /** Clearing empties the fields of the panel too. */
+  const [cleared, setCleared] = useState(0);
+  const { columns, change: setColumns } = useListColumns();
+  const [choosing, setChoosing] = useState(false);
   // Cursor paging: the cursors of the pages already visited, so "Previous" goes back without offsets.
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const pageIndex = cursors.length - 1;
   const cursor = cursors[pageIndex];
 
   const { state, reload } = useApiLoad(
-    () => peopleApi.listEmployees(client, { ...filters, status: filters.status || undefined, limit: PEOPLE_PAGE_SIZE, cursor }),
+    () => peopleApi.listEmployees(client, { ...activeFilters(filters), limit: PEOPLE_PAGE_SIZE, cursor }),
     [client, filters, cursor],
   );
   const lookups = usePeopleLookups();
+  const cell = useCell(lookups);
 
-  function applyFilters(next: Filters) {
+  function applyFilters(next: EmployeeFilters) {
     setFilters(next);
     setCursors([undefined]);
-    const params = new URLSearchParams(
-      Object.entries(next).filter(([, value]) => value !== '') as Array<[string, string]>,
-    ).toString();
+    const params = new URLSearchParams(activeFilters(next)).toString();
     navigate(`${PEOPLE_PATHS.employees}${params ? `?${params}` : ''}`, { replace: true });
   }
+  const change = (part: Partial<EmployeeFilters>) => applyFilters({ ...filters, ...part });
 
   function onSearch(event: FormEvent) {
     event.preventDefault();
-    applyFilters({ ...filters, q: searchText.trim() });
+    change({ q: searchText.trim() });
   }
 
   const filtered = Object.values(filters).some((value) => value !== '');
@@ -122,11 +174,7 @@ export function EmployeesPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label={t('list.legalEntity')}>
             {(control) => (
-              <Select
-                {...control}
-                value={filters.legal_entity_id}
-                onChange={(event) => applyFilters({ ...filters, legal_entity_id: event.target.value })}
-              >
+              <Select {...control} value={filters.legal_entity_id} onChange={(event) => change({ legal_entity_id: event.target.value })}>
                 <option value="">{t('list.all')}</option>
                 {lookups.entities.map((entity) => (
                   <option key={entity.id} value={entity.id}>
@@ -138,11 +186,7 @@ export function EmployeesPage() {
           </Field>
           <Field label={t('list.orgUnit')}>
             {(control) => (
-              <Select
-                {...control}
-                value={filters.org_unit_id}
-                onChange={(event) => applyFilters({ ...filters, org_unit_id: event.target.value })}
-              >
+              <Select {...control} value={filters.org_unit_id} onChange={(event) => change({ org_unit_id: event.target.value })}>
                 <option value="">{t('list.all')}</option>
                 {lookups.units.map((unit) => (
                   <option key={unit.id} value={unit.id}>
@@ -154,11 +198,7 @@ export function EmployeesPage() {
           </Field>
           <Field label={t('list.status')}>
             {(control) => (
-              <Select
-                {...control}
-                value={filters.status}
-                onChange={(event) => applyFilters({ ...filters, status: event.target.value as Filters['status'] })}
-              >
+              <Select {...control} value={filters.status} onChange={(event) => change({ status: event.target.value as EmployeeFilters['status'] })}>
                 <option value="">{t('list.all')}</option>
                 {EMPLOYEE_STATUSES.map((status) => (
                   <option key={status} value={status}>
@@ -169,20 +209,27 @@ export function EmployeesPage() {
             )}
           </Field>
         </div>
-        {filtered ? (
-          <div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+            <ListFilterIcon aria-hidden="true" />
+            {moreCount > 0 ? t('list.moreActive', { n: moreCount }) : t('list.more')}
+          </Button>
+          {filtered ? (
             <Button
               variant="ghost"
               size="sm"
+              className="max-sm:h-11"
               onClick={() => {
                 setSearchText('');
+                setCleared((n) => n + 1);
                 applyFilters(NO_FILTERS);
               }}
             >
               {t('list.clear')}
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        {moreOpen ? <MoreEmployeeFilters key={cleared} filters={filters} lookups={lookups} onChange={change} /> : null}
       </section>
 
       {state.status === 'loading' ? (
@@ -197,6 +244,22 @@ export function EmployeesPage() {
         )
       ) : (
         <>
+          <div className="mb-3 flex flex-wrap items-start gap-2">
+            <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>
+              <Columns3Icon aria-hidden="true" />
+              {t('list.columns')}
+            </Button>
+            <Download filters={filters} columns={columns} />
+            {choosing ? (
+              <ColumnPanel
+                columns={columns}
+                offered={LIST_COLUMNS}
+                labelOf={(id) => t(`list.col.${id}`)}
+                onChange={(next) => setColumns(next)}
+                onReset={() => setColumns(DEFAULT_COLUMNS)}
+              />
+            ) : null}
+          </div>
           <div
             className={cn('relative overflow-x-auto rounded-card border border-border', focusRingClasses)}
             role="region"
@@ -207,33 +270,21 @@ export function EmployeesPage() {
               <caption className="sr-only">{t('list.caption')}</caption>
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.name')}
+                  {/* With many columns the table scrolls sideways: the name stays in view where there is room. */}
+                  <th scope="col" className={cn(thClasses, 'bg-muted md:sticky md:start-0')}>
+                    {t('list.col.NAME')}
                   </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.code')}
-                  </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.position')}
-                  </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.orgUnit')}
-                  </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.legalEntity')}
-                  </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.hireDate')}
-                  </th>
-                  <th scope="col" className={thClasses}>
-                    {t('list.col.status')}
-                  </th>
+                  {columns.map((column) => (
+                    <th key={column} scope="col" className={thClasses}>
+                      {t(`list.col.${column}`)}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {state.data.items.map((employee) => (
-                  <tr key={employee.id} className="border-t border-border hover:bg-accent">
-                    <th scope="row" className={cn(thClasses, 'font-medium')}>
+                  <tr key={employee.id} className="group border-t border-border hover:bg-accent">
+                    <th scope="row" className={cn(thClasses, 'bg-background font-medium group-hover:bg-accent md:sticky md:start-0')}>
                       <Link
                         href={PEOPLE_PATHS.employee(employee.id)}
                         className="rounded-input text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -244,30 +295,11 @@ export function EmployeesPage() {
                         {other(employee.full_name_ar, employee.full_name_en)}
                       </bdi>
                     </th>
-                    <td className={tdClasses}>
-                      <Ltr>{employee.employee_code}</Ltr>
-                    </td>
-                    <td className={tdClasses}>
-                      {employee.position_title_ar && employee.position_title_en ? (
-                        pick(employee.position_title_ar, employee.position_title_en)
-                      ) : (
-                        <NotSet />
-                      )}
-                    </td>
-                    <td className={tdClasses}>
-                      {employee.org_unit_name_ar && employee.org_unit_name_en ? (
-                        pick(employee.org_unit_name_ar, employee.org_unit_name_en)
-                      ) : (
-                        <NotSet />
-                      )}
-                    </td>
-                    <td className={tdClasses}>
-                      <EntityName id={employee.legal_entity_id} lookups={lookups} />
-                    </td>
-                    <td className={cn(tdClasses, 'whitespace-nowrap')}>{dates.civil(employee.hire_date)}</td>
-                    <td className={tdClasses}>
-                      <EmployeeStatusBadge status={employee.status} />
-                    </td>
+                    {columns.map((column) => (
+                      <td key={column} className={tdClasses}>
+                        {cell(employee, column) ?? <NotSet />}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -295,6 +327,53 @@ export function EmployeesPage() {
           ) : null}
         </>
       )}
+    </>
+  );
+}
+
+/** Everybody the filters find, not only this page, with the columns shown and in their order. */
+function Download({ filters, columns }: { filters: EmployeeFilters; columns: readonly ListColumn[] }) {
+  const { t } = usePeopleTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ of: EmployeeFilters; by: readonly ListColumn[]; failure: ApiFailure | null } | null>(null);
+  // A message about another list would be wrong now.
+  const shown = result?.of === filters && result.by === columns ? result : null;
+  const tooMany = shown?.failure?.details.some((detail) => detail.code === 'TOO_MANY_ROWS');
+
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    const outcome = await callApi<unknown>(() => peopleApi.downloadEmployees(client, activeFilters(filters), fileColumns(columns)));
+    setBusy(false);
+    if (outcome.ok) saveBlob(`employees-${today}.xlsx`, outcome.data as Blob);
+    setResult({ of: filters, by: columns, failure: outcome.ok ? null : outcome.failure });
+  }
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-disabled={busy} aria-describedby="list-download-hint" onClick={() => void download()}>
+        <DownloadIcon aria-hidden="true" />
+        {t('list.download')}
+      </Button>
+      <p id="list-download-hint" className="min-w-0 flex-1 basis-60 self-center text-xs text-muted-foreground">
+        {t('list.downloadHint')}
+      </p>
+      <div role="status" className="basis-full text-sm empty:hidden">
+        {busy ? t('list.downloading') : shown && !shown.failure ? t('list.downloaded') : null}
+      </div>
+      {shown?.failure ? (
+        <div className="basis-full">
+          {tooMany ? (
+            <InlineMessage tone="warning" role="alert">
+              {t('list.tooMany')}
+            </InlineMessage>
+          ) : (
+            <SaveFailureMessage failure={shown.failure} />
+          )}
+        </div>
+      ) : null}
     </>
   );
 }

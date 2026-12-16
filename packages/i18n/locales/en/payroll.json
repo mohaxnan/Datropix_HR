@@ -875,20 +875,10 @@
     "byCode": "Employee number",
     "up": "Ascending",
     "down": "Descending",
-    "columnsHint": "Choose what the table shows and move a column with its arrows. Your choice is kept for you in this browser.",
-    "reset": "Back to the standard table",
-    "isReset": "The standard table is back.",
-    "shown": "Shown columns in their order",
-    "hidden": "Hidden columns",
     "itemsOf": {
       "allowances": "Items of allowances and additions",
       "deductions": "Items of deductions"
     },
-    "earlier": "Move {{name}} earlier",
-    "later": "Move {{name}} later",
-    "movedTo": "{{name}}: column {{n}} of {{of}}",
-    "shownNow": "Column {{name}} is shown",
-    "hiddenNow": "Column {{name}} is hidden",
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
     "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
   }
