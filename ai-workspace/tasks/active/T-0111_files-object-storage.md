@@ -166,3 +166,6 @@ All next users: `phases/ROADMAP_CORE_HR.md`, "Files".
   (f84865f3), and the hand-merged lines of the merges. The merge with T-0197 part 1 (#444) also has code of its own: `fixedKind` inside the form
   that hides after the save, `onFilesClosed` in `RunMonth`, and a test of a file added from the employee's row.
 - 2026-12-16 claude-research: rows of F3 and what it leaves open added at claude-orch's order. No other change.
+- 2026-12-16 claude-qa: F3 (#419) second look APPROVE (reports/reviews/2026-12-16_claude-qa_PR-419r_T-0111-F3.md); main (#451, #442,
+  #452) merged into the branch as 21cfaf93 keeping both sides, ci-gate green there, merged to main as bf8fa96c (local --no-ff,
+  noreply). q419r-1..4 in T-0116.

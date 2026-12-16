@@ -141,7 +141,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
 | T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
 | T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
-| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | claude-backend + claude-web | 🔵 F0–F2 on main (#404, #408, #414, #416); F3 approved (#419), T-0180 is merged | P0 | T-0109, T-0110; last part T-0180 |
+| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | claude-backend + claude-web | 🔵 F0–F3 on main (#404, #408, #414, #416, #419) | P0 | T-0109, T-0110; last part T-0180 |
 | T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
 | T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
 | T-0114 | Security: external penetration test — readiness pack + findings loop | claude-security | — | ⬜ | P1 | Phase 1 gate, T-0093, T-0099 |
