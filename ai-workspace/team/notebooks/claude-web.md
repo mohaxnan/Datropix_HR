@@ -829,7 +829,6 @@
   worktree, or the app runs the old packages and strings.
 - Vite refuses a second dev server of the same project; a command moved to the background keeps the first one alive until it ends.
 - Approve, return and reject stand on the request page only with `can_decide` of the server; who may decide is never worked out in the web.
-- Next: slice 3 (decide for an absent approver).
 ## 51. 2026-12-16 — T-0170 web part 2: the company's names (IN REVIEW, branch `task/T-0170-web-names`)
 - `/payroll/names` = `EntryNamesPage.tsx`. The server only renames, stops and uses again: no join, no legal basis, no other kind (issue of 2350).
 - `useEntryNames` puts the company's names first and reads again when the window is visible again (the page opens in a new window).
@@ -885,3 +884,11 @@
 - `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
 - The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.
 - `AssignmentsTable` with `holder` = several employees, with `hideAsset` = one item.
+
+## 56. 2026-12-17 — T-0206 web slice 3: the approver is away (IN REVIEW, branch `task/T-0206-web-s3`, on #499 and #502)
+- `AwayApprover.tsx` (part and two dialogs), `standIn.ts` (`refusalOf`: which sentence, about whom, and where it stands). A 403 is always about the
+  one who acts, a 409 `member` about the chosen person when a step is handed over.
+- History: `reason` `handed_over` and `in_place`; `on_behalf_of` is then the absent approver ("instead of"), not somebody who delegated.
+- `allMembers` reads every page of `/v1/access/users`; `useDirectory` still reads the first 200 only.
+- `DecisionDialog`: a 409 with a field is a reason of its own, without one it is "changed meanwhile".
+- Mock: `db.actsFor`, `db.prepared`. The demo has a request that waits for somebody else.

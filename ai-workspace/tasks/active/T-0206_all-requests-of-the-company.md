@@ -82,6 +82,14 @@ who got the step. The system does not ask for proof that the approver is away: t
 - A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
 - Two at the same moment: one decision counts, the other one gets "changed since you opened it".
 
+**The approver is away, on the screen (claude-web, 2026-12-17).** A part of its own, "المعتمِد غائب؟", on the request page for whom the server
+says `can_act_for`: beside the path, or below the buttons of a decision that is his own. Two plain buttons, never the main one. The list of
+people leaves out the reader, the absent approver and the sender. No decision is chosen beforehand. Both dialogs say that everybody who can
+open the request reads the reason and that the approver is told. Every refusal has its sentence, about the right person, and nothing typed is
+lost. The refusals DECIDES_TWICE and PREPARED_THE_RUN also have their words in the ordinary decision, for the person who was given the step.
+Without the right to see users nobody can be chosen: the dialog says so and asks for no id. The notice to the absent approver carries no name of
+who acted (the server sends none): it leads to the request, where both names and the reason stand.
+
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
 ## Files / areas locked
@@ -112,6 +120,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   Looked at in Edge on the mock server, Arabic, 1280 and 375 px: list, reminder, search, request with the print menu, the setting; no
   sideways scrolling. Not run: the whole suite, the real server, the PDF and the Excel file themselves.
 - Test command + result:
+- Web, slice 3 (2026-12-17): `awayApprover` 17, `notifications` 31 and the neighbouring approvals and payroll files: pass; i18n package, ESLint of
+  the touched files and typecheck: clean. Looked at in Edge on the mock server in Arabic, 1280 and 375 px. Not run: the real server, the whole suite.
 - Screenshots / logs:
 
 ## Log
@@ -141,3 +151,5 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
   with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
   ACTIVE: web is open.
+- 2026-12-17 claude-web: web of slice 3 built on branch task/T-0206-web-s3, on #499 and #502. The words of the new right in `roles.json` were read
+  and stay as they are. `decideRequest` in the contract does not name the two refusals it can now give.
