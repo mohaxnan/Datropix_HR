@@ -700,3 +700,25 @@
 - `employees[]` of the payslip list is optional in our type until #442 is deployed. `PayslipEmployee` and `RunEntriesInput` are hand-written:
   replace them with the generated types after #441 and #442 are on main.
 - `useIsWide()` decides between columns and facts under the name.
+
+## 43. 2026-12-16 — T-0197 PR 3: edit, work days, files in the cell's list (IN REVIEW, branch `task/T-0197-run-table-3`)
+- `EntryDialog` with `editing` sends PATCH with `expected_version` and only the changed fields; `CellEntriesDialog` holds the buttons.
+- `ChangedEntry.edited` lives in the page's memory only; `uncalculatedChanges` returns added, edited and removed.
+- An entry is worth `{value, days}`: days have no amount before the calculation, so never add them to riyals.
+- `RunEntryUpdate`, `WorkDays` and `days` are hand-written until #447 and #450 are on main. Join names with `t('common.comma')`.
+- A space at the edge inside a `span` is lost in the accessible name: put `{' '}` between the spans.
+- Never move the focus in `requestAnimationFrame` after a press: use `flushSync` and focus at once. A late frame takes the keys of the next field.
+- The payroll mock stamps with `nowAfter(...)`: an entry is always after the calculation before it. `new Date()` gives two quick calls one millisecond.
+
+## 43b. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, PR #422)
+- `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
+  `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
+- `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.
+- `goTo(SECTION.x)` opens a part of the page and focuses its title.
+- Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
+- Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
+  `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
+- After part 3: remove `payTruth`, `payMeanwhile`, `payLink`, `diff.help.ADD` (no notice), `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
+  ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
+- Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
+- Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.

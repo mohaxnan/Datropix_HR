@@ -318,7 +318,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::create_payroll_entry
         ))
         .routes(routes!(payroll::create_payroll_entries))
-        .routes(routes!(payroll::delete_payroll_entry))
+        .routes(routes!(
+            payroll::delete_payroll_entry,
+            payroll::update_payroll_entry
+        ))
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))

@@ -19,6 +19,7 @@ import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { WorkDaysSection } from './WorkDays';
 
 /**
  * `/payroll/runs/<run>/payslips/<employee>` — one employee's payslip, laid out to print on one A4
@@ -230,6 +231,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             </p>
           ) : null}
         </section>
+
+        {slip.work_days ? <WorkDaysSection days={slip.work_days} /> : null}
 
         <CarriedForwardSection lines={carriedOf(slip)} />
 

@@ -214,7 +214,7 @@
       },
       "payroll_attendance_source": {
         "label": "Where does payroll take attendance from?",
-        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time until the monthly attendance sheet can be confirmed."
+        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time, even when the monthly attendance sheet is confirmed."
       },
       "payroll_early_leave_deduction": {
         "label": "Early leave deduction",
@@ -230,11 +230,11 @@
       },
       "payroll_attendance_difference_recovery": {
         "label": "Is an attendance difference recovered from a later salary?",
-        "desc": "For differences against the employee after a sheet is confirmed. Payroll does not apply this yet."
+        "desc": "For differences against the employee after a sheet is confirmed. When it is off, such a difference cannot be recorded for a later salary. Payroll does not read recorded differences yet."
       },
       "time_sheet_open_exceptions": {
         "label": "When exceptions are left undecided",
-        "desc": "What happens when a sheet is confirmed with undecided exceptions. It applies once confirming is available."
+        "desc": "What happens when a sheet is confirmed with undecided exceptions."
       },
       "time_sheet_close_day": {
         "label": "Closing day of the sheet",

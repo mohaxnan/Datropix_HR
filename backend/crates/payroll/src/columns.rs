@@ -124,6 +124,7 @@ mod tests {
 
     fn payslip(lines: &[(&str, LineKind, i64)]) -> Payslip {
         Payslip {
+            work_days: crate::work_days::work_days(30, 30, true, &[], None),
             id: Uuid::nil(),
             run_id: Uuid::nil(),
             employee_id: Uuid::nil(),
@@ -149,6 +150,7 @@ mod tests {
                 })
                 .collect(),
             facts: PayslipFacts {
+                employment: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

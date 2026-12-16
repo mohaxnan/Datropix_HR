@@ -83,6 +83,8 @@ export function useItemActions({ source, onSettled, onFresh, focusRow }: Options
     const stale = code !== null && STALE_CODES.has(code);
     const fresh = stale ? await readAgain(item) : null;
     setBusy(null);
+    // Confirmed by somebody else meanwhile: the whole page turns read only.
+    if (code === 'SHEET_CONFIRMED') changed(source);
     if (fresh) onFresh(fresh);
     if (!quietNote || (stale && !fresh)) setNote(key, { code: code ?? 'other', action, gone: stale && !fresh });
     return { ok: false, failure: outcome.failure, code, fresh };
@@ -108,6 +110,7 @@ export function useItemActions({ source, onSettled, onFresh, focusRow }: Options
     else {
       const code = outcome.failure.details[0]?.code ?? 'other';
       setNote(key, { code, action: null, gone: STALE_CODES.has(code) });
+      if (code === 'SHEET_CONFIRMED') changed(source);
     }
     focusRow(key);
   }

@@ -43,6 +43,22 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+## Work days (src/work_days.rs, T-0198d, migration 0043)
+Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
+(`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
+from the stored lines and facts, never calculated again: a locked payslip keeps it. `facts.employment` (first day, last day, full
+wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an amount for days outside the employment.
+
+**Days by hand.** An entry may have `days` (whole, 1–31) instead of an amount: ADDITION → line `WORK_DAYS_ADDED`, DEDUCTION →
+`WORK_DAYS_DEDUCTED`, both reserved. Note required. The entry stores the days only; each calculation makes one line per direction at the
+daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
+`MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
+
+**Changing an entry (T-0198).** `PATCH …/entries/{entry_id}` (`payroll.run.manage`): type or name, amount, days, minutes, note; employee and
+kind stay. The result is checked like a new entry. `expected_version` = the `version` the person saw, else 409 `STALE_VERSION`; the
+same change sent again changes nothing. A change of the note alone needs no new calculation. The audit row has both contents
+without names and note text. A late repeat of the original save finds other content: `KEY_REUSED`, never a second entry.
+
 **One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
 first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.

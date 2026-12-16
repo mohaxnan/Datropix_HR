@@ -17,9 +17,8 @@ import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { isOpenRun } from './entryMonth';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
-import { formatHours } from './payrollModel';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
-import { RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
+import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
@@ -320,11 +319,7 @@ function EnteredItems({
                     {entry.note ? <span className="block text-xs text-muted-foreground">{t('list.note', { note: entry.note })}</span> : null}
                   </span>
                   <span className="font-medium">
-                    {entry.kind === 'OVERTIME' ? (
-                      t('entries.hours', { h: formatHours(entry.overtime_minutes ?? 0) })
-                    ) : (
-                      <Sar halalas={(entry.kind === 'DEDUCTION' ? -1 : 1) * (entry.amount ?? 0)} signed unit />
-                    )}
+                    <EntryValue entry={entry} signed />
                   </span>
                   <EntryFilesButton
                     entry={entry}

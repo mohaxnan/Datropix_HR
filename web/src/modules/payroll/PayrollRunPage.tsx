@@ -28,7 +28,7 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
-import { CellEntriesDialog } from './CellEntriesDialog';
+import { CellEntriesDialog, EditEntryButton, EditEntryDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
@@ -43,7 +43,6 @@ import {
   comparisonByEmployee,
   distinctLabels,
   downloadText,
-  formatHours,
   type ItemGroup,
   isChanged,
   itemAmounts,
@@ -74,10 +73,13 @@ import {
   thClasses,
   useLegalEntities,
   useLineLabel,
+  CorrectedNote,
+  EntryValue,
 } from './payrollUi';
+import { hasDayChanges } from './WorkDays';
 import { type Chosen, ColumnChooser, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
-import { type RowFact, factText, loadShownFacts } from './runSelectionModel';
-import { type DeletedEntry, uncalculatedChanges } from './runEntries';
+import { ROW_FACTS, type RowFact, factText, loadShownFacts } from './runSelectionModel';
+import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Tab = 'employees' | 'entries';
@@ -100,7 +102,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [tab, setTab] = useState<Tab>('employees');
   const [notice, setNotice] = useState<string | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
-  const [deleted, setDeleted] = useState<DeletedEntry[]>([]);
+  const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
   const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
@@ -114,8 +116,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
-  const changes = uncalculatedChanges(items, deleted, run.calculated_at);
-  const changed = run.needs_recalculation || changes.added + changes.removed > 0;
+  const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
+  const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
   const bar = open && !refusal && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
 
@@ -166,8 +168,14 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   function removed(entry: RunEntry) {
     entries.setData({ items: items.filter((item) => item.id !== entry.id) });
-    setDeleted((prev) => [...prev, { entry, calculatedAt: run.calculated_at }]);
+    setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
     void reread(t('saved.deleted'));
+  }
+
+  function edited(before: RunEntry, after: RunEntry) {
+    entries.setData({ items: items.map((item) => (item.id === after.id ? after : item)) });
+    setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
+    void reread(t('saved.edited'));
   }
 
   const month: RunMonth = {
@@ -179,6 +187,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onSaved: saved,
     onSavedMany: savedMany,
     onDeleted: removed,
+    onEdited: edited,
+    onEntryStale: () => void refreshEntries(),
+    isNew: changes.isNew,
     onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
   };
@@ -241,7 +252,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         ]}
       />
       {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
-      {tab === 'employees' ? <EmployeesSection month={month} deleted={deleted} chosen={chosen} onChosen={setChosen} /> : <EntriesPanel month={month} />}
+      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : <EntriesPanel month={month} />}
       {bar ? (
         <UncalculatedBar
           run={run}
@@ -269,6 +280,11 @@ interface RunMonth {
   onSaved: (entry: RunEntry, now: PayrollRun) => void;
   onSavedMany: (entries: RunEntry[]) => void;
   onDeleted: (entry: RunEntry) => void;
+  onEdited: (before: RunEntry, after: RunEntry) => void;
+  /** Somebody else changed an entry: the list is read again. */
+  onEntryStale: () => void;
+  /** This entry is not in the numbers yet. */
+  isNew: (entry: RunEntry) => boolean;
   /** The files of an entry may have changed: their number is read again. */
   onFilesClosed: () => void;
   /** The run is no longer open: the page reads its status again. */
@@ -441,8 +457,8 @@ function RunActions({
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
-          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
+          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join(t('common.comma')) || '—' })}</p> : null}
+          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join(t('common.comma')) || '—' })}</p> : null}
           {mayManage ? (
             <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={onCalculate}>
               <CalculatorIcon aria-hidden="true" />
@@ -661,12 +677,12 @@ function useAllPayslips(runId: string, calculatedAt: string | null) {
 /** The employees of the run and, from their rows, the dialog that adds to one of them (T-0197). */
 function EmployeesSection({
   month,
-  deleted,
+  changedEntries,
   chosen,
   onChosen,
 }: {
   month: RunMonth;
-  deleted: readonly DeletedEntry[];
+  changedEntries: readonly ChangedEntry[];
   chosen: Chosen;
   onChosen: (next: Chosen) => void;
 }) {
@@ -691,21 +707,23 @@ function EmployeesSection({
         </InlineMessage>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable run={run} items={items} deleted={deleted} onShow={onShow} onAdd={onAdd} picking={picking} changed={month.changed} />
+        <EmployeesTable run={run} items={items} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} picking={picking} changed={month.changed} />
       ) : (
         <DraftTable run={run} items={items} onShow={onShow} onAdd={onAdd} picking={picking} />
       )}
       {showing ? (
         <CellEntriesDialog
-          kind={showing.kind}
-          name={showing.name}
-          month={run.month}
-          entries={items.filter((item) => item.employee_id === showing.employeeId && item.kind === showing.kind)}
-          calculatedAt={run.calculated_at}
+          {...showing}
+          run={run}
+          items={items}
+          isNew={month.isNew}
           editable={editable}
           onClose={() => setShowing(null)}
+          onEdited={month.onEdited}
           onDeleted={month.onDeleted}
+          onFilesClosed={month.onFilesClosed}
           onRefused={month.onStale}
+          onStale={month.onEntryStale}
         />
       ) : null}
       {adding ? (
@@ -916,7 +934,7 @@ const itemClasses = cn(moneyClasses, 'border-s border-border font-normal text-mu
 function EmployeesTable({
   run,
   items: entered,
-  deleted,
+  changedEntries,
   onShow,
   onAdd,
   picking: { chosen, onChosen, onAddMany },
@@ -924,7 +942,7 @@ function EmployeesTable({
 }: {
   run: PayrollRun;
   items: readonly RunEntry[];
-  deleted: readonly DeletedEntry[];
+  changedEntries: readonly ChangedEntry[];
   onShow: ShowFor;
   onAdd: AddFor;
   picking: Picking;
@@ -953,7 +971,7 @@ function EmployeesTable({
 
   const all = payslips.state.data.payslips;
   // Beside the payslips on screen: after a recalculation both change together.
-  const changes = uncalculatedChanges(entered, deleted, payslips.state.data.calculatedAt);
+  const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt, run.needs_recalculation);
 
   // Without a run last month the server marks everybody as new: then there is nothing to compare with.
   const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
@@ -964,9 +982,12 @@ function EmployeesTable({
   };
   const people = payslips.state.data.people;
   const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
+  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: days.days_paid, of: days.days_in_month }) : null);
+  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: days.days_paid, of: days.days_in_month }) : null);
   // A server without the facts: no empty columns and nothing to choose.
   // A phone shows one column: there the facts stay under the name.
-  const factColumns = wide && people.size > 0 ? facts : [];
+  const offered = ROW_FACTS.filter((fact) => (fact === 'workDays' ? all.some((payslip) => payslip.work_days) : people.size > 0));
+  const factColumns = wide ? offered.filter((fact) => facts.includes(fact)) : [];
   const needle = query.trim().toLowerCase();
   const rows = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
@@ -987,6 +1008,10 @@ function EmployeesTable({
       onChosen(next);
     },
   };
+  // In the order of the table, whatever the order of the ticks was.
+  const printable = all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id));
+  /** Ticked before the calculation, which then made no payslip for them (q452-3). */
+  const without = [...chosen].filter(([id]) => !printable.includes(id)).map(([, name]) => name);
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
   const carriedLists = all.map(carriedOf).filter((lines) => lines.length > 0);
@@ -1051,7 +1076,7 @@ function EmployeesTable({
           <PrinterIcon aria-hidden="true" />
           {t('print.all')}
         </Button>
-        {wide && people.size > 0 ? <ColumnChooser shown={facts} onChange={setFacts} /> : null}
+        {wide && offered.length > 0 ? <ColumnChooser offered={offered} shown={facts} onChange={setFacts} /> : null}
       </div>
       <div className="mb-2">
         <PrintResult print={print} scope="all" run={run} outdated={changed} nameOf={nameOf} />
@@ -1153,13 +1178,16 @@ function EmployeesTable({
                           ) : null}
                         </span>
                         {under ? <span className="block text-xs font-normal text-muted-foreground">{under}</span> : null}
+                        {payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? (
+                          <span className="block text-xs font-normal text-muted-foreground">{daysOf(payslip)}</span>
+                        ) : null}
                         {noAccount ? <span className="block text-xs font-normal text-warning-fg">{factOf(payslip.employee_id, 'payment')}</span> : null}
                         <PhoneNet halalas={columns.net} />
                         <CarriedForwardNote lines={carriedOf(payslip)} />
                       </PickOne>
                       {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                     </th>
-                    {factColumns.map((fact) => <td key={fact} className={tdClasses}>{factOf(payslip.employee_id, fact) ?? '—'}</td>)}
+                    {factColumns.map((fact) => <td key={fact} className={tdClasses}>{(fact === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, fact)) ?? '—'}</td>)}
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
                     {entryCell('ADDITION', columns.allowances)}
                     {itemCells('allowances')}
@@ -1203,9 +1231,11 @@ function EmployeesTable({
         onClear={() => picking.onChosen(new Map())}
         onAdd={onAddMany}
         printing={print.busy}
-        // In the order of the table, whatever the order of the ticks was.
-        onPrint={() => print.print('chosen', all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id)), nameOf)}
+        onPrint={printable.length > 0 ? () => print.print('chosen', printable, nameOf) : undefined}
       >
+        {without.length > 0 ? (
+          <p className="mt-2 text-warning-fg">{t('print.without', { count: without.length, names: without.join(t('common.comma')) })}</p>
+        ) : null}
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
     </>
@@ -1238,10 +1268,11 @@ function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hire
 function EntriesPanel({ month }: { month: RunMonth }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const { run, entries, items, editable } = month;
+  const { run, entries, items, editable, isNew } = month;
   const directory = useEmployeeDirectory({ activeOnly: true });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const [editing, setEditing] = useState<RunEntry | null>(null);
   const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const lineLabel = useLineLabel();
@@ -1287,15 +1318,12 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                 <tr key={entry.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
-                  <td className={tdClasses}>{lineLabel(entry)}</td>
+                  <td className={tdClasses}>
+                    {lineLabel(entry)}
+                    {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                  </td>
                   <td className={moneyClasses}>
-                    {entry.kind === 'OVERTIME' && entry.overtime_minutes !== null ? (
-                      t('entries.hours', { h: formatHours(entry.overtime_minutes) })
-                    ) : entry.amount !== null ? (
-                      <Sar halalas={entry.kind === 'DEDUCTION' ? -entry.amount : entry.amount} unit />
-                    ) : (
-                      '—'
-                    )}
+                    {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}
                   </td>
                   <td className={tdClasses}>{entry.note ?? '—'}</td>
                   <td className={tdClasses}>
@@ -1312,6 +1340,12 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   </td>
                   {editable ? (
                     <td className={tdClasses}>
+                      <EditEntryButton
+                        entry={entry}
+                        of={`${lineLabel(entry)} ${nameOf(entry.employee_id)}`}
+                        variant="ghost"
+                        onEdit={() => setEditing(entry)}
+                      />
                       <Button
                         type="button"
                         variant="ghost"
@@ -1348,6 +1382,20 @@ function EntriesPanel({ month }: { month: RunMonth }) {
           onSaved={(entry, now) => {
             setAdding(false);
             month.onSaved(entry, now);
+          }}
+        />
+      ) : null}
+      {editing ? (
+        <EditEntryDialog
+          run={run}
+          entry={items.find((item) => item.id === editing.id) ?? editing}
+          entries={items}
+          onClose={() => setEditing(null)}
+          onRefused={month.onStale}
+          onStale={month.onEntryStale}
+          onEdited={(before, after) => {
+            setEditing(null);
+            month.onEdited(before, after);
           }}
         />
       ) : null}
