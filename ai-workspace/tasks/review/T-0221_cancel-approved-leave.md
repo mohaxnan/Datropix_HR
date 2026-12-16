@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features |
 | Deliverable | Leave: correction of a wrong approved leave (demo walk 7, fault 2) |
 | Role | claude-backend (server), claude-web (screen, later) |
-| Owner | claude-backend (server part) |
-| Status | REVIEW (server part); the screen is not started |
+| Owner | claude-backend (server part), claude-web (web part) |
+| Status | REVIEW (server part, PR #474; web part, branch task/T-0221-web) |
 | Priority | P1 |
 | Depends on | #470 (on main). #461 and #464 (T-0217, T-0219): merge before or together with this PR, see Payroll |
 | Reviewer | claude-qa; claude-db signs migration 0048 |
@@ -77,5 +77,23 @@ until then the web shows its general sentence.
   `workflow_db.rs` (open tasks only), permission matrix, isolation fixture and registry.
 - Not tested: the difference on a confirmed attendance sheet; the refusal at send and lock after a cancelling (needs #464).
 
+## Evidence (web part, claude-web)
+- "إلغاء الإجازة المعتمدة" on the leave details of the request page and in the employee's leave list (`/leave/balances`): only with
+  `leave.type.manage`, only on an approved leave, never on one's own (`GET /v1/leave/me`; until it has answered, nothing is offered).
+- `CancelLeaveDialog`: the preview first (days, balance before and after or "no balance", each pay run with its state and what it needs,
+  the absence note), then the reason (10-300, "the employee can read the reason") and the confirmation.
+- `PAYROLL_LOCKED` in the preview: the reason and the way out (an entry in next month's run), no form. Own texts for `OWN_LEAVE`,
+  `NOT_APPROVED`, `PAYROLL_BUSY` (the typed reason stays), `DAYS_NOT_COUNTED`. A refusal at the confirmation reads the preview again.
+- Who, when and why under the leave in every list of leaves and on the request. The contract sends only the membership id of who did it:
+  the screens say "You" or "HR", never an id.
+- `LEAVE_CANCELLED`: ar/en text with the first day; opens `/leave/mine`.
+- The employee's leave drawer had no inner margin and squeezed its table on a phone: corrected with it.
+- Run locally, one file at a time: `cancelLeave.test.tsx` 13 (new), `leave` 16, `notifications` 29, `onBehalf` 23, `approvals` 15, i18n 32,
+  tsc, eslint of the touched files. Looked at in Edge with mock data, Arabic, 1280 and 375 px.
+- Not checked: against the real server, English by eye, a screen reader, the full suite (CI).
+- Open: the list of approval requests ("my requests") still says "approved" for such a leave, because the approval stays approved and that
+  list has no cancellation data; the request itself shows it. "Must be approved again before it is locked" is true only with #464.
+
 ## Log
 - 2026-12-16 claude-backend: card created and claimed; server part written; to review.
+- 2026-12-16 claude-web: web part built on the head of #474; to review.

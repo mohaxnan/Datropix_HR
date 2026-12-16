@@ -268,7 +268,7 @@ function EmployeeLeaveDrawer({
   return (
     <>
       <Dialog open={!covered} onOpenChange={(isOpen) => (!isOpen && !covered ? onClose() : undefined)}>
-        <DrawerContent closeLabel={t('common.close')}>
+        <DrawerContent closeLabel={t('common.close')} className="max-w-2xl overflow-y-auto p-6">
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription>{t('hr.drawerDescription')}</DialogDescription>
           <Notice text={notice} />
@@ -297,13 +297,16 @@ function EmployeeLeaveDrawer({
           ) : requests.state.status === 'failed' ? (
             <ApiFailureState failure={requests.state.failure} onRetry={requests.reload} />
           ) : (
-            <LeaveRequestTable
-              requests={requests.state.data.items}
-              typeName={leaveTypes.name}
-              caption={t('hr.requestsOf')}
-              emptyText={t('my.noRequests')}
-              cancel={{ offered: mayCancel, open: setCancelling }}
-            />
+            // Never squeezed: a scroll region in a flex column gives way before the drawer scrolls.
+            <div className="shrink-0">
+              <LeaveRequestTable
+                requests={requests.state.data.items}
+                typeName={leaveTypes.name}
+                caption={t('hr.requestsOf')}
+                emptyText={t('my.noRequests')}
+                cancel={{ offered: mayCancel, open: setCancelling }}
+              />
+            </div>
           )}
         </DrawerContent>
       </Dialog>
