@@ -19,7 +19,7 @@ export function AddEntryButton({ kind, name, onAdd }: { kind: EntryKind; name: s
   return (
     <Button type="button" variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
       <PlusIcon aria-hidden="true" />
-      <span className="sr-only">{t('row.add')}</span> {t(`row.kind.${kind}`)} <span className="sr-only">{t('row.for', { name })}</span>
+      <span className="sr-only">{t('row.add')}</span> {t(`row.kind.${kind}`)} <span className="sr-only">({name})</span>
     </Button>
   );
 }
@@ -51,8 +51,8 @@ export function UncalculatedMarks({
           <span
             key={key}
             className={cn(
-              'inline-flex rounded-badge border border-warning-border bg-warning-bg px-2 py-0.5 text-xs whitespace-nowrap text-warning-fg',
-              named ? 'items-center gap-1.5' : 'flex-col items-end',
+              'inline-flex border border-warning-border bg-warning-bg px-2 py-0.5 text-xs whitespace-nowrap text-warning-fg',
+              named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
             )}
           >
             {named ? <span>{t(`kind.${kind}`)} </span> : null}

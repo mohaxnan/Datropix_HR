@@ -502,7 +502,6 @@
   "row": {
     "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row.",
     "add": "Add:",
-    "for": "({{name}})",
     "kind": {
       "ADDITION": "Addition",
       "DEDUCTION": "Deduction",

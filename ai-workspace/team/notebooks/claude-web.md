@@ -674,3 +674,10 @@
 - A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
 - `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
 - Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.
+
+## 39. 2026-12-16 — T-0197 PR 1: add from the run table (IN REVIEW, branch `task/T-0197-run-table`)
+- `RunView` in `PayrollRunPage.tsx` owns the entries, the deletions of this screen and `calculate()`; both tabs get them as `RunMonth`.
+- `uncalculatedChanges()` in `payroll/runEntries.ts` is the only place that decides what is not calculated. Use it for new columns too.
+- Rows are keyed by `employee_id`: a recalculation gives every payslip a new id, and a remount loses focus and place.
+- `fixedKind` on `EntryDialog` hides the kind. A refusal "not in this run" without an employee or month field is said at the top of the form.
+- A new worktree needs `npm run tokens` in `web` before `vite`; otherwise the page stays empty (missing `tokens.css`).
