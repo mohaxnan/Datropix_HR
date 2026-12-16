@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a) |
+| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -55,6 +55,7 @@ Order: 1 → 2a → 2b → 3. 4a may start on the contract of 2a with mocks. The
 - Part 3: backend/crates/payroll/**
 - web/src/modules/time/**, web/src/modules/payroll/** (4b, after part 3), web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}, their mocks and i18n files
 - Part 4a also: web/src/modules/settings/**, web/src/modules/leave/RequestLeaveDialog.tsx (start date), web/src/lib/permissions.tsx, web/src/test/adminFixtures.ts
+- Confirming in the web also: web/src/modules/notifications/** (three kinds of notice; T-0148, in review, names the same folder)
 
 ## How an HR person tries it
 Twelve steps with invented data and expected amounts: spec §19.
@@ -108,6 +109,8 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   Seen in headless Edge with mock data (port 5199, since stopped), Arabic only: the sheet, bulk selection, side panel and employee table
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
+
+- Confirming in the web (claude-web, branch `task/T-0149-confirm-web`): be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -179,3 +182,15 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
   - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
     one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
+- 2026-12-16 claude-web: the confirmation side of the sheet built on the contract of 2b. Also from 4b: the manager's way to his sheet and
+  the employee's month. Decisions:
+  - W8 «تأكيد الكشف» is always in reach at the bottom and never greyed out. It opens the summary, or the list of everything that stops the
+    confirmation, each with a way to it. Nothing is sent before the summary was read.
+  - W9 After 409 SHEET_CHANGED the dialog reads again, shows was and now per line, and waits for a second confirmation. It never repeats by itself.
+  - W10 The totals of the summary are added up in the browser from the employee list, up to 2,000 people. Above that the page points to Excel.
+  - W11 Differences are settled one at a time, no bulk. Nobody settles his own, the account owner included (as W2).
+  - W12 `GET /v1/time/sheets` finds the sheets. Who is refused it (view only) falls back to the legal entities. A link to an entity without a
+    sheet in that month offers the list and never opens another entity in its place.
+  - W13 On a confirmed sheet the side panel shows the days as they are now and the stored totals, and says so: the stored days have no call.
+  - W14 "Payroll does not read the sheet yet" stays on the page, in both dialogs, in the settings and on the employee's page. Part 3 removes it.
+  - **Open for 4b:** block on the run page, warning in the entry form, notice on the home page. All after part 3.

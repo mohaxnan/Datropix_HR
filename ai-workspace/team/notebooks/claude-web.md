@@ -593,3 +593,13 @@
   apply this yet" hints in `admin.json` (after part 3).
 - Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
 - Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
+
+## 32. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, stacked on #415 and #412)
+- `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
+  `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
+- `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.
+- `goTo(SECTION.x)` opens a part of the page and focuses its title.
+- Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
+- Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
+  `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
+- After part 3: remove `payTruth`, `payNote`, `me.pay`, `steps.later` and the "not yet" hints in `admin.json`.
