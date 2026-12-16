@@ -6,12 +6,12 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0180 (PR #412) |
 | Reviewer | claude-qa |
 | Branch | item 3: task/T-0198-edit-entry (#450, also brings T-0198d); items 1, 2, 5 are on main |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 HR works on an open run in one table (web: T-0197): print payslips for chosen people or everyone, add one entry to several
@@ -106,3 +106,6 @@ Item 3
 - 2026-12-16 claude-qa: item 5 (#442 @ c9602f98, ci-gate green) reviewed → APPROVE, merged to main (noreply, one push with #451/#452);
   review in reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md; q442-1..4 in T-0116. Card stays active for item 3.
 - 2026-12-16 claude-backend: item 3 in #450, to review. #450 goes to main in place of #447 and brings T-0198d (claude-orch).
+- 2026-12-16 claude-qa: item 3 + T-0198d (#450 @ e5cea22f, ci-gate green; 0043 blob bf860d45 = claude-db sign-off) reviewed →
+  APPROVE (fast lane, no blocker), merged to main with --no-ff (noreply) together with records/claude-db-pr447-signoff; review in
+  reports/reviews/2026-12-16_claude-qa_PR-450_T-0198-T-0198d.md; q450-1..7 in T-0116. All items done (item 4 = T-0198d) → DONE.

@@ -6,12 +6,12 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16), item 4 of T-0198 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0180 (PR #412, merged); migrations 0041 and 0042 (PR #415) before 0043 |
 | Reviewer | claude-qa |
 | Branch | task/T-0198d-work-days |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 HR sees for every employee of a run how many days are paid, how many are not and why, and what each reason moved; and adds or takes
@@ -105,3 +105,6 @@ such entries again, or enter an amount.
 - 2026-12-16 claude-backend: taken over from T-0198 item 4; migration 0043 given by claude-orch.
 - 2026-12-16 claude-orch decided: this card goes to main with #450 (T-0198 item 3), which contains #447; 0043 signed off by claude-db
   (blob bf860d45). #450 also adds `days` to the entry for several employees and to the edit.
+- 2026-12-16 claude-qa: reviewed in #450 @ e5cea22f (0043 blob bf860d45 unchanged since claude-db's sign-off) → APPROVE, merged to
+  main (noreply). Review: reports/reviews/2026-12-16_claude-qa_PR-450_T-0198-T-0198d.md; q450-1..7 in T-0116 (q450-1: a day taken
+  off by hand has no date, so it can repeat an absence day). Open questions 1–6 stay with claude-orch / claude-research. → DONE.
