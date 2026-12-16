@@ -32,7 +32,7 @@ export type DocumentField = 'document_type' | 'number' | 'issue_date' | 'expiry_
 export type DocumentErrors = Partial<Record<DocumentField, string>>;
 
 /** Contract: 1–30 letters, digits or `-` (stored upper case). */
-const DOCUMENT_NUMBER = /^[0-9A-Z-]{1,30}$/;
+export const DOCUMENT_NUMBER = /^[0-9A-Z-]{1,30}$/;
 export const ISSUE_PLACE_MAX = 100;
 
 export function normalizeDocumentNumber(raw: string): string {
@@ -84,7 +84,8 @@ export function switchCalendar(values: DocumentValues, to: Calendar): DocumentVa
   return { ...values, calendar: to, issue_date: convert(values.issue_date), expiry_date: convert(values.expiry_date) };
 }
 
-function dateError(raw: string, calendar: Calendar): string | null {
+/** Error key of a typed date in the chosen calendar, or null (an empty date is fine). */
+export function dateError(raw: string, calendar: Calendar): string | null {
   const value = toLatinDigits(raw.trim());
   if (!value) return null;
   if (calendar === 'HIJRI') return isExistingHijriDate(value) ? null : 'people:docForm.error.hijri';

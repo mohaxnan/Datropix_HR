@@ -17,19 +17,14 @@ import type {
   PositionInput,
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
+import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { createJobHandlers } from './jobChangeHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
  * MSW handlers for the T-0117 people API (same paths and shapes as `contracts/openapi.yaml`). `*`
  * matches any origin, so the same handlers serve tests (`http://api.test`) and the mock dev server.
  */
-
-function errorBody(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
-  return HttpResponse.json(
-    { error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } },
-    { status },
-  );
-}
 
 function summary(db: PeopleDb, e: Employee): EmployeeSummary {
   const unit = db.orgUnits.find((u) => u.id === e.org_unit_id);
@@ -221,6 +216,8 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
   return [
+    ...createEmployeeFileHandlers(db),
+    ...createJobHandlers(db),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
       HttpResponse.json({

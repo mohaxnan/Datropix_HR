@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 import {
+  ArrowLeftRightIcon,
   BriefcaseIcon,
   CalendarCheckIcon,
   ChartColumnIcon,
@@ -73,6 +74,7 @@ const TASKS_ITEM: NavItem = { href: '/tasks', labelKey: 'nav.tasks', icon: ListT
 /** Pages opened from the settings hub that live outside `/admin/settings` (the menu marks «الإعدادات»). */
 const SETTINGS_AREA = [
   '/admin/company',
+  '/people/work-locations',
   '/admin/roles',
   '/admin/users',
   '/admin/request-types',
@@ -135,6 +137,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/people/employees', labelKey: 'nav.people.employees', icon: UsersIcon },
       { href: '/people/org', labelKey: 'nav.people.org', icon: NetworkIcon },
       { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
+      { href: '/people/job-changes', labelKey: 'nav.people.jobChanges', icon: ArrowLeftRightIcon },
       { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
       { href: '/custody/assets', labelKey: 'nav.people.custody', icon: PackageIcon },
       { href: '/discipline/violations', labelKey: 'nav.people.discipline', icon: GavelIcon },
