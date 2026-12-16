@@ -615,3 +615,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q416-4 «نُزّل الملف، وستجده في التنزيلات» may not hold on iPhone Safari (preview sheet); check the wording on a real phone in F3 (claude-ux, F3).
   - q416-5 The "limit reached" button state counts files still being checked on the device, the queue counts only those that passed; harmless off-by-n while choosing, align both on one rule (claude-web).
   - q416-6 Reviewed by reading + CI of head 424c212c (ci-gate, node, e2e, contract green); not run locally (low memory); no real server/storage, real browser progress, phone/camera, screen reader, Safari/Firefox (claude-qa, F3 demo run).
+- PR #418 T-0185 returned payroll run (claude-qa review, 2026-12-16):
+  - q418-1 The worker's own `request.returned` subscription line is not exercised by a test (tests register their own); on the next demo, return a run and check it is CALCULATED without pressing calculate (claude-qa, demo run).
+  - q418-2 No test reads a `payroll_run` request stored with only the old three facts; add one read in the approvals tests so the web can rely on "facts may lack the new four" (claude-backend).
+  - q418-3 Review answers 500 if the run's legal entity is missing from `legal_entities::names` (cannot happen with the FK today); a single `name_of(id)` lookup with a clear error would be cleaner than filtering the full list (claude-backend).
+  - q418-4 A run reopened by the worker (no edit) can be sent again unchanged without a new calculation; totals still match payslips (no money risk), but the approver sees an identical request. Fine; consider showing "unchanged since the return" in the web (claude-web, T-0185 web).
+  - q418-5 Reviewed by reading + CI of head 4f17a6c5 (run 49678230274, ci-gate + rust/contract/isolation/e2e green); not compiled or run locally (low memory); merged tree not re-run by CI before push (main gained only web/i18n files since the PR base).

@@ -820,13 +820,16 @@ pub(crate) async fn limit_state(
         request_type.submit_limit.days,
     ) {
         (SubmitLimitKind::OneOpen, _) => {
+            // A RETURNED request that is never resubmitted (T-0185) does not block the new one.
+            let returned_is_open = !crate::requests::return_is_final(&request_type.code);
             let open: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM approval_requests WHERE tenant_id = $1 AND request_type_id = $2 \
-                   AND subject_ref = $3 AND status IN ('IN_APPROVAL', 'RETURNED'))",
+                   AND subject_ref = $3 AND (status = 'IN_APPROVAL' OR (status = 'RETURNED' AND $4)))",
             )
             .bind(tenant)
             .bind(request_type.id)
             .bind(subject_ref)
+            .bind(returned_is_open)
             .fetch_one(&mut **tx)
             .await
             .map_err(query_failed("check open requests"))?;

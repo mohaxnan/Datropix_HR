@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #418: T-0185 returned payroll run (branch task/T-0185-returned-run, worktree `.claude/worktrees/be-t0185`). No
+  migration. A return publishes `request.returned` (only payroll subscribes) → CALCULATED; a returned `payroll_run` request is
+  final (`approvals::requests::return_is_final`), the run goes out as a new request; `calculate_run` reopens a run stuck in REVIEWED.
+  LESSONS: an event without a subscriber in the running worker is marked published and lost, so a new event needs a second way
+  in; a decision on a request that is not waiting answers 403, not 409 (`authority` comes first); `npm --prefix contracts/tools
+  run check` starts a cargo build, only `run generate` is safe on the small machine.
 - 2026-12-16 DRAFT PR #408: T-0111 F1 `files` crate (branch task/T-0111-f1-files, worktree `.claude/worktrees/be-t0111`,
   migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
   LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a

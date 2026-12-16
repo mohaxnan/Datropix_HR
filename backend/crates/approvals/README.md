@@ -14,12 +14,15 @@ How a request flows:
    COPIED into the request (snapshot), step 1's actor is resolved (requester / subject excluded → HR_ADMIN → OWNER).
 3. **Decide** (`requests::decide`): APPROVE moves to the next step (or APPROVED after the last), REJECT / RETURN end
    the round. RETURNED → the requester edits facts and **resubmits** (new round, chain chosen again, history kept).
+   Exception (T-0185): a returned `payroll_run` is never resubmitted (409 `request_type_code: SENT_FROM_RECORD`); payroll
+   reopens the run and sends a NEW request, the returned one stays as history.
 4. **Timeouts** (`timeout`, job `approvals.step.timeout`): AUTO_SKIP / ESCALATE / DELEGATE, idempotent by `activation`.
    **Money types** (`money`: payroll, loans, end of service — the one list; every built-in type must be classified)
    never reach APPROVED by the clock: AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save
    and publish; an older stored path escalates instead, with the audit row `approvals.request.timeout_held` (T-0160).
 5. Terminal states publish `request.approved` / `request.rejected` / `request.cancelled` through the outbox in the
-   same transaction; the owning module (payload `module`, `entity_ref`) applies the effect.
+   same transaction; the owning module (payload `module`, `entity_ref`) applies the effect. A return publishes
+   `request.returned`; only payroll subscribes to it.
 
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
