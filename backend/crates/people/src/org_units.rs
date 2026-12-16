@@ -81,7 +81,7 @@ macro_rules! select_of_entity {
                SELECT p.id, p.parent_id FROM org_units p JOIN kept k ON p.id = k.parent_id \
                  WHERE p.tenant_id = $1) ",
             select!(),
-            " AND u.id IN (SELECT id FROM kept) ORDER BY u.name_en, u.id"
+            " AND u.id IN (SELECT id FROM kept)"
         )
     };
 }
@@ -105,7 +105,7 @@ pub async fn list_of(
     let query = match legal_entity_id {
         None => sqlx::query(concat!(select!(), " ORDER BY u.name_en, u.id"))
             .bind(tx.tenant().tenant_id.as_uuid()),
-        Some(entity) => sqlx::query(select_of_entity!())
+        Some(entity) => sqlx::query(concat!(select_of_entity!(), " ORDER BY u.name_en, u.id"))
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(entity),
     };
@@ -411,7 +411,8 @@ mod tests {
         .unwrap();
         let small: Value = sqlx::query_scalar(concat!(
             "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ",
-            select_of_entity!()
+            select_of_entity!(),
+            " ORDER BY u.name_en, u.id"
         ))
         .bind(t)
         .bind(entities[0])

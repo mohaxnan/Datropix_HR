@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
+    alerts::PERMISSIONS,
     access::PERMISSIONS,
     tenancy::PERMISSIONS,
     approvals::PERMISSIONS,
