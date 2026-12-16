@@ -140,10 +140,26 @@ mod tests {
     #[test]
     fn wrong_fields_are_refused_with_their_path() {
         let cases = [
-            (json!([{"field_type": "EMPLOYEE", "label_ar": "س", "label_en": "x"}]), "r[0].field_type", "NOT_ALLOWED"),
-            (json!([{"key": "salary", "field_type": "NUMBER", "label_ar": "س", "label_en": "x"}]), "r[0].key", "INVALID_VALUE"),
-            (json!([{"key": "", "field_type": "NUMBER", "label_ar": "س", "label_en": "x"}]), "r[0].key", "INVALID_VALUE"),
-            (json!([{"field_type": "NUMBER", "label_ar": "", "label_en": "x"}]), "r[0].label_ar", "INVALID_VALUE"),
+            (
+                json!([{"field_type": "EMPLOYEE", "label_ar": "س", "label_en": "x"}]),
+                "r[0].field_type",
+                "NOT_ALLOWED",
+            ),
+            (
+                json!([{"key": "salary", "field_type": "NUMBER", "label_ar": "س", "label_en": "x"}]),
+                "r[0].key",
+                "INVALID_VALUE",
+            ),
+            (
+                json!([{"key": "", "field_type": "NUMBER", "label_ar": "س", "label_en": "x"}]),
+                "r[0].key",
+                "INVALID_VALUE",
+            ),
+            (
+                json!([{"field_type": "NUMBER", "label_ar": "", "label_en": "x"}]),
+                "r[0].label_ar",
+                "INVALID_VALUE",
+            ),
         ];
         for (input, path, code) in cases {
             let mut problems = Vec::new();
@@ -152,7 +168,11 @@ mod tests {
         }
         let one = json!({"field_type": "YES_NO", "label_ar": "س", "label_en": "x"});
         let mut problems = Vec::new();
-        clean_fields(&fields(json!(vec![one; FIELDS_MAX + 1])), "r", &mut problems);
+        clean_fields(
+            &fields(json!(vec![one; FIELDS_MAX + 1])),
+            "r",
+            &mut problems,
+        );
         assert_eq!(problems, vec![field_error("r", "TOO_MANY")]);
     }
 
@@ -164,7 +184,10 @@ mod tests {
         let missing = answers(&asked, None, today()).unwrap_err();
         assert_eq!(missing.details, vec![field_error("result.f1", "REQUIRED")]);
         let wrong = answers(&asked, Some(&json!({"f1": "yes"})), today()).unwrap_err();
-        assert_eq!(wrong.details, vec![field_error("result.f1", "INVALID_VALUE")]);
+        assert_eq!(
+            wrong.details,
+            vec![field_error("result.f1", "INVALID_VALUE")]
+        );
         let good = answers(&asked, Some(&json!({"f1": false})), today())
             .unwrap()
             .unwrap();

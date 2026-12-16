@@ -224,7 +224,8 @@ pub(crate) async fn step(
 
 /// The run of a task and the line of the task in it.
 async fn run_of_task(tx: &mut TenantTx, row: &TaskRow) -> Result<Option<(Run, i32)>, AppError> {
-    let (Some(rule_id), Some(source_ref), Some(line)) = (row.rule_id, row.source_ref, row.rule_line)
+    let (Some(rule_id), Some(source_ref), Some(line)) =
+        (row.rule_id, row.source_ref, row.rule_line)
     else {
         return Ok(None);
     };

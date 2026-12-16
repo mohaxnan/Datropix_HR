@@ -5,6 +5,8 @@
 //! makes RECORD tasks and cannot be turned off (D1).
 
 use access::Caller;
+use approvals::condition::Condition;
+use approvals::form::FormField;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
@@ -29,6 +31,10 @@ pub const RULE_UPDATED: Action = Action::new("tasks.rule.update");
 
 const NAME_MAX: usize = 200;
 const LINES_MAX: usize = 20;
+/// Receivers of one line's result.
+const RESULT_TO_MAX: usize = 10;
+/// All lines as the database measures them (CHECK of migration 0035).
+const LINES_BYTES: usize = 64 * 1024;
 
 /// One catalog event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +279,10 @@ pub(crate) async fn ensure_seeded(tx: &mut TenantTx) -> Result<(), AppError> {
             blocks_settlement: false,
             termination_reasons: Vec::new(),
             contract_types: Vec::new(),
+            after: None,
+            condition: None,
+            result_fields: Vec::new(),
+            result_to: Vec::new(),
         };
         sqlx::query(
             "INSERT INTO task_rules (tenant_id, seed_code, event_code, name_ar, name_en, lines, escalation_role_id, enabled) \
@@ -348,7 +358,7 @@ fn view(rule: &RuleRow) -> TaskRule {
         None if rule
             .lines
             .first()
-            .is_some_and(|line| !line.checklist.is_empty()) =>
+            .is_some_and(|line| !line.checklist.is_empty() && line.result_fields.is_empty()) =>
         {
             TaskProofMode::Checklist
         }
@@ -411,8 +421,29 @@ async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<RuleRow>, AppError> 
         .map_err(query_failed("decode task rule"))
 }
 
-/// The rules and the event catalog (`tasks.rule.manage`). Seeds templates and rules on first use.
-pub async fn list(module: &Tasks, caller: &Caller<'_>) -> Result<TaskRuleList, AppError> {
+/// Does the rule act on an approved request of type `code`: it names the type, or it is a rule for
+/// every approved request.
+fn acts_on(rule: &RuleRow, code: &str) -> bool {
+    let named = rule
+        .condition
+        .as_ref()
+        .map(|condition| condition.request_type_codes.as_slice())
+        .unwrap_or_default();
+    if named.is_empty() {
+        rule.event_code == "REQUEST_APPROVED"
+    } else {
+        named.iter().any(|one| one == code)
+    }
+}
+
+/// The rules and the event catalog (`tasks.rule.manage`); with `request_type_code` only the rules
+/// that act on an approved request of that type (T-0199: the request designer shows them). Seeds
+/// templates and rules on first use.
+pub async fn list(
+    module: &Tasks,
+    caller: &Caller<'_>,
+    request_type_code: Option<&str>,
+) -> Result<TaskRuleList, AppError> {
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -436,7 +467,11 @@ pub async fn list(module: &Tasks, caller: &Caller<'_>) -> Result<TaskRuleList, A
         .map_err(query_failed("decode task rule"))?;
     tx.commit().await?;
     Ok(TaskRuleList {
-        items: rules.iter().map(view).collect(),
+        items: rules
+            .iter()
+            .filter(|rule| request_type_code.is_none_or(|code| acts_on(rule, code)))
+            .map(view)
+            .collect(),
         events: CATALOG.iter().map(to_view).collect(),
     })
 }
@@ -461,7 +496,10 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
     } else if input.lines.len() > LINES_MAX {
         problems.push(field_error("lines", "TOO_MANY"));
     }
+    let by_record = event_def(&input.event_code).is_some_and(|def| def.proof_state.is_some());
     let mut lines = Vec::with_capacity(input.lines.len());
+    // What each line's task asks for: its own fields, else its template's.
+    let mut asked: Vec<Vec<FormField>> = Vec::with_capacity(input.lines.len());
     for (index, line) in input.lines.iter().enumerate() {
         let field = format!("lines[{index}]");
         let title = optional_text(
@@ -470,15 +508,14 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
             TITLE_MAX,
             &mut problems,
         );
+        let mut asks = Vec::new();
         match (&line.template_id, &title) {
-            (Some(template), _) => {
-                if crate::templates::require_active(tx, *template)
-                    .await
-                    .is_err()
-                {
+            (Some(template), _) => match crate::templates::require_active(tx, *template).await {
+                Ok(template) => asks = template.result_fields,
+                Err(_) => {
                     problems.push(field_error(format!("{field}.template_id"), "NOT_FOUND"));
                 }
-            }
+            },
             (None, Some(title)) => {
                 if title.chars().count() < TITLE_MIN {
                     problems.push(field_error(format!("{field}.title"), "TOO_SHORT"));
@@ -522,6 +559,48 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
                 problems.push(field_error(format!("{field}.{key}"), "INVALID_VALUE"));
             }
         }
+        let result_fields = crate::results::clean_fields(
+            &line.result_fields,
+            &format!("{field}.result_fields"),
+            &mut problems,
+        );
+        if !result_fields.is_empty() {
+            asks.clone_from(&result_fields);
+        }
+        // A task its record closes has nobody at the form.
+        if by_record && !asks.is_empty() {
+            problems.push(field_error(format!("{field}.result_fields"), "NOT_ALLOWED"));
+        }
+        if line.result_to.len() > RESULT_TO_MAX {
+            problems.push(field_error(format!("{field}.result_to"), "TOO_MANY"));
+        } else {
+            for (at, spec) in line.result_to.iter().enumerate() {
+                crate::templates::check_assignee_spec(
+                    tx,
+                    spec,
+                    &format!("{field}.result_to[{at}]"),
+                    &mut problems,
+                )
+                .await?;
+            }
+        }
+        // What the line before asks for. Only a line above counts, so a plan cannot loop.
+        let parent = line.after.and_then(|after| {
+            usize::try_from(after.line)
+                .ok()
+                .and_then(|above| asked.get(above))
+        });
+        if line.after.is_some() && parent.is_none() {
+            problems.push(field_error(format!("{field}.after.line"), "NOT_ABOVE"));
+        } else {
+            check_condition(
+                line.condition.as_ref(),
+                parent.map(Vec::as_slice),
+                &field,
+                &mut problems,
+            );
+        }
+        asked.push(asks);
         lines.push(TaskRuleLine {
             template_id: line.template_id,
             title,
@@ -533,7 +612,14 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
             blocks_settlement: line.blocks_settlement,
             termination_reasons: line.termination_reasons.clone(),
             contract_types: line.contract_types.clone(),
+            after: line.after,
+            condition: line.condition.clone(),
+            result_fields,
+            result_to: line.result_to.clone(),
         });
+    }
+    if stored_bytes(&lines) > LINES_BYTES {
+        problems.push(field_error("lines", "TOO_LARGE"));
     }
     if let Some(condition) = &input.condition {
         if condition
@@ -575,6 +661,43 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
     } else {
         Err(AppError::validation(problems))
     }
+}
+
+/// Checks the condition of the line at `field`. `parent` = what the line before it asks for; a line
+/// that opens with the event cannot name `result.*`.
+fn check_condition(
+    condition: Option<&serde_json::Value>,
+    parent: Option<&[FormField]>,
+    field: &str,
+    problems: &mut Vec<kernel::FieldError>,
+) {
+    let Some(condition) = condition else {
+        return;
+    };
+    let parsed = match parent {
+        Some(_) => Condition::parse_with_result(condition),
+        None => Condition::parse(condition),
+    };
+    match (parsed, parent) {
+        (Ok(condition), Some(fields))
+            if !approvals::designer::result_condition_fits(&condition, fields) =>
+        {
+            problems.push(field_error(format!("{field}.condition"), "UNKNOWN_FIELD"));
+        }
+        (Ok(_), _) => {}
+        (Err(error), _) => problems.extend(
+            error
+                .details
+                .iter()
+                .map(|detail| field_error(format!("{field}.{}", detail.field), &detail.code)),
+        ),
+    }
+}
+
+/// At least the size of `lines` as stored: jsonb prints a space after every `:` and `,`.
+fn stored_bytes(lines: &[TaskRuleLine]) -> usize {
+    let text = json!(lines).to_string();
+    text.len() + text.matches([':', ',']).count()
 }
 
 async fn audit_rule(
@@ -698,6 +821,35 @@ pub async fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_condition_names_only_what_the_line_before_asks_for() {
+        let fields: Vec<FormField> = serde_json::from_value(json!([
+            {"key": "f1", "field_type": "YES_NO", "label_ar": "س", "label_en": "x"},
+            {"key": "f2", "field_type": "SHORT_TEXT", "label_ar": "س", "label_en": "x"}
+        ]))
+        .unwrap();
+        let check = |condition: serde_json::Value, parent: Option<&[FormField]>| {
+            let mut problems = Vec::new();
+            check_condition(Some(&condition), parent, "lines[1]", &mut problems);
+            problems
+        };
+        let on = |field: &str| json!({"field": field, "op": "eq", "value": true});
+        assert_eq!(check(on("result.f1"), Some(&fields)), vec![]);
+        assert_eq!(check(on("request.urgent"), None), vec![]);
+        let unknown = vec![field_error("lines[1].condition", "UNKNOWN_FIELD")];
+        assert_eq!(check(on("result.f9"), Some(&fields)), unknown);
+        // Free text is never a condition fact.
+        assert_eq!(check(on("result.f2"), Some(&fields)), unknown);
+        assert_eq!(
+            check(on("result.f1"), None),
+            vec![field_error("lines[1].condition", "RESULT_NOT_ALLOWED")]
+        );
+        assert_eq!(
+            check(json!({"field": "request.days", "op": "about"}), None),
+            vec![field_error("lines[1].condition.op", "INVALID_VALUE")]
+        );
+    }
 
     #[test]
     fn the_catalog_is_consistent() {

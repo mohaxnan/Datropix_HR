@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::model::{
     NewTaskInput, OPEN_STATES, Task, TaskActions, TaskChecklistItem, TaskDueFilter, TaskEventKind,
-    TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskSource, TaskState, TaskSummary,
-    TaskResult, TaskUpdateInput, TaskView,
+    TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskResult, TaskSource, TaskState,
+    TaskSummary, TaskUpdateInput, TaskView,
 };
 use crate::reach::{self, Relation};
 use crate::store::{self, NewTask, Refs, TaskRow, task_columns};
@@ -427,7 +427,11 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
     };
     let went_on = crate::runs::went_on(&mut tx, &row).await?;
     let (mut people, roles) = row.refs();
-    people.extend(previous.iter().filter_map(|task| task.closed_by_membership_id));
+    people.extend(
+        previous
+            .iter()
+            .filter_map(|task| task.closed_by_membership_id),
+    );
     people.extend(items.iter().filter_map(|(_, _, _, _, by)| *by));
     let refs = Refs::load(
         &mut tx,
