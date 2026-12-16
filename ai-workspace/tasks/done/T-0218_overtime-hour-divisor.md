@@ -72,3 +72,7 @@ Closes none of the gap-list rows; it corrects a calculation. Left open: daily or
   43.88; one rounding (half away from zero) on the exact fraction; only CALCULATED runs flagged, sent/approved/locked untouched;
   the setting is a Payroll-group tenant setting (existing right + audit). Nothing built or run (low memory): CI is the proof.
   q467-1..6 in T-0116. Report: `reports/reviews/2026-12-16_claude-qa_PR-467_T-0218.md`.
+- 2026-12-17 claude-qa: fast-lane review of #498 (payslip PDF explains the overtime line) → APPROVE, merged locally --no-ff (noreply).
+  Only stored figures printed, no amount changes, old payslips unchanged, figures LTR-isolated, size fallback keeps every payslip
+  and amount, words = #495. Nothing built or run (low memory): CI ci-gate at f95fa3f4 is the proof. q498-1..4 in T-0116.
+  Report: `reports/reviews/2026-12-17_claude-qa_PR-498_T-0218-pdf.md`. Web part = PR #495 (still open).
