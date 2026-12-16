@@ -866,6 +866,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assets/{asset_id}/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setCustodyAssetMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/assets/{asset_id}/retire": {
         parameters: {
             query?: never;
@@ -930,6 +946,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assignments/{assignment_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelCustodyHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctCustodyHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disputeCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/expected-return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setCustodyExpectedReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/receipt/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadCustodyReceiptPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/assignments/{assignment_id}/return": {
         parameters: {
             query?: never;
@@ -946,6 +1042,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assignments/{assignment_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["transferCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/employees/{employee_id}/clearance": {
         parameters: {
             query?: never;
@@ -955,6 +1067,134 @@ export interface paths {
         };
         get: operations["getCustodyClearance"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/employees/{employee_id}/clearance/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadCustodyClearancePdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyRequests"];
+        put?: never;
+        post: operations["createCustodyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests/{request_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelCustodyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyTypes"];
+        put?: never;
+        post: operations["createCustodyType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/types/{type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCustodyType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/undertaking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyUndertaking"];
+        put: operations["updateCustodyUndertaking"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2267,6 +2507,38 @@ export interface paths {
         get: operations["listGosiRates"];
         put?: never;
         post: operations["createGosiRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/months/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/months/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthState"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5093,6 +5365,14 @@ export interface components {
          * @enum {string}
          */
         AcknowledgedVia: "EMPLOYEE" | "SIGNED_FORM";
+        /** @description The employee confirms the receipt. */
+        AcknowledgeInput: {
+            /**
+             * Format: uuid
+             * @description The undertaking he read and accepts (`GET /v1/custody/undertaking`): the one in force.
+             */
+            undertaking_id?: string | null;
+        };
         /**
          * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
          * @enum {string}
@@ -5240,12 +5520,15 @@ export interface components {
             current_assignment_id: string | null;
             /** Format: uuid */
             current_employee_id: string | null;
+            custody_type?: components["schemas"]["AssetTypeRef"] | null;
             /** Format: uuid */
             id: string;
             name: string;
             note: string | null;
             retired_at: components["schemas"]["Timestamp"] | null;
             serial_number: string | null;
+            state?: components["schemas"]["AssetState"];
+            /** @description Coarse; `state` says whether a RETIRED item is in maintenance, lost or written off. */
             status: components["schemas"]["AssetStatus"];
             updated_at: components["schemas"]["Timestamp"];
             value: components["schemas"]["Money"] | null;
@@ -5263,24 +5546,56 @@ export interface components {
             note?: string | null;
             /** @description Up to 100 characters. */
             serial_number?: string | null;
+            /**
+             * Format: uuid
+             * @description A company type of the same category; omit for the built-in type of the category.
+             */
+            type_id?: string | null;
             value?: components["schemas"]["Money"] | null;
         };
+        /**
+         * @description What the number of an item (`serial_number`) is.
+         * @enum {string}
+         */
+        AssetNumberKind: "SERIAL" | "PLATE" | "IMEI" | "CARD_NUMBER" | "NONE";
         AssetPage: {
             items: components["schemas"]["Asset"][];
             page: components["schemas"]["PageInfo"];
         };
+        /**
+         * @description Where an asset is now (T-0154).
+         * @enum {string}
+         */
+        AssetState: "AVAILABLE" | "ASSIGNED" | "MAINTENANCE" | "LOST" | "RETIRED";
         /** @enum {string} */
         AssetStatus: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+        /** @description The type of an asset, with what its number is. */
+        AssetTypeRef: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+        };
         /** @description The editable details of an asset (full replacement; the code and the status do not change here). */
         AssetUpdate: {
             category: components["schemas"]["AssetCategory"];
             name: string;
             note?: string | null;
             serial_number?: string | null;
+            /**
+             * Format: uuid
+             * @description A company type of the same category; omit to keep the type (or, with another category, for the built-in type of that category).
+             */
+            type_id?: string | null;
             value?: components["schemas"]["Money"] | null;
         };
         /** @description An asset handed to an employee. */
         Assignment: {
+            /** @description What was handed over with the item. */
+            accessories?: string[];
+            /** @description Accessories that did not come back with it. */
+            accessories_missing?: string[];
             /** @description The signed acknowledgement of receipt. */
             acknowledged: boolean;
             acknowledged_at: components["schemas"]["Timestamp"] | null;
@@ -5294,19 +5609,40 @@ export interface components {
             condition_in: components["schemas"]["Condition"] | null;
             condition_out: components["schemas"]["Condition"];
             created_at: components["schemas"]["Timestamp"];
+            custody_type?: components["schemas"]["AssetTypeRef"] | null;
+            dispute?: components["schemas"]["CustodyDispute"] | null;
             /** Format: uuid */
             employee_id: string;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             note: string | null;
+            /** @description OPEN after the expected day. */
+            overdue?: boolean;
+            /**
+             * Format: uuid
+             * @description The custody request this hand-over answers.
+             */
+            request_id?: string | null;
             return_note: string | null;
             returned_on: components["schemas"]["CivilDate"] | null;
             serial_number: string | null;
+            /** @description Derived by the server. */
+            stage?: components["schemas"]["CustodyStage"];
             status: components["schemas"]["AssignmentStatus"];
+            /**
+             * Format: uuid
+             * @description The wording of the undertaking accepted with the receipt.
+             */
+            undertaking_id?: string | null;
+            /** @description The undertaking must be accepted to confirm the receipt in the app. */
+            undertaking_required?: boolean;
             value: components["schemas"]["Money"] | null;
         };
         /** @description Hand an asset to an employee. */
         AssignmentInput: {
+            /** @description What goes with the item: at most 20 names of 1–60 characters. */
+            accessories?: string[] | null;
             /** Format: uuid */
             asset_id: string;
             /** @description Today or up to a year back; not after today. */
@@ -5315,8 +5651,14 @@ export interface components {
             condition: components["schemas"]["Condition"];
             /** Format: uuid */
             employee_id: string;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
             /** @description Up to 500 characters. */
             note?: string | null;
+            /**
+             * Format: uuid
+             * @description The employee's APPROVED request for an item: it becomes COMPLETED.
+             */
+            request_id?: string | null;
             /** @description The employee signed the paper acknowledgement form (otherwise he acknowledges in the app). */
             signed_form?: boolean;
         };
@@ -5342,7 +5684,7 @@ export interface components {
             scope: components["schemas"]["ScopeKind"];
         };
         /** @enum {string} */
-        AssignmentStatus: "OPEN" | "RETURNED";
+        AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -5974,6 +6316,35 @@ export interface components {
              */
             assignment_id: string;
         };
+        /** @description HR corrects a disputed hand-over and asks the employee to confirm again. */
+        CustodyCorrectionInput: {
+            /** @description What was really handed over with the item. */
+            accessories: string[];
+            /** @description The condition handed over (not LOST). */
+            condition: components["schemas"]["Condition"];
+        };
+        /** @description The employee's last objection to a hand-over. */
+        CustodyDispute: {
+            disputed_at: components["schemas"]["Timestamp"];
+            note: string | null;
+            reason: components["schemas"]["CustodyDisputeReason"];
+            resolved_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description The employee reports a problem with a hand-over instead of confirming it. */
+        CustodyDisputeInput: {
+            /** @description Up to 300 characters. */
+            note?: string | null;
+            reason: components["schemas"]["CustodyDisputeReason"];
+        };
+        /**
+         * @description Why the employee does not confirm the receipt.
+         * @enum {string}
+         */
+        CustodyDisputeReason: "NOT_RECEIVED" | "CONDITION_DIFFERS" | "MISSING_ACCESSORIES" | "OTHER";
+        /** @description A new expected return of an item that is with the employee. */
+        CustodyExpectedReturnInput: {
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+        };
         /** @description One un-returned custody item of the employee on the settlement (T-0125). */
         CustodyItem: {
             asset_code: string;
@@ -5990,6 +6361,212 @@ export interface components {
             /** @description `LAPTOP`, `VEHICLE` … */
             category: string;
             charge: components["schemas"]["Money"] | null;
+        };
+        /** @description Where an asset goes: to maintenance, or back into stock. */
+        CustodyMaintenanceInput: {
+            /** @description `true` = an item in stock goes to maintenance; `false` = back in stock (repaired, or a lost item that was found). */
+            in_maintenance: boolean;
+        };
+        /** @description A custody request. */
+        CustodyRequest: {
+            /**
+             * Format: uuid
+             * @description ISSUE: the approval request that decides it.
+             */
+            approval_request_id: string | null;
+            /** @description RETURN: the item. */
+            asset_code: string | null;
+            /** @description RETURN: the item. */
+            asset_name: string | null;
+            /**
+             * Format: uuid
+             * @description RETURN: the assignment to give back.
+             */
+            assignment_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            custody_type: components["schemas"]["AssetTypeRef"] | null;
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            expected_return_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CustodyRequestKind"];
+            reason: string | null;
+            status: components["schemas"]["CustodyRequestStatus"];
+            /** @description ISSUE: needed from; RETURN: the proposed day. */
+            wanted_on: components["schemas"]["CivilDate"];
+        };
+        /** @description Ask for an item, or to give one back (for oneself). */
+        CustodyRequestInput: {
+            /**
+             * Format: uuid
+             * @description RETURN (required): an OPEN assignment of one's own.
+             */
+            assignment_id?: string | null;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+            kind: components["schemas"]["CustodyRequestKind"];
+            /** @description Up to 300 characters. */
+            reason?: string | null;
+            /**
+             * Format: uuid
+             * @description ISSUE (required): an active type.
+             */
+            type_id?: string | null;
+            /** @description Today or later, at most a year ahead. */
+            wanted_on: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description What the employee asks for.
+         * @enum {string}
+         */
+        CustodyRequestKind: "ISSUE" | "RETURN";
+        CustodyRequestPage: {
+            items: components["schemas"]["CustodyRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        CustodyRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
+        /**
+         * @description Where an assignment stands today (spec 13 §10), derived by the server.
+         * @enum {string}
+         */
+        CustodyStage: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
+        /** @description What waits in the company's custody today. */
+        CustodySummary: {
+            /**
+             * Format: int64
+             * @description Hand-overs the employee has not confirmed.
+             */
+            awaiting_receipt: number;
+            /**
+             * Format: int64
+             * @description Hand-overs the employee disputes.
+             */
+            disputed: number;
+            /**
+             * Format: int64
+             * @description Items with employees (OPEN assignments).
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Items not back after their expected day.
+             */
+            overdue: number;
+            /**
+             * Format: int64
+             * @description Requests to give an item back that wait for the collection.
+             */
+            requests_to_collect: number;
+            /**
+             * Format: int64
+             * @description Approved requests for an item that wait for the hand-over.
+             */
+            requests_to_hand_over: number;
+        };
+        /** @description Both sides of a transfer. */
+        CustodyTransfer: {
+            /** @description The new employee's OPEN assignment, waiting for his confirmation. */
+            opened: components["schemas"]["Assignment"];
+            /** @description The first employee's assignment, now RETURNED. */
+            returned: components["schemas"]["Assignment"];
+        };
+        /** @description Move an item to another employee in one step. */
+        CustodyTransferInput: {
+            /** @description Accessories the first employee did not give back; the others go on with the item. */
+            accessories_missing?: string[] | null;
+            /** @description The condition now (not DAMAGED or LOST: record a return instead). */
+            condition: components["schemas"]["Condition"];
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+            /** @description Up to 500 characters, kept on both sides. */
+            note?: string | null;
+            /** Format: uuid */
+            to_employee_id: string;
+            /** @description On or after the assignment date, not after today. */
+            transferred_on: components["schemas"]["CivilDate"];
+        };
+        /** @description A type of custody item. */
+        CustodyType: {
+            /** @description What normally goes with the item (a checklist for the hand-over). */
+            accessories: string[];
+            /** @description `false` = archived: no new item or request uses it, existing items keep it. */
+            active: boolean;
+            /** @description One of the 9 built-in types: it can be renamed and archived like any other. */
+            built_in: boolean;
+            /** @description The built-in category the type belongs to (it never changes). */
+            category: components["schemas"]["AssetCategory"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description Normal time with the employee in months: the form proposes the return date from it.
+             */
+            return_months: number | null;
+            /** @description The employee can only confirm the receipt together with the undertaking. */
+            undertaking_required: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new type of custody item. */
+        CustodyTypeInput: {
+            /** @description At most 20 names of 1–60 characters, without repeats. */
+            accessories?: string[];
+            category: components["schemas"]["AssetCategory"];
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description 1–120.
+             */
+            return_months?: number | null;
+            undertaking_required?: boolean;
+        };
+        CustodyTypeList: {
+            items: components["schemas"]["CustodyType"][];
+        };
+        /** @description The editable fields of a type (full replacement). */
+        CustodyTypeUpdate: {
+            /** @description At most 20 names of 1–60 characters, without repeats. */
+            accessories: string[];
+            /** @description `false` archives the type. */
+            active: boolean;
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description 1–120.
+             */
+            return_months?: number | null;
+            undertaking_required: boolean;
+        };
+        /** @description One wording of the custody undertaking. */
+        CustodyUndertaking: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description What an acknowledgement points at.
+             */
+            id: string;
+            text_ar: string;
+            text_en: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new wording of the undertaking. */
+        CustodyUndertakingInput: {
+            /** @description 10–2000 characters. */
+            text_ar: string;
+            /** @description 10–2000 characters. */
+            text_en: string;
         };
         CustomPeriodInput: {
             end_time: string;
@@ -8580,12 +9157,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -8603,7 +9180,7 @@ export interface components {
             decision: string | null;
             /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …). */
             document_type: string | null;
-            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over. */
+            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return. */
             due_date: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
@@ -9234,6 +9811,43 @@ export interface components {
             gross: components["schemas"]["Money"];
             net: components["schemas"]["Money"];
         };
+        /**
+         * @description STOPS = he is not paid, or the bank file leaves him out. CHANGES = he is paid, but the amount may be wrong or still change.
+         * @enum {string}
+         */
+        PayrollCheckEffect: "STOPS" | "CHANGES";
+        /** @description One person with everything found about him. */
+        PayrollCheckPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description What stops the salary first. Never empty. */
+            reasons: components["schemas"]["PayrollCheckReason"][];
+        };
+        /**
+         * @description Where a reason is repaired: the contracts, the bank account or the identity number of the employee; the leave request, the attendance correction or the loan in `record_id`; his attendance of the month; the payroll run (entries and payslip).
+         * @enum {string}
+         */
+        PayrollCheckPlace: "CONTRACT" | "BANK_ACCOUNT" | "IDENTITY" | "LEAVE_REQUEST" | "ATTENDANCE_CORRECTION" | "LOAN" | "ATTENDANCE" | "RUN";
+        /** @description One thing that stops or spoils a salary. */
+        PayrollCheckReason: {
+            /**
+             * Format: uuid
+             * @description The approval request that waits; null when nothing is waiting in approvals.
+             */
+            approval_request_id: string | null;
+            /** @description NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person. */
+            code: string;
+            effect: components["schemas"]["PayrollCheckEffect"];
+            /** @description First day of a waiting leave; the day of a waiting correction. */
+            from: components["schemas"]["CivilDate"] | null;
+            place: components["schemas"]["PayrollCheckPlace"];
+            /**
+             * Format: uuid
+             * @description The record to open; null when `place` is about the employee or the run.
+             */
+            record_id: string | null;
+            /** @description Last day of a waiting leave; the day of a waiting correction; the last day of a contract. */
+            until: components["schemas"]["CivilDate"] | null;
+        };
         PayrollDepartmentTotal: {
             amounts: components["schemas"]["PayrollAmounts"];
             name_ar: string | null;
@@ -9244,6 +9858,82 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description What stops or spoils a salary of one legal entity and month, as of now. */
+        PayrollMonthCheck: {
+            /**
+             * Format: int64
+             * @description Everyone the run covers.
+             */
+            employee_count: number;
+            /** @description By employee code; empty = nothing found, the month can start. */
+            items: components["schemas"]["PayrollCheckPerson"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay). */
+            month_notes: string[];
+            /**
+             * Format: uuid
+             * @description The run of the month; null when nobody created it yet.
+             */
+            run_id: string | null;
+            /** @description From REVIEWED on, the calculation's warnings are those of the stored payslips. */
+            run_status: components["schemas"]["RunStatus"] | null;
+            /**
+             * Format: int64
+             * @description People with at least one reason that STOPS the salary.
+             */
+            stopped_count: number;
+        };
+        /** @description Where the payroll month of one legal entity stands. */
+        PayrollMonthState: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The last day of the month is over. */
+            month_over: boolean;
+            /** @description The step with state NOW; null when the run is locked. */
+            next_step: components["schemas"]["PayrollMonthStepCode"] | null;
+            /** @description Null when nobody created it yet. */
+            run: components["schemas"]["PayrollRun"] | null;
+            /** @description All six, in order. */
+            steps: components["schemas"]["PayrollMonthStep"][];
+        };
+        /** @description One step of a payroll month. */
+        PayrollMonthStep: {
+            /** @description Null when it is not done, and always for REQUESTS. */
+            done_at: components["schemas"]["Timestamp"] | null;
+            /** @description False: the server lets the run go on without this step. */
+            required: boolean;
+            state: components["schemas"]["PayrollMonthStepState"];
+            step: components["schemas"]["PayrollMonthStepCode"];
+            /**
+             * Format: int64
+             * @description REQUESTS: how many wait. 0 for the other steps.
+             */
+            waiting_count: number;
+            /** @description Who can do it: the approvers of what waits, else those who hold the right. By employee code, at most 10. Empty when it is done or passed, when the approver is not known before the run is sent, and for users without an employee record. */
+            waits_for: components["schemas"]["EmployeeRef"][];
+            /**
+             * Format: int64
+             * @description All of them, also those not named in `waits_for`.
+             */
+            waits_for_count: number;
+            /** @description The caller is one of them. */
+            waits_for_you: boolean;
+        };
+        /**
+         * @description In this order. ATTENDANCE = the sheet of the month is confirmed. REQUESTS = no leave, attendance correction or loan change that touches the month waits. CALCULATE = calculated, and nothing asks for a new calculation. SEND = sent for approval.
+         * @enum {string}
+         */
+        PayrollMonthStepCode: "ATTENDANCE" | "REQUESTS" | "CALCULATE" | "SEND" | "APPROVE" | "LOCK";
+        /**
+         * @description NOW = the one thing to do now. LATER = its turn comes later. PASSED = the run was sent without it.
+         * @enum {string}
+         */
+        PayrollMonthStepState: "DONE" | "NOW" | "LATER" | "PASSED";
         PayrollReport: {
             /** @description Largest amount first. */
             by_component: components["schemas"]["ComponentTotal"][];
@@ -10001,7 +10691,9 @@ export interface components {
         };
         /** @description Record the return of an assignment. */
         ReturnInput: {
-            /** @description LOST = not given back (the asset is then retired by HR). */
+            /** @description Which of the accessories handed over did not come back. */
+            accessories_missing?: string[] | null;
+            /** @description LOST = not given back; DAMAGED = the asset goes to maintenance. */
             condition: components["schemas"]["Condition"];
             /** @description Up to 500 characters. */
             note?: string | null;
@@ -14661,7 +15353,12 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the asset code, the number or the name (at most 100 characters). */
+                q?: string;
+                /** @description Finer than `status`: tells maintenance, lost and written off apart. */
+                state?: "AVAILABLE" | "ASSIGNED" | "MAINTENANCE" | "LOST" | "RETIRED";
                 status?: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+                type_id?: string;
             };
             header?: never;
             path?: never;
@@ -14788,6 +15485,41 @@ export interface operations {
             };
         };
     };
+    setCustodyAssetMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyMaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description The asset in maintenance, or back in stock (repaired, or a lost one that was found). Needs `custody.asset.manage`; 409 `state` NOT_AVAILABLE / NOT_IN_MAINTENANCE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     retireCustodyAsset: {
         parameters: {
             query?: never;
@@ -14828,9 +15560,15 @@ export interface operations {
                 cursor?: string;
                 /** @description One employee's custody (needs read on him); omit for the whole company (scope ALL). */
                 employee_id?: string;
+                /** @description OPEN and expected back on or before this day (`YYYY-MM-DD`). */
+                expected_before?: string;
+                /** @description Employees of one legal entity. */
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "OPEN" | "RETURNED";
+                stage?: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
+                status?: "OPEN" | "RETURNED" | "CANCELLED";
+                type_id?: string;
             };
             header?: never;
             path?: never;
@@ -14931,15 +15669,191 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcknowledgeInput"] | null;
+            };
+        };
         responses: {
-            /** @description Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). */
+            /** @description Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). The body names the undertaking he accepted; it must be the one in force (409 `undertaking_id` STALE) and may be left out unless `undertaking_required` (400 REQUIRED). 409 `status` DISPUTED. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCustodyHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR cancels a disputed hand-over that did not take place: the asset is AVAILABLE again and the request it answered waits again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctCustodyHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyCorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description HR corrects the condition and the accessories of a disputed hand-over; the employee is asked to confirm again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disputeCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyDisputeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee himself reports a problem with a hand-over instead of confirming it; the custody officers are told (CUSTODY_DISPUTED). 409 `acknowledged` ALREADY_ACKNOWLEDGED, `status` DISPUTED / NOT_OPEN. Audited without the note. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCustodyExpectedReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyExpectedReturnInput"];
+            };
+        };
+        responses: {
+            /** @description HR moves or removes the expected return of an OPEN assignment; the employee is told about a new day (CUSTODY_RETURN_DUE). Never one's own item (400 OWN_CUSTODY). Audited with the day before. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadCustodyReceiptPdf: {
+        parameters: {
+            query?: {
+                /** @description Which receipt (default `HANDOVER`). */
+                kind?: "HANDOVER" | "RETURN";
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hand-over or return receipt as a PDF, rendered on demand, never stored; notes are not printed. 409 `status` DISPUTED / CANCELLED (hand-over), NOT_RETURNED / LOST (return). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -14968,13 +15882,48 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The RETURNED assignment; the asset is AVAILABLE again. */
+            /** @description The RETURNED assignment; the asset is AVAILABLE again, in maintenance when it came back DAMAGED, and lost when LOST. Never one's own item (400 OWN_CUSTODY). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transferCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTransfer"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -15006,6 +15955,361 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Clearance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadCustodyClearancePdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's requests (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                kind?: "ISSUE" | "RETURN";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Custody requests in every status, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's own request. ISSUE: an item of a type, PENDING in the approvals engine (type `custody_request`). RETURN: to give back an item he holds, waits for the collection at once. Needs `custody.request.submit`. 409 `assignment_id` ALREADY_REQUESTED. Audited without the reason. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The custody request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What waits in the company's custody today. Needs `custody.assignment.read` company-wide. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodySummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every type of custody item, archived ones last; the 9 built-in ones are written on first use. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustodyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new type. Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated type (`active: false` archives it; its items keep it). Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyUndertaking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The custody undertaking in force: what the employee reads before he confirms a receipt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyUndertaking"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyUndertaking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyUndertakingInput"];
+            };
+        };
+        responses: {
+            /** @description A new version of the undertaking; earlier confirmations keep the wording they accepted. Needs `custody.asset.manage`. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyUndertaking"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -18107,6 +19411,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GosiRate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMonthCheck: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everyone whose salary would not be paid, or not rightly, with all reasons and where each is repaired. Needs payroll.run.read. Uses the calculation itself and keeps nothing, with or without a run; takes as long as a calculation. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMonthState: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The steps of the month, whom each waits for, and the next one. Needs payroll.run.read. Calculates nothing. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthState"];
                 };
             };
             /** @description Any error, in the standard error format. */

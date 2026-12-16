@@ -143,6 +143,7 @@ export const SECTIONS: readonly SectionDef[] = [
     links: [
       { id: 'gosi_rates', href: `${S}/pay-components` },
       { id: 'eos_rules', href: `${S}/eos` },
+      { id: 'entry_names', href: '/payroll/names' },
     ],
   },
   {

@@ -236,8 +236,8 @@ pub async fn summary(module: &SelfService, caller: &Caller<'_>) -> Result<MySumm
             caller,
             AssignmentFilter {
                 employee_id: Some(employee),
-                asset_id: None,
                 status: Some(AssignmentStatus::Open),
+                ..AssignmentFilter::default()
             },
             &count_page,
         )

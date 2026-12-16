@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
 import type {
+  CompanyEntryNamePatch,
   EmployeePay,
   EntryKind,
   PayComponent,
@@ -125,6 +126,10 @@ export const payrollApi = {
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
   entryNames: (client: ApiClient, kind: EntryKind, q: string) =>
     client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
+  /** The names this company made, the stopped ones too (T-0170). */
+  companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
+  updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
+    client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
   updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>

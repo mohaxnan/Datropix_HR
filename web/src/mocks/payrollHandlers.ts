@@ -25,6 +25,7 @@ import type {
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
+import { type MockEntryName, companyNameHandlers } from './companyNameHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -56,7 +57,7 @@ export interface PayrollDb {
   /** The same for an entry of several employees (T-0198 item 2). */
   bulkKeys: Map<string, { entries: RunEntry[]; sent: string }>;
   /** The names of additions and deductions this company remembers (T-0180), newest last. */
-  entryNames: EntryName[];
+  entryNames: MockEntryName[];
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   payslips: Map<string, Payslip[]>;
@@ -102,10 +103,14 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
  */
 const nowAfter = (last: string | null | undefined) => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
 
-/** The files of an entry that can be opened or are still being checked. */
-const filesOf = (db: PayrollDb, entry: RunEntry) =>
-  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
-const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
+/** How many files of an entry are in one of these states. */
+const filesOf = (db: PayrollDb, entry: RunEntry, ...states: string[]) =>
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && states.includes(record.status)).length;
+const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({
+  ...entry,
+  file_count: filesOf(db, entry, 'QUARANTINED', 'CLEAN'),
+  unusable_file_count: filesOf(db, entry, 'INFECTED', 'SCAN_FAILED'),
+});
 
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
 export function createPayrollDb({
@@ -458,7 +463,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
   const keys = (item: EntryName) => [matchKey(item.name_ar), matchKey(item.name_en ?? '')];
   const rank = (item: EntryName) => (keys(item).includes(key) ? 0 : keys(item).some((k) => k.startsWith(key)) ? 1 : 2);
   const listed = ENTRY_TYPES[kind].map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
-  const remembered = db.entryNames.filter((item) => item.kind === kind).reverse();
+  const remembered = db.entryNames.filter((item) => item.kind === kind && !item.stopped_at).reverse();
   return {
     items: [
       ...listed.filter((item) => keys(item).some((k) => k.includes(key))),
@@ -467,15 +472,15 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
         .sort((a, b) => rank(a) - rank(b))
         .slice(0, 50),
     ],
-    other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && matchKey(item.name_ar) === key) ?? null),
+    other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && !item.stopped_at && matchKey(item.name_ar) === key) ?? null),
   };
 }
 
 /** Remembers a name, or finds its spelling variant; a missing English name is filled in. */
-function remember(db: PayrollDb, kind: EntryKind, name_ar: string, name_en: string | null): EntryName {
+function remember(db: PayrollDb, kind: EntryKind, name_ar: string, name_en: string | null): MockEntryName {
   const same = db.entryNames.find((item) => item.kind === kind && matchKey(item.name_ar) === matchKey(name_ar));
   if (same) return Object.assign(same, { name_en: same.name_en ?? name_en });
-  const created: EntryName = { code: `NAME_MOCK${++db.seq}`, kind, name_ar, name_en, listed: false };
+  const created: MockEntryName = { code: `NAME_MOCK${++db.seq}`, kind, name_ar, name_en, listed: false };
   db.entryNames.push(created);
   return created;
 }
@@ -494,7 +499,7 @@ function paged<T>(items: T[], url: URL, key: (item: T) => string) {
 }
 
 /** Stores one entry, or says what is wrong with it. One call and a call for many go through here. */
-function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry: RunEntry } | { problems: Array<{ field: string; code: string }> } {
+function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode?: string): { entry: RunEntry } | { problems: Array<{ field: string; code: string }> } {
   // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
   // both); without either the "other" type, which needs a note. A listed type's name is that type.
   const problems: Array<{ field: string; code: string }> = [];
@@ -522,11 +527,15 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry
   if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
     return { problems: [{ field: 'employee_id', code: 'NOT_IN_RUN' }] };
   }
-  let free: EntryName | undefined;
-  if (!code) free = remember(db, input.kind, name!, english);
-  else if (code.startsWith('NAME_')) {
+  let free: MockEntryName | undefined;
+  if (!code) {
+    free = remember(db, input.kind, name!, english);
+    if (free.stopped_at) return { problems: [{ field: 'name_ar', code: 'NAME_STOPPED' }] };
+  } else if (code.startsWith('NAME_')) {
     free = db.entryNames.find((item) => item.kind === input.kind && item.code === code);
     if (!free) return { problems: [{ field: 'code', code: 'NOT_FOUND' }] };
+    // An entry that is corrected keeps its name, also a stopped one.
+    if (free.stopped_at && code !== keptCode) return { problems: [{ field: 'code', code: 'NAME_STOPPED' }] };
   }
   const entry: RunEntry = {
     id: uuid('94000000', ++db.seq),
@@ -597,6 +606,7 @@ function changeEntry(db: PayrollDb, run: PayrollRun, entry: RunEntry, { expected
           overtime_minutes: change.overtime_minutes ?? entry.overtime_minutes,
           ...(change.name_ar != null ? { name_ar: change.name_ar, name_en: change.name_en } : { code: change.code ?? (entry.days ? null : entry.code) }),
         },
+    entry.code,
   );
   if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
   db.entries.pop();
@@ -786,6 +796,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
       return HttpResponse.json(run);
     }),
+    ...companyNameHandlers(db),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');

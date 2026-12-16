@@ -71,6 +71,8 @@ export interface RunEntry {
   note: string | null;
   /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
   file_count: number;
+  /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
+  unusable_file_count?: number;
   created_at: string;
 }
 
@@ -110,6 +112,8 @@ export type RunEntriesInput = Schemas['RunEntriesInput'] & {
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
 export type EntryName = Schemas['EntryName'];
 export type EntryNameList = Schemas['EntryNameList'];
+export type CompanyEntryName = Schemas['CompanyEntryName'];
+export type CompanyEntryNamePatch = Schemas['CompanyEntryNamePatch'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];

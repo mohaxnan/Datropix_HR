@@ -631,6 +631,17 @@
   node_modules, CI green). Right + approved + not own; preview before reason; locked run before any form; dblClick → one POST.
   Merged locally --no-ff, noreply, after #474 (7a1b6744) was on main; card conflict took the merged status, claude-web notebook
   kept both (T-0221 entry renumbered 50). Card → done, BOARD ✅. Backlog q479-1..2.
+- PR #493 (T-0201 slice 1: table filters/columns/sorting + nationality) 2026-12-17: fast lane **APPROVE** on `d9d4217c` by
+  reading (no node_modules, CI green). Sums over filtered `rows` in halalas; select-all = `shown`; storage = ids per membership;
+  nationality under RUN_READ in the tenant tx. Merged locally --no-ff, noreply, on origin/main f5d0f0c7; claude-web notebook
+  conflict kept both (T-0201 entry renumbered 52). Card stays active (slices 2–3), BOARD 🔨. Backlog q493-1..5.
+- PR #482 (T-0222 web part 2: unusable files, check again) 2026-12-17: fast lane **APPROVE** on `fa69396e` by reading (no
+  node_modules, CI green). Open only on `ready`; check again only `check_failed` + not readOnly + `busy` guard. Merged --no-ff,
+  noreply; claude-web notebook conflict kept both (§53). Card → done, BOARD ✅. Backlog q482-1..4.
+- PR #487 (T-0210 slice 1 server: first page of an employee file) 2026-12-17: fast lane **APPROVE** on `ecec1734` by reading
+  (no cargo, CI green). Page = employee.read ALL, foreign/unknown 404; parts check their own right on the person; only 403 →
+  CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
+  BOARD 🔨. Backlog q487-1..5.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -1260,3 +1271,11 @@
   BOARD row; q475-1..5. Merged cleanly with #476 (T-0222). Lessons: when a PR moves code into a new file, check that the source file did not change
   on main since the base, else the moved copy silently drops main's edits; background `sh script` and python need approval here, but a Monitor
   with an inline `until … sleep 240; git fetch` loop runs (10-min windows, re-arm).
+- 2026-12-17: fast lane #491 (T-0170 web part 2, the page of the company's names) @ aa3cda84 → APPROVE, merged locally (noreply); q491-1..5.
+  Lesson: a route's permission in ROUTE_PERMISSIONS only hides the menu item; every OTHER link to the page (settings sections, links inside
+  dialogs) must be checked on its own.
+- 2026-12-17: fast lane #494 (T-0170 web leftovers) @ b4b7c065 → APPROVE, merged locally (noreply); q494-1. Lesson: a merge worktree outside
+  the session's allowed folder cannot be written; merge in the own worktree after `git checkout --detach origin/main` instead.
+- 2026-12-17: fast lane #485 (T-0202 server: check before the pay month, state of the month) @ aa604bba → APPROVE, merged locally (noreply);
+  q485-1..5. Lesson: a "dry run in a rolled-back transaction" is proven harmless by grepping for nextval, non-xact advisory locks, spawned
+  tasks and out-of-transaction calls in what it runs; a read right that triggers a calculation is a load and lock lever, log it.

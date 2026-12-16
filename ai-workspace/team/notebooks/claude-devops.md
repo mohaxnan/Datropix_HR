@@ -795,3 +795,8 @@
   3 `.claude/agents` files, CONSTRAINTS approval. Card in review/.
 - 2026-12-07 21:20 — T-0013 built. PR #10 green (2m24s). Demo PR #11 red, then deleted. Branch protection blocked by the plan (issue filed). Card in review/.
 - 2026-12-07 22:00 — T-0030 built. PR #17 green (run 47894805099, ≈1 min). PR #14 notified. Card in review/.
+
+## 2026-12-16 — T-0224: CI pulls nothing from Docker Hub
+- Docker Hub refused the runners' own built-in login; `services:` images and BuildKit both use that login. Sources now: CI.md "Images".
+- The `# syntax=` line of `backend/Dockerfile` is a pull too, and the pin tests require that line to exist: point it at a mirror, do not delete it.
+- Proof without Docker: fetch the manifest by digest from the registry API and compare the sha256 of the body.

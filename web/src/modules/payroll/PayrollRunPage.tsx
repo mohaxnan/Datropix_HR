@@ -34,7 +34,7 @@ import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
-import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
+import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -1481,7 +1481,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   </td>
                   <td className={tdClasses}>{entry.note ?? '—'}</td>
                   <td className={tdClasses}>
-                    {editable || entry.file_count > 0 ? (
+                    {editable || hasFiles(entry) ? (
                       <EntryFilesButton
                         entry={entry}
                         editable={editable}

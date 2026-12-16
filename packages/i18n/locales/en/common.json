@@ -60,6 +60,7 @@
     "payroll": {
       "group": "Payroll",
       "runs": "Payroll runs",
+      "names": "Addition and deduction names",
       "loans": "Loans",
       "eos": "End of service"
     },

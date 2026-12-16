@@ -51,6 +51,13 @@ fn add(list: &mut Vec<Deduction>, code: &str, amount: i64) {
     }
 }
 
+/// The payment of the loan is not recorded, so no run deducts it (T-0154; SQL, alias `l`).
+macro_rules! not_paid_out {
+    () => {
+        "(l.payout_required AND l.disbursed_on IS NULL)"
+    };
+}
+
 /// Splits one employee's due installments (oldest first: (id, line code, amount)) between this
 /// run and later runs within `budget` (pure, T-0125). Installments are never split, and the order
 /// is kept: once one does not fit, it and every later one wait.
@@ -92,14 +99,14 @@ pub async fn hold_for_run(
     .await
     .map_err(query_failed("release installments"))?;
     let employees: Vec<Uuid> = budgets.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(concat!(
         "SELECT i.id, l.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
          JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
          WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
-           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) \
-           AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
-         ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq FOR UPDATE OF i",
-    )
+           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND NOT ",
+        not_paid_out!(),
+        " ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq FOR UPDATE OF i"
+    ))
     .bind(tenant)
     .bind(month_start)
     .bind(&employees)
@@ -154,6 +161,70 @@ pub async fn hold_for_run(
         .map_err(query_failed("hold installments"))?;
     }
     Ok(out)
+}
+
+/// The loans of `employees` with an installment due in or before the month starting `month_start` that
+/// [`hold_for_run`] leaves out because the payment is not recorded: (employee, loan) (T-0202).
+pub async fn due_not_paid_out(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<Vec<(Uuid, Uuid)>, AppError> {
+    sqlx::query_as(concat!(
+        "SELECT DISTINCT l.employee_id, l.id FROM loan_installments i \
+         JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
+         WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.due_month <= $2 \
+           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND ",
+        not_paid_out!(),
+        " ORDER BY l.employee_id, l.id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month_start)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read loans not paid out"))
+}
+
+/// A change of a loan's schedule that waits for a decision (T-0202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaitingChange {
+    pub employee_id: Uuid,
+    pub loan_id: Uuid,
+    pub approval_request_id: Option<Uuid>,
+}
+
+/// The waiting changes of loans that have an installment due in or before the month starting
+/// `month_start`: the decision can change what that month deducts.
+pub async fn waiting_changes(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<Vec<WaitingChange>, AppError> {
+    let rows: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT c.employee_id, c.loan_id, c.approval_request_id FROM loan_change_requests c \
+         JOIN loans l ON l.tenant_id = c.tenant_id AND l.id = c.loan_id \
+         WHERE c.tenant_id = $1 AND c.status = 'PENDING' AND c.employee_id = ANY($3) AND l.status = 'ACTIVE' \
+           AND EXISTS (SELECT 1 FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
+                       AND i.status = 'SCHEDULED' AND i.due_month <= $2) \
+         ORDER BY c.employee_id, c.created_at, c.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month_start)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read waiting loan changes"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(employee_id, loan_id, approval_request_id)| WaitingChange {
+                employee_id,
+                loan_id,
+                approval_request_id,
+            },
+        )
+        .collect())
 }
 
 /// The payslip line codes of loan deductions (held or carried).
