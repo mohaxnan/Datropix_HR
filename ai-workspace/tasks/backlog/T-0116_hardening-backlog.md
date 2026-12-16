@@ -754,7 +754,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
   - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
   - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.
-<<<<<<< HEAD
 - From PR #441 (T-0198 item 2, one entry for several employees + q440-1..4; claude-qa, 2026-12-16):
   - q441-1 No test of two bulk calls with one key at the same moment; safe by reading (key check after the run's `FOR UPDATE` lock; other run → per-tenant unique index → KEY_REUSED). Add a two-task test.
   - q441-2 A single-entry call that reuses a bulk call's key for its first (smallest-id) employee with the same content answers 201 with that entry (replay), not KEY_REUSED; nothing is stored twice.
@@ -791,7 +790,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q443-4 A negative amount is OUT_OF_RANGE with no hint that a deduction is written as a positive number of kind «حسم».
   - q443-5 A date cell or `#N/A` gives INVALID_VALUE without saying "a date is not an amount".
   - q443-6 `payroll.run.manage` is company-wide only (see q419r-2); no per-entity import.
-  - q443-7 Main merged into the branch as 772e647d (Rust conflict in `payroll/src/lib.rs`: module list, both kept; backend notebook both kept). CI on that head before main was pushed.
+  - q443-7 Main merged into the branch twice: 772e647d (#419; `payroll/src/lib.rs` module list, both kept) and, after #450 landed, main + #454 again (head 3d9fa895) (`routes.rs` and `permission_matrix.rs` both kept; `days: None` added to the two `RunEntryInput` literals for #450's new field; backend notebook both kept). ci-gate on 3d9fa895 before main was pushed. A days entry stores no amount, so it never matches a file row (value 0).
   - q443-8 Not checked by qa: a real Excel/LibreOffice/Google Sheets file, a 1,000-row file's time, the template opened on a phone.
 - From PR #449 (T-0148 W2, automatic task rule screens, web; claude-qa, 2026-12-16):
   - q449-1 "When a request is approved, open a task for that person, due in 3 days" is buildable alone, but «لمن» starts on «من يحمل دورًا»; "that person" is «الموظف المعني نفسه», the 4th choice. Consider SUBJECT first for REQUEST_APPROVED.
