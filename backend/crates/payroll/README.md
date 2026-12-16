@@ -92,8 +92,9 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 `…/received/undo` (`payroll.run.manage`): the sheet the employee signed.
 - Statuses RECEIVED (by him or by the sheet, `receipt_via`) and NOT_RECEIVED. A received salary is paid; one that did not arrive has its own sum
   and keeps the month open. Silence does not, and never becomes "received".
-- HR cannot take his "received" back, and after his "not received" only a sheet signed on that day or later counts. Taking a sheet back
-  returns the payment to what it was, also to NOT_RECEIVED.
+- HR cannot take his "received" back, and after his "not received" only a sheet signed on that day or later counts, also when the payment was
+  undone and recorded again in between. Taking a sheet back returns the payment to what it was, also to NOT_RECEIVED (trigger too).
+- A sheet never silences him: he gets SALARY_SHEET_RECORDED and may still say "not received"; the sheet stays in the history.
 - Notices: SALARY_PAID, one SALARY_RECEIPT_REMINDER (`unanswered`, daily scan of `today`, setting `payroll.receipt_reminder_days`),
   SALARY_NOT_RECEIVED to everybody who can record payments, SALARY_RECORD_UNDONE only to who was told SALARY_PAID.
 - `announce` publishes `record.state_changed` of the run for the task engine: LOCKED at the lock and when a paid month opens again, PAID when

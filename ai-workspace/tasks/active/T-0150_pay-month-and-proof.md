@@ -146,3 +146,11 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
      notices, the setting and the new statuses belong to the web part.
   Known and accepted: the task engine reads its events one by one; if "paid" is handled before "locked" of the same run, that task stays
   open until somebody closes it without proof. The payments page is right in any case.
+- 2026-12-17 claude-backend: slice 2 after the reading of claude-db (signoff-0058, B1, R1, d58-2) and two decisions of claude-orch. 0058 changed, so it
+  needs a new sign-off; claude-security checks the part of the trigger that claude-db wrote first.
+  - B1: a sheet is compared with his last "not received" of the payslip over all its payments, so undoing and recording again does not help.
+  - R1: the trigger refuses to turn a sheet that is taken back into "paid" when he had denied. The proposed block also refused the other direction,
+    which his objection to a sheet needs, so only this direction is checked.
+  - d58-2: he may say "not received" after a signed sheet. He is told when HR records one (new notice SALARY_SHEET_RECORDED), otherwise he would
+    not know that there is something to object to. Spec §4 moves 5 to 7, §5.3, §11 and §13 changed.
+  - d58-1: the header of 0058 now says until when the release before works.

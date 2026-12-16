@@ -813,6 +813,23 @@ async fn undo_sheet(
     receipts::undo_sheet(&w.module, &caller(&w.hr), &meta(), run, &input).await
 }
 
+/// Moves every denial to 20 December: the clock of the database is not the clock of the test.
+async fn denied_on_20_december(w: &World) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE payroll_payment_events SET at = TIMESTAMPTZ '2026-12-20 09:00Z' WHERE kind = 'NOT_RECEIVED'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Who was told `kind`, oldest first.
 async fn told(w: &World, kind: &str) -> Vec<Uuid> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -883,20 +900,7 @@ async fn the_employee_answers_and_hr_records_the_signed_sheet() {
     let receipt = now.items[E1].receipt.as_ref().unwrap();
     assert_eq!(receipt.note.as_deref(), Some("Synthetic note"));
     assert_eq!(receipt.by.as_ref().unwrap().employee_code, "E1");
-    // His denial, as if it had been on 20 December.
-    let mut tx = w.db.migrator().begin().await.unwrap();
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(w.tenant.tenant_id.as_uuid().to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE payroll_payment_events SET at = TIMESTAMPTZ '2026-12-20 09:00Z' WHERE kind = 'NOT_RECEIVED'",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    denied_on_20_december(&w).await;
 
     // An older sheet does not overrule him; a later one does.
     let his = targets(&now, &[E1]);
@@ -1047,5 +1051,76 @@ async fn a_withdrawn_record_is_told_and_his_old_page_answers_nothing() {
         (w.people[E2], "2026-10")
     );
     tx.rollback().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// A wrong sheet never silences the employee, and HR has no way around what he said: not by taking the sheet back,
+/// not by undoing the payment and recording it again.
+#[tokio::test]
+async fn a_signed_sheet_does_not_silence_the_employee() {
+    use SalaryAnswer::{NotReceived, Received};
+    let w = world().await;
+    let run = locked(&w, "2026-10").await;
+    let start = page(&w, &w.hr, run).await;
+    let e1 = [E1];
+    record(&w, &w.hr, run, &transfer(targets(&start, &e1)))
+        .await
+        .unwrap();
+    let now = page(&w, &w.hr, run).await;
+    let signed = sheet(&w, run, targets(&now, &e1), day(2026, 11, 2))
+        .await
+        .unwrap();
+    assert_eq!(signed.items[0].status, SalaryPaymentStatus::Received);
+    let him = [w.employee.membership_id];
+    assert_eq!(told(&w, "SALARY_SHEET_RECORDED").await, him);
+
+    // To confirm it changes nothing; to deny it does, and the sheet stays in the history.
+    let seen = answer(&w, run, Received, 2).await.unwrap();
+    assert!(seen.can_answer && seen.version == 2);
+    let denied = answer(&w, run, NotReceived, 2).await.unwrap();
+    assert_eq!(denied.status, SalaryPaymentStatus::NotReceived);
+    assert_eq!(told(&w, "SALARY_NOT_RECEIVED").await.len(), 3);
+    let now = page(&w, &w.hr, run).await;
+    assert_eq!(now.summary.not_received.people, 1);
+    assert_eq!(now.summary.paid.people, 0);
+    let payslip = now.items[E1].payslip_id;
+    let history = payments::history(&w.module, &caller(&w.hr), payslip)
+        .await
+        .unwrap();
+    assert_eq!(history.events[1].received_on, Some(day(2026, 11, 2)));
+    denied_on_20_december(&w).await;
+
+    // The same sheet again, also after the payment was undone and recorded with the old date (B1).
+    let too_old = invalid("payslips[0] SHEET_BEFORE_DENIAL");
+    let again = sheet(&w, run, targets(&now, &e1), day(2026, 11, 2)).await;
+    assert_eq!(refused(again), too_old);
+    undo(&w, &w.hr, run, targets(&now, &e1)).await.unwrap();
+    let due = page(&w, &w.hr, run).await;
+    record(&w, &w.hr, run, &transfer(targets(&due, &e1)))
+        .await
+        .unwrap();
+    let now = page(&w, &w.hr, run).await;
+    let again = sheet(&w, run, targets(&now, &e1), day(2026, 12, 19)).await;
+    assert_eq!(refused(again), too_old);
+
+    // Of the new payment he said nothing yet: a newer sheet that is taken back leaves it paid.
+    let newer = sheet(&w, run, targets(&now, &e1), day(2026, 12, 20))
+        .await
+        .unwrap();
+    let back = undo_sheet(&w, run, targets(&newer, &[0])).await.unwrap();
+    assert_eq!(back.items[0].status, SalaryPaymentStatus::HandedOver);
+    // Once he did, the database itself refuses to make it "paid" again.
+    answer(&w, run, NotReceived, back.items[0].version)
+        .await
+        .unwrap();
+    denied_on_20_december(&w).await;
+    let now = page(&w, &w.hr, run).await;
+    sheet(&w, run, targets(&now, &e1), day(2026, 12, 20))
+        .await
+        .unwrap();
+    const PAID_AGAIN: &str = "UPDATE payroll_salary_places SET state = 'HANDED_OVER', receipt_via = NULL \
+         WHERE run_id = $1 AND employee_id = $2 AND closed_at IS NULL";
+    let state = database_refuses(&w, PAID_AGAIN, run, w.people[E1]).await;
+    assert_eq!(state.as_deref(), Some("23514"));
     w.db.drop_database().await;
 }

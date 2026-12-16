@@ -106,12 +106,14 @@ pub enum NotificationKind {
     SalaryReceiptReminder,
     /// An employee says that his salary of `period` did not arrive (never his text, T-0150).
     SalaryNotReceived,
+    /// HR recorded that you signed for your salary of `period`: say so when it did not arrive (T-0150).
+    SalarySheetRecorded,
     /// The payment record of your salary of `period` was withdrawn (T-0150).
     SalaryRecordUndone,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 45] = [
+    pub const ALL: [NotificationKind; 46] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -156,6 +158,7 @@ impl NotificationKind {
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
         NotificationKind::SalaryNotReceived,
+        NotificationKind::SalarySheetRecorded,
         NotificationKind::SalaryRecordUndone,
     ];
 
@@ -205,6 +208,7 @@ impl NotificationKind {
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
             NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",
+            NotificationKind::SalarySheetRecorded => "SALARY_SHEET_RECORDED",
             NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
         }
     }

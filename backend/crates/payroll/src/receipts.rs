@@ -3,6 +3,8 @@
 //!
 //! - Only the employee says that nothing arrived, and what he says is not HR's to take back: after it only a
 //!   sheet signed on that day or later counts, and HR never undoes his "received".
+//! - A sheet never silences him: he is told that HR recorded one, and may still say "not received". The sheet stays
+//!   in the history and the salary counts as not received until HR settles it with him.
 //! - He is asked once when the payment is recorded and reminded once ([`unanswered`], daily scan of `today`).
 //! - Notices carry the month, never an amount, a reference, a reason or a note.
 
@@ -35,7 +37,7 @@ use crate::{Payroll, conflict, field_error, invalid, query_failed};
 pub enum SalaryAnswer {
     /// It arrived. He cannot take this back.
     Received,
-    /// Nothing arrived. HR is told at once; he can still confirm later.
+    /// Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later.
     NotReceived,
 }
 
@@ -91,7 +93,7 @@ pub async fn answer_own(
         ),
     };
     if amount.status != wanted {
-        if !can_answer(amount.status) || amount.version != input.expected_version {
+        if !can_answer(amount.status, amount.via) || amount.version != input.expected_version {
             return Err(conflict(
                 "The record of this salary changed before your answer. Nothing was saved.",
                 "expected_version",
@@ -215,6 +217,7 @@ pub async fn record_sheet(
         .await
         .map_err(query_failed("record signed sheets"))?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
+        tell_sheet(&mut tx, &run, &amounts).await?;
     }
     finish(tx, caller, &run, &save).await
 }
@@ -265,7 +268,7 @@ pub async fn undo_sheet(
         let places: Vec<Uuid> = amounts.iter().filter_map(|a| a.place_id).collect();
         let denied: Vec<Uuid> = amounts
             .iter()
-            .filter(|a| a.denied_at.is_some())
+            .filter(|a| a.denied)
             .filter_map(|a| a.place_id)
             .collect();
         sqlx::query(
@@ -353,6 +356,30 @@ pub(crate) async fn tell_paid(
             (payslip, employee),
         )
         .once_per(place.simple().to_string());
+        alerts::notify(tx, &notice, &[*user]).await?;
+    }
+    Ok(())
+}
+
+/// SALARY_SHEET_RECORDED to the own user of everybody in `amounts`: HR says that he signed. If he did not, he says so.
+async fn tell_sheet(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    amounts: &[Amount],
+) -> Result<(), AppError> {
+    let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
+    let users = people::directory::memberships_of(tx, &employees).await?;
+    for amount in amounts {
+        let (Some(user), Some(place)) = (users.get(&amount.employee_id), amount.place_id) else {
+            continue;
+        };
+        let notice = notice(
+            NotificationKind::SalarySheetRecorded,
+            (run.id, &run.month),
+            (amount.payslip_id, amount.employee_id),
+        )
+        // A second sheet for the same payment is told again.
+        .once_per(format!("{}-{}", place.simple(), amount.version + 1));
         alerts::notify(tx, &notice, &[*user]).await?;
     }
     Ok(())

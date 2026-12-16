@@ -137,11 +137,18 @@ const fn moves(
     }
 }
 
-/// The employee may say whether the money arrived; also after he said that it did not.
-pub(crate) const fn can_answer(status: SalaryPaymentStatus) -> bool {
+/// The employee may say whether the money arrived; also after he said that it did not, and after HR recorded a
+/// signed sheet: a wrong sheet must not silence him. Only his own "received" is final.
+pub(crate) const fn can_answer(status: SalaryPaymentStatus, via: Option<SalaryReceiptVia>) -> bool {
     matches!(
-        status,
-        SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NotReceived
+        (status, via),
+        (
+            SalaryPaymentStatus::HandedOver | SalaryPaymentStatus::NotReceived,
+            _
+        ) | (
+            SalaryPaymentStatus::Received,
+            Some(SalaryReceiptVia::SignedSheet)
+        )
     )
 }
 
@@ -394,7 +401,8 @@ pub struct PayslipPayment {
     /// RECEIVED: the employee himself, or the sheet he signed; null for the others.
     #[serde(default)]
     pub receipt_via: Option<SalaryReceiptVia>,
-    /// The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`).
+    /// The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`). With RECEIVED (HR
+    /// recorded a signed sheet) the one answer left is NOT_RECEIVED.
     #[serde(default)]
     pub can_answer: bool,
     /// Sent back with the answer as `expected_version`.
@@ -658,14 +666,16 @@ pub(crate) struct Amount {
     pub(crate) employee_id: Uuid,
     net: i64,
     pub(crate) status: SalaryPaymentStatus,
-    via: Option<SalaryReceiptVia>,
+    pub(crate) via: Option<SalaryReceiptVia>,
     pub(crate) version: i32,
     /// The last event of the amount.
     changed_at: Option<DateTime<Utc>>,
     pub(crate) place_id: Option<Uuid>,
     pub(crate) payment: Option<StoredPayment>,
     answer: Option<StoredAnswer>,
-    /// When he last said of this payment that nothing arrived, whatever was recorded since.
+    /// He said of the open place that nothing arrived, whatever was recorded since.
+    pub(crate) denied: bool,
+    /// When he last said so of this payslip, also of a payment that was undone since.
     pub(crate) denied_at: Option<DateTime<Utc>>,
 }
 
@@ -729,6 +739,7 @@ fn to_amount(row: &sqlx::postgres::PgRow) -> Result<Amount, sqlx::Error> {
         } else {
             None
         },
+        denied: row.try_get("denied")?,
         denied_at: row.try_get("denied_at")?,
     })
 }
@@ -745,8 +756,10 @@ pub(crate) async fn amounts_of(
                 COALESCE(newest.seq, 0) AS version, newest.at AS changed_at, s.receipt_via, \
                 answer.received_on, answer.note AS answer_note, answer.at AS answered_at, \
                 answer.by_membership_id AS answered_by, \
-                (SELECT max(d.at) FROM payroll_payment_events d WHERE d.tenant_id = s.tenant_id AND d.run_id = s.run_id \
-                    AND d.employee_id = s.employee_id AND d.place_id = s.id AND d.kind = 'NOT_RECEIVED') AS denied_at \
+                EXISTS (SELECT 1 FROM payroll_payment_events d WHERE d.tenant_id = s.tenant_id AND d.run_id = s.run_id \
+                    AND d.employee_id = s.employee_id AND d.place_id = s.id AND d.kind = 'NOT_RECEIVED') AS denied, \
+                (SELECT max(d.at) FROM payroll_payment_events d WHERE d.tenant_id = p.tenant_id AND d.run_id = p.run_id \
+                    AND d.employee_id = p.employee_id AND d.kind = 'NOT_RECEIVED') AS denied_at \
          FROM payroll_payslips p \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL \
@@ -1090,12 +1103,13 @@ pub(crate) async fn of_employee(
     rows.into_iter()
         .map(|(run, net, state, paid_on, method, via, version)| {
             let status = SalaryPaymentStatus::of(net > 0, state.as_deref())?;
+            let receipt_via = via.as_deref().map(SalaryReceiptVia::from_db).transpose()?;
             let payment = PayslipPayment {
                 status,
                 paid_on: paid_on.map(CivilDate::from_naive),
                 method: method.as_deref().map(method_from_db).transpose()?,
-                receipt_via: via.as_deref().map(SalaryReceiptVia::from_db).transpose()?,
-                can_answer: can_answer(status),
+                receipt_via,
+                can_answer: can_answer(status, receipt_via),
                 version,
             };
             Ok((run, payment))
@@ -1530,6 +1544,7 @@ mod tests {
             place_id: None,
             payment: None,
             answer: None,
+            denied: false,
             denied_at: None,
         }
     }

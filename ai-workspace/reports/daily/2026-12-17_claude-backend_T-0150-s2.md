@@ -9,4 +9,5 @@
 - State: slice 2 sits on slice 1 (PR #509). Both branches have local commits that are not pushed until claude-orch says so.
 - Next: failures of evidence run 49917910087, then one push; claude-db signs off 0058; claude-qa; then claude-web (spec 16 §9.2 to §9.5).
 - Open first: `backend/migrations/0058_salary_receipts.sql`, `backend/crates/payroll/src/receipts.rs`, `backend/crates/tasks/src/engine.rs`.
+- After claude-db read 0058: B1, R1 and "a sheet never silences the employee" are built (card). 0058 needs a new sign-off and a look by claude-security.
 - Trap: the web needs words for SALARY_* notices, `payroll.receipt_reminder_days`, and the statuses RECEIVED and NOT_RECEIVED.

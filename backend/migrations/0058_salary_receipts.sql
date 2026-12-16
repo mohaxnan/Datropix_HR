@@ -4,7 +4,11 @@
 -- The answer is a state of the same place (0056) and an event; date of the sheet and note of the employee are on the event,
 -- so the history keeps them when an answer is taken back. The payment itself never changes.
 --
--- Works with the code of the release before it: that code writes and reads HANDED_OVER only, and no row is changed.
+-- A sheet never silences the employee: he may say "not received" also after HR recorded one, and a sheet that is taken
+-- back never hides what he said.
+--
+-- No row is changed. The code of the release before it works until the first answer is stored; then it cannot read the
+-- payments of that run (a state it does not know).
 --
 -- Written by claude-backend (card T-0150; 0058 given by claude-orch, 0057 belongs to another card), claude-db sign-off
 -- pending.
@@ -75,6 +79,14 @@ BEGIN
         OR (OLD.state = 'NOT_RECEIVED' AND NEW.state = 'RECEIVED')
         OR (OLD.state = 'RECEIVED' AND OLD.receipt_via = 'SIGNED_SHEET' AND NEW.state IN ('HANDED_OVER', 'NOT_RECEIVED'))) THEN
         RAISE EXCEPTION 'a salary payment cannot move from % to %', OLD.state, NEW.state USING ERRCODE = '23514';
+    END IF;
+    -- A sheet taken back does not turn his "not received" into "paid". The other way is always open: it is also his
+    -- objection to a sheet, and then his event is written after this row.
+    IF OLD.state = 'RECEIVED' AND NEW.state = 'HANDED_OVER' AND EXISTS (
+        SELECT 1 FROM payroll_payment_events e
+        WHERE e.tenant_id = NEW.tenant_id AND e.run_id = NEW.run_id AND e.employee_id = NEW.employee_id
+          AND e.place_id = NEW.id AND e.kind = 'NOT_RECEIVED') THEN
+        RAISE EXCEPTION 'the employee said of this payment that nothing arrived' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END

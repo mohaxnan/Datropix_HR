@@ -228,7 +228,7 @@ pub async fn list_my_payslips(
     params(MyPayslipPath),
     request_body = SalaryAnswerInput,
     responses(
-        (status = 200, description = "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited.", body = PayslipPayment),
+        (status = 200, description = "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once, is possible also after HR recorded a signed sheet, and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited.", body = PayslipPayment),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

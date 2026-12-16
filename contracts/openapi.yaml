@@ -10128,7 +10128,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited."
+          description: "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once, is possible also after HR recorded a signed sheet, and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited."
           content:
             application/json:
               schema:
@@ -20700,7 +20700,8 @@ components:
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
         direct manager). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as
         paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered),
-        SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the
+        SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR
+        recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the
         record was withdrawn).
       enum:
         - APPROVAL_WAITING
@@ -20747,6 +20748,7 @@ components:
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
+        - SALARY_SHEET_RECORDED
         - SALARY_RECORD_UNDONE
     NotificationEntityType:
       type: string
@@ -23151,7 +23153,7 @@ components:
           description: "RECEIVED: the employee himself, or the sheet he signed; null for the others."
         can_answer:
           type: boolean
-          description: "The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`)."
+          description: "The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`). With RECEIVED (HR recorded a signed sheet) the one answer left is NOT_RECEIVED."
         version:
           type: integer
           format: int32
@@ -23311,7 +23313,7 @@ components:
       additionalProperties: false
     SalaryAnswer:
       type: string
-      description: "What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived. HR is told at once; he can still confirm later."
+      description: "What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later."
       enum:
         - RECEIVED
         - NOT_RECEIVED
