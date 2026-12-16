@@ -85,7 +85,7 @@ days, so entries are whole days (1–31). Half days would need a change in the c
 
 ## For other cards
 - T-0198 item 3 (edit an entry) must take `days` with the same rules. Its UPDATE grant is in 0043 (app_user: code, names, amount,
-  overtime_minutes, note, days; NOT kind, employee, run, idempotency key, author), and the database refuses an update once the run is
+  overtime_minutes, note, days, `version` (new, default 1, asked by that card's agent); NOT kind, employee, run, idempotency key, author), and the database refuses an update once the run is
   not open (trigger of 0020, it already covered UPDATE). The API must set `needs_recalculation`, the database does not.
 - T-0198 item 2 (several employees, PR #441) changes the same functions in runs.rs: the second to merge adds `days` there.
 - Later wording card: the name of the **company share** changes together on the payslip PDF, its screen (`payroll.json`) and the report row.
