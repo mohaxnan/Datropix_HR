@@ -450,6 +450,18 @@ pub(crate) async fn find(
     kind: EntryKind,
     code: &str,
 ) -> Result<Option<Remembered>, AppError> {
+    match find_kept(tx, kind, code).await? {
+        Some((_, true)) => Err(stopped("code")),
+        found => Ok(found.map(|(name, _)| name)),
+    }
+}
+
+/// [`find`] for an entry that has the name already: a stopped one is found too, with `true`.
+pub(crate) async fn find_kept(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    code: &str,
+) -> Result<Option<(Remembered, bool)>, AppError> {
     let found: Option<(String, String, Option<String>, bool)> = sqlx::query_as(
         "SELECT code, name_ar, name_en, stopped_at IS NOT NULL FROM payroll_entry_names \
          WHERE tenant_id = $1 AND kind = $2 AND code = $3",
@@ -460,10 +472,7 @@ pub(crate) async fn find(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find entry name"))?;
-    match found {
-        Some((.., true)) => Err(stopped("code")),
-        found => Ok(found.map(|(code, name_ar, name_en, _)| (code, name_ar, name_en))),
-    }
+    Ok(found.map(|(code, name_ar, name_en, stopped)| ((code, name_ar, name_en), stopped)))
 }
 
 /// Every remembered name with its kind, the newest first, in the caller's transaction.

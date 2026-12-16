@@ -3665,6 +3665,14 @@ async fn a_stopped_name_takes_no_new_entries() {
             (field.to_owned(), "NAME_STOPPED".to_owned())
         );
     }
+    // The entry that has the name can still be corrected (T-0198).
+    let kept = entries(&w, run).await.remove(0);
+    let corrected = change(&w, &kept, new_amount(6_000)).await.unwrap();
+    assert_eq!(corrected.amount, Some(Money::from_halalas(6_000)));
+    assert_eq!(
+        (&corrected.code, &corrected.name_ar),
+        (&code, &kept.name_ar)
+    );
     // Stopping it twice keeps the first moment and leaves no second audit row.
     assert_eq!(change_name(&w, &code, &stop(true)).await.unwrap(), stopped);
     assert_eq!(traces_of(&w, "payroll.entry_name.update").await, 1);

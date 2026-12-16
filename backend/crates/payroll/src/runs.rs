@@ -1102,7 +1102,16 @@ pub async fn update_entry(
     count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
     let wanted = changed(&stored, change);
     let item = check_entry(&wanted)?;
-    let (code, name_ar, name_en) = stored_item(&mut tx, caller, stored.kind, item).await?;
+    let (code, name_ar, name_en) = match item {
+        // The entry keeps its name: also one the company stopped using, which only new entries may not take.
+        EntryItem::Code(code) if code == stored.code && entry_names::is_remembered(&code) => {
+            let ((code, name_ar, name_en), _) = entry_names::find_kept(&mut tx, stored.kind, &code)
+                .await?
+                .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
+            (code, Some(name_ar), name_en)
+        }
+        item => stored_item(&mut tx, caller, stored.kind, item).await?,
+    };
     let same_pay = stored.code == code
         && stored.name_ar == name_ar
         && stored.name_en == name_en
