@@ -232,6 +232,8 @@ pub async fn request(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(employee.id),
             entity_ref: Some(id),
+            // Never the purpose or the addressee (T-0194): a decider without `letters.letter.read`
+            // reads the facts too; the letter itself has them.
             facts: Some(json!({
                 "letter_type": input.letter_type.db_value(), "language": input.language.db_value(),
             })),
