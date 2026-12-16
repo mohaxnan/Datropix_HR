@@ -31,7 +31,12 @@ const OUTCOMES: readonly string[] = [
   'NOTHING_TO_RESCHEDULE',
   'PAYROLL_BUSY',
   'PAID_MEANWHILE',
+  'NOT_PAID',
+  'WITHDRAWN',
 ];
+
+/** An approved early payment that somebody ended without a payment: it is over, nothing went wrong. */
+const ENDED: readonly string[] = ['NOT_PAID', 'WITHDRAWN'];
 
 /** What was asked for, in one sentence. */
 function useWhat() {
@@ -56,11 +61,22 @@ function useWhat() {
   };
 }
 
-function ChangeRequestItem({ request, own, onRecord }: { request: LoanChangeRequest; own: boolean; onRecord: ((request: LoanChangeRequest) => void) | null }) {
+function ChangeRequestItem({
+  request,
+  own,
+  onRecord,
+  onEnd,
+}: {
+  request: LoanChangeRequest;
+  own: boolean;
+  onRecord: ((request: LoanChangeRequest) => void) | null;
+  onEnd: ((request: LoanChangeRequest) => void) | null;
+}) {
   const { t } = useLoansTranslation();
   const dates = useDateFormatters();
   const what = useWhat();
-  const look = LOOK[request.status] ?? LOOK.PENDING;
+  const ended = request.status === 'NOT_APPLIED' && ENDED.includes(request.outcome_code ?? '');
+  const look = ended ? LOOK.CANCELLED : (LOOK[request.status] ?? LOOK.PENDING);
   // Only an early payment stays APPROVED: the other changes are applied with the decision.
   const waiting = request.status === 'APPROVED' && request.kind === 'SETTLE';
   return (
@@ -68,22 +84,29 @@ function ChangeRequestItem({ request, own, onRecord }: { request: LoanChangeRequ
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{what(request)}</span>
         <Badge tone={look.tone} icon={look.icon}>
-          {t(`change.status.${request.status}`)}
+          {t(`change.status.${ended ? request.outcome_code : request.status}`)}
         </Badge>
       </div>
       <p className="text-xs text-muted-foreground">
         {t('change.sentAt', { date: dates.instant(request.created_at) })}
         {request.decided_at && request.status !== 'CANCELLED' ? <> · {t('change.decidedAt', { date: dates.instant(request.decided_at) })}</> : null}
+        {request.closed_at ? <> · {t('change.endedAt', { date: dates.instant(request.closed_at) })}</> : null}
       </p>
       {request.reason ? <p>{t('change.because', { reason: request.reason })}</p> : null}
       {request.status === 'NOT_APPLIED' ? (
         <p>{t(`change.outcome.${OUTCOMES.includes(request.outcome_code ?? '') ? request.outcome_code : 'OTHER'}`)}</p>
       ) : null}
+      {request.close_reason ? <p>{t('change.endReason', { reason: request.close_reason })}</p> : null}
       {waiting ? <p>{t(own ? 'change.waiting.own' : 'change.waiting.staff')}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
         {waiting && onRecord ? (
           <Button type="button" size="sm" onClick={() => onRecord(request)}>
             {t('settle.confirm')}
+          </Button>
+        ) : null}
+        {waiting && onEnd ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => onEnd(request)}>
+            {t(own ? 'withdraw.open' : 'closeRequest.open')}
           </Button>
         ) : null}
         {own && request.approval_request_id ? (
@@ -102,12 +125,15 @@ export function ChangeRequests({
   own,
   onRetry,
   onRecord,
+  onEnd,
 }: {
   state: LoadState<LoanChangeRequestList>;
   own: boolean;
   onRetry: () => void;
   /** Records the early payment of an approved request; null when this person may not. */
   onRecord: ((request: LoanChangeRequest) => void) | null;
+  /** Ends an approved early payment nobody paid: HR closes it, the employee withdraws it; null when this person may not. */
+  onEnd: ((request: LoanChangeRequest) => void) | null;
 }) {
   const { t } = useLoansTranslation();
   if (state.status === 'ready' && state.data.items.length === 0 && !own) return null;
@@ -128,7 +154,7 @@ export function ChangeRequests({
       ) : (
         <ul className="flex flex-col gap-3">
           {state.data.items.map((request) => (
-            <ChangeRequestItem key={request.id} request={request} own={own} onRecord={onRecord} />
+            <ChangeRequestItem key={request.id} request={request} own={own} onRecord={onRecord} onEnd={onEnd} />
           ))}
         </ul>
       )}

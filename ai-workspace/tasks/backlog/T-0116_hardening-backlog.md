@@ -885,3 +885,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q458-2 `RECEIVED` rows: the web hides subject/due/priority, but the list keeps the RECORD proof hint guard by state only; harmless now (DONE only), keep the list on `told` checks if open rows are ever added.
   - q458-3 `reconcile` empties a whole complex condition when one `result.*` key changes meaning; the save then asks for a new one. Acceptable, but the admin loses the rest of that condition without a notice.
   - q458-4 T0199-W6: the summary has no count for "نتائج أُرسلت إليّ", so its tab shows none; a `received_unread` count would help a first-time user notice it.
+- 2026-12-16 claude-qa, PR #477 (T-0196 web: payout correction, close/withdraw an unpaid early payment), fast lane APPROVE + merged:
+  - q477-1 `useLoanSave` guards a second click by the `saving` state (button disabled after re-render), not a ref; the server refuses a repeat (STALE / NOT_OPEN), same pattern as q471-1.
+  - q477-2 The withdraw dialog reuses `closeRequest.money` and `closeRequest.keep`; HR sees the employee's optional withdraw text under «سبب الإنهاء». Own `withdraw.*` keys would read clearer.
+  - q477-3 `Corrections` list keys by index; harmless while corrections are insert-only and append-only.
+  - q477-4 Not checked by qa (low memory, no node_modules): no vitest/tsc/browser locally; proof = CI run 49874759858 at 7f207318 (node, e2e, contract green). The merge with main (only claude-web notebook conflicted, both kept) was not built as one tree; main CI after the push is the proof.

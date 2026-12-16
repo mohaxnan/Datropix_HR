@@ -596,6 +596,10 @@
   left for the other QA session.
 - Lesson: `git -C <worktree outside repo> diff -- <path>` is blocked; resolve conflicts with Grep + Edit instead. Shell
   scripts in scratchpad need approval → poll with single gh commands.
+- PR #477 (T-0196 web: payout correction, close/withdraw unpaid early payment) 2026-12-16: fast lane **APPROVE** on
+  `7f207318`; rights checked against `routes/loans.rs` + `loans::{lifecycle,changes}` (disburse/manage not own; withdraw own
+  only). CI 49874759858 green; no local vitest (no node_modules, low memory). Merged locally --no-ff, noreply; card to done,
+  BOARD row ✅. Backlog q477-1..4.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

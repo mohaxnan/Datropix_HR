@@ -16,10 +16,12 @@ import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
 import { ChangeRequestDialog } from './ChangeRequestDialog';
 import { ChangeRequests } from './ChangeRequests';
+import { CorrectPayoutDialog } from './CorrectPayoutDialog';
+import { EndRequestDialog } from './EndRequestDialog';
 import { loansApi } from './loansApi';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
-import { freeInstallments, loanActions } from './loansModel';
+import { freeInstallments, loanActions, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readLoanPath } from './paths';
@@ -70,6 +72,9 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   /** An early payment must close the employee's approved request; without the link it could be recorded twice. */
   const approvedSettle = requests.find((request) => request.kind === 'SETTLE' && request.status === 'APPROVED') ?? null;
   const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
+  const [correcting, setCorrecting] = useState(false);
+  /** The approved early payment that is being closed or withdrawn. */
+  const [ending, setEnding] = useState<LoanChangeRequest | null>(null);
 
   const name = directory.name(loan.employee_id) || t('common.unknownEmployee');
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
@@ -80,7 +85,13 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
   const mightAct = [true, false].some((mine) => Object.values(loanActions(loan, { own: mine, can: permissions.can })).some(Boolean));
   const staffList = !own && mayListRoute(LOANS_PATHS.manage, permissions.can);
-  const close = () => setDialog(null);
+  const { correctPayout, endRequest } = recordActions(loan, { own, can: permissions.can });
+
+  function close() {
+    setDialog(null);
+    setCorrecting(false);
+    setEnding(null);
+  }
 
   /** The loan as it is now, behind the open dialog. */
   async function readAgain() {
@@ -163,7 +174,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       ) : null}
       {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
       <LoanFacts loan={loan} />
-      <PayoutFacts loan={loan} />
+      <PayoutFacts loan={loan} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       <Schedule loan={loan} />
       {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
         <ChangeRequests
@@ -178,10 +189,22 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
                 }
               : null
           }
+          onEnd={endRequest ? setEnding : null}
         />
       ) : null}
       <LoanTimeline id={loan.id} revision={revision} />
 
+      {correcting && loan.disbursement ? (
+        <CorrectPayoutDialog {...dialogProps} record={loan.disbursement} onSaved={(next) => saved(next, t('correct.done'))} />
+      ) : null}
+      {ending && endRequest ? (
+        <EndRequestDialog
+          {...dialogProps}
+          request={ending}
+          how={endRequest}
+          onEnded={() => done(t(endRequest === 'close' ? 'closeRequest.done' : 'withdraw.done'))}
+        />
+      ) : null}
       {dialog === 'disburse' ? <PayoutDialog {...dialogProps} name={name} onSaved={paidOut} /> : null}
       {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
       {dialog === 'postpone' ? <PostponeDialog {...dialogProps} onSaved={postponed} /> : null}

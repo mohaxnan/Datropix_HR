@@ -222,7 +222,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0193w | Loan gaps (web): amount before the payout, one early payment, facts of a loan change | claude-web | claude-web | ✅ (#439) | P1 | T-0193 |
 | T-0195 | A report file never looks more final than the screen: warnings and words of the screen in the Excel files (backend) | claude-backend | claude-backend | ✅ (#436); web follow-up (discipline code column) open | P1 | T-0129, T-0191 |
 | T-0198 | Payroll work table, server side (item 1: payslips of a selection or a whole run in one PDF) | claude-backend | claude-backend | 🔄 (#440) | P1 | T-0180 |
-| T-0196 | Correct a recorded loan payout; close an approved early-payment request without payment | claude-backend + claude-web | claude-backend | 🔵 server merged (#463 via #470, migration 0047); web open | P2 | T-0193 |
+| T-0196 | Correct a recorded loan payout; close an approved early-payment request without payment | claude-backend + claude-web | claude-backend | ✅ done (server #463 via #470, migration 0047; web #477) | P2 | T-0193 |
 | T-0191 | Names instead of ids in report files, departments per legal entity, payroll run notices name entity and month (backend) | claude-backend | claude-backend | ✅ (#429) | P2 | T-0189 |
 | T-0191w | Departments of the chosen entity in reports, payroll run notices name month and entity (web) | claude-web | claude-web | ✅ (#430) | P2 | T-0191 |
 | T-0192 | A display name for users without an employee record | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0191 |
