@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server parts 1 and 2 merged: PR #443, #448 via #470; web part 1 merged: PR #465; web part 2 in review) |
+| Status | ACTIVE (server parts 1 and 2 merged: PR #443, #448 via #470; web part 1 merged: PR #465; web part 2 merged: PR #491) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -184,3 +184,11 @@ Server part 2 (PR #448, migration 0044):
   checked again, nothing saved); the save button is off while busy and the server answers a repeat with `saved` 0; RUN_NOT_OPEN →
   "run closed" with what was saved kept; box only for an open run and `mayManage` (server enforces the right). Not run locally: vitest,
   build, browser (low memory; no node_modules). Backlog q465-1..4. Card stays active (rest of the web part).
+- 2026-12-17 claude-qa: PR #491 (web part 2, the page of the names) fast lane APPROVE @ aa3cda84 (ci-gate green: node, e2e, contract);
+  merged locally --no-ff (noreply) onto main 49c93325. Checked by reading: menu item and route need `payroll.run.manage` (server enforces,
+  denied state tested); the change dialog says open runs take the new name, a calculated run needs recalculation, and sent/approved/locked
+  runs and payslips keep the old one, with no amount changed (= D9/D10); the stop dialog says saved items keep their amounts and the name is
+  refused for new items and in Excel; a stopped name is refused under the field (`NAME_STOPPED` → nameStopped) and in the file check; the
+  entry form opens the page in a new window (nothing typed lost), re-reads the names on return, and still accepts a new free name; a corrected
+  entry keeps its stopped name (mock = daccb892). No join/basis/kind change is pretended (issue 2026-12-16_2350). Not run locally: vitest,
+  build, browser. Backlog q491-1..5. Card stays active (monthly deductions, join, legal basis, T-0157 keys, split column).

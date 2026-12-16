@@ -938,3 +938,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d474-1 Take-back publishes `record.state_changed` for `REQUEST`, which cancels tasks LINKED to the approval request but not those only sourced from it (`source_ref`, rule line without a record link): such open tasks stay open. Also cancel by `source_ref` for the take-back (a dedicated event or a flag).
   - d474-2 The REQUEST record gets state `CANCELLED` while the approval itself stays APPROVED: a rule task waiting for proof state CANCELLED on a REQUEST would be closed PROVEN. Edge; name a distinct state or skip `prove` for REQUEST.
   - d474-3 No test drives the engine from the LEAVE_REQUEST event itself (only REQUEST); the code path is shared (`cancel_source(None, Some(link))`), add one test.
+- 2026-12-17 claude-qa, PR #491 (T-0170 web part 2, the page of the company's names), fast lane APPROVE + merged:
+  - q491-1 The payroll settings link to `/payroll/names` (`settingsSections.ts`) and the entry form's `EntryNamesLink` are shown without checking `payroll.run.manage`; the menu hides it and the server answers 403 (denied state), but a holder of payroll settings without the right is offered a dead link.
+  - q491-2 `/payroll/names` is not guarded as a route (ROUTE_PERMISSIONS only hides menu items, as for every route); opened by URL without the right it relies on the server's 403.
+  - q491-3 NAME_STOPPED in the Excel check is in the mock and the ar/en texts only; no web test drives a file row with a stopped name.
+  - q491-4 The names are read again on every `visibilitychange` to visible, also when the person returns from any other tab; cheap (one GET, debounced), but only needed after the names page.
+  - q491-5 Not checked by qa (low memory: no node_modules, vitest, build or browser): CI ci-gate at aa3cda84 (node, e2e, contract) is the proof; merged onto origin/main 49c93325 which was the PR head's own base (no other change).

@@ -1260,3 +1260,6 @@
   BOARD row; q475-1..5. Merged cleanly with #476 (T-0222). Lessons: when a PR moves code into a new file, check that the source file did not change
   on main since the base, else the moved copy silently drops main's edits; background `sh script` and python need approval here, but a Monitor
   with an inline `until … sleep 240; git fetch` loop runs (10-min windows, re-arm).
+- 2026-12-17: fast lane #491 (T-0170 web part 2, the page of the company's names) @ aa3cda84 → APPROVE, merged locally (noreply); q491-1..5.
+  Lesson: a route's permission in ROUTE_PERMISSIONS only hides the menu item; every OTHER link to the page (settings sections, links inside
+  dialogs) must be checked on its own.
