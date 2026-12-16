@@ -14,6 +14,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { saveBlob } from '@/modules/letters/lettersModel';
+import { DraftsLine } from './drafts/DraftsLine';
 import { MoreEmployeeFilters } from './EmployeeFilterFields';
 import {
   DEFAULT_COLUMNS,
@@ -152,6 +153,7 @@ export function EmployeesPage() {
   return (
     <>
       <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={addButton} />
+      {can(PERMISSION.employeeWrite) ? <DraftsLine /> : null}
 
       <section aria-label={t('list.filters')} className="mb-6 flex flex-col gap-4">
         <form role="search" onSubmit={onSearch} className="flex flex-wrap items-end gap-3">

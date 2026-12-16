@@ -1,4 +1,4 @@
-import { ArrowRightIcon, FileTextIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
+import { ArrowRightIcon, FileTextIcon, PencilIcon, PlusIcon, PrinterIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { type FormEvent, type ReactNode, Suspense, lazy, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
@@ -20,6 +20,7 @@ import { fileApi } from './file/fileApi';
 import { FileOverview, type FileSection } from './file/FileOverview';
 import { PrivateParts } from './file/PrivateParts';
 import { QualificationsTab } from './file/QualificationsTab';
+import { SummaryDialog } from './file/SummaryDialog';
 import { FormDialog } from './FormDialog';
 import { jobApi } from './job/jobApi';
 import { JobTab } from './job/JobTab';
@@ -75,6 +76,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const [tab, setTab] = useState<Tab>(() => initialTab(search));
   const [deactivating, setDeactivating] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -108,8 +110,21 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const employee = state.data;
   const name = pick(employee.full_name_ar, employee.full_name_en);
   const mayWrite = can(PERMISSION.employeeWrite);
+  const printButton = (
+    <Button
+      variant="outline"
+      onClick={() => {
+        setNotice(null);
+        setPrinting(true);
+      }}
+    >
+      <PrinterIcon aria-hidden="true" />
+      {t('summary.action')}
+    </Button>
+  );
   const actions = mayWrite ? (
     <>
+      {printButton}
       <Button asChild variant="outline">
         <Link href={PEOPLE_PATHS.editEmployee(employee.id)}>
           <PencilIcon aria-hidden="true" />
@@ -123,7 +138,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Button>
       ) : null}
     </>
-  ) : null;
+  ) : (
+    printButton
+  );
 
   return (
     <>
@@ -212,6 +229,16 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             setEditingContact(false);
             contact.setData(saved);
             setNotice(t('file.saved'));
+          }}
+        />
+      ) : null}
+      {printing ? (
+        <SummaryDialog
+          employee={{ id: employee.id, code: employee.employee_code, name }}
+          onClose={() => setPrinting(false)}
+          onDone={() => {
+            setPrinting(false);
+            setNotice(t('summary.done'));
           }}
         />
       ) : null}

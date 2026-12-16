@@ -215,6 +215,7 @@ export function validate(values: FormValues, { today }: { today: string }): Form
   if (birth) {
     if (!isCivilDate(birth)) errors.birth_date = 'people:form.error.date';
     else if (birth >= today) errors.birth_date = 'people:form.error.birth_future';
+    else if (!errors.hire_date && hire && birth >= hire) errors.birth_date = 'people:form.error.birth_after_hire';
   }
   return errors;
 }
@@ -239,7 +240,9 @@ export function serverFieldErrors(details: ReadonlyArray<{ field: string; code: 
         ? 'people:form.error.duplicate'
         : code === 'EMPTY' || code === 'REQUIRED'
           ? 'people:form.error.required'
-          : 'people:form.error.invalid';
+          : code === 'AFTER_HIRE_DATE'
+            ? 'people:form.error.birth_after_hire'
+            : 'people:form.error.invalid';
   }
   return errors;
 }

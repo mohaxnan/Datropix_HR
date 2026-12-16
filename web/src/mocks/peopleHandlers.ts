@@ -17,6 +17,7 @@ import type {
   PositionInput,
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
+import { createDraftHandlers } from './draftHandlers';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
@@ -261,6 +262,15 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   return [
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
+    ...createDraftHandlers(db, (input, contract) => {
+      const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
+      if (created instanceof Response) return created;
+      const first = contract ? toContract(created.id, `0c100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, contract) : null;
+      if (first instanceof Response) return first;
+      db.employees.push(created);
+      if (first) db.contracts.set(created.id, [first]);
+      return created;
+    }),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
       HttpResponse.json({

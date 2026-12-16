@@ -16,8 +16,14 @@
     "ACTIVE": "Active",
     "INACTIVE": "Left"
   },
-  "gender": { "MALE": "Male", "FEMALE": "Female" },
-  "idType": { "NATIONAL_ID": "National ID", "IQAMA": "Iqama" },
+  "gender": {
+    "MALE": "Male",
+    "FEMALE": "Female"
+  },
+  "idType": {
+    "NATIONAL_ID": "National ID",
+    "IQAMA": "Iqama"
+  },
   "docType": {
     "NATIONAL_ID": "National ID",
     "IQAMA": "Iqama",
@@ -28,7 +34,10 @@
     "HEALTH_CERTIFICATE": "Health certificate",
     "OTHER": "Other document"
   },
-  "contractType": { "FIXED": "Fixed term", "INDEFINITE": "Indefinite" },
+  "contractType": {
+    "FIXED": "Fixed term",
+    "INDEFINITE": "Indefinite"
+  },
   "eventType": {
     "HIRE": "Hired",
     "TRANSFER": "Transfer",
@@ -235,7 +244,8 @@
       "birth_future": "The date of birth must be in the past.",
       "duplicate": "Another employee already uses this value.",
       "invalid": "This value is not accepted.",
-      "summary": "Check the marked fields before saving."
+      "summary": "Check the marked fields before saving.",
+      "birth_after_hire": "The date of birth must be before the start date."
     }
   },
   "org": {
@@ -319,8 +329,13 @@
       "expiry_date": "Expiry date",
       "issue_place": "Place of issue"
     },
-    "calendar": { "GREGORIAN": "Gregorian", "HIJRI": "Hijri" },
-    "hint": { "hijri": "Year-month-day, e.g. 1447-09-23." },
+    "calendar": {
+      "GREGORIAN": "Gregorian",
+      "HIJRI": "Hijri"
+    },
+    "hint": {
+      "hijri": "Year-month-day, e.g. 1447-09-23."
+    },
     "error": {
       "number": "Use 1 to 30 English letters, digits or dashes.",
       "hijri": "This Hijri date does not exist (year-month-day).",
@@ -901,6 +916,152 @@
       "more": "Only the {{n}} newest tasks are shown; there are more.",
       "late_one": "1 day late",
       "late_other": "{{count}} days late"
+    }
+  },
+  "draft": {
+    "later": "Save and finish later",
+    "laterHint": "Something missing? “Save and finish later” at the end of the page keeps what you typed. You or a colleague can finish it in steps any day.",
+    "full": "Your company has 100 unfinished people, which is the limit. Finish or delete some of them first.",
+    "openList": "Open the list",
+    "line_one": "1 person is not finished",
+    "line_other": "{{count}} people are not finished",
+    "lineUnknown": "Unfinished people",
+    "rules": "An unfinished person is not an employee yet: no headcount or report counts them and they get no salary. They are deleted for good 30 days after the last save.",
+    "shared": "Everyone in your company who may add employees can see and finish them.",
+    "list": {
+      "title": "Unfinished people",
+      "subtitle": "People somebody started to enter and did not finish.",
+      "start": "Enter a person in steps",
+      "emptyTitle": "Nobody is waiting",
+      "empty": "If you start entering a person and stop, you will find them here.",
+      "back": "Back to employees",
+      "noName": "No name yet",
+      "code": "Employee number",
+      "startedBy": "Started by: {{name}}",
+      "startedUnknown": "Started by a user without an employee file",
+      "saved": "Last saved: {{date}}",
+      "open": "Continue",
+      "openNamed": "Continue with {{name}}",
+      "discard": "Delete",
+      "discardNamed": "Delete {{name}}",
+      "discarded": "Deleted."
+    },
+    "left": {
+      "left_one": "1 day left",
+      "left_other": "{{count}} days left",
+      "today": "Deleted within a day"
+    },
+    "discard": {
+      "title": "Delete {{name}}?",
+      "titleNoName": "Delete this person?",
+      "text": "Everything entered about them is deleted for good and cannot be brought back.",
+      "confirm": "Delete for good",
+      "keep": "Keep"
+    },
+    "page": {
+      "titleNew": "Enter a person in steps",
+      "title": "Finish entering {{name}}",
+      "titleNoName": "Finish entering a person",
+      "subtitle": "Enter what you have. Nothing is required to save; fields marked * are needed before the person becomes an employee.",
+      "back": "Unfinished people",
+      "howSaved": "What you typed is saved when you press “Save” or go to another step.",
+      "notSaved": "Not saved yet.",
+      "dirty": "There are unsaved entries.",
+      "savedAt": "Last saved: {{date}}",
+      "saved": "Saved.",
+      "save": "Save",
+      "next": "Next",
+      "previous": "Previous",
+      "steps": "Steps",
+      "stepN": "Step {{n}} of {{of}}",
+      "discard": "Delete"
+    },
+    "step": {
+      "person": "Person",
+      "job": "Job",
+      "identity": "Identity and bank",
+      "contract": "Contract and pay",
+      "check": "Check"
+    },
+    "stepHint": {
+      "person": "A name is enough to start. The rest can wait.",
+      "job": "Where they work and from which day. It can wait until you know.",
+      "identity": "The ID number is needed before you finish. Passport and IBAN can be added later in their file.",
+      "contract": "Optional here: you can add the contract later in the employee’s file.",
+      "check": "Everything that is left, in one place."
+    },
+    "state": {
+      "done": "Complete",
+      "optional": "Can wait",
+      "todo_one": "1 field left",
+      "todo_other": "{{count}} fields left"
+    },
+    "withContract": "Add the first contract now",
+    "withoutContract": "Without a contract they are not in a payroll run. Add it in their file when it is ready.",
+    "contractLabel": "First contract",
+    "check": {
+      "none": "Nothing is missing. Check it, then add the person.",
+      "todo": "Fill in or correct these fields before the person becomes an employee. Select a field to go to it.",
+      "withContract": "Their first contract is added with them.",
+      "withoutContract": "They are added without a contract. Without one they are not in a payroll run.",
+      "finish": "Add as employee",
+      "finishing": "Adding…"
+    },
+    "changed": {
+      "title": "Somebody saved this person after you opened it (or you did, in another page), so your latest entries were not saved.",
+      "kept": "What you typed is still here, and the changes in other fields were added to it. Check it, then save.",
+      "nothing": "Nothing here is unsaved. You now see what was saved last.",
+      "both": "Fields changed in both places. Yours stays unless you take the saved value:",
+      "mine": "You typed: {{value}}",
+      "theirs": "Saved: {{value}}",
+      "take": "Take the saved value",
+      "takeNamed": "Take the saved value of {{field}}",
+      "empty": "empty",
+      "contractOn": "with a contract",
+      "contractOff": "without a contract"
+    },
+    "gone": {
+      "title": "This person is no longer in the list.",
+      "text": "A colleague may have finished them, so they are an employee now, or deleted them, or 30 days passed since the last save.",
+      "typed": "What you typed is still here. Look for them among the employees first, so they are not entered twice.",
+      "employees": "Look among the employees (new page)",
+      "again": "Save as a new person"
+    },
+    "leave": {
+      "title": "This page has unsaved entries",
+      "text": "Save them before you leave, or leave without them.",
+      "save": "Save and leave",
+      "leave": "Leave without saving",
+      "stay": "Stay here"
+    }
+  },
+  "summary": {
+    "action": "Print a summary",
+    "title": "Summary of {{name}}’s file",
+    "text": "Choose what the paper shows, then download it as a PDF to print.",
+    "recorded": "Every print is recorded: who printed, whose file, and which parts.",
+    "parts": "Parts",
+    "closed": "Closed to you",
+    "language": "Language of the paper",
+    "AR": "Arabic",
+    "EN": "English",
+    "download": "Download summary",
+    "busy": "Preparing…",
+    "done": "Summary downloaded and recorded.",
+    "none": "Choose at least one part.",
+    "refused": "Your permissions do not cover one of the chosen parts, so nothing was downloaded.",
+    "part": {
+      "PERSONAL": "Personal details",
+      "IDENTITY_NUMBERS": "ID, iqama and passport numbers",
+      "JOB": "Job and work location",
+      "CONTACT": "Work contact",
+      "CONTRACT": "Contracts, without pay",
+      "PAY": "Salary and IBAN",
+      "DOCUMENTS": "Documents and their dates, without numbers",
+      "QUALIFICATIONS": "Qualifications and licences",
+      "HOME": "Home address and private e-mail",
+      "EMERGENCY": "Emergency contacts",
+      "DEPENDANTS": "Family members"
     }
   }
 }
