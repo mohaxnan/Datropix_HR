@@ -8,7 +8,10 @@
 //!   CANCELLED (SOURCE_CANCELLED) and their assignees told;
 //! - [`RECORD_STATE_CHANGED`] `{record_type, record_id, state, cancelled}` (published by the owning
 //!   modules, card part A3) → RECORD tasks of that record waiting for that state close as PROVEN;
-//!   `cancelled: true` cancels the record's open automatic tasks;
+//!   `cancelled: true` cancels the record's open automatic tasks. For a REQUEST it says that what was
+//!   approved is taken back: every open automatic task made from that request is cancelled, also one
+//!   linked to another record or to none. It proves nothing, because the approval itself stays
+//!   APPROVED; only `request.approved` proves a task linked to a request (T-0223);
 //! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
 //!   told, then the lines that come after this one open, when their condition holds for the request,
 //!   the employee and the result. They are read from the run's own plan, so editing a rule changes
@@ -144,11 +147,17 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
                 record_type,
                 id: event.record_id,
             };
-            let mut applied = prove(&mut tx, link, &event.state, now)
-                .await
-                .map_err(failed)?;
+            let request = matches!(link.record_type, TaskRecordType::Request);
+            let mut applied = if request {
+                Applied::default()
+            } else {
+                prove(&mut tx, link, &event.state, now)
+                    .await
+                    .map_err(failed)?
+            };
             if event.cancelled {
-                applied.cancelled += cancel_source(&mut tx, None, Some(link), now)
+                let source = request.then_some(event.record_id);
+                applied.cancelled += cancel_source(&mut tx, source, Some(link), now)
                     .await
                     .map_err(failed)?
                     .cancelled;
