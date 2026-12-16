@@ -24,7 +24,7 @@ A request that needs a paper cannot be sent without it, so the paper comes first
 with a random `owner_id` of the screen's choice, one per field. It goes through the same steps. Only the person who sent
 it sees it, and only a holder of one of the rights in `Owners::with_unsent` may send one; at most 30 wait per person.
 The module that creates the record calls `lifecycle::set_of_record` in the same transaction: the file moves to the record
-once (the trigger of migration 0052 allows nothing else) and from then on the module decides. A file nobody took is
+once (the trigger of migration 0050 allows nothing else) and from then on the module decides. A file nobody took is
 removed, bytes and all, 24 hours after it was registered, by the sweep job queued at that moment.
 
 ## Why the bytes pass through the API
