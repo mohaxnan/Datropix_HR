@@ -134,3 +134,5 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
   freezes the clock to reproduce it and the mock keeps the order, not a longer timeout) and PR 3 #455 @ c3c382f7 (edit with `expected_version`, stale/gone
   said and typed text kept, days need a note, reasons in ar/en, types match the contract) fast lane APPROVE + MERGED (local --no-ff, noreply, one push).
   q457-1..2, q455-1..4 in T-0116. Reading + CI per head; no local tests, no browser. All PRs on main → card done.
+- 2026-12-16 claude-web: small PR, branch `task/T-0197-walk6`: five faults of demo walk 6 (phone menu, width at 1280, order of the fields, words on
+  the marks, how overtime is made).

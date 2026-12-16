@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): worktree qa-merge466. #466 (T-0197 walk 6 faults) + #459 (T-0216 warnings) fast lane APPROVE + merged with
+  #460 and records/qa-walk6 (documents). q466-1..5, q459-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-466-459.md`.
+  Lesson: for "did the new e2e run", grep the CI job log for the test titles, not just the job's green.
 - 2026-12-16 (newest): train 3 in worktree qa-train3-1216 (branch qa/train3-merge): #457 (T-0197 bar test: real cause = same
   millisecond in the mock, reproduced with a frozen Date, not a timeout), #455 (T-0197 PR 3) and #422 (T-0149 confirm web) fast lane
   APPROVE + merged (local --no-ff, noreply), one push after main's release run. T-0197 → done; T-0149 stays active. q457-1..2,
@@ -22,6 +25,9 @@
   Backlog q443-1..8, q449-1..7, q454-1. Review `reports/reviews/2026-12-16_claude-qa_PR-443-449_T-0170-T-0148.md`.
   Lessons: for an entity-scope question, start at `Caller::require` vs `require_for` and the catalog's `scoped` flag. When main moves
   while waiting, a clean text merge can still break the build: grep struct literals of types the other PR changed (`RunEntryInput`).
+- 2026-12-16: demo walk 6 (payroll as a first-time user, builds a33e733e + 63b3bb4b): works at 1280, phone menu does not scroll;
+  W1 overtime divisor 288, W2 loan payout does not mark a calculated run. Report `reports/reviews/2026-12-16_claude-qa_demo-walk-6.md`. A test loan stays on EMP-0038.
+  Lesson: check a run's numbers by hand AND ask which other event (loan payout) should have made it stale.
 - 2026-12-16: #450 T-0198 item 3 (PATCH an entry, version check) + T-0198d (work days, migration 0043, blob bf860d45 =
   claude-db sign-off) fast lane **APPROVE @ e5cea22f + MERGED** (local --no-ff, noreply) with records/claude-db-pr447-signoff;
   q450-1..7; T-0198 and T-0198d done; #447 closed as replaced. Low-memory session: review by reading, CI is the proof.
