@@ -13,6 +13,7 @@ const HR = grantedPermissions([...FILE, PERMISSION.personalRead, PERMISSION.pers
 const FILE_ONLY = grantedPermissions(FILE);
 const FULL = employeeId(0);
 const EMPTY = employeeId(2);
+const ADD_CONTACT = 'Add work e-mail or phone';
 
 function open(id: string, permissions: Permissions, { extra = [], locale = 'en' }: { extra?: RequestHandler[]; locale?: 'ar' | 'en' } = {}) {
   const db = createPeopleDb({ count: 6 });
@@ -25,13 +26,9 @@ beforeEach(() => {
 });
 
 describe('the summary of the file', () => {
-  it('names what is missing and adds the work contact from there', async () => {
+  it('adds the work contact above the tabs', async () => {
     const { user, db } = open(EMPTY, HR);
-    const missing = within(await screen.findByRole('region', { name: 'Still missing from this file' }));
-    expect(await missing.findByRole('button', { name: 'Add Qualifications' })).toBeInTheDocument();
-    expect(missing.queryByText('Mobile number')).not.toBeInTheDocument();
-
-    await user.click(missing.getByRole('button', { name: 'Add Work e-mail and phone' }));
+    await user.click(await screen.findByRole('button', { name: ADD_CONTACT }));
     const dialog = await screen.findByRole('dialog', { name: 'Contact at work' });
     await user.type(within(dialog).getByLabelText('Work e-mail'), 'ahmad@example.com');
     await user.type(within(dialog).getByLabelText('Extension'), '12');
@@ -51,7 +48,7 @@ describe('the summary of the file', () => {
       work_phone: '0110000000',
       work_phone_extension: '12',
     });
-    expect(missing.queryByRole('button', { name: 'Add Work e-mail and phone' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ADD_CONTACT })).not.toBeInTheDocument();
   }, 30_000);
 
   it('leads to a section by what it holds, and opens no private part by itself', async () => {

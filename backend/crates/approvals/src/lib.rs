@@ -5,6 +5,7 @@
 //! - [`config`] — request types and chains (priority + safe [`condition`] + ordered [`chain`] steps);
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
+//! - [`overview`] — every request the reader may see, with whom it waits for (T-0206);
 //! - [`delegations`] — "Y may decide for X between two civil dates";
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
@@ -31,6 +32,7 @@ pub mod money;
 mod names;
 mod notices;
 pub mod org;
+pub mod overview;
 pub mod request_files;
 pub mod request_names;
 pub mod requests;

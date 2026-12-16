@@ -355,6 +355,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/all-requests/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -3232,6 +3264,28 @@ export interface paths {
         };
         get?: never;
         put: operations["linkEmployeeUser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The employee list as an Excel workbook: exactly the people `listEmployees` finds with the same filters, with
+         *     the columns you chose, in your order. Needs `people.employee.read`. At most 10,000 people (400
+         *     `TOO_MANY_ROWS` on `columns` above that). Audited with the filters, the columns and the number of
+         *     people; of a search only that there was one.
+         */
+        get: operations["exportEmployees"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7199,6 +7253,8 @@ export interface components {
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
         EmployeeSummary: {
+            contract_end_date?: null | components["schemas"]["CivilDate"];
+            contract_type?: null | components["schemas"]["ContractType"];
             employee_code: string;
             end_date: components["schemas"]["CivilDate"] | null;
             full_name_ar: string;
@@ -7211,6 +7267,9 @@ export interface components {
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
+            /** @description Always sent. */
+            manager_name_ar?: string | null;
+            manager_name_en?: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
@@ -7221,6 +7280,11 @@ export interface components {
             position_title_ar: string | null;
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
+            work_email?: string | null;
+            /** Format: uuid */
+            work_location_id?: string | null;
+            work_location_name_ar?: string | null;
+            work_location_name_en?: string | null;
         };
         /** @description The employment inside the month and the full wage, as the calculation used them. */
         Employment: {
@@ -10576,6 +10640,11 @@ export interface components {
              *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
              */
             answers: Record<string, never> | null;
+            /**
+             * @description Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+             *     right to see pay, loans or penalties (T-0206).
+             */
+            facts_withheld?: boolean;
             /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
             form_fields: components["schemas"]["FormField"][];
             /**
@@ -10601,6 +10670,52 @@ export interface components {
         /** @description The draft fields (full replace), at most 30. */
         RequestFormInput: {
             fields: components["schemas"]["FormField"][];
+        };
+        /** @description One request of the list of all requests. No facts and no answers: amounts are read on the request itself. */
+        RequestOverviewItem: {
+            /** @description The person it waits for; null when it waits for a role, for nobody, or he has no employee record. */
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            /** @description The role it waits for, with its name. */
+            assignee_role_code: string | null;
+            assignee_role_name_ar: string | null;
+            assignee_role_name_en: string | null;
+            /**
+             * Format: int32
+             * @description The active step (1-based) while IN_APPROVAL, of `step_count`.
+             */
+            current_step: number | null;
+            decided_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description It still waits and the time limit has passed. */
+            overdue: boolean;
+            request_type_code: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
+            /** @description Who sent it; null when he has no employee record. */
+            requester: null | components["schemas"]["EmployeeRef"];
+            status: components["schemas"]["RequestStatus"];
+            /** Format: int32 */
+            step_count: number;
+            /** @description The time limit of this step; null without one. */
+            step_due_at: null | components["schemas"]["Timestamp"];
+            /** @description The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description Since when it waits for this person or role; null when it waits for nobody. */
+            waiting_since: null | components["schemas"]["Timestamp"];
+        };
+        RequestOverviewPage: {
+            /** @description Newest first. */
+            items: components["schemas"]["RequestOverviewItem"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many requests fit the filter, all pages together: only those the reader may see.
+             */
+            total: number;
         };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
@@ -14394,6 +14509,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAllRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOverviewPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -20517,14 +20716,24 @@ export interface operations {
     listEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description Only employees of this legal entity. */
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
                 /** @description Only employees of this org unit or any unit below it. */
                 org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
                 /**
                  * @description Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
                  *     national ID or iqama number matches that employee exactly.
@@ -20532,6 +20741,8 @@ export interface operations {
                 q?: string;
                 /** @description Only employees with this status. */
                 status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -21637,6 +21848,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserLink"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployees: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
+                 *     `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
+                 *     `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
+                 *     `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
+                 *     repeated one 400 `DUPLICATE`.
+                 */
+                columns?: string;
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
+                legal_entity_id?: string;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
+                /** @description Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly. */
+                q?: string;
+                status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The filtered employee list as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

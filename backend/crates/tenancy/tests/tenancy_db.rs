@@ -991,6 +991,8 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::MISSING_PUNCH_DEDUCTION,
             settings::SHEET_OPEN_EXCEPTIONS,
             settings::LATE_ROUNDING_MINUTES,
+            settings::SHORT_ABSENCE_MONTH_MINUTES,
+            settings::SHORT_ABSENCE_OVER_LIMIT,
             settings::NOTIFY_ON_PUBLISH,
         ]
     );
