@@ -569,9 +569,11 @@
     "entered": "entered this month",
     "enteredCorrected": "entered this month, then changed",
     "hours": "h",
+    "open": "view",
+    "openToChange": "edit or delete",
+    "overtimeRate": "An overtime hour is worth the full hourly wage plus half the hourly basic salary.",
     "days_one": "day",
     "days_other": "days",
-    "show": "({{name}}): show the items",
     "close": "Close"
   },
   "edit": {

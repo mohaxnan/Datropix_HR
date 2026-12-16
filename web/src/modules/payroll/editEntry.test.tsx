@@ -102,7 +102,7 @@ describe('editing an entry', () => {
     await payrollApi.updateEntry(api.client, api.run.id, id, { expected_version: 1, note: 'فاتورة نوفمبر' });
     const first = api.show();
     // Only the note: nothing to recalculate, and the cell does not change.
-    await first.user.click(await screen.findByRole('button', { name: /^5,000\.00 أُدخل هذا الشهر \(/ }));
+    await first.user.click(await screen.findByRole('button', { name: /^5,000\.00 أُدخل هذا الشهر عدّل أو احذف \(/ }));
     expect(within(screen.getByRole('dialog')).getByText('عُدّل هذا البند بعد إدخاله.')).toBeInTheDocument();
     first.unmount();
 

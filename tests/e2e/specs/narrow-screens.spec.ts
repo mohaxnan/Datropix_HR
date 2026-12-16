@@ -137,6 +137,23 @@ test.describe('no page is wider than a phone', () => {
     expect(await horizontalOverflow(page)).toEqual({ overflow: 0, culprits: [] });
   });
 
+  for (const [width, height] of [[375, 667], [390, 844], [640, 360]] as const) {
+    test(`${width} x ${height}: the whole menu can be reached`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openAndSettle(page, '/');
+      await page.locator('header').first().getByRole('button').first().click();
+      const drawer = page.getByRole('dialog');
+      const last = drawer.getByRole('link').last();
+      // Longer than the window: without a scroll box the end is out of reach.
+      await expect(last).not.toBeInViewport();
+      await drawer.getByRole('link').first().hover();
+      await page.mouse.wheel(0, 5_000);
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await last.click();
+      await expect(page).toHaveURL(/\/admin\/settings/);
+    });
+  }
+
   test('390 px: every top-bar control keeps a 44 px touch target', async ({ page }) => {
     await openAndSettle(page, '/');
     const header = page.locator('header').first();
