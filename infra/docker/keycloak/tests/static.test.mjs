@@ -128,7 +128,7 @@ test('#199 note: SMTP = local mail catcher only (mail:1025, sender on .invalid, 
   assert.equal(m.auth, 'false');
   assert.equal(m.password, undefined, 'no SMTP password in the realm');
   const mail = lines.join('\n').split(/\n  mail:\n/)[1].split(/\n  keycloak:\n/)[0];
-  assert.match(mail, /image: axllent\/mailpit:/);
+  assert.match(mail, /image: ghcr\.io\/axllent\/mailpit:/);
   assert.doesNotMatch(mail, /MP_SMTP_RELAY/, 'the catcher must never relay mail onward');
 });
 

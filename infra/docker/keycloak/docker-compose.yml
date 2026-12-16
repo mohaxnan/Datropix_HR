@@ -20,7 +20,7 @@ services:
     # Keycloak's OWN database (ADR-0017 D6 "own database"): own container, own volume, own credentials; never the
     # app database (datropix-local) and never published to the host. Same major/minor as the app's local Postgres.
     # Pinned by index digest (multi-arch). Upgrade = new card: bump tag AND digest together.
-    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
       POSTGRES_USER: keycloak
       POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?run infra/docker/keycloak/up.sh (generates infra/docker/keycloak/.env)}
@@ -42,7 +42,7 @@ services:
     # Local mail catcher (security #199 note: verify-email needs SMTP). Keycloak sends to mail:1025; nothing is ever
     # relayed onward (no MP_SMTP_RELAY_* setting), every message stays in this container's memory and is shown at
     # http://localhost:58025 (loopback only). Synthetic addresses only (*.invalid). Pinned by index digest.
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: ghcr.io/axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     environment:
       MP_MAX_MESSAGES: "200"
     networks:
