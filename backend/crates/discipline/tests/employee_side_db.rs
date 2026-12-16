@@ -476,8 +476,8 @@ async fn a_lock_after_an_objection_changed_is_refused_until_recalculated() {
     assert_eq!(
         refused_codes(&error),
         [
-            ("run".to_owned(), "PENALTIES_CHANGED".to_owned()),
-            ("employee:SAU11".to_owned(), "OBJECTION_CHANGED".to_owned()),
+            ("run".to_owned(), "INPUTS_CHANGED".to_owned()),
+            ("employee:SAU11".to_owned(), "PENALTY_CHANGED".to_owned()),
         ]
     );
     let reopened = payroll::runs::get(&w.payroll, &hr, december.id)
@@ -528,8 +528,8 @@ async fn a_lock_after_an_objection_changed_is_refused_until_recalculated() {
     assert_eq!(
         refused_codes(&error),
         [
-            ("run".to_owned(), "PENALTIES_CHANGED".to_owned()),
-            ("employee:SAU11".to_owned(), "OBJECTION_CHANGED".to_owned()),
+            ("run".to_owned(), "INPUTS_CHANGED".to_owned()),
+            ("employee:SAU11".to_owned(), "PENALTY_CHANGED".to_owned()),
         ]
     );
     // Recalculated and sent again: the lock goes through and the voided penalty is never taken.

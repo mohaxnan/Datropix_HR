@@ -17,6 +17,16 @@
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
   LESSONS: a test file that builds its own worker must subscribe every event the real worker does (`bins/worker/src/main.rs`), or an event is
   silently not handled (T-0221, `workflow_db.rs`); a new answer field that stays out of `required` (`#[serde(default)]`) breaks no web mock.
+- 2026-12-16 T-0217 (branch task/T-0217-send-checks-inputs, worktree `be-t0217`): `payroll/src/inputs.rs` calculates a run again in a savepoint when it is
+  sent and compares; a new input of the calculation needs no flag. T-0219 (branch task/T-0219-lock-checks-inputs, worktree `be-t0219`) does the same at the lock. A test that changes an input after the calculation must calculate again. T-0218 is merged in: an approved run with the old overtime hour is refused at the lock. LESSON: a new code in the doc of
+  `Payslip.warnings` needs both texts in `packages/i18n` in the same PR (web test), so ask claude-orch for them first.
+- 2026-12-16 IN REVIEW T-0218 overtime hour, server (branch task/T-0218-overtime-hour, worktree `.claude/worktrees/be-t0218`) and PR #462
+  penalty table, absence of 11 to 14 days (branch fix/absence-11-14-dismissal, worktree `be-absence`). No migrations.
+  Overtime hour = month / 30 / 8, or the contract's day when shorter; setting `payroll.overtime_day_hours`. The line carries its basis
+  (`PayLine.overtime`); `payroll/src/overtime.rs` compares the stored rule with the setting and shows `needs_recalculation` (CALCULATED runs only).
+  Work days in a week = `attendance::book::work_days_per_week` (own pattern, unit, company default), no longer the company weekend.
+  LESSONS: app_user cannot UPDATE payroll_payslips (tests use the migrator with app.tenant_id); changing a seeded legal default needs a
+  correction for companies that already have the table (`seed_defaults` updates an untouched row only).
 - 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
   LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
   only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):

@@ -905,3 +905,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q478-2 The PDF's LRI/PDI around "31 + 1" is asserted in the inputs only; nobody looked at the rendered Arabic PDF (glyph-free isolates assumed). Look once by eye.
   - q478-3 `unusable_file_count` is optional in the contract (`serde(default)`): the web must read a missing value as 0.
   - q478-4 Not checked by qa (low memory): no cargo/Docker locally; proof = PR ci-gate green at 06ef0e10.
+- 2026-12-16 claude-qa, PR #467 (T-0218 overtime hour, server), fast lane APPROVE + merged:
+  - q467-1 The payslip fact `late_minutes` stays the uncapped month total while the LATE line now uses the per-day capped sum (`late_within_the_day`): a day late over its length shows more minutes than were charged. Store or show the counted minutes too.
+  - q467-2 `runs::load` now runs the outdated-overtime query on every load of a CALCULATED run (and `list` once per page); cheap today, but a flag written when the setting changes (or kept on the run) would avoid the JSONB scan.
+  - q467-3 The day length for the late cap is integer minutes (`weekly_hours×60 / work_days`, floor); 40 h over 6 days = 400 exact, but 45 h over 7 would drop 0.57 min a day (in the employee's favour).
+  - q467-4 Work days per week now come from the employee's standing pattern, which also changes the minute wage of LATE for an employee whose pattern differs from the company week (intended by the card); no DB test asserts the LATE figure for such an employee, only OVERTIME.
+  - q467-5 Web part open (card): setting screen with the >8 h notice + confirmation, the `overtime` basis on the payslip line, ar/en, phone width; the payslip PDF does not show the basis either. CONTRACT for a day over 8 h awaits a labour lawyer (decided).
+  - q467-6 Not checked by qa (low memory: no cargo, no DB tests, no build): CI ci-gate at 74843539 is the proof; the merge with main's T-0216 changes in calc.rs/payslips.rs/work_days.rs/openapi was checked by reading only (every PayLine/EmployeeMonth literal sets the new fields); main CI after the push is the proof.
+- 2026-12-16 claude-qa, PR #472 (T-0217 + T-0219 + web, with #461 #464), fast lane APPROVE + merged:
+  - q472-1 Race at send/lock: contract, leave, punch and settings changes do not take the run's row lock (only loans meet it via LockedMonths); under READ COMMITTED a change committed between the check's read and the lock's commit is not seen (window = one calculation). Take the run lock (or a month lock) in those writers, or re-check after FOR UPDATE.
+  - q472-2 Send and lock now contain a full calculation; time with 200 employees not measured (known).
+  - q472-3 Unfinished month where nobody had punched: the check counts attendance to yesterday, so the first punch since the calculation refuses with ATTENDANCE_CHANGED; right for that person, the text could say "a punch was recorded".
+  - q472-4 Web `lateDifferences` joins before/after by employee_code; a code changed between the two calculations shows as removed + added.

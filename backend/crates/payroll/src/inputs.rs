@@ -1,0 +1,395 @@
+//! Is a calculated run still what its inputs say? (cards T-0217: when it is sent, T-0219: when it is
+//! locked). Loans, contracts, employment dates,
+//! leave, punches, penalties, GOSI rates and company settings belong to other modules, and none of them
+//! tells payroll about a change. So nothing here lists them: the run is calculated once more inside a
+//! savepoint, its payslips are compared with the stored ones, and the savepoint is rolled back. What
+//! the calculation reads is what is checked, also an input added later.
+//!
+//! Time passing is no change: attendance counts up to the day the stored payslips counted (a run of
+//! an unfinished month already says ATTENDANCE_PARTIAL). Names and counts that move no pay are left
+//! out of the comparison.
+
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use db::TenantTx;
+use discipline::rules::PenaltyKind;
+use kernel::{AppError, FieldError};
+
+use crate::calc::{LineKind, LineUnit, WORK_DAYS_ADDED};
+use crate::payslips::{CarryReason, Payslip, payslips_of};
+use crate::runs::{PayrollRun, calculate_up_to};
+use crate::{Payroll, field_error, query_failed};
+
+/// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
+/// empty = the stored payslips still hold. The caller holds the run's row lock; the run is not locked.
+/// Nothing of the second calculation stays: no payslip, no held installment, no notification.
+pub(crate) async fn changed_since_calculation(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<Vec<FieldError>, AppError> {
+    let stored = payslips_of(tx, run.id, None).await?;
+    let counted_to = attendance_counted_to(&stored, run.period_end.as_naive());
+    sqlx::query("SAVEPOINT payroll_inputs")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("open the input check"))?;
+    if !run.status.is_open() {
+        // Only an open run takes payslips (triggers of 0020). Undone below with everything else: the
+        // run stays sent or approved.
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'CALCULATED' WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("open the run for the input check"))?;
+    }
+    // An error leaves the transaction to its caller, who drops it: that rolls everything back.
+    // Boxed: the calculation is a large future inside the one that sends the run.
+    Box::pin(calculate_up_to(module, tx, run.id, counted_to)).await?;
+    let now = payslips_of(tx, run.id, None).await?;
+    sqlx::query("ROLLBACK TO SAVEPOINT payroll_inputs")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("undo the input check"))?;
+    sqlx::query("RELEASE SAVEPOINT payroll_inputs")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("close the input check"))?;
+    Ok(compare(&stored, &now))
+}
+
+/// The last day whose attendance the stored payslips counted. None = not known (nobody had a punch
+/// in an unfinished month): up to yesterday, as a new calculation does.
+fn attendance_counted_to(stored: &[Payslip], period_end: NaiveDate) -> Option<NaiveDate> {
+    let counted = stored
+        .iter()
+        .filter_map(|p| p.facts.attendance_computed_to)
+        .map(|day| day.as_naive())
+        .max();
+    let partial = |p: &Payslip| p.warnings.iter().any(|w| w == "ATTENDANCE_PARTIAL");
+    counted.or_else(|| (!stored.is_empty() && !stored.iter().any(partial)).then_some(period_end))
+}
+
+fn compare(stored: &[Payslip], now: &[Payslip]) -> Vec<FieldError> {
+    let before: BTreeMap<_, _> = stored.iter().map(|p| (p.employee_id, p)).collect();
+    let after: BTreeMap<_, _> = now.iter().map(|p| (p.employee_id, p)).collect();
+    let detail =
+        |p: &Payslip, code: &str| field_error(format!("employee:{}", p.employee_code), code);
+    let mut details = Vec::new();
+    for old in stored {
+        match after.get(&old.employee_id) {
+            Some(new) => {
+                details.extend(reasons(old, new).into_iter().map(|code| detail(old, code)))
+            }
+            None => details.push(detail(old, "EMPLOYEE_REMOVED")),
+        }
+    }
+    let added = now
+        .iter()
+        .filter(|p| !before.contains_key(&p.employee_id))
+        .map(|p| detail(p, "EMPLOYEE_ADDED"));
+    details.extend(added);
+    details
+}
+
+/// Why the pay differs; empty when it does not. The causes are named, not what follows from them: a
+/// new wage also moves the amount of an absence, the GOSI share and the room for a loan.
+fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
+    if pay(old) == pay(new) {
+        return Vec::new();
+    }
+    let dates = old.employed_days != new.employed_days;
+    let wage = full_wage(old)
+        .zip(full_wage(new))
+        .is_some_and(|(old, new)| old != new)
+        || (!dates && fixed_pay(old) != fixed_pay(new));
+    let days = |codes: &[&str]| quantities(old, codes) != quantities(new, codes);
+    let gosi = gosi_rates(old) != gosi_rates(new)
+        || (!dates && !wage && due(old, is_gosi) != due(new, is_gosi));
+    let mut found: Vec<&'static str> = [
+        (dates, "EMPLOYMENT_DATES_CHANGED"),
+        (wage, "WAGE_CHANGED"),
+        (days(&["ABSENCE", "LATE"]), "ATTENDANCE_CHANGED"),
+        (
+            days(&["UNPAID_LEAVE", crate::calc::SICK_LEAVE_REDUCED]),
+            "LEAVE_CHANGED",
+        ),
+        (
+            due(old, loans::payroll::is_line_code) != due(new, loans::payroll::is_line_code),
+            "LOAN_CHANGED",
+        ),
+        (
+            due(old, is_penalty) != due(new, is_penalty),
+            "PENALTY_CHANGED",
+        ),
+        (gosi, "GOSI_CHANGED"),
+    ]
+    .into_iter()
+    .filter_map(|(changed, code)| changed.then_some(code))
+    .collect();
+    if found.is_empty() {
+        found.push("PAY_CHANGED");
+    }
+    found
+}
+
+/// (kind, code, amount, quantity, rate) of a line.
+type Priced<'a> = (LineKind, &'a str, i64, Option<i64>, Option<i32>);
+
+/// Everything of a payslip that is pay, or is carried to a later month; without names, in one order.
+fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>) {
+    let mut lines: Vec<Priced<'_>> = p
+        .lines
+        .iter()
+        .map(|l| (l.kind, l.code.as_str(), l.amount, l.quantity, l.rate_bp))
+        .collect();
+    lines.sort_unstable();
+    let mut carried = BTreeMap::new();
+    for line in &p.facts.carried_forward {
+        *carried.entry(line.code.as_str()).or_default() += line.amount;
+    }
+    (p.employed_days, lines, carried)
+}
+
+fn full_wage(p: &Payslip) -> Option<i64> {
+    p.facts.employment.as_ref().map(|e| e.monthly_wage)
+}
+
+/// The wage components of the month: the earnings counted in days, beside the days by hand.
+fn fixed_pay(p: &Payslip) -> BTreeMap<&str, i64> {
+    p.lines
+        .iter()
+        .filter(|l| {
+            l.kind == LineKind::Earning
+                && l.unit == Some(LineUnit::Days)
+                && l.code != WORK_DAYS_ADDED
+        })
+        .map(|l| (l.code.as_str(), l.amount))
+        .collect()
+}
+
+/// Days or minutes counted for `codes`.
+fn quantities<'a>(p: &'a Payslip, codes: &[&str]) -> Vec<(&'a str, Option<i64>, Option<i32>)> {
+    p.lines
+        .iter()
+        .filter(|l| codes.contains(&l.code.as_str()))
+        .map(|l| (l.code.as_str(), l.quantity, l.rate_bp))
+        .collect()
+}
+
+/// What is due this month for the codes `of`, deducted or carried: a cap that moves an amount from
+/// one to the other is no change of the loan or penalty itself; a penalty held back is one.
+fn due(p: &Payslip, of: fn(&str) -> bool) -> BTreeMap<(&str, bool), i64> {
+    let deducted = p.lines.iter().map(|l| (l.code.as_str(), false, l.amount));
+    let carried = p.facts.carried_forward.iter().map(|c| {
+        let held_back = c.reason == CarryReason::ObjectionPending;
+        (c.code.as_str(), held_back, c.amount)
+    });
+    let mut sums = BTreeMap::new();
+    for (code, held_back, amount) in deducted.chain(carried).filter(|(code, ..)| of(code)) {
+        *sums.entry((code, held_back)).or_default() += amount;
+    }
+    sums
+}
+
+fn is_penalty(code: &str) -> bool {
+    code == PenaltyKind::Deduction.line_code()
+        || code == PenaltyKind::Suspension.line_code()
+        || code == discipline::payroll::REFUND_LINE
+}
+
+fn is_gosi(code: &str) -> bool {
+    code == "GOSI_EMPLOYEE" || code == "GOSI_EMPLOYER"
+}
+
+fn gosi_rates(p: &Payslip) -> Vec<(&str, Option<i32>)> {
+    let lines = p.lines.iter().filter(|l| is_gosi(&l.code));
+    lines.map(|l| (l.code.as_str(), l.rate_bp)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use kernel::{CivilDate, Money};
+    use tenancy::settings::OvertimeDayRule;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::calc::{EmployeeMonth, GosiTerms, LateRule, calculate};
+    use crate::payslips::{CarriedLine, PayslipFacts};
+    use crate::work_days::{Employment, work_days};
+
+    fn month() -> EmployeeMonth {
+        EmployeeMonth {
+            days_in_period: 30,
+            employed_days: 30,
+            basic: 1_000_000,
+            housing: 250_000,
+            other: 0,
+            recurring: vec![],
+            weekly_hours: 48,
+            work_days_per_week: 6,
+            absent_days: 1,
+            late_minutes: 0,
+            unpaid_leave_days: 0,
+            sick_reduced: vec![],
+            overtime_minutes: 0,
+            days_added: 0,
+            days_deducted: 0,
+            additions: vec![],
+            deductions: vec![("LOAN_INSTALLMENT".to_owned(), 30_000)],
+            gosi: Some(GosiTerms {
+                employee_rate_bp: 975,
+                employer_rate_bp: 1_175,
+                min_wage: 150_000,
+                max_wage: 4_500_000,
+            }),
+            late_rule: LateRule::default(),
+            overtime_day: Default::default(),
+        }
+    }
+
+    fn slip(person: u128, month: &EmployeeMonth) -> Payslip {
+        let body = calculate(month);
+        let days = i32::try_from(month.employed_days).unwrap();
+        let employment = Employment {
+            first_day: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+            last_day: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            monthly_wage: month.monthly_wage(),
+        };
+        Payslip {
+            id: Uuid::nil(),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::from_u128(person),
+            employee_code: format!("E{person}"),
+            gosi_regime: None,
+            days_in_period: 30,
+            employed_days: days,
+            gross_amount: Money::from_halalas(body.gross),
+            deduction_amount: Money::from_halalas(body.deductions),
+            net_amount: Money::from_halalas(body.net),
+            employer_contribution: Money::from_halalas(body.employer),
+            work_days: work_days(30, days, true, &body.lines, Some(&employment)),
+            lines: body.lines,
+            facts: PayslipFacts {
+                absent_days: month.absent_days,
+                late_minutes: 0,
+                unpaid_leave_days: 0,
+                early_leave_minutes: 0,
+                short_minutes: 0,
+                missing_punch_days: 0,
+                overtime_minutes: 0,
+                attendance_computed_to: None,
+                carried_forward: vec![],
+                employment: Some(employment),
+            },
+            warnings: vec![],
+            component_names: vec![],
+        }
+    }
+
+    fn why(change: fn(&mut EmployeeMonth)) -> Vec<&'static str> {
+        let mut now = month();
+        change(&mut now);
+        reasons(&slip(1, &month()), &slip(1, &now))
+    }
+
+    #[test]
+    fn the_cause_is_named_and_not_what_follows_from_it() {
+        assert!(why(|_| {}).is_empty());
+        // The GOSI share and the amount of the absence move with the wage.
+        assert_eq!(why(|m| m.basic = 1_100_000), ["WAGE_CHANGED"]);
+        assert_eq!(
+            why(|m| m.recurring = vec![("TRANSPORT".to_owned(), 50_000)]),
+            ["WAGE_CHANGED"]
+        );
+        assert_eq!(why(|m| m.employed_days = 20), ["EMPLOYMENT_DATES_CHANGED"]);
+        assert_eq!(why(|m| m.absent_days = 0), ["ATTENDANCE_CHANGED"]);
+        assert_eq!(why(|m| m.unpaid_leave_days = 2), ["LEAVE_CHANGED"]);
+        assert_eq!(why(|m| m.deductions.clear()), ["LOAN_CHANGED"]);
+        let penalty: fn(&mut EmployeeMonth) =
+            |m| m.deductions.push(("SUSPENSION_UNPAID".to_owned(), 100));
+        assert_eq!(why(penalty), ["PENALTY_CHANGED"]);
+        assert_eq!(why(|m| m.gosi = None), ["GOSI_CHANGED"]);
+        // Another overtime hour (T-0218): same minutes, another amount.
+        let overtime = |day| {
+            let mut m = month();
+            (m.weekly_hours, m.work_days_per_week) = (48, 5);
+            (m.overtime_minutes, m.overtime_day) = (120, day);
+            slip(1, &m)
+        };
+        assert_eq!(
+            reasons(
+                &overtime(OvertimeDayRule::Contract),
+                &overtime(OvertimeDayRule::EightOrContract)
+            ),
+            ["PAY_CHANGED"]
+        );
+        assert_eq!(
+            why(|m| m.additions = vec![("BONUS".to_owned(), 100)]),
+            ["PAY_CHANGED"]
+        );
+        assert_eq!(
+            why(|m| {
+                m.absent_days = 0;
+                m.unpaid_leave_days = 1;
+            }),
+            ["ATTENDANCE_CHANGED", "LEAVE_CHANGED"]
+        );
+    }
+
+    #[test]
+    fn a_carried_amount_is_compared_too() {
+        let old = slip(1, &month());
+        let mut now = old.clone();
+        let carried = |reason| CarriedLine {
+            code: "LOAN_INSTALLMENT".to_owned(),
+            amount: 30_000,
+            reason,
+        };
+        now.facts.carried_forward = vec![carried(CarryReason::Art93HalfWageCap)];
+        assert_eq!(reasons(&old, &now), ["LOAN_CHANGED"]);
+        // Names and warnings are no pay.
+        let mut named = old.clone();
+        named.lines[0].name_ar = Some("اسم".to_owned());
+        named.warnings = vec!["ATTENDANCE_PARTIAL".to_owned()];
+        assert!(reasons(&old, &named).is_empty());
+    }
+
+    #[test]
+    fn people_who_came_or_went_are_named() {
+        let (one, two, three) = (slip(1, &month()), slip(2, &month()), slip(3, &month()));
+        let found = compare(&[one.clone(), two.clone()], &[two, three]);
+        let found: Vec<(&str, &str)> = found
+            .iter()
+            .map(|d| (d.field.as_str(), d.code.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("employee:E1", "EMPLOYEE_REMOVED"),
+                ("employee:E3", "EMPLOYEE_ADDED")
+            ]
+        );
+        assert!(compare(std::slice::from_ref(&one), std::slice::from_ref(&one)).is_empty());
+    }
+
+    #[test]
+    fn attendance_is_counted_to_the_same_day() {
+        let end = CivilDate::from_ymd(2026, 11, 30).unwrap();
+        let mut whole = slip(1, &month());
+        assert_eq!(attendance_counted_to(&[], end.as_naive()), None);
+        let counted = attendance_counted_to(std::slice::from_ref(&whole), end.as_naive());
+        assert_eq!(counted, Some(end.as_naive()));
+        whole.warnings = vec!["ATTENDANCE_PARTIAL".to_owned()];
+        let counted = attendance_counted_to(std::slice::from_ref(&whole), end.as_naive());
+        assert_eq!(counted, None);
+        let day = CivilDate::from_ymd(2026, 11, 20).unwrap();
+        whole.facts.attendance_computed_to = Some(day);
+        let counted = attendance_counted_to(&[whole], end.as_naive());
+        assert_eq!(counted, Some(day.as_naive()));
+    }
+}

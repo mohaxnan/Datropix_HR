@@ -129,6 +129,9 @@ pub const LATE_DEDUCTION: &str = "payroll.late_deduction";
 pub const LATE_ALLOWANCE_MINUTES: &str = "payroll.late_allowance_minutes";
 /// 0 to 600 minutes a month.
 pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
+/// How many hours a day has when the overtime hour is priced (T-0218): `EIGHT_OR_CONTRACT` (default)
+/// or `CONTRACT`. See [`OvertimeDayRule`].
+pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
 /// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
 /// or a day of the month; later days become differences of the next sheet. Owner question O1.
 pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
@@ -252,7 +255,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 48] = [
+pub const SETTINGS: [SettingDef; 49] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -381,6 +384,21 @@ pub const SETTINGS: [SettingDef; 48] = [
         check: |v| {
             let (min, max) = LATE_ALLOWANCE_MINUTES_RANGE;
             int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: OVERTIME_DAY_HOURS,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!(OvertimeDayRule::EightOrContract.code()),
+        check: |v| {
+            one_of(
+                v,
+                &[
+                    OvertimeDayRule::EightOrContract.code(),
+                    OvertimeDayRule::Contract.code(),
+                ],
+            )
         },
     },
     SettingDef {
@@ -689,6 +707,30 @@ pub enum MfaPolicy {
     AllUsers,
 }
 
+/// The hours of a day when the overtime hour is priced ([`OVERTIME_DAY_HOURS`], T-0218). The law
+/// gives no divisor; the ministry's guide divides the monthly wage by 30 and by 8
+/// (`ai-workspace/knowledge/overtime-hourly-wage.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OvertimeDayRule {
+    /// 8 hours, or the day of the contract when it is shorter.
+    #[default]
+    EightOrContract,
+    /// The day of the contract. With more than 8 hours a day it pays less than the ministry's
+    /// example; whether that is allowed is UNVERIFIED.
+    Contract,
+}
+
+impl OvertimeDayRule {
+    pub const fn code(self) -> &'static str {
+        match self {
+            OvertimeDayRule::EightOrContract => "EIGHT_OR_CONTRACT",
+            OvertimeDayRule::Contract => "CONTRACT",
+        }
+    }
+}
+
 /// The company settings with defaults filled in (spec §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanySettings {
@@ -718,6 +760,8 @@ pub struct CompanySettings {
     pub late_deduction_by_minute: bool,
     /// Late minutes per month that are never deducted.
     pub late_allowance_minutes: u32,
+    /// The hours of a day when the overtime hour is priced (T-0218).
+    pub overtime_day: OvertimeDayRule,
     /// Alert lead days, largest first, distinct (T-0130).
     pub alert_lead_days: Vec<u16>,
     /// Days without a custody acknowledgement before an alert (T-0130).
@@ -948,6 +992,12 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
         late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
         late_allowance_minutes: minutes(LATE_ALLOWANCE_MINUTES),
+        overtime_day: if get(OVERTIME_DAY_HOURS).as_str() == Some(OvertimeDayRule::Contract.code())
+        {
+            OvertimeDayRule::Contract
+        } else {
+            OvertimeDayRule::EightOrContract
+        },
         alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
         alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
         alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
@@ -1799,7 +1849,10 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 48] = [
+        let cases: [(&str, Value, Result<(), &str>); 51] = [
+            (OVERTIME_DAY_HOURS, json!("EIGHT_OR_CONTRACT"), Ok(())),
+            (OVERTIME_DAY_HOURS, json!("CONTRACT"), Ok(())),
+            (OVERTIME_DAY_HOURS, json!(8), Err("INVALID_VALUE")),
             (SHEET_CLOSE_DAY, json!("MONTH_END"), Ok(())),
             (SHEET_CLOSE_DAY, json!("25"), Ok(())),
             (SHEET_CLOSE_DAY, json!("29"), Err("INVALID_VALUE")),
@@ -1943,6 +1996,7 @@ mod tests {
             assert_eq!(change_permission(group).to_string(), code, "{group:?}");
         }
         assert_eq!(definition(LATE_DEDUCTION).unwrap().group, G::Attendance);
+        assert_eq!(definition(OVERTIME_DAY_HOURS).unwrap().group, G::Payroll);
         assert_eq!(
             definition(LATE_ALLOWANCE_MINUTES).unwrap().group,
             G::Attendance

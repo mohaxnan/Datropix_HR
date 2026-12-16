@@ -1239,7 +1239,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/employees/{employee}/pay"),
             Some(json!({
                 "code": "FOOD", "name_ar": "بدل طعام", "name_en": "Food allowance", "amount": 30000,
-                "effective_from": "2026-01-01"
+                "effective_from": "2026-12-01"
             })),
             ADMINS,
         ),
@@ -1507,7 +1507,8 @@ async fn payroll_ids(
             name_ar: "بدل نقل".into(),
             name_en: "Transport".into(),
             amount: kernel::Money::from_halalas(50_000),
-            effective_from: kernel::CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            // After the months of the runs: their pay must not change before they are sent (T-0217).
+            effective_from: kernel::CivilDate::from_ymd(2026, 12, 1).unwrap(),
             effective_to: None,
         },
     )
@@ -3074,11 +3075,12 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
     let time = time_ids(db, tenant, legal_entity_id, employee_id).await;
-    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
     let custody = custody_ids(db, tenant, employee_id).await;
     let file = file_ids(db, tenant, employee_id, target.membership_id).await;
+    // Last: the rows above (employees, loans) would make its calculated runs out of date (T-0217).
+    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     (
         tenant,
         Fixture {

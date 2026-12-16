@@ -231,6 +231,7 @@ mod tests {
             deductions: vec![],
             gosi: None,
             late_rule: LateRule::default(),
+            overtime_day: Default::default(),
         }
     }
 
