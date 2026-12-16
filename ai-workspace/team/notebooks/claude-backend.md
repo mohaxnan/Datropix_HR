@@ -29,7 +29,8 @@
   call `attendance::sheet::fact_changed` in its transaction; a new writer of a schedule must call `refuse_confirmed_days`. Next: part 3 (payroll).
   LESSONS: `#[path]` and `include!` are refused in `backend/`, so a test world is shared only inside one crate's `tests/`; the isolation suite
   accepts SQL only as a literal or an UPPER_CASE constant in the `sqlx::query` call, not a variable; its fixtures COMMIT, so a deferred
-  constraint trigger needs a step in `tests/isolation/src/fixture.rs`; a new always-present response field breaks the web mocks' type check.
+  constraint trigger needs a step in `tests/isolation/src/fixture.rs`; reading a person's legal entity and then
+  locking that entity is a race with a move: hold the employee row first (`hold_facts_of`); a new always-present response field breaks the web mocks' type check.
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

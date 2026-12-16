@@ -96,6 +96,7 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `attendance/tests/sheet_confirm_db.rs`, `reports/tests/month_sheet_db.rs`, `db/tests/attendance_sheet.rs`; permission matrix rows. CI result: run 49676504375 on `7f6c465c`: isolation, contract,
   restore-drill, e2e green; `rust` stops at the gap in the migration numbers (0041 = T-0180), `node` at the web mock (issue `2026-12-16_0235`).
   To run every test: run 49677911373 on the same code plus the branch of T-0180 (throwaway branch, deleted): `rust` green, 988 tests passed, 0 failed, 5 ignored.
+  After the review of 0042 (d415), the same way: run 49682640714, `rust` green, 996 passed, 0 failed, 5 ignored; every other job green except `node` (web mock).
   Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
