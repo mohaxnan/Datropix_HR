@@ -840,3 +840,10 @@
 - Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
+
+## 55. 2026-12-17 — T-0170 web part 3: joining names, legal basis, hints (IN REVIEW, branch `task/T-0170-web-join`, on #503)
+- `JoinNamesDialog.tsx`: `check` of the preview goes back with the join; CHANGED reloads the preview. The same join twice is safe on the server.
+- `NameBasis.tsx`: `basisPatch` sends only what changed; `legal_basis: null` takes the note along.
+- `LegalHints.tsx`: the hints reach every list of entries through a context (`LegalHintsProvider` around the run page). Grey, never a warning.
+- `PayrollRunPage.showEntries` shows a change at once and asks again quietly; an older answer is dropped (`entriesTurn`).
+- A new `DeductionBasis` or `LegalGap` needs its words in `payroll.json` (`basis`, `legal.gap`) and its place in `BASES` / `GAPS`.
