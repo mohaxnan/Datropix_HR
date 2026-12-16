@@ -43,6 +43,10 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+**One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
+for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
+first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.

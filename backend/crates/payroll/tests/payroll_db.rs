@@ -5,6 +5,7 @@
 //! database-level immutability, permissions and tenant isolation. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use access::testing::{member, member_with_role, tenant_with_roles};
@@ -3251,5 +3252,196 @@ async fn a_file_of_payslips_is_all_or_nothing_and_needs_the_right() {
         assert_eq!(error.code, ErrorCode::NotFound);
     }
     assert!(file_audits(&w, run).await.is_empty());
+    w.db.drop_database().await;
+}
+
+// --- T-0198: the same entry for several employees --------------------------------------------------
+
+fn for_all(
+    employee_ids: &[Uuid],
+    key: Option<Uuid>,
+    like: RunEntryInput,
+) -> payroll::runs::RunEntriesInput {
+    payroll::runs::RunEntriesInput {
+        employee_ids: employee_ids.to_vec(),
+        kind: like.kind,
+        code: like.code,
+        name_ar: like.name_ar,
+        name_en: like.name_en,
+        amount: like.amount,
+        overtime_minutes: like.overtime_minutes,
+        note: like.note,
+        idempotency_key: key,
+    }
+}
+
+async fn add_all(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    input: &payroll::runs::RunEntriesInput,
+) -> Result<Vec<payroll::runs::RunEntry>, kernel::AppError> {
+    payroll::runs::add_entries(&w.module, &caller(who), &meta(), run, input)
+        .await
+        .map(|list| list.items)
+}
+
+/// The code and the (field, code) pairs of a refusal.
+fn refusal_of(error: kernel::AppError) -> (ErrorCode, Vec<(String, String)>) {
+    let details = error
+        .details
+        .into_iter()
+        .map(|detail| (detail.field, detail.code))
+        .collect();
+    (error.code, details)
+}
+
+fn detail(field: &str, code: &str) -> (String, String) {
+    (field.to_owned(), code.to_owned())
+}
+
+#[tokio::test]
+async fn the_same_entry_for_several_employees_is_stored_for_each() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let bonus = named(w.saudi, EntryKind::Addition, "مكافأة المشروع", 25_000);
+    let input = for_all(&[w.saudi, w.expat, w.saudi], None, bonus);
+    let stored = add_all(&w, &w.hr, run, &input).await.unwrap();
+    assert_eq!(stored.len(), 2, "a repeated person counts once");
+    assert_eq!(stored[0].code, stored[1].code, "one remembered name");
+    let people: HashSet<Uuid> = stored.iter().map(|e| e.employee_id).collect();
+    assert_eq!(people, HashSet::from([w.saudi, w.expat]));
+    for entry in &stored {
+        assert_eq!(entry.amount, Some(Money::from_halalas(25_000)));
+        assert_eq!(entry.name_ar.as_deref(), Some("مكافأة المشروع"));
+        assert_eq!(entry.note.as_deref(), Some(NOTE));
+        assert_eq!(traces_of(&w, &entry.id.to_string()).await, 1);
+    }
+    assert_eq!(entries(&w, run).await.len(), 2);
+    let summary = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert!(summary.needs_recalculation);
+
+    // Overtime works the same way; without a key a second call is a second entry.
+    let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 90);
+    let input = for_all(&[w.saudi, w.expat], None, overtime);
+    for _ in 0..2 {
+        add_all(&w, &w.hr, run, &input).await.unwrap();
+    }
+    assert_eq!(entries(&w, run).await.len(), 6);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn one_refused_person_refuses_the_entry_for_everyone() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let like = || named(w.saudi, EntryKind::Deduction, "كسر زجاج", 5_000);
+    let elsewhere: Uuid = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id = sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = 'OTH01'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        id
+    };
+    let people = [elsewhere, w.saudi, Uuid::now_v7()];
+    let error = add_all(&w, &w.hr, run, &for_all(&people, None, like()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (
+            ErrorCode::ValidationFailed,
+            vec![
+                detail("employee_ids[0]", "NOT_IN_RUN"),
+                detail("employee_ids[2]", "NOT_IN_RUN")
+            ]
+        )
+    );
+    let many: Vec<Uuid> = (0..=payroll::runs::MAX_BULK_EMPLOYEES)
+        .map(|_| Uuid::now_v7())
+        .collect();
+    for (people, code) in [(&[][..], "REQUIRED"), (&many[..], "TOO_MANY")] {
+        let error = add_all(&w, &w.hr, run, &for_all(people, None, like()))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal_of(error).1, [detail("employee_ids", code)]);
+    }
+    let free = entry(w.saudi, EntryKind::Deduction, "TRAFFIC_FINE", 0, 0);
+    let error = add_all(&w, &w.hr, run, &for_all(&[w.saudi], None, free))
+        .await
+        .unwrap_err();
+    assert_eq!(refusal_of(error).1, [detail("amount", "OUT_OF_RANGE")]);
+
+    // No right, and another company: the run does not exist there.
+    let both = for_all(&[w.saudi, w.expat], None, like());
+    let error = add_all(&w, &w.staff, run, &both).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let error = add_all(&w, &stranger, run, &both).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // A run that was sent for approval takes none.
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let error = add_all(&w, &w.hr, run, &both).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert!(entries(&w, run).await.is_empty());
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_repeated_save_for_several_employees_is_stored_once() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let key = Some(Uuid::now_v7());
+    let like = |amount| named(w.saudi, EntryKind::Deduction, "عجز الصندوق", amount);
+    let all = [w.saudi, w.expat, w.no_contract];
+    let first = add_all(&w, &w.hr, run, &for_all(&all, key, like(5_000)))
+        .await
+        .unwrap();
+    let turned = [w.no_contract, w.expat, w.saudi];
+    let again = add_all(&w, &w.hr, run, &for_all(&turned, key, like(5_000)))
+        .await
+        .unwrap();
+    assert_eq!(again, first);
+
+    // Other content, every other choice of people, another run.
+    let reused = vec![detail("idempotency_key", "KEY_REUSED")];
+    let mut attempts = vec![(run, for_all(&all, key, like(5_001)))];
+    attempts.push((october, for_all(&all, key, like(5_000))));
+    for people in [
+        vec![w.saudi],
+        vec![w.expat],
+        vec![w.no_contract],
+        vec![w.saudi, w.expat],
+        vec![w.saudi, w.no_contract],
+        vec![w.expat, w.no_contract],
+    ] {
+        attempts.push((run, for_all(&people, key, like(5_000))));
+    }
+    for (run, input) in &attempts {
+        let error = add_all(&w, &w.hr, *run, input).await.unwrap_err();
+        assert_eq!(refusal_of(error), (ErrorCode::Conflict, reused.clone()));
+    }
+    assert_eq!(entries(&w, run).await.len(), 3);
+    assert!(entries(&w, october).await.is_empty());
+
+    // One of them deleted since: the repeat does not bring it back.
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, first[1].id)
+        .await
+        .unwrap();
+    let error = add_all(&w, &w.hr, run, &for_all(&all, key, like(5_000)))
+        .await
+        .unwrap_err();
+    assert_eq!(refusal_of(error), (ErrorCode::Conflict, reused));
+    assert_eq!(entries(&w, run).await.len(), 2);
     w.db.drop_database().await;
 }

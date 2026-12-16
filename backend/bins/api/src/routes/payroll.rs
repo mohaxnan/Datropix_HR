@@ -19,8 +19,8 @@ use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::runs::{
-    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList,
-    RunFilter, RunStatus,
+    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
+    RunEntryInput, RunEntryList, RunFilter, RunStatus,
 };
 use payroll::wps::WpsFile;
 use serde::Deserialize;
@@ -384,6 +384,31 @@ pub async fn create_payroll_entry(
     let created =
         payroll::runs::add_entry(&module(&state), &caller, &meta, path.run_id, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries/bulk",
+    tag = "payroll",
+    operation_id = "createPayrollEntries",
+    params(PayrollRunPath),
+    request_body = RunEntriesInput,
+    responses(
+        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new.", body = RunEntryList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunEntriesInput>,
+) -> Result<(StatusCode, Json<RunEntryList>), ApiError> {
+    let caller = caller(&state, principal);
+    let entries =
+        payroll::runs::add_entries(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    Ok((StatusCode::CREATED, Json(entries)))
 }
 
 #[utoipa::path(

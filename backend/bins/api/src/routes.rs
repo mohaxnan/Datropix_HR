@@ -281,6 +281,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
             payroll::list_payroll_entries,
             payroll::create_payroll_entry
         ))
+        .routes(routes!(payroll::create_payroll_entries))
         .routes(routes!(payroll::delete_payroll_entry))
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
