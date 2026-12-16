@@ -2233,7 +2233,11 @@ async fn a_payout_record_is_corrected_and_its_first_entry_stays() {
     );
     // The list and the employee see the same record; nothing else moved.
     let page = kernel::PageRequest::new(Some(10), None).unwrap();
-    let listed = loans::loans::list(&w.loans, &caller(&w.staff), LoanFilter::default(), &page)
+    let his = LoanFilter {
+        employee_id: Some(w.senior),
+        ..LoanFilter::default()
+    };
+    let listed = loans::loans::list(&w.loans, &caller(&w.staff), his, &page)
         .await
         .unwrap();
     assert_eq!(listed.items[0].disbursement, after.disbursement);
