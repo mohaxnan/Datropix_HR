@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 80] = [
+pub const TENANT_TABLES: [TenantTable; 83] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -426,6 +426,24 @@ pub const TENANT_TABLES: [TenantTable; 80] = [
                  VALUES ($1, 'FXA-' || left(md5($2::text), 12), 'PHONE', 'Fixture phone') RETURNING tenant_id, id) \
                  INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
                  SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e LIMIT 1",
+    },
+    // T-0154 B2 custody lifecycle (a request's type is created in the same statement).
+    TenantTable {
+        name: "custody_requests",
+        insert: "WITH t AS (INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                 VALUES ($1, 'KEY', 'fxr ' || left(md5($2::text), 12), 'Fixture') RETURNING tenant_id, id) \
+                 INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
+                 SELECT t.tenant_id, e.id, 'ISSUE', t.id, DATE '2027-01-01', $3 FROM t, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "custody_types",
+        insert: "INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                 VALUES ($1, 'TOOL', 'fx ' || left(md5($2::text), 12), 'Fixture')",
+    },
+    TenantTable {
+        name: "custody_undertakings",
+        insert: "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en, created_by_membership_id) \
+                 VALUES ($1, 2, 'Fixture undertaking', 'Fixture undertaking', $3)",
     },
     TenantTable {
         name: "discipline_violation_types",
@@ -887,6 +905,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
          SELECT $1, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM custody_assets a JOIN employees e ON e.tenant_id = a.tenant_id \
          WHERE a.tenant_id = $1",
+        // T-0154 B2 custody lifecycle: a type, the undertaking and a request for an item.
+        "INSERT INTO custody_types (tenant_id, category, name_ar, name_en) VALUES ($1, 'LAPTOP', 'حاسب', 'Seed type')",
+        "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en) \
+         VALUES ($1, 1, 'Seed undertaking', 'Seed undertaking')",
+        "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
+         SELECT $1, e.id, 'ISSUE', t.id, DATE '2027-01-01', $3 FROM custody_types t JOIN employees e ON e.tenant_id = t.tenant_id \
+         WHERE t.tenant_id = $1",
         "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
          VALUES ($1, 'seed_late', 'WORK_HOURS', 'تأخر', 'Late', \
          '[{\"kind\": \"WRITTEN_WARNING\"}, {\"kind\": \"DEDUCTION\", \"deduction_bp\": 500}, \

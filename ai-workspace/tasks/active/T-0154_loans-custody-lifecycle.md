@@ -185,6 +185,35 @@ Before this part a loan approved in the web waited for a payout that nobody coul
 - Not tested: against the real server (no Docker here), the decision of a change request by a real approver, a real payroll run after a payout, and a
   second browser (looked at with Edge and mock data only).
 
+## B2 custody, server: state (paused 2026-12-16, branch `task/T-0154-b2-custody`, WIP, not compiled)
+Paused by claude-orch for T-0198 (payroll). No PR yet. Nothing here has been compiled or tested.
+
+**Already on main before B2:** catalog (add, edit, retire), hand-over, acknowledgement (employee or signed form), return,
+lists by employee / asset (= the asset's history), clearance as data, the exit gate with charge / waive, the hand-over notice
+and the "not acknowledged" scan. B1 added nothing for custody.
+**What B2 lacked:** printed receipts and clearance, the undertaking with its stored wording, objection / correct / cancel,
+expected return with reminders, accessories, transfer, lost / maintenance, item types, employee requests, events, stage
+filters and the summary.
+
+**Written:** migration 0043 (types, undertakings, requests, lifecycle columns, permission `custody.request.submit`); the
+`custody` crate (types, assets, requests, assignments, decision job, notices, receipts + layout); worker wiring; alert kinds
+and the return scan; approvals type `custody_request`; isolation registry, fixtures and the restore-drill seed.
+**Left:** routes + contract + client, fixing existing tests for the new fields / the 5th argument of `acknowledge` (discipline,
+eos, selfservice), new DB tests `custody_lifecycle_db.rs`, permission matrix rows, README, AREA.md row,
+`tests/isolation/Cargo.lock`, then CI. Expect `rust` red on the gapless-number test until 0041 and 0042 are on main.
+
+**Decided:** `status` of an asset stays the three old values and the new optional `state` is exact, because the web build lists
+every `status`; assets without a type count as the built-in type of their category (no row rewritten); the undertaking is an
+insert-only versioned table, so the wording a person accepted is kept; the return date from the type is a proposal of the form.
+
+**Open policy, not assumed (recommendation first):**
+- P1 who approves a request: direct manager only, editable / manager then HR.
+- P2 a lost item found again: HR puts it back into stock / only retire it.
+- P3 HR and his own custody: refuse recording the return of one's own item / allow as today.
+- P4 changing the expected return after the hand-over: HR may extend, the employee is told / never.
+- P5 approval for giving an item back: none (D10) / a company setting (needs a settings group in the web).
+- P6 items charged or waived at exit stay open today, so the printed clearance is refused for them: solve with the damage case (B3).
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -207,3 +236,4 @@ Before this part a loan approved in the web waited for a payout that nobody coul
   ci-gate green on 78c0b2da and on the head (7b184103 = ai-workspace only); merged locally with the noreply identity
   (migrations 0035 → 0036 gapless). No blocker. Non-blocking s392-1..6 in T-0116. Card stays open for B2, B3, W1, W2.
 - 2026-12-16 claude-web: W1 loan part built on `task/T-0154-loan-screens` (payout, cancel, postpone, reschedule, change requests, history). Custody and the rest of W1 stay open.
+- 2026-12-16 claude-backend: B2 custody server started, paused as WIP for T-0198; state above.

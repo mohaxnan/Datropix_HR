@@ -707,6 +707,33 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD', p.marker FROM a, e, p"
         ),
     },
+    // T-0154 B2 custody lifecycle: a request gets its own type and employee.
+    TenantTable {
+        name: "public.custody_types",
+        insert: with_params!(
+            " INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+             SELECT tenant_id, 'TOOL', 'qa_' || tag, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.custody_undertakings",
+        insert: with_params!(
+            " INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en, created_by_membership_id) \
+             SELECT tenant_id, 100 + floor(random() * 90000)::integer, marker || ' undertaking', marker || ' undertaking', \
+             membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.custody_requests",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                    SELECT tenant_id, 'KEY', 'qa_r_' || tag, marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, reason, \
+             requested_by_membership_id) \
+             SELECT t.tenant_id, e.id, 'ISSUE', t.id, DATE '2027-01-01', p.marker, p.membership_id FROM t, e, p"
+        ),
+    },
     TenantTable {
         name: "public.discipline_violation_types",
         insert: with_params!(
@@ -979,6 +1006,11 @@ pub enum FkTarget {
     TodayAlert,
     /// A custody asset of B (T-0124).
     CustodyAsset,
+    /// T-0154 B2: a custody type, an undertaking, a request and an assignment of B.
+    CustodyType,
+    CustodyUndertaking,
+    CustodyRequest,
+    CustodyAssignment,
     /// A violation of B (T-0142).
     Violation,
     /// T-0148 tasks targets: a template, a rule, a series and a task of B.
@@ -1793,6 +1825,69 @@ pub const FK_PROBES: &[FkProbe] = &[
                     VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id) \
                     INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
                     SELECT $2, a.id, $1::uuid, DATE '2026-02-01', 'GOOD' FROM a",
+    },
+    // T-0154 B2 custody lifecycle.
+    FkProbe {
+        constraint: "public.custody_assets.custody_assets_type_fk",
+        target: FkTarget::CustodyType,
+        statement: "INSERT INTO custody_assets (tenant_id, asset_code, category, name, type_id) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_undertaking_fk",
+        target: FkTarget::CustodyUndertaking,
+        statement: "UPDATE custody_assignments SET acknowledged_at = now(), acknowledged_via = 'EMPLOYEE', \
+                    undertaking_id = $1::uuid WHERE tenant_id = $2 AND id = (SELECT id FROM custody_assignments \
+                    WHERE tenant_id = $2 AND status = 'OPEN' AND acknowledged_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_request_fk",
+        target: FkTarget::CustodyRequest,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id) \
+                    INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out, request_id) \
+                    SELECT $2, a.id, e.id, DATE '2026-02-01', 'GOOD', $1::uuid FROM a, employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_undertakings.custody_undertakings_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en, created_by_membership_id) \
+                    VALUES ($2, 100 + floor(random() * 90000)::integer, 'probe text ar', 'probe text en', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.custody_requests.custody_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, 'ISSUE', id, DATE '2027-01-01', $3 FROM custody_types WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_requests.custody_requests_type_fk",
+        target: FkTarget::CustodyType,
+        statement: "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
+                    SELECT $2, id, 'ISSUE', $1::uuid, DATE '2027-01-01', $3 FROM employees WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_requests.custody_requests_assignment_fk",
+        target: FkTarget::CustodyAssignment,
+        statement: "INSERT INTO custody_requests (tenant_id, employee_id, kind, assignment_id, wanted_on, \
+                    requested_by_membership_id) SELECT $2, id, 'RETURN', $1::uuid, DATE '2027-01-01', $3 \
+                    FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_requests.custody_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE custody_requests SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_requests WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_requests.custody_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
+                    SELECT $2, e.id, 'ISSUE', t.id, DATE '2027-01-01', $1::uuid FROM employees e, custody_types t \
+                    WHERE e.tenant_id = $2 AND t.tenant_id = $2 ORDER BY e.id, t.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.discipline_violations.discipline_violations_employee_fk",

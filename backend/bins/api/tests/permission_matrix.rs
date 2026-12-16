@@ -3382,6 +3382,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 loans::change_approval_type(),
                 eos::approval_type(),
                 letters::approval_type(),
+                custody::approval_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -3405,9 +3406,10 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             request.id
         }
     };
-    // The fixture's modules wrote payroll, leave, attendance and discipline; the other four here,
+    // The fixture's modules wrote payroll, leave, attendance and discipline; the others here,
     // with the values that are not compared (request day, extra field).
     let (loan, change, letter) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let custody_record = Uuid::now_v7();
     let loan_request = send(
         "loan",
         loan,
@@ -3425,6 +3427,12 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "letter",
         letter,
         json!({"letter_type": "EXPERIENCE", "language": "EN", "f1": "extra"}),
+    )
+    .await;
+    let custody_request = send(
+        "custody_request",
+        custody_record,
+        json!({"kind": "ISSUE", "category": "LAPTOP"}),
     )
     .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
@@ -3480,6 +3488,20 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "WITH t AS (INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                    VALUES ($2, 'LAPTOP', 'نوع الفحص', 'Check type') RETURNING id) \
+         INSERT INTO custody_requests (id, tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id, \
+           approval_request_id) SELECT $1, $2, $3, 'ISSUE', t.id, DATE '2027-01-01', $4, $5 FROM t",
+    )
+    .bind(custody_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(custody_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL', approval_request_id = $3, submitted_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -3513,6 +3535,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [
         ("attendance_correction", json!({"work_date": "2020-01-01"})),
+        ("custody_request", json!({"category": "PHONE"})),
         ("discipline_penalty", json!({"deduction_amount": 1})),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
