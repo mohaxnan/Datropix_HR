@@ -140,9 +140,9 @@ export function PrintResult({
   const { parts, problem, done } = print;
   const total = parts.reduce((sum, part) => sum + part.length, 0);
   return (
-    <div className="flex flex-col gap-2">
+    <div>
       {mine && parts.length > 0 ? (
-        <div className="flex flex-col gap-2 text-sm">
+        <div className="mt-2 flex flex-col gap-2 text-sm">
           <p>{t('print.parts', { max: MAX_PAYSLIPS_A_FILE, total })}</p>
           <div className="flex flex-wrap gap-2">
             {parts.map((part, index) => (
@@ -164,7 +164,7 @@ export function PrintResult({
         </div>
       ) : null}
       {/* Always mounted, so that a screen reader hears the progress. */}
-      <div role="status" className="text-sm">
+      <div role="status" className="text-sm not-empty:mt-2">
         {mine && print.busy ? (
           <p>{t('print.preparing')}</p>
         ) : mine && done !== null ? (
@@ -177,11 +177,13 @@ export function PrintResult({
       </div>
       {mine && problem ? (
         'text' in problem ? (
-          <InlineMessage tone={problem.text === 'print.busy' ? 'warning' : 'danger'} role="alert">
+          <InlineMessage tone={problem.text === 'print.busy' ? 'warning' : 'danger'} role="alert" className="mt-2">
             {t(problem.text, { names: problem.names, max: MAX_PAYSLIPS_A_FILE })}
           </InlineMessage>
         ) : (
-          <SaveFailureMessage failure={problem.failure} />
+          <div className="mt-2">
+            <SaveFailureMessage failure={problem.failure} />
+          </div>
         )
       ) : null}
     </div>

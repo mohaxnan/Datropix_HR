@@ -940,7 +940,8 @@ function EmployeesTable({
   const people = payslips.state.data.people;
   const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
   // A server without the facts: no empty columns and nothing to choose.
-  const factColumns = people.size > 0 ? facts : [];
+  // A phone shows one column: there the facts stay under the name.
+  const factColumns = wide && people.size > 0 ? facts : [];
   const needle = query.trim().toLowerCase();
   const rows = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
@@ -1015,7 +1016,6 @@ function EmployeesTable({
         </Field>
         <CheckboxField name="changed" label={t('table.changedOnly')} checked={changedOnly} onChange={setChangedOnly} />
         <CheckboxField name="warnings" label={t('table.warningsOnly')} checked={warningsOnly} onChange={setWarningsOnly} />
-        {people.size > 0 ? <ColumnChooser shown={facts} onChange={setFacts} /> : null}
         <Button
           type="button"
           variant="outline"
@@ -1026,6 +1026,7 @@ function EmployeesTable({
           <PrinterIcon aria-hidden="true" />
           {t('print.all')}
         </Button>
+        {wide && people.size > 0 ? <ColumnChooser shown={facts} onChange={setFacts} /> : null}
       </div>
       <div className="mb-2">
         <PrintResult print={print} scope="all" run={run} outdated={changed} nameOf={nameOf} />
@@ -1098,6 +1099,7 @@ function EmployeesTable({
                   .flatMap((fact) => (factColumns.includes(fact) ? [] : [factOf(payslip.employee_id, fact)]))
                   .filter(Boolean)
                   .join(' · ');
+                const noAccount = !wide && people.get(payslip.employee_id)?.payment_method === 'NO_BANK_ACCOUNT';
                 /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
                 const entryCell = (kind: EntryKind, amount: number) => (
                   <td className={moneyClasses}>
@@ -1110,7 +1112,7 @@ function EmployeesTable({
                 );
                 return (
                   <tr key={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
-                    <th scope="row" className={cn(thClasses, pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
+                    <th scope="row" className={cn(thClasses, 'align-top', pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
                       <PickOne person={{ id: payslip.employee_id, name }} picking={picking}>
                         <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
                           {name}
@@ -1125,6 +1127,7 @@ function EmployeesTable({
                           ) : null}
                         </span>
                         {under ? <span className="block text-xs font-normal text-muted-foreground">{under}</span> : null}
+                        {noAccount ? <span className="block text-xs font-normal text-warning-fg">{factOf(payslip.employee_id, 'payment')}</span> : null}
                         <PhoneNet halalas={columns.net} />
                         <CarriedForwardNote lines={carriedOf(payslip)} />
                       </PickOne>

@@ -502,7 +502,7 @@
     "count_other": "{{count}} employees"
   },
   "row": {
-    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row.",
+    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row. For several employees at once, tick the box beside each name.",
     "add": "Add:",
     "kind": {
       "ADDITION": "Addition",
