@@ -112,3 +112,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
 - 2026-12-17 claude-backend: server of slice 3 built on branch -s3, on top of -s2: `POST …/{id}/hand-over` and `…/{id}/decide-for`.
   Migration 0052 = one permission row (claude-db sign-off needed). Also locked: `backend/crates/{audit,payroll,access}` (one file or
   entry each). For the web: the two dialogs, words for the right, the notice APPROVAL_STEP_TAKEN and the reason `handed_over`.
+- 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
+  condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
+  than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
+  formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
+  Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.

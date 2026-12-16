@@ -8,8 +8,8 @@
 //! - [`owner`] — the port the owning module implements: it decides who may attach, open or remove.
 //!   Without an owner registered for a type every access is refused;
 //! - [`service`] — register, receive, list, link, open, remove;
-//! - [`lifecycle`] — what an owning module calls in its own transaction: remove the files of a
-//!   deleted record, retention, legal hold;
+//! - [`lifecycle`] — what an owning module calls in its own transaction: take over the files sent
+//!   before the record, remove the files of a deleted record, retention, legal hold;
 //! - [`scan`] — the scanner port and the test scanner of local work;
 //! - [`jobs`] — the worker jobs: check a quarantined file, delete bytes that may go.
 //!
@@ -33,9 +33,10 @@ mod store;
 
 pub use config::{FilesConfig, ReadyConfig, S3Settings, SettingError};
 pub use model::{
-    FileLink, FileList, FileRecord, FileStatus, MAX_FILE_BYTES, MAX_FILES_PER_RECORD, NewFileInput,
+    FileLink, FileList, FileRecord, FileStatus, MAX_FILE_BYTES, MAX_FILES_PER_RECORD,
+    MAX_UNSENT_PER_PERSON, NewFileInput,
 };
-pub use owner::{FileAction, FileOwner, OwnerFuture, Owners};
+pub use owner::{FileAction, FileOwner, OwnerFuture, Owners, UNSENT};
 pub use scan::{Scanner, ScannerKind, TestScanner, Verdict};
 pub use service::{Backend, Files, OpenedFile, PendingUpload};
 pub use storage::{Storage, StorageError};
@@ -45,7 +46,7 @@ use kernel::{AppError, ErrorCode, FieldError};
 
 /// Checks one quarantined file.
 pub const SCAN_JOB: JobKind = JobKind::from_static("files.file.scan");
-/// Closes an abandoned upload and deletes bytes that may go.
+/// Closes an abandoned upload, removes a file whose request was never sent, deletes bytes that may go.
 pub const SWEEP_JOB: JobKind = JobKind::from_static("files.file.sweep");
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

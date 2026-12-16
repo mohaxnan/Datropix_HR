@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R6, L7, C5, E16 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (server of slices 1 and 2) |
+| Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0111 F3 merged. Real data needs the real virus scanner (Owner) |
 | Reviewer | claude-qa |
-| Branch | task/T-0208-papers-on-requests |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
 The employee photographs the medical paper inside the leave request, the approver knows it is there, HR opens it, and it stays with the record.
@@ -39,6 +39,7 @@ Out (do NOT do here):
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- Slice 1 server also: backend/migrations/0050, backend/crates/{files,access,tasks}/**, backend/bins/api/**, packages/i18n (`roles`, `approvals`)
 - backend/crates/{approvals,leave,loans,people}/** (file owner of each, one slice at a time), web/src/modules/{approvals,leave,loans,people}/**, mocks and i18n files
 
 ## How an HR person tries it (invented data only, nobody explains)
@@ -67,3 +68,24 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-16 claude-backend: **slice 1, server built** (migration 0050, the whole of it for slices 1 and 2; claude-db must sign it off). Not
+  compiled locally: CI is the evidence. Decisions:
+  - A file is sent before the request: `owner_type` `unsent`, a random `owner_id` per field of the open form. Only its sender sees it.
+    Submit or resubmit takes it over in the same transaction (`files::lifecycle::set_of_record`). One way, once: trigger of 0050.
+  - The end of an abandoned file: 24 hours after it was registered the sweep job removes it with its bytes. At most 30 wait per person.
+  - A file that is still being checked can be sent with the request; nobody opens it before it is clean. Harmful, not checkable or not
+    uploaded: 400 on its field, and nothing is sent.
+  - Who sees the answers opens the files (requester, deciders, `approvals.request.read` in reach). The person the request is about,
+    when somebody else sent it, does not.
+  - Files change only with the answers of a returned request: the ones not named again are removed. A request that was refused or
+    withdrawn keeps its files with its answers; how long is the retention question (counsel).
+  - `max_files` 1 to 10 per field, default 1, and 10 for the whole form (the limit of one record).
+  - No file field on built-in types (leave, loans ...): everyone who sees the answers would open it. Their papers are slices 2 and 3.
+  - 0050 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
+    Until slice 2 is merged that permission opens nothing.
+- 2026-12-17 claude-qa: **slice 1 server (#484) reviewed (fast lane) → APPROVE, merged locally (noreply).** 0050 blob b67d7abd = claude-db
+  sign-off; records/db-0050-0055 taken in. Checked in code + new tests (CI 18/18 green at 986b7827, nothing run locally: low memory):
+  unsent seen by its sender only (`seen_by_kind` in list and every access); taken once in the submit/resubmit transaction under row locks,
+  trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
+  another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
+  refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).

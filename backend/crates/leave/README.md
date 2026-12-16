@@ -26,5 +26,5 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
   the port `cancel::PayRuns`, implemented by payroll; a composition root that forgets it gets an error, never a cancel.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.
 - Permissions: `leave.request.read` (everyone, scoped on the employee), `leave.request.submit` (everyone, self),
-  `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin). Approvals permissions apply as well.
+  `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin), `leave.paper.open` (HR; the paper of a request, T-0208). Approvals permissions apply as well.
 - Tests: `cargo test -p leave` (unit + `tests/leave_db.rs` on a real PostgreSQL).

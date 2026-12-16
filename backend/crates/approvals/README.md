@@ -45,6 +45,12 @@ second step of the same round for one person (checked when the step is taken and
 refuse (`StandInGuard`; payroll: whoever prepared the run; without its guard a payroll step cannot be taken over). A role step only
 while one person alone could decide it. History: `reason` = handed_over / in_place, the absent one = `on_behalf_of`.
 
+**Files in a form** (T-0208): a company-defined type can have ATTACHMENT fields (required or not, `max_files`). The person
+sends the files first as `unsent` (crate `files`) and answers with their ids; submit and resubmit take them over in the
+same transaction (`request_files`). Who sees the answers opens the files. Files change only with the answers of a returned
+request, and stay with a request that was refused or withdrawn. Built-in types take no file field: their module decides
+who opens its papers.
+
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 

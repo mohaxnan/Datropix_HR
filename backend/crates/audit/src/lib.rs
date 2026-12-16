@@ -7,6 +7,7 @@
 //!   [`AUDIT_READ`]).
 //! - [`pii::record_with_pii`] / [`pii::read_pii`] — PII before/after values, encrypted by a
 //!   [`pii::PiiCipher`] (implemented by the `secrets` crate, ADR-0013 §2).
+//! - [`trail::committed_by_others`] — did anybody commit a change while this transaction worked?
 //!
 //! The actor is never taken from request input: it comes from the authenticated [`Principal`]
 //! (security note N1, PR #173). Security alerts (spec §9) are audit rows whose action is in the
@@ -19,6 +20,7 @@ pub mod latest;
 pub mod pii;
 mod query;
 pub mod redact;
+pub mod trail;
 
 use std::fmt;
 use std::net::IpAddr;
@@ -135,6 +137,26 @@ pub async fn record(
     event: AuditEvent,
 ) -> Result<Uuid, AppError> {
     insert(tx, actor, meta, event, None).await
+}
+
+/// A worker job moved a record from status `before` to `after` because its approval was decided (who
+/// decided is in the row of the approval). The payroll lock relies on this row: [`trail`].
+pub async fn record_decision(
+    tx: &mut TenantTx,
+    action: Action,
+    entity: (&'static str, Uuid),
+    before: &str,
+    after: &str,
+) -> Result<(), AppError> {
+    let event = AuditEvent {
+        action,
+        entity_type: entity.0,
+        entity_id: Some(entity.1),
+        before: Some(serde_json::json!({ "status": before })),
+        after: Some(serde_json::json!({ "status": after })),
+    };
+    record(tx, &Actor::System, &RequestMeta::default(), event).await?;
+    Ok(())
 }
 
 /// The one INSERT of an audit row; `pii` = sealed PII values ([`pii::record_with_pii`]).

@@ -1362,3 +1362,115 @@ async fn a_leave_taken_back_cancels_its_open_tasks_only() {
     assert!(!others.contains(&TaskState::Cancelled));
     w.db.drop_database().await;
 }
+
+/// T-0223: a task of the rule «leave approved» hangs on the leave and knows the request only as its
+/// source. Either event of a take-back ends it, and neither touches another leave. The request itself
+/// stays approved, so it never proves a task.
+#[tokio::test]
+async fn a_leave_taken_back_ends_the_tasks_that_hang_on_the_leave() {
+    let w = world().await;
+    let mut input = rule_input(
+        &[],
+        json!([{"title": "Arrange the handover", "assignee": {"kind": "SUBJECT_MANAGER"},
+                "due": {"kind": "AFTER_EVENT", "days": 1}}]),
+    );
+    input.event_code = "LEAVE_APPROVED".into();
+    let rule = tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    // (request, leave) of three approved leaves.
+    let mut leaves = Vec::new();
+    for _ in 0..3 {
+        let facts = json!({"leave_type_code": "annual", "days": 3});
+        let request = request(
+            &w,
+            "leave",
+            Some("leave"),
+            "APPROVED",
+            w.staff_employee,
+            facts,
+        )
+        .await;
+        let leave = Uuid::now_v7();
+        publish(
+            &w,
+            DomainEvent::new(
+                approvals::REQUEST_APPROVED,
+                json!({"request_id": request, "module": "leave", "entity_ref": leave}),
+            ),
+        )
+        .await;
+        drain(&w).await;
+        leaves.push((request, leave));
+    }
+    // A task somebody linked to the first request, waiting for a state its approval never reaches.
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let waiting: Uuid = sqlx::query_scalar(
+        "INSERT INTO tasks (tenant_id, number, title, source, record_type, record_id, creator_membership_id, \
+           assignee_membership_id, proof_mode, proof_state) \
+         VALUES ($1, 'TSK-2026-900001', 'Synthetic wait', 'MANUAL', 'REQUEST', $2, $3, $3, 'RECORD', 'CANCELLED') \
+         RETURNING id",
+    )
+    .bind(t)
+    .bind(leaves[0].0)
+    .bind(w.admin.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // The states of the rule's tasks in the order of the leaves, and of the waiting task.
+    let states = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let mut found: Vec<(String, Option<String>)> = Vec::new();
+        for (request, leave) in &leaves {
+            found.push(
+                sqlx::query_as(
+                    "SELECT state, closed_as FROM tasks WHERE tenant_id = $1 AND rule_id = $2 AND source_ref = $3 \
+                     AND record_type = 'LEAVE_REQUEST' AND record_id = $4",
+                )
+                .bind(t)
+                .bind(rule)
+                .bind(request)
+                .bind(leave)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap(),
+            );
+        }
+        found.push(
+            sqlx::query_as("SELECT state, closed_as FROM tasks WHERE tenant_id = $1 AND id = $2")
+                .bind(t)
+                .bind(waiting)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap(),
+        );
+        tx.rollback().await.unwrap();
+        found
+    };
+    let open = || -> (String, Option<String>) { ("OPEN".to_owned(), None) };
+    let ended = || ("CANCELLED".to_owned(), Some("SOURCE_CANCELLED".to_owned()));
+    assert_eq!(states().await, [open(), open(), open(), open()]);
+
+    let taken_back = async |record_type: &str, id: Uuid| {
+        let event = json!({"record_type": record_type, "record_id": id, "state": "CANCELLED", "cancelled": true});
+        publish(
+            &w,
+            DomainEvent::new(tasks::engine::RECORD_STATE_CHANGED, event),
+        )
+        .await;
+        drain(&w).await;
+    };
+    // The event of the request alone: found by the source, the waiting task is not proven.
+    taken_back("REQUEST", leaves[0].0).await;
+    assert_eq!(states().await, [ended(), open(), open(), open()]);
+    // The event of the leave alone: found by the record.
+    taken_back("LEAVE_REQUEST", leaves[1].1).await;
+    assert_eq!(states().await, [ended(), ended(), open(), open()]);
+    w.db.drop_database().await;
+}

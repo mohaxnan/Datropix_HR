@@ -5333,3 +5333,139 @@ async fn whoever_prepared_a_run_never_approves_it_in_a_place() {
     assert_eq!(state(&w, run).await.0, RunStatus::Approved);
     w.db.drop_database().await;
 }
+
+// --- T-0223: a change saved while the run is checked -----------------------------------------------
+
+/// Waits until a session of this database stands in front of a lock.
+async fn one_waits(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..800 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 1 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the check never reached the payslips");
+}
+
+/// Runs `step` (sending or locking the run) and commits `change` in the middle of its calculation: the
+/// test holds the stored payslips, which the calculation replaces after it has read its inputs.
+async fn while_checked<T>(
+    w: &World,
+    run: Uuid,
+    step: impl Future<Output = T>,
+    change: impl Future<Output = ()>,
+) -> T {
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 FOR UPDATE",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .fetch_all(&mut *gate)
+    .await
+    .unwrap();
+    assert!(!held.is_empty());
+    let (done, ()) = tokio::join!(step, async {
+        one_waits(w).await;
+        change.await;
+        gate.rollback().await.unwrap();
+    });
+    done
+}
+
+/// HR saves a new basic salary in the employee's contract.
+async fn raise(w: &World, employee: Uuid, basic: i64) {
+    let hr = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &hr,
+    };
+    let contract = people::contracts::list(&ctx, employee)
+        .await
+        .unwrap()
+        .items
+        .remove(0);
+    let input = people::contracts::ContractInput {
+        contract_type: contract.contract_type,
+        start_date: contract.start_date,
+        end_date: contract.end_date,
+        probation_end_date: contract.probation_end_date,
+        weekly_hours: contract.weekly_hours,
+        basic_salary: Money::from_halalas(basic),
+        housing_allowance: contract.housing_allowance,
+        other_allowances: contract.other_allowances,
+    };
+    people::contracts::update(&ctx, &meta(), employee, contract.id, &input)
+        .await
+        .unwrap();
+}
+
+/// A salary saved while the run is being sent or locked is not missed: nothing is sent or locked with
+/// the old pay. A change that moves no pay of the month only costs a second look.
+#[tokio::test]
+async fn a_change_saved_while_the_run_is_checked_is_not_missed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = meta();
+    let wage_changed = |error: kernel::AppError| {
+        let (code, details) = refusal_of(error);
+        assert_eq!(code, ErrorCode::Conflict);
+        assert_eq!(
+            details,
+            [
+                detail("run", "INPUTS_CHANGED"),
+                detail("employee:SAU01", "WAGE_CHANGED")
+            ]
+        );
+    };
+    let basic = async |run: Uuid| amount(&payslip_of(&w, run, w.saudi).await, "BASIC");
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+
+    let sending = payroll::runs::review(&w.module, &hr, &meta, run);
+    let sent = while_checked(&w, run, sending, raise(&w, w.saudi, 1_100_000)).await;
+    wage_changed(sent.unwrap_err());
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+    assert_eq!(basic(run).await, Some(1_000_000));
+
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    let locking = payroll::runs::lock(&w.module, &hr, &meta, run);
+    let locked = while_checked(&w, run, locking, raise(&w, w.saudi, 1_200_000)).await;
+    wage_changed(locked.unwrap_err());
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+    assert_eq!(basic(run).await, Some(1_100_000));
+
+    // A component that starts after the month: checked again, then locked.
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    let locking = payroll::runs::lock(&w.module, &hr, &meta, run);
+    let later = async {
+        let transport = PayComponentInput {
+            code: "TRANSPORT".into(),
+            name_ar: "بدل نقل".into(),
+            name_en: "Transport".into(),
+            amount: Money::from_halalas(40_000),
+            effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+            effective_to: None,
+        };
+        payroll::components::create(&w.module, &hr, &meta, w.saudi, &transport)
+            .await
+            .unwrap();
+    };
+    let locked = while_checked(&w, run, locking, later).await.unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    assert_eq!(basic(run).await, Some(1_200_000));
+    w.db.drop_database().await;
+}
