@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-15 (T-0149 part 1)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-16 (T-0200 slice 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,13 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16: **T-0200 slice 1, server** (employee file; card PR #437, code PR #445, worktree `.claude/worktrees/db-t0200`).
+  Migration `0046_employee_file.sql`: 6 tables, 2 permissions, columns on `employees` and `employment_events`. Numbers 0042 to 0045
+  belong to #415, T-0198d, T-0170, T-0199: the gapless check is red until they are on main.
+  Lessons: (1) `x BETWEEN a AND b AND …` in a CHECK comes back from pg_dump with other brackets and the restore drill fails: write
+  `x >= a AND x <= b`. (2) The static scan accepts only literals or `concat!(…)` inside `sqlx::query(…)`: a macro may give the text
+  of a part, not the whole query, and a variable is refused. (3) Scratch folder and `/tmp` are shared by agents that run at
+  the same time: use a subfolder per card.
 - 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
   `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
   `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run
