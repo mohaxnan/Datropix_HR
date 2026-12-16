@@ -25,6 +25,7 @@ import type {
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
+import type { FilesDb } from './filesHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -41,6 +42,8 @@ const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`
 const GOSI_CAP = 4_500_000;
 
 export interface PayrollDb {
+  /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
+  files: FilesDb | null;
   people: PeopleDb;
   components: PayComponent[];
   runs: PayrollRun[];
@@ -88,13 +91,19 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
   };
 }
 
+/** The files of an entry that can be opened or are still being checked. */
+const filesOf = (db: PayrollDb, entry: RunEntry) =>
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
+const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
+
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
 export function createPayrollDb({
   people = createPeopleDb(),
   today = todayCivilDate(),
   withRuns = true,
-}: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
-  const db: PayrollDb = { people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
+  files = null,
+}: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -166,7 +175,7 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
     .map((run) => ({
       run,
       slip: db.payslips.get(run.id)?.find((slip) => slip.employee_id === employeeId) ?? null,
-      entries: db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employeeId),
+      entries: db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employeeId).map((entry) => shown(db, entry)),
     }))
     .filter(({ slip, entries }) => slip || entries.length > 0)
     .sort((a, b) => b.run.month.localeCompare(a.run.month));
@@ -467,6 +476,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry
     amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
     overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
     note: input.note ?? null,
+    file_count: 0,
     created_at: new Date().toISOString(),
   };
   db.entries.push(entry);
@@ -570,7 +580,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     }),
     http.get('*/v1/payroll/runs/:runId/entries', ({ params }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
-      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId) });
+      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId).map((entry) => shown(db, entry)) });
     }),
     http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
       const run = findRun(String(params.runId));
@@ -597,6 +607,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
+      for (const { record } of db.files?.files ?? []) if (record.owner_id === params.entryId) record.status = 'REMOVED';
       db.entries.splice(index, 1);
       entriesChanged(run);
       return new HttpResponse(null, { status: 204 });

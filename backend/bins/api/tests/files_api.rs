@@ -238,3 +238,30 @@ async fn without_storage_only_the_file_endpoints_are_unavailable() {
     }
     db.drop_database().await;
 }
+
+/// T-0111 F3: what `main` serves knows the payroll entries. The rules themselves are tested in
+/// crates/payroll tests/entry_files_db.rs.
+#[tokio::test]
+async fn payroll_entries_are_registered_as_owners_of_files() {
+    let db = TestDb::create().await;
+    let principal = member(&db).await;
+    let files = Files::new(
+        db.app_user().clone(),
+        api::file_owners(),
+        Some(Backend {
+            storage: Storage::in_memory(),
+            keyring: Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7)))),
+        }),
+    );
+    let app = app_as(&db, principal, files);
+    let id = Uuid::now_v7();
+    // Payroll answers: there is no such entry. Nobody answers for an unknown type: not allowed.
+    for (owner_type, status) in [
+        ("payroll_run_entry", StatusCode::NOT_FOUND),
+        (RECORD, StatusCode::FORBIDDEN),
+    ] {
+        let list = common::get(&format!("/v1/files?owner_type={owner_type}&owner_id={id}"));
+        assert_eq!(send(app.clone(), list).await.status(), status);
+    }
+    db.drop_database().await;
+}

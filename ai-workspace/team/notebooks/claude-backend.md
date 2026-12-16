@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
+  `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
+  LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
+  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
+  `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.
 - 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
   `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
   stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo

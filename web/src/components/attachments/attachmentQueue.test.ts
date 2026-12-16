@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFailure, type CallOutcome, NETWORK_FAILURE } from '@/lib/apiResult';
 import { AttachmentQueue, POLL_SECONDS } from './attachmentQueue';
@@ -7,13 +8,15 @@ import type { FileRecord, FilesApi, NewFileInput } from './filesApi';
 const OWNER = '0a000000-0000-4000-8000-000000000001';
 const PDF = '%PDF-1.7 synthetic';
 const pdf = (name = 'receipt.pdf', body = PDF) => new File([body], name, { type: 'application/pdf' });
-const declared = (name = 'receipt.pdf'): NewFileInput => ({
+/** SHA-256 of `PDF`, as the server keeps it. */
+const PDF_SHA = createHash('sha256').update(PDF).digest('hex');
+const declared = (name = 'receipt.pdf', sha256 = PDF_SHA): NewFileInput => ({
   owner_type: 'synthetic_record',
   owner_id: OWNER,
   file_name: name,
   content_type: 'application/pdf',
   size_bytes: PDF.length,
-  sha256: '',
+  sha256,
 });
 const failure = (code: string, detail?: string): ApiFailure => ({
   kind: code === 'FORBIDDEN' ? 'denied' : 'error',
@@ -28,13 +31,14 @@ function server() {
   const records: FileRecord[] = [];
   let seq = 0;
   const register = (input: NewFileInput): FileRecord => {
-    const { owner_type, owner_id, file_name, content_type, size_bytes } = input;
+    const { owner_type, owner_id, file_name, content_type, size_bytes, sha256 } = input;
     const record: FileRecord = {
       owner_type,
       owner_id,
       file_name,
       content_type,
       size_bytes,
+      sha256,
       id: `f-${++seq}`,
       status: 'AWAITING_UPLOAD',
       uploaded_by_membership_id: 'm',
@@ -176,6 +180,36 @@ describe('attachment queue: sending', () => {
     expect(queue.getSnapshot().items).toHaveLength(1);
   });
 
+  it.each([
+    ['another file of the same name and size', 'f'.repeat(64)],
+    ['the file of another person, whose hash the server does not tell', undefined],
+  ])('the answer of the registration was lost, and %s waits there: it is not taken over', async (_name, sha256) => {
+    const setup = server();
+    const { queue, api, records, register, item } = queueOn(setup);
+    api.register.mockImplementationOnce(async () => {
+      register(declared()).sha256 = sha256;
+      return no(NETWORK_FAILURE);
+    });
+    await queue.add([pdf()]);
+    await vi.waitFor(() => expect(item()?.state).toBe('not_uploaded'));
+    queue.retry(item()?.key ?? '');
+    await vi.waitFor(() => expect(records).toHaveLength(2));
+    await vi.waitFor(() => expect(records[1]?.status).toBe('QUARANTINED'));
+    expect(records[0]?.status).toBe('AWAITING_UPLOAD');
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it('a different file of the same name and size does not continue an interrupted upload', async () => {
+    const setup = server();
+    setup.register(declared('receipt.pdf', 'f'.repeat(64)));
+    const { queue, api, records } = queueOn(setup);
+    await vi.waitFor(() => expect(queue.getSnapshot().load).toBe('ready'));
+    await queue.add([pdf()]);
+    await vi.waitFor(() => expect(records[1]?.status).toBe('QUARANTINED'));
+    expect(records[0]?.status).toBe('AWAITING_UPLOAD');
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
   it('a registration that no longer exists is replaced once', async () => {
     const { queue, api, records, item } = queueOn(server());
     api.upload.mockImplementationOnce(async () => {
@@ -281,7 +315,8 @@ describe('attachment queue: opening', () => {
 describe('attachment queue: removing', () => {
   it.each([
     ['a legal hold', failure('CONFLICT', 'LEGAL_HOLD'), 'LEGAL_HOLD'],
-    ['a locked record', failure('CONFLICT'), 'RECORD_CLOSED'],
+    ['a locked record', failure('CONFLICT', 'RUN_NOT_OPEN'), 'RECORD_CLOSED'],
+    ['a conflict without a known reason', failure('CONFLICT'), 'CONFLICT'],
     ['a lost connection', NETWORK_FAILURE, 'NOT_REMOVED'],
     ['no right to remove (404, but the file is still listed)', failure('NOT_FOUND'), 'NOT_REMOVED'],
   ])('%s keeps the file and says why', async (_name, refusal, problem) => {

@@ -77,11 +77,33 @@ describe('attachments control', () => {
     await waitFor(() => expect(saved).toEqual([{ name: 'receipt.pdf', href: 'blob:application/pdf' }]));
     expect(db.links.size).toBe(1);
     expect(await screen.findByText('The file was downloaded. Find it in your downloads.')).toBeVisible();
-    expect(onSummaryChange).toHaveBeenLastCalledWith({ pending: 0, notUploaded: 0, attached: 1 });
+    expect(onSummaryChange).toHaveBeenLastCalledWith({ loaded: true, pending: 0, notUploaded: 0, attached: 1, checkFailed: 0 });
     const log = screen.getByRole('log');
     for (const said of [/Started uploading/, /uploaded and being checked/, /ready to open/, /was downloaded/]) {
       expect(within(log).getByText(said)).toBeInTheDocument();
     }
+  });
+
+  it('the summary says when the number of files is known', async () => {
+    const db = createFilesDb();
+    seedFile(db, TYPE, OWNER);
+    const onSummaryChange = vi.fn();
+    open(db, { onSummaryChange });
+    expect(await screen.findByRole('button', { name: 'Open sample.pdf' })).toBeVisible();
+    expect(onSummaryChange.mock.calls[0]?.[0]).toMatchObject({ loaded: false, attached: 0 });
+    expect(onSummaryChange).toHaveBeenLastCalledWith({ loaded: true, pending: 0, notUploaded: 0, attached: 1, checkFailed: 0 });
+  });
+
+  it('the summary tells the files that failed the check apart', async () => {
+    const db = createFilesDb();
+    seedFile(db, TYPE, OWNER);
+    seedFile(db, TYPE, OWNER, { name: 'harmful.pdf', status: 'INFECTED' });
+    seedFile(db, TYPE, OWNER, { name: 'unclear.pdf', status: 'SCAN_FAILED' });
+    const onSummaryChange = vi.fn();
+    open(db, { onSummaryChange });
+    await waitFor(() =>
+      expect(onSummaryChange).toHaveBeenLastCalledWith({ loaded: true, pending: 0, notUploaded: 0, attached: 3, checkFailed: 2 }),
+    );
   });
 
   it('a record that is not saved yet: the file waits, the form saves, then the file goes', async () => {

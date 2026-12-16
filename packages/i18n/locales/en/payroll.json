@@ -1,7 +1,8 @@
 {
   "common": {
     "sar": "SAR",
-    "unknownEmployee": "Unknown employee"
+    "unknownEmployee": "Unknown employee",
+    "close": "Close"
   },
   "status": {
     "DRAFT": "Draft",
@@ -52,7 +53,8 @@
     "code": "Code",
     "value": "Value",
     "note": "Note",
-    "actions": "Actions"
+    "actions": "Actions",
+    "files": "Files"
   },
   "run": {
     "title": "Payroll {{month}}",
@@ -446,7 +448,8 @@
   },
   "del": {
     "title": "Delete “{{type}}” from the {{month}} salary?",
-    "text": "It won't count in the salary. The deletion stays in the audit log."
+    "text": "It won't count in the salary. The deletion stays in the audit log.",
+    "files": "Its files are removed with it."
   },
   "hist": {
     "title": "Previous salaries",
@@ -500,6 +503,19 @@
     "openRun": "Back to the run",
     "count_one": "{{count}} employee",
     "count_other": "{{count}} employees"
+  },
+  "files": {
+    "count": "Files: {{n}}",
+    "add": "Add a file",
+    "title": "Files of “{{type}}”",
+    "audience": "Everyone in the company who may view payroll runs can open these files, not only HR. The employee doesn't see them.",
+    "hint": "They can be changed until the run is sent for approval.",
+    "readOnly": "The files can be opened. They can't be changed at this stage.",
+    "wait": "Uploading. Keep this window open until it finishes.",
+    "uploading": "Uploading…",
+    "savedUploading": "The item is saved. Its files are uploading now; keep this window open until they finish.",
+    "savedNotUploaded": "The item is saved, but not every file was uploaded. Try again here, or finish now. While the run is open you can attach the file later from the list of items.",
+    "done": "Done"
   },
   "row": {
     "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row. For several employees at once, tick the box beside each name.",

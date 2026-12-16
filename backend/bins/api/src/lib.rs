@@ -69,10 +69,10 @@ pub fn build_app_with_files(
     ))
 }
 
-/// The modules that own records with files, as `main` registers them. Empty until the payroll
-/// entries register (T-0111 F3): every access to a file is refused.
+/// The modules that own records with files, as `main` registers them (T-0111). A file of any other
+/// type of record is refused.
 pub fn file_owners() -> files::Owners {
-    files::Owners::none()
+    files::Owners::none().with(std::sync::Arc::new(payroll::entry_files::EntryFiles))
 }
 
 /// [`build_router_with_access`] with the tenant keyring; for tests.
