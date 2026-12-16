@@ -1454,7 +1454,7 @@ mod tests {
             "loans_in_payroll": 0, "rules_effective_from": "2005-01-01",
             "service": {"years": 1, "months": 0, "days": 0},
         });
-        assert_eq!(frozen_custody_ids(old), Some(vec![]));
+        assert_eq!(frozen_custody(old), Some(vec![]));
     }
 
     /// T-0163 (spec 13 §7): covered + uncovered = the loan deduction, to the halala.
