@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-12
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-16
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -20,6 +20,9 @@
 - REVIEW: T-0101 build-vs-reuse license check (2026-12-10, branch research/build-vs-reuse) → `reports/analysis/2026-12-12_build-vs-reuse.md`. Keycloak OK (Apache-2.0, CNCF incubating); Zitadel→AGPL 2025, n8n fair-code, MinIO archived, Camunda 8 proprietary. CONFLICT WARNING raised: Keycloak = Java server vs CONSTRAINTS §4 → needs ADR + Owner approval.
 
 - REVIEW: T-0127 legal verification (2026-12-12, branch task/T-0127-legal-verification) → `research/2026-12-12_T-0127_discipline-deduction-eos-legal-diff.md` + T-0116 rows L127-1…14. Open O1: re-fetch S1/S5 verbatim (web was blocked); O2: Annex 1 parts 2–3.
+
+- REVIEW: gap cards (2026-12-16, branch records/2026-12-16-gap-cards): T-0201 to T-0215, roadmap 1.2, QUALITY A.8 and A.9, BOARD rows.
+  The row list lives in (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md): keep its "Today" and "Card" columns true.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -46,6 +49,10 @@
 - 2026-12-10: WebSearch/WebFetch may be NOT granted (non-interactive session; sub-agents get the same denial — don't spawn web sub-agents). `gh api` works: GraphQL `licenseInfo{spdxId} latestRelease{...}` for many repos at once (put the query in a scratchpad file, pass `-F query=@file` — inline braces trip the "brace expansion" check); LICENSE history via `repos/<o>/<r>/commits?path=LICENSE`; Keycloak docs are AsciiDoc in `keycloak/keycloak/docs/` (read at a release tag); CNCF levels in `cncf/landscape/landscape.yml` (raw via `-H "Accept: application/vnd.github.raw"`, retry on TLS timeout). Card files: `git add` first, then `git mv` (plain mv outside the main checkout needs approval).
 - 2026-12-12: web tools and curl were denied again, and `C:\dev\Datropix_HR-wt` is not allowed → use `.claude/worktrees/<name>`. Article numbers: fine caps = Art. 70, 30-day limits = Art. 69, grievance = Art. 72, half-wage cap = Art. 93 (Art. 92 = the list of allowed deductions). Briefs and code have used 66/72/92: always check.
 - Legal templates: generic text is fine in public; signed copies/registers hold names → HR file, never any repo.
+
+- 2026-12-16: "server ready" is not "have". Check that a screen calls the endpoint before writing that a function exists. Read the body of a
+  neighbour card before writing "no card": T-0150 already held the list of people missing from a run.
+- 2026-12-16: a long heredoc is refused on Windows; save a script with the Write tool and run it.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.

@@ -32,6 +32,14 @@ In:
 Out (do NOT do here):
 - Formulas written by the user; accounting codes (slice 5); pay groups.
 
+## Rows closed, and what this card leaves open (2026-12-16)
+Closes P6, P9, P11, S9 and S12 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). Left open:
+- Items by percentage or formula (P12): a line in the roadmap, no card.
+- A repeating allowance is entered in the employee's pay tab. The repeating deduction must stand in the same place, beside it,
+  so that HR looks in one place. Please do this here.
+- Edit of an entry in an open run is built in T-0198 item 3, not here.
+- Opening an amount into its parts and choosing columns: T-0201. This card only splits the deductions column.
+
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
 |------|------|-------|
@@ -108,3 +116,5 @@ Decisions, part 2:
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-research: updated with the Owner's answers of the same day.
 - 2026-12-16 claude-backend: server part 1 (PR #443) and part 2 (PR #448) built; decisions D1 to D13 above.
+- 2026-12-16 claude-research: rows and open points added at claude-orch's order. The card was started on 2026-12-16 (branch task/T-0170-entries-excel)
+  and does not wait for T-0150; its header is updated on that branch.

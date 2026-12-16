@@ -699,3 +699,35 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q435-3 #435 merged after #432 without a CI run of the combined tree (no text conflict; shared files approvals.json, approvalsUi, loansApi checked by hand); main CI after the push is the check.
   - q431-1 Open loan requests sent before T-0194 keep no `first_month` (no backfill); a decider without `loans.loan.read` sees no first month on them.
   - q431-2 On-behalf names are tested for a correction only; loan and letter on behalf, and a decider without the record right, are read in the code, not run.
+- From PRs #434 + #439 (T-0193 / T-0193w loan gaps; claude-qa, 2026-12-16):
+  - q434-1 Until T-0196 lands, an approved SETTLE request HR never pays blocks every unlinked early payment and a new SETTLE request of that loan; only recording it on the request (or the loan ending) frees it.
+  - q434-2 PAID_MEANWHILE compares a count of SETTLED_EARLY events: any early payment after the request closes it, also a small partial one that leaves the asked amount open (the employee must ask again).
+  - q434-3 Requests sent before T-0193 have no `settlements_before`: an unlinked payment recorded between their sending and approval still leaves them APPROVED (the linked/unlinked lock rule still stops a second record).
+  - q434-4 The loans Excel shows 0 in the new "بانتظار الصرف" column for every paid-out loan; an empty cell would read clearer.
+  - q434-5 #434 and #439 merged onto a main with T-0180 (#412) without a CI run of the combined tree: only a notebook conflict; `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+  - q439-1 The approval facts of a loan change show amounts and months to any decider of that request, also one without `loans.loan.read` (same as the loan request's own facts since T-0194; no reason is shown).
+  - q439-2 en `col.notPaidOut` has one/other only; the `_zero` text exists in ar alone and is never shown (the row is hidden at 0).
+  - q440-1 No bound on parallel payslip renders: one caller with `payroll.run.read` can start many 200-payslip Typst compiles at once on the blocking pool (no semaphore in `documents`, no API rate limit beyond sign-in); add a small render semaphore or a per-caller limit.
+  - q440-2 Whole-run file: every payslip of the run (lines JSON) is read before the 200 check; a `COUNT(*)` first would refuse a large run without reading it.
+  - q440-3 `RenderError::TooLarge` now maps to 400 `employee_ids` TOO_MANY also on the single-payslip routes (`pdf`, `pdf_own`), which have no such field; unlikely (one payslip ≪ 2 MB) but the code names a field the request lacks.
+  - q440-4 Files above 40 payslips carry no accessibility tags (card decision, as the handover report); note it in the contract text so the web can say so.
+  - q440-5 Merged onto a main with #434/#439 without a CI run of the combined tree: `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+- From PR #436 (T-0195 report files warn as the screens; claude-qa, 2026-12-16):
+  - q436-1 The dates inside file notes (rules date, «محسوب حتى») are ISO `YYYY-MM-DD`; the screen shows `dates.civil` (dd/mm/yyyy). Same date, different form.
+  - q436-2 The attendance screen shows «محسوب حتى» whenever `computed_to` is set (also at the period end); the file only when it ends earlier. Choose one rule for both.
+  - q436-3 The handover sheet (`render_printed`) carries no run-status note; check that it can only be made for an approved/locked run, or add the note.
+  - q436-4 No T-0195 file has been opened in Excel: check in the next demo walk that the bold notes above the header read well (RTL, long text over empty cells).
+  - q436-5 The web `DisciplineReportPage.tsx` still shows the violation code column (the card's web follow-up); the file no longer does.
+  - q436-6 #436 (CI green at c3c8f6fd with #412) merged onto a main with #434/#440 without a CI run of the combined tree: `loans.rs` and `reports_db.rs` auto-merged, #434 only adds a loans column and test, no overlap with T-0195 words or notes; main CI after the push is the check.
+- From PR #446 (T-0201..T-0215 gap cards, roadmap 1.2; claude-qa, 2026-12-16):
+  - q446-1 Card IDs T-0058 and T-0109 each have two card files under `tasks/` (on main before #446); give one of each a new ID or a suffix.
+  - q446-2 QUALITY A.9 ("a first-time user finds it without help") needs a named check: who tries it, and where the result is recorded.
+- From PR #444 (T-0197 PR 1 of 3, run table entries, web; claude-qa, 2026-12-16):
+  - q444-1 Taking a wrong entry back: the «لم يُحسب بعد» mark in the row is not a button; deleting is only in the «البنود» tab. A first-time user who typed 5000 instead of 500 won't find the undo from the table (PR 2 plans entries on a click; make the mark open them).
+  - q444-2 The OVERTIME cell is in SAR while its mark shows hours (`+2:00`); write the unit beside the mark («ساعات») so it is not read as riyals.
+  - q444-3 The «+ إضافة» mark sits in the "allowances" total column; after recalculation the one-off amount is inside that total with no trace of which part it is. A short note or a tooltip would help (PR 2's per-name columns may solve it).
+  - q444-4 Deletions are known only on the screen they were made on (card "Server lacks"); after a reload the bar can show "changed" with no count. Server count of uncalculated changes (T-0198).
+  - q444-5 `isUncalculated` compares `created_at > calculated_at`; an entry saved in the same millisecond as a calculation that did not include it would show as calculated. Server-side `included_in_calculation` flag would remove the guess.
+  - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
+  - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
+  - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.

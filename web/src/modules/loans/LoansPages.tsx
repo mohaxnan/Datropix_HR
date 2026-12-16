@@ -13,7 +13,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { loansApi } from './loansApi';
-import { regularInstallment } from './loansModel';
+import { regularInstallment, toPayOut } from './loansModel';
 import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanStage, LoanSummary } from './loanTypes';
 import { LOANS_PATHS } from './paths';
@@ -40,6 +40,21 @@ function InstallmentCell({ loan }: { loan: Loan }) {
     <>
       {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
       <span className="block text-xs text-muted-foreground">{t('detail.from', { month: monthLabel(loan.first_month) })}</span>
+    </>
+  );
+}
+
+/** What is owed; for a loan not paid out yet, the amount still to pay to the employee instead. */
+function OutstandingCell({ loan }: { loan: Loan }) {
+  const { t } = useLoansTranslation();
+  const unpaid = toPayOut(loan);
+  if (unpaid === null) return <Money halalas={loan.outstanding} />;
+  return (
+    <>
+      —
+      <span className="block text-xs font-normal text-muted-foreground">
+        {t('col.toPayOut')} <Money halalas={unpaid} />
+      </span>
     </>
   );
 }
@@ -102,7 +117,7 @@ function LoansTable({
                 <td className={moneyClasses}><InstallmentCell loan={loan} /></td>
                 <td className={tdClasses}><LoanStageBadge stage={loan.stage} /></td>
                 <td className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
-                <td className={`${moneyClasses} font-semibold`}><Money halalas={loan.outstanding} /></td>
+                <td className={`${moneyClasses} font-semibold`}><OutstandingCell loan={loan} /></td>
               </tr>
             );
           })}
@@ -112,12 +127,21 @@ function LoansTable({
             <tr>
               <th scope="row" colSpan={5} className={thClasses}>
                 {t('col.totalOutstanding')}
-                {summary.awaiting_payout > 0 ? (
-                  <span className="block text-xs font-normal text-muted-foreground">{t('col.totalIncludesUnpaid', { count: summary.awaiting_payout })}</span>
-                ) : null}
               </th>
               <td className={moneyClasses}><Money halalas={summary.outstanding_total} unit /></td>
             </tr>
+            {summary.awaiting_payout > 0 ? (
+              <tr>
+                <th scope="row" colSpan={5} className={thClasses}>
+                  {t('col.totalToPayOut')}
+                  <span className="block text-xs font-normal text-muted-foreground">{t('col.notPaidOut', { count: summary.awaiting_payout })}</span>
+                </th>
+                <td className={moneyClasses}>
+                  {/* A server from before T-0193 has no amount of its own: there it is part of the total above. */}
+                  {summary.awaiting_payout_total == null ? t('col.inOutstanding') : <Money halalas={summary.awaiting_payout_total} unit />}
+                </td>
+              </tr>
+            ) : null}
           </tfoot>
         ) : null}
       </table>

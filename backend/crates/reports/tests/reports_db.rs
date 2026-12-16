@@ -281,6 +281,57 @@ fn workbook_text(file: &ReportFile) -> String {
     out
 }
 
+/// The texts (`t="s"`) and numbers of column `col` of worksheet `n` (1 = the information sheet), by row.
+fn column_values(file: &ReportFile, n: usize, col: char) -> Vec<(u32, String)> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&file.bytes)).unwrap();
+    let mut part = |name: &str| {
+        let mut out = String::new();
+        let mut entry = archive.by_name(name).unwrap();
+        entry.read_to_string(&mut out).unwrap();
+        out
+    };
+    let strings: Vec<String> = part("xl/sharedStrings.xml")
+        .split("<si>")
+        .skip(1)
+        .map(|item| {
+            let (_, text) = item.split_once("<t").unwrap();
+            let (_, text) = text.split_once('>').unwrap();
+            text.split_once("</t>").unwrap().0.to_owned()
+        })
+        .collect();
+    part(&format!("xl/worksheets/sheet{n}.xml"))
+        .split("<c r=\"")
+        .skip(1)
+        .filter_map(|cell| {
+            let (at, rest) = cell.split_once('"')?;
+            let row: u32 = at.strip_prefix(col)?.parse().ok()?;
+            let (head, rest) = rest.split_once("<v>")?;
+            let value = rest.split_once("</v>")?.0;
+            let text = if head.contains("t=\"s\"") {
+                strings[value.parse::<usize>().unwrap()].clone()
+            } else {
+                value.to_owned()
+            };
+            Some((row, text))
+        })
+        .collect()
+}
+
+/// The value beside `label` on the information sheet.
+fn info(file: &ReportFile, label: &str) -> Option<String> {
+    let (row, _) = column_values(file, 1, 'A')
+        .into_iter()
+        .find(|(_, text)| text == label)?;
+    let values = column_values(file, 1, 'B');
+    values.into_iter().find(|(r, _)| *r == row).map(|(_, v)| v)
+}
+
+/// A date as Excel stores it.
+fn serial(day: CivilDate) -> String {
+    let start = NaiveDate::from_ymd_opt(1899, 12, 30).unwrap();
+    (day.as_naive() - start).num_days().to_string()
+}
+
 async fn export(
     module: &Reports,
     who: &Caller<'_>,
@@ -413,7 +464,7 @@ async fn an_export_names_the_entity_and_the_department_never_an_id() {
         let everything = text(&hr, None, None).await;
         assert_eq!(everything.contains(all_of_it), !payroll, "{report:?}");
         assert!(
-            !everything.contains("القسم والأقسام التابعة له"),
+            !everything.contains("الإدارة والإدارات التابعة لها"),
             "{report:?}"
         );
         // The manager reads the names around his own people only.
@@ -512,7 +563,28 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
         .await
         .unwrap();
     assert_eq!(loans.loan_count, 1);
+    // Approved, not paid out: nothing is owed yet (T-0193).
+    assert_eq!(loans.outstanding_total.halalas(), 0);
+    assert_eq!(
+        loans.awaiting_payout_total.map(|m| m.halalas()),
+        Some(200_000)
+    );
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loans SET disbursed_on = CURRENT_DATE, disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    )
+    .bind(loans.items[0].loan_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let loans = reports::loans::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
     assert_eq!(loans.outstanding_total.halalas(), 200_000);
+    assert_eq!(loans.by_kind[0].outstanding.halalas(), 200_000);
+    assert_eq!(loans.awaiting_payout_total, None);
     assert_eq!(loans.items[0].employee.id, c.staff);
     assert_eq!(loans.items[0].next_due_month.as_deref(), Some("2027-01"));
 
@@ -1013,6 +1085,156 @@ async fn the_handover_sheet_takes_a_department_or_chosen_people() {
         assert_eq!(kind, ErrorCode::Forbidden);
     }
     assert_eq!(export_count(&db, &other.tenant).await, 0);
+}
+
+/// T-0195: the file of a run that can still change says so on every sheet of figures, as the screen.
+#[tokio::test]
+async fn the_payroll_file_says_how_final_its_figures_are() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let filter = filter_for(ReportCode::Payroll, &c);
+    let file = || export(&module, &hr, ReportCode::Payroll, &filter);
+    let warning = "هذا المسير لم يُعتمد بعد، والأرقام قد تتغير.";
+
+    let open = file().await.unwrap();
+    assert_eq!(info(&open, "حالة المسير").as_deref(), Some("محسوب"));
+    assert_eq!(info(&open, "تنبيه").as_deref(), Some(warning));
+    // Every sheet of figures: summary, components, departments, employees.
+    for sheet in 2..=5 {
+        let first = column_values(&open, sheet, 'A');
+        assert_eq!(first[0], (1, "حالة المسير: محسوب".to_owned()), "{sheet}");
+        assert_eq!(first[1], (2, warning.to_owned()), "{sheet}");
+    }
+
+    let payroll = approve(&db, &c).await;
+    let approved = file().await.unwrap();
+    for sheet in 2..=5 {
+        let first = column_values(&approved, sheet, 'A');
+        assert_eq!(first[0], (1, "حالة المسير: معتمد".to_owned()), "{sheet}");
+    }
+    assert!(!workbook_text(&approved).contains(warning));
+
+    payroll::runs::lock(&payroll, &hr, &meta(), c.run)
+        .await
+        .unwrap();
+    let locked = file().await.unwrap();
+    assert_eq!(info(&locked, "حالة المسير").as_deref(), Some("مقفل"));
+    assert!(!workbook_text(&locked).contains(warning));
+    db.drop_database().await;
+}
+
+/// T-0195: the end-of-service file warns as the screen does; no file shows a raw code; the files
+/// use the words of the screens.
+#[tokio::test]
+async fn the_files_warn_and_speak_as_the_screens() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+
+    let none = ReportFilter::default();
+    let report = reports::eos::get(&module, &hr, &none).await.unwrap();
+    assert!(report.rules_need_verification, "the seeded rules");
+    let eos = export(&module, &hr, ReportCode::EosLiability, &none)
+        .await
+        .unwrap();
+    let (_, above) = column_values(&eos, 2, 'A').remove(0);
+    assert!(above.contains("بانتظار التحقق القانوني") && above.contains("للتقدير فقط"));
+    assert!(above.contains(&report.rules_effective_from.to_string()));
+    assert_eq!(info(&eos, "تنبيه"), Some(above));
+
+    for report in ReportCode::ALL {
+        let file = export(&module, &hr, report, &filter_for(report, &c))
+            .await
+            .unwrap();
+        let text = workbook_text(&file);
+        for word in [
+            "NO_CONTRACT",
+            "NO_ANNUAL_LEAVE_TYPE",
+            "late_15_no_impact",
+            ">القسم<",
+            ">قرض<",
+            ">سلفة راتب<",
+            ">التأمينات (حصة المنشأة)<",
+            ">على المنشأة<",
+        ] {
+            assert!(!text.contains(word), "{report:?}: {word}");
+        }
+    }
+    db.drop_database().await;
+}
+
+/// T-0195: no dates chosen: the information sheet says which ones were used. The audit event keeps
+/// the filter as chosen.
+#[tokio::test]
+async fn the_information_sheet_names_the_period_really_used() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let none = ReportFilter::default();
+    let today = serial(CivilDate::from_naive(module.today()));
+
+    let headcount = reports::headcount::get(&module, &hr, &none).await.unwrap();
+    let leave = reports::leave::get(&module, &hr, &none).await.unwrap();
+    let attendance = reports::attendance::get(&module, &hr, &none).await.unwrap();
+    let discipline = reports::discipline::get(&module, &hr, &none).await.unwrap();
+    for (report, period, as_of) in [
+        (
+            ReportCode::Headcount,
+            Some((headcount.from, headcount.to)),
+            true,
+        ),
+        (ReportCode::Leave, Some((leave.from, leave.to)), true),
+        (
+            ReportCode::Attendance,
+            Some((attendance.from, attendance.to)),
+            false,
+        ),
+        (
+            ReportCode::Discipline,
+            Some((discipline.from, discipline.to)),
+            false,
+        ),
+        (ReportCode::EosLiability, None, true),
+        (ReportCode::Loans, None, true),
+        (ReportCode::ExpiringDocuments, None, true),
+    ] {
+        let file = export(&module, &hr, report, &none).await.unwrap();
+        assert_eq!(
+            info(&file, "من تاريخ"),
+            period.map(|(from, _)| serial(from)),
+            "{report:?}"
+        );
+        assert_eq!(
+            info(&file, "إلى تاريخ"),
+            period.map(|(_, to)| serial(to)),
+            "{report:?}"
+        );
+        assert_eq!(
+            info(&file, "في تاريخ"),
+            as_of.then(|| today.clone()),
+            "{report:?}"
+        );
+        let window = (report == ReportCode::ExpiringDocuments).then(|| "90".to_owned());
+        assert_eq!(info(&file, "خلال (أيام)"), window, "{report:?}");
+    }
+
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let chosen: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data->'filters' FROM audit_events WHERE tenant_id = $1 \
+         AND action = 'reports.report.export'",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(chosen.len(), 7);
+    assert!(chosen.iter().all(|filter| *filter == serde_json::json!({})));
+    db.drop_database().await;
 }
 
 #[tokio::test]
