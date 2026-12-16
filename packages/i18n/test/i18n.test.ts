@@ -111,6 +111,8 @@ describe('resources', () => {
     'reports:chart.row',
     // Tasks (T-0148 W1): a count after a label, and "task: reason" — the words come from other strings.
     'tasks:tab.count',
+    // Attendance sheet (T-0149): "value (people)" — both come from other strings.
+    'sheet:confirm.ofPeople',
     'tasks:board.column_count',
     'tasks:bulk.failed_line',
     // The attendance sheet (T-0149): templates whose words come from other strings.

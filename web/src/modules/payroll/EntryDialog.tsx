@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { AttachmentsSummary } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -19,14 +20,23 @@ import {
   formatHours,
   formatSar,
   isOtherEntryCode,
+  parseDays,
   parseOvertime,
   parseSar,
   validateEntry,
 } from './payrollModel';
-import { ENTRY_KINDS, type EntryKind, type EntryName, type PayrollRun, type RunEntry, type RunEntryInput } from './payrollTypes';
-import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
+import {
+  ENTRY_KINDS,
+  type EntryKind,
+  type EntryName,
+  type PayrollRun,
+  type RunEntry,
+  type RunEntryInput,
+  type RunEntryUpdate,
+} from './payrollTypes';
 import { useEntryNames } from './useEntryNames';
-import { useLineLabel } from './payrollUi';
+import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
+import { entryText, useLineLabel } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -39,6 +49,38 @@ interface LostSave {
 }
 
 const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0, checkFailed: 0 };
+
+/** The form filled with a stored entry. */
+function valuesOf(entry: RunEntry, label: string): EntryValues {
+  return {
+    ...EMPTY_ENTRY,
+    employee_id: entry.employee_id,
+    kind: entry.kind,
+    code: entry.days ? '' : entry.code,
+    name: entry.days ? '' : label,
+    unit: entry.days ? 'DAYS' : 'AMOUNT',
+    amount: entry.amount === null ? '' : (entry.amount / 100).toFixed(2),
+    days: entry.days ? String(entry.days) : '',
+    hours: entry.overtime_minutes === null ? '' : formatHours(entry.overtime_minutes),
+    note: entry.note ?? '',
+  };
+}
+
+/** Only what differs from the stored entry; null = nothing does. */
+function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, 'expected_version'> | null {
+  const out: Omit<RunEntryUpdate, 'expected_version'> = {};
+  if (entry.kind === 'OVERTIME') {
+    if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
+  } else if (next.days) {
+    if (next.days !== entry.days) out.days = next.days;
+  } else {
+    if (next.amount !== entry.amount) out.amount = next.amount;
+    if (!next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
+    else if (next.code !== entry.code) out.code = next.code;
+  }
+  if ((next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
@@ -67,6 +109,9 @@ export function EntryDialog({
   onSaved,
   people,
   onSavedMany,
+  editing,
+  onEdited,
+  onStale,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -92,12 +137,17 @@ export function EntryDialog({
   /** The same entry for all of these (id → name) instead of one employee: one call, all or nothing (T-0197). */
   people?: ReadonlyMap<string, string>;
   onSavedMany?: (entries: RunEntry[]) => void;
+  /** Changes this entry instead of adding one; employee and kind stay (T-0198 item 3). */
+  editing?: RunEntry;
+  onEdited?: (before: RunEntry, after: RunEntry) => void;
+  /** Somebody else changed or deleted it: read the entries again and pass the new `editing`. */
+  onStale?: () => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const lineLabel = useLineLabel();
-  const [values, setValues] = useState<EntryValues>({
+  const [values, setValues] = useState<EntryValues>(() => editing ? valuesOf(editing, lineLabel(editing)) : {
     ...EMPTY_ENTRY,
     // The form checks one employee; `submitMany` sends the whole group.
     employee_id: employeeId ?? people?.keys().next().value ?? '',
@@ -112,12 +162,9 @@ export function EntryDialog({
   const [found, setFound] = useState<RunEntry | null>(null);
   /** One key per new item: every retry sends it again, so the server stores the item once. */
   const [entryKey, setEntryKey] = useState(newEntryKey);
-  const [files, setFiles] = useState(NO_FILES);
-  /** The same, for the code that runs after a save was answered. */
-  const filesNow = useRef(NO_FILES);
-  /** The stored entry while its files are on their way; `files` = how many were chosen. */
-  const [saved, setSaved] = useState<{ entry: RunEntry; run: PayrollRun; files: number } | null>(null);
-  const uploading = saved !== null && files.pending > 0;
+  /** Somebody else changed (or deleted) the entry that is being edited. */
+  const [meanwhile, setMeanwhile] = useState<'changed' | 'gone' | null>(null);
+  const valueRef = useRef<HTMLInputElement>(null);
   const [group, setGroup] = useState(() => [...(people?.keys() ?? [])]);
   /** Who of the group the server does not pay in this month. */
   const [outside, setOutside] = useState<string[]>([]);
@@ -126,9 +173,19 @@ export function EntryDialog({
   /** A group save got no answer. */
   const [unsure, setUnsure] = useState(false);
   const tooMany = group.length > MAX_PEOPLE_AN_ENTRY;
+  const [files, setFiles] = useState(NO_FILES);
+  /** The same, for the code that runs after a save was answered. */
+  const filesNow = useRef(NO_FILES);
+  /** The stored entry while its files are on their way; `files` = how many were chosen. */
+  const [saved, setSaved] = useState<{ entry: RunEntry; run: PayrollRun; files: number } | null>(null);
+  const uploading = saved !== null && files.pending > 0;
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
-  useClearedErrors(values, setErrors, { kind: ['code', 'name', 'amount', 'hours', 'note'], code: ['note'] });
+  useClearedErrors(values, setErrors, {
+    kind: ['code', 'name', 'amount', 'days', 'hours', 'note'],
+    unit: ['code', 'name', 'amount', 'days', 'note'],
+    code: ['note'],
+  });
   // "Not paid in this month" is about one month only: choosing another month clears it.
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
 
@@ -139,13 +196,64 @@ export function EntryDialog({
   const known = values.code ? null : sameName(names.items, values.name);
   const code = values.code || known?.code || '';
   const overtime = values.kind === 'OVERTIME';
-  const isNew = !overtime && !code && names.settled && values.name.trim() !== '';
+  const inDays = !overtime && values.unit === 'DAYS';
+  const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
-  const asksEnglish = !overtime && !code && /\p{Script=Arabic}/u.test(values.name);
+  const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
 
   function typeName(name: string) {
     setValues((prev) => ({ ...prev, name, code: '' }));
     setErrors((prev) => ({ ...prev, name: undefined }));
+  }
+
+  /**
+   * An amount or work days: the field that takes its place gets the focus, before the press ends. A
+   * focus in the next frame came late on a busy machine and took the keys meant for another field.
+   */
+  function switchUnit() {
+    flushSync(() => set('unit', inDays ? 'AMOUNT' : 'DAYS'));
+    valueRef.current?.focus();
+  }
+
+  async function submitEdit(before: RunEntry, next: RunEntryInput, target: PayrollRun): Promise<boolean> {
+    const change = changesOf(before, next);
+    if (!change) {
+      onClose(false);
+      return false;
+    }
+    setSaving(true);
+    setFailure(null);
+    setRefusal(null);
+    setMeanwhile(null);
+    // The same change sent again after a lost answer changes nothing more.
+    const body: RunEntryUpdate = { ...change, expected_version: before.version ?? 0 };
+    const outcome = await callApi(() => payrollApi.updateEntry(client, target.id, before.id, body));
+    if (outcome.ok) {
+      onEdited?.(before, { ...outcome.data, file_count: outcome.data.file_count ?? before.file_count });
+      return false;
+    }
+    setSaving(false);
+    const { details, code: failed } = outcome.failure;
+    const gone = failed === 'NOT_FOUND';
+    if (gone || details.some((detail) => detail.code === 'STALE_VERSION')) {
+      setMeanwhile(gone ? 'gone' : 'changed');
+      onStale?.();
+      return false;
+    }
+    const refused = entryRefusalOf(details);
+    if (refused) {
+      setRefusal({ reason: refused, runId: target.id });
+      onRefused?.(refused);
+      return false;
+    }
+    const shown = entryServerErrors(details);
+    if (Object.keys(shown).length > 0) {
+      setErrors(shown);
+      if (shown.name) set('code', '');
+      return true;
+    }
+    setFailure(outcome.failure);
+    return false;
   }
 
   /** After a lost answer: is the item in the run now? null = the entries could not be read. */
@@ -164,6 +272,22 @@ export function EntryDialog({
     onSaved?.(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
   }
 
+  async function finish(entry: RunEntry, target: PayrollRun) {
+    if (filesNow.current.pending === 0) return leave(entry, target);
+    setSaved({ entry, run: target, files: filesNow.current.pending });
+    setSaving(false);
+  }
+
+  // Every chosen file arrived. One that was refused, cancelled or not sent keeps the dialog open.
+  const allArrived = saved !== null && files.loaded && files.pending === 0 && files.notUploaded === 0 && files.attached >= saved.files;
+  const leaveNow = useRef(leave);
+  useEffect(() => {
+    leaveNow.current = leave;
+  });
+  useEffect(() => {
+    if (allArrived && saved) void leaveNow.current(saved.entry, saved.run);
+  }, [allArrived, saved]);
+
   /**
    * One call for the whole group. The key stays the same for every try of this form, so a save whose
    * answer was lost is never stored twice, and no search for it is needed.
@@ -174,8 +298,9 @@ export function EntryDialog({
     setFailure(null);
     setRefusal(null);
     setOutside([]);
-    const { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note } = item;
-    const body = { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note, employee_ids: group, idempotency_key: entryKey };
+    const same: Omit<RunEntryInput, 'employee_id'> & { employee_id?: string } = { ...item };
+    delete same.employee_id;
+    const body = { ...same, employee_ids: group, idempotency_key: entryKey };
     const outcome = await callApi(() => payrollApi.addEntries(client, target.id, body));
     if (outcome.ok) {
       onSavedMany?.(outcome.data.items);
@@ -204,22 +329,6 @@ export function EntryDialog({
     return false;
   }
 
-  async function finish(entry: RunEntry, target: PayrollRun) {
-    if (filesNow.current.pending === 0) return leave(entry, target);
-    setSaved({ entry, run: target, files: filesNow.current.pending });
-    setSaving(false);
-  }
-
-  // Every chosen file arrived. One that was refused, cancelled or not sent keeps the dialog open.
-  const allArrived = saved !== null && files.loaded && files.pending === 0 && files.notUploaded === 0 && files.attached >= saved.files;
-  const leaveNow = useRef(leave);
-  useEffect(() => {
-    leaveNow.current = leave;
-  });
-  useEffect(() => {
-    if (allArrived && saved) void leaveNow.current(saved.entry, saved.run);
-  }, [allArrived, saved]);
-
   async function submit() {
     if (saved) {
       await leave(saved.entry, saved.run);
@@ -233,6 +342,7 @@ export function EntryDialog({
       return false;
     }
     if (people) return submitMany(checked.body, run);
+    if (editing) return submitEdit(editing, checked.body, run);
     setSaving(true);
     setFailure(null);
     setRefusal(null);
@@ -287,13 +397,15 @@ export function EntryDialog({
     return false;
   }
 
-  const other = !overtime && isOtherEntryCode(code);
+  const other = !overtime && !inDays && isOtherEntryCode(code);
   const shownName = known ? labelOf(known) : values.name.trim();
-  const amount = parseSar(values.amount);
+  const amount = inDays ? null : parseSar(values.amount);
+  const days = inDays ? parseDays(values.days) : null;
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
   let preview: string | null = null;
   if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
+  else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
     preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: shownName });
   }
@@ -303,15 +415,16 @@ export function EntryDialog({
       {
         employee_id,
         kind: values.kind,
-        code: overtime ? null : code || null,
-        name_ar: overtime || code ? null : shownName,
+        code: overtime || inDays ? null : code || null,
+        name_ar: overtime || inDays || code ? null : shownName,
         amount: overtime ? null : amount,
         overtime_minutes: overtime ? minutes : null,
+        days,
       },
       lineLabel,
     ) !== null;
   const twice = !preview ? [] : people ? group.filter(sameFor) : sameFor(values.employee_id) ? [values.employee_id] : [];
-  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join('، ');
+  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
   return (
     <FormDialog
@@ -338,7 +451,7 @@ export function EntryDialog({
                   item:
                     found.kind === 'OVERTIME'
                       ? `${t('kind.OVERTIME')} ${formatHours(found.overtime_minutes ?? 0)}`
-                      : `${lineLabel(found)} ${formatSar(found.amount ?? 0)}`,
+                      : `${lineLabel(found)} ${found.days ? entryText(found, t) : formatSar(found.amount ?? 0)}`,
                 })}
               </p>
               <Button type="button" size="sm" className="mt-2 max-sm:h-11 max-sm:w-full" disabled={saving} onClick={() => void finish(found, lost.run)}>
@@ -364,9 +477,14 @@ export function EntryDialog({
               month={month}
             />
           ) : null}
+          {editing && meanwhile ? (
+            <InlineMessage tone="warning" role="alert">
+              {meanwhile === 'gone' ? t('edit.gone') : t('edit.changed', { item: [lineLabel(editing), entryText(editing, t), editing.note].filter(Boolean).join(t('common.comma')) })}
+            </InlineMessage>
+          ) : null}
           {refusal?.reason === 'closed' ? (
             <InlineMessage tone="danger" role="alert">
-              {t(monthField ? 'err.closed' : 'err.closedRun')}
+              {t(editing ? 'edit.closed' : monthField ? 'err.closed' : 'err.closedRun')}
             </InlineMessage>
           ) : null}
           {monthField?.(notInRun ? 'notInRun' : null)}
@@ -416,7 +534,7 @@ export function EntryDialog({
               )}
             </Field>
           )}
-          {!overtime ? (
+          {!overtime && !inDays ? (
             <>
               <Field
                 label={t('entries.typeLabel')}
@@ -453,15 +571,24 @@ export function EntryDialog({
             <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
               {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}
             </Field>
+          ) : inDays ? (
+            <Field label={t('entries.daysLabel')} hint={t('entries.daysHint')} required error={errors.days ? t(errors.days) : undefined}>
+              {(control) => <Input {...control} ref={valueRef} inputMode="numeric" dir="ltr" value={values.days} onChange={(event) => set('days', event.target.value)} />}
+            </Field>
           ) : (
             <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
-              {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
+              {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
             </Field>
+          )}
+          {overtime ? null : (
+            <Button type="button" variant="ghost" size="sm" className="-mt-2 self-start text-primary max-sm:h-11" onClick={switchUnit}>
+              {t(inDays ? 'entries.useAmount' : 'entries.useDays')}
+            </Button>
           )}
           <Field
             label={t('col.note')}
-            hint={other ? t('entries.noteOtherHint') : t('entries.noteHint')}
-            required={other}
+            hint={t(inDays ? 'entries.noteDaysHint' : other ? 'entries.noteOtherHint' : 'entries.noteHint')}
+            required={other || inDays}
             error={errors.note ? t(errors.note) : undefined}
           >
             {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
@@ -474,10 +601,18 @@ export function EntryDialog({
               )}
             </Field>
           ) : null}
+          {people ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {t('many.who', { n: group.length })}
+              </summary>
+              <p className="text-muted-foreground">{namesOf(group)}</p>
+            </details>
+          ) : null}
         </>
       )}
-      {/* A file belongs to one entry: a group save has no files (T-0197 + T-0111 F3). */}
-      {people ? null : (
+      {/* A file belongs to one entry: a group adds its files later; a stored entry has its own files button. */}
+      {people || editing ? null : (
         <EntryFilesField
           entryId={saved?.entry.id ?? null}
           onSummaryChange={(summary) => {
@@ -486,14 +621,6 @@ export function EntryDialog({
           }}
         />
       )}
-      {people ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {t('many.who', { n: group.length })}
-          </summary>
-          <p className="text-muted-foreground">{namesOf(group)}</p>
-        </details>
-      ) : null}
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {saved ? (

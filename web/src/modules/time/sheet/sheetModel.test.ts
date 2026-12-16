@@ -14,8 +14,8 @@ import {
 } from './sheetModel';
 import type { SheetItem, SheetItemType, SheetPolicy } from './sheetTypes';
 
-const ALL = { punch: true, leave: true, roster: true };
-const NONE = { punch: false, leave: false, roster: false };
+const ALL = { punch: true, leave: true, roster: true, own: false };
+const NONE = { punch: false, leave: false, roster: false, own: false };
 const ID = '0c000000-0000-4000-8000-000000000002';
 
 function row(type: SheetItemType, extra: Partial<SheetItem> = {}): SheetItem {
@@ -74,6 +74,8 @@ describe('the actions of a row (spec §5)', () => {
     expect(actionsOf(row('OVERTIME', { state: 'SETTLED', overtime: overtime(60, true) }), ALL)).toEqual(['REFUSE']);
     expect(actionsOf(row('ABSENCE', { state: 'DECIDED' }), ALL)).toEqual(['UNDO']);
     expect(actionsOf(row('ABSENCE', { own_record: true }), ALL)).toEqual([]);
+    // The account owner decides his own (spec §2), one row at a time.
+    expect(actionsOf(row('ABSENCE', { own_record: true }), { ...ALL, own: true })[0]).toBe('CONFIRM_ABSENCE');
     expect(isBulkRow(row('ABSENCE', { own_record: true }))).toBe(false);
     expect(opinionsFor(row('ABSENCE', { own_record: true }))).toBeNull();
   });

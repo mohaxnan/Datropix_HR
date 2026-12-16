@@ -19,8 +19,8 @@ export function peopleAt(details: ReadonlyArray<{ field: string; code: string }>
   });
 }
 
-/** The facts of an employee that can be a column of the run's table. */
-export const ROW_FACTS = ['department', 'jobTitle', 'payment'] as const;
+/** What can be a column of the run's table; `workDays` is read from the payslip, the rest from the employee. */
+export const ROW_FACTS = ['department', 'jobTitle', 'payment', 'workDays'] as const;
 export type RowFact = (typeof ROW_FACTS)[number];
 
 /** One fact as text; null when it is not recorded. `pick` chooses the language. */
@@ -30,7 +30,7 @@ export function factText(
   pick: (ar: string, en: string) => string,
   t: (key: string) => string,
 ): string | null {
-  if (!person) return null;
+  if (!person || fact === 'workDays') return null;
   if (fact === 'payment') return t(`facts.method.${person.payment_method}`);
   const [ar, en] = fact === 'department' ? [person.org_unit_name_ar, person.org_unit_name_en] : [person.job_title_ar, person.job_title_en];
   return pick(ar ?? en ?? '', en ?? ar ?? '') || null;
