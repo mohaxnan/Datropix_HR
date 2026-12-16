@@ -48,6 +48,7 @@ export function EntryDialog({
   employeeId,
   existing,
   initialKind,
+  fixedKind = false,
   title,
   description,
   submitLabel,
@@ -65,6 +66,8 @@ export function EntryDialog({
   /** Entries already in this run, for the "same item twice" warning. */
   existing: readonly RunEntry[];
   initialKind?: EntryKind;
+  /** The button that was pressed said which kind: do not ask again. */
+  fixedKind?: boolean;
   title: (kind: EntryKind) => string;
   description?: ReactNode;
   submitLabel?: (kind: EntryKind) => string;
@@ -257,6 +260,11 @@ export function EntryDialog({
         </InlineMessage>
       ) : null}
       {monthField?.(notInRun ? 'notInRun' : null)}
+      {notInRun && !monthField && !employees ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('err.notInRun', { month })}
+        </InlineMessage>
+      ) : null}
       {employees ? (
         <Field
           label={t('col.employee')}
@@ -277,25 +285,27 @@ export function EntryDialog({
           )}
         </Field>
       ) : null}
-      <Field label={t('entries.kindLabel')} required>
-        {(control) => (
-          <Select
-            {...control}
-            value={values.kind}
-            // Another kind has other names: a picked one is cleared, a typed one stays.
-            onChange={(event) => {
-              const kind = event.target.value as EntryKind;
-              setValues((prev) => ({ ...prev, kind, code: '', name: prev.code ? '' : prev.name }));
-            }}
-          >
-            {ENTRY_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {t(`kind.${kind}`)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      {fixedKind ? null : (
+        <Field label={t('entries.kindLabel')} required>
+          {(control) => (
+            <Select
+              {...control}
+              value={values.kind}
+              // Another kind has other names: a picked one is cleared, a typed one stays.
+              onChange={(event) => {
+                const kind = event.target.value as EntryKind;
+                setValues((prev) => ({ ...prev, kind, code: '', name: prev.code ? '' : prev.name }));
+              }}
+            >
+              {ENTRY_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {t(`kind.${kind}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
       {!overtime ? (
         <>
           <Field
