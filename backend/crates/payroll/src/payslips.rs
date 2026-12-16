@@ -78,11 +78,12 @@ impl PayslipFacts {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CarriedLine {
     /// The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE.
     pub code: String,
     /// Halalas, > 0.
     pub amount: i64,
-    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
+    /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
     /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142).
     pub reason: CarryReason,
@@ -102,6 +103,9 @@ pub enum CarryReason {
     Art70MonthlyPenaltyCap,
     #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
     Art93HalfWageCap,
+    /// Charges for damaged or lost custody items (T-0154).
+    #[serde(rename = "ART_91_MONTHLY_DAMAGE_CAP")]
+    Art91MonthlyDamageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and

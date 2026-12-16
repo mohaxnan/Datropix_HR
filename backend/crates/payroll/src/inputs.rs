@@ -1,6 +1,6 @@
 //! Is a calculated run still what its inputs say? (cards T-0217: when it is sent, T-0219: when it is
 //! locked). Loans, contracts, employment dates,
-//! leave, punches, penalties, GOSI rates and company settings belong to other modules, and none of them
+//! leave, punches, penalties, custody charges, GOSI rates and company settings belong to other modules, and none of them
 //! tells payroll about a change. So nothing here lists them: the run is calculated once more inside a
 //! savepoint, its payslips are compared with the stored ones, and the savepoint is rolled back. What
 //! the calculation reads is what is checked, also an input added later.
@@ -125,6 +125,11 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
         (
             due(old, is_penalty) != due(new, is_penalty),
             "PENALTY_CHANGED",
+        ),
+        (
+            due(old, crate::custody_damage::is_line_code)
+                != due(new, crate::custody_damage::is_line_code),
+            "CUSTODY_DAMAGE_CHANGED",
         ),
         (gosi, "GOSI_CHANGED"),
     ]
@@ -313,6 +318,10 @@ mod tests {
         let penalty: fn(&mut EmployeeMonth) =
             |m| m.deductions.push(("SUSPENSION_UNPAID".to_owned(), 100));
         assert_eq!(why(penalty), ["PENALTY_CHANGED"]);
+        assert_eq!(
+            why(|m| m.deductions.push(("CUSTODY_DAMAGE".to_owned(), 100))),
+            ["CUSTODY_DAMAGE_CHANGED"]
+        );
         assert_eq!(why(|m| m.gosi = None), ["GOSI_CHANGED"]);
         // Another overtime hour (T-0218): same minutes, another amount.
         let overtime = |day| {

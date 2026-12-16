@@ -509,7 +509,7 @@ pub async fn calculate_payroll_run(
     operation_id = "reviewPayrollRun",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason).", body = PayrollRun),
+        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason).", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

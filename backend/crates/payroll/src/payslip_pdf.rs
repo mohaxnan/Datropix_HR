@@ -215,6 +215,11 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "استرداد جزاء بعد الاعتراض",
         "Penalty refund (objection)",
     ),
+    (
+        "CUSTODY_DAMAGE",
+        "تلف أو فقد عهدة",
+        "Damaged or lost custody item",
+    ),
     ("TRANSPORT", "بدل النقل", "Transport allowance"),
 ];
 
@@ -325,6 +330,10 @@ pub fn layout_inputs(
                 (CarryReason::Art70MonthlyPenaltyCap, true) => "حد الجزاءات الشهري (المادة 70)",
                 (CarryReason::Art70MonthlyPenaltyCap, false) => {
                     "monthly penalty cap (Labour Law Art. 70)"
+                }
+                (CarryReason::Art91MonthlyDamageCap, true) => "حد حسم التلفيات الشهري (المادة 91)",
+                (CarryReason::Art91MonthlyDamageCap, false) => {
+                    "monthly damage cap (Labour Law Art. 91)"
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",

@@ -1744,6 +1744,9 @@ pub(crate) async fn calculate_up_to(
         })
         .collect();
     let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
+    // Charges for damaged or lost custody items (T-0154), within what the penalties left.
+    let damage_limits = custody_damage::limits(&limits, &penalty_held);
+    let damage_held = custody::payroll::hold_for_run(tx, run_id, from, &damage_limits).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -1777,6 +1780,10 @@ pub(crate) async fn calculate_up_to(
                 },
             });
         }
+        let damage = damage_held.get(&employee.id).copied().unwrap_or_default();
+        facts
+            .carried_forward
+            .extend(custody_damage::carried(&damage, month.is_some()));
         let carried = |reason| facts.carried_forward.iter().any(|c| c.reason == reason);
         if carried(CarryReason::Art70MonthlyPenaltyCap) {
             warnings.push("PENALTIES_OVER_MONTHLY_CAP");
@@ -1808,6 +1815,7 @@ pub(crate) async fn calculate_up_to(
             Some(mut month) => {
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);
+                month.deductions.extend(custody_damage::line(&damage));
                 // Penalty money deducted above an objection decision comes back (T-0142).
                 month.additions.extend(penalties.refunds);
                 let result = calculate(&month);
@@ -2046,6 +2054,8 @@ pub async fn lock(
     }
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit.
+    // The same for a charge this run holds: a waiver waits (T-0154).
+    custody::payroll::lock_held(&mut tx, run_id).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
@@ -2114,6 +2124,8 @@ pub async fn lock(
     let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;
     // The disciplinary penalties this run held are now deducted (T-0124).
     let penalties = discipline::payroll::confirm_run(&mut tx, run_id).await?;
+    // The custody charges this run held are now deducted (T-0154).
+    let custody_charges = custody::payroll::confirm_run(&mut tx, run_id).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -2127,6 +2139,7 @@ pub async fn lock(
                 "status": RunStatus::Locked, "net_total": run.net_total,
                 "loan_installments_deducted": installments,
                 "disciplinary_penalties_deducted": penalties,
+                "custody_charges_deducted": custody_charges,
             })),
         },
     )

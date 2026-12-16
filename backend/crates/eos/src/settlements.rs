@@ -1001,15 +1001,20 @@ pub async fn resolve_custody_of(
     Ok(after)
 }
 
-/// The assignment ids of the custody a settlement row was frozen with (the decision job compares
-/// them with the custody outstanding at approval).
-pub(crate) fn frozen_custody_ids(calculation: serde_json::Value) -> Option<Vec<Uuid>> {
+/// The custody a settlement row was frozen with, charged or waived (the decision job compares it with
+/// the custody outstanding at approval and closes it).
+pub(crate) fn frozen_custody(
+    calculation: serde_json::Value,
+) -> Option<Vec<custody::exit::ExitItem>> {
     let calculation: Calculation = serde_json::from_value(calculation).ok()?;
     Some(
         calculation
             .custody
             .iter()
-            .map(|item| item.assignment_id)
+            .map(|item| custody::exit::ExitItem {
+                assignment_id: item.assignment_id,
+                charged: item.charge.is_some(),
+            })
             .collect(),
     )
 }

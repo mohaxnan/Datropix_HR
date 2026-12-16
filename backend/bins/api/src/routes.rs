@@ -113,6 +113,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = payroll_routes(router);
     let router = benefit_routes(router);
     let router = custody_routes(router);
+    let router = custody_damage_routes(router);
     let router = workplace_routes(router);
     let router = report_routes(router);
     task_routes(router)
@@ -484,6 +485,24 @@ fn custody_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(custody::get_custody_request))
         .routes(routes!(custody::cancel_custody_request))
+}
+
+fn custody_damage_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
+        .routes(routes!(
+            custody::list_custody_damage_cases,
+            custody::open_custody_damage_case
+        ))
+        .routes(routes!(
+            custody::get_custody_damage_case,
+            custody::update_custody_damage_case
+        ))
+        .routes(routes!(custody::decide_custody_damage_case))
+        .routes(routes!(custody::object_to_custody_charge))
+        .routes(routes!(custody::withdraw_custody_objection))
+        .routes(routes!(custody::answer_custody_objection))
+        .routes(routes!(custody::waive_custody_charge))
+        .routes(routes!(custody::record_custody_payment))
 }
 
 fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

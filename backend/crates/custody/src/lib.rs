@@ -9,6 +9,9 @@
 //! - [`assignments`] — hand an asset to an employee (condition and accessories out), his
 //!   acknowledgement in the app or his objection, the return (condition in), the transfer;
 //! - [`receipts`] — the printed hand-over and return receipts and the clearance;
+//! - [`damage`] and [`objections`] — a damaged, lost or incomplete item: HR's decision, the employee's
+//!   objection, the recovery; [`payroll`] is what payroll calls for it;
+//! - [`exit`] — items charged or waived on the confirmed end-of-service settlement are closed;
 //! - [`clearance`] — the outstanding (not returned) custody of an employee: the read the
 //!   end-of-service module calls ([`clearance::outstanding_of`]) and the clearance endpoint;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -19,9 +22,13 @@
 pub mod assets;
 pub mod assignments;
 pub mod clearance;
+pub mod damage;
 pub mod decision;
 pub mod demo;
+pub mod exit;
 mod notices;
+pub mod objections;
+pub mod payroll;
 pub mod receipts;
 pub mod requests;
 pub mod types;
@@ -47,6 +54,8 @@ pub const ASSIGNMENT_READ: Permission = Permission::new("custody.assignment.read
 pub const ASSIGNMENT_MANAGE: Permission = Permission::new("custody.assignment.manage");
 /// Request an item, or the return of one, for oneself (T-0154).
 pub const REQUEST_SUBMIT: Permission = Permission::new("custody.request.submit");
+/// Open and decide damage cases, answer objections, waive and record payments (T-0154 B3).
+pub const DAMAGE_MANAGE: Permission = Permission::new("custody.damage.manage");
 
 const HR: &[DefaultRole] = &[DefaultRole::HrAdmin, DefaultRole::HrOfficer];
 const EVERYONE: &[DefaultRole] = &[
@@ -57,7 +66,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0022 and 0049.
+/// descriptions equal the catalog rows of migrations 0022, 0049 and 0057.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: ASSET_READ,
@@ -84,6 +93,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         description: "Request a custody item or its return for oneself",
         roles: EVERYONE,
     },
+    PermissionDef {
+        permission: DAMAGE_MANAGE,
+        description: "Decide what a damaged or lost custody item costs the employee",
+        roles: &[DefaultRole::HrAdmin],
+    },
 ];
 
 /// The approvals request type of an employee's request for an item (T-0154).
@@ -97,6 +111,8 @@ pub const ASSIGNMENT_RETURNED_EVENT: jobs::EventType =
     jobs::EventType::from_static("custody.assignment.returned");
 pub const REQUEST_DECIDED_EVENT: jobs::EventType =
     jobs::EventType::from_static("custody.request.decided");
+pub const DAMAGE_DECIDED_EVENT: jobs::EventType =
+    jobs::EventType::from_static("custody.damage.decided");
 
 /// The built-in approvals type with the default chain: the direct manager (3 days, then escalate;
 /// spec 13 §14). A company edits it like any other path.
@@ -190,7 +206,7 @@ pub(crate) async fn require_on_record(
     }
 }
 
-async fn covers(
+pub(crate) async fn covers(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     permission: Permission,
@@ -209,6 +225,19 @@ pub(crate) async fn own_employee(
     caller: &Caller<'_>,
 ) -> Result<Option<uuid::Uuid>, AppError> {
     people::directory::employee_of_membership(tx, caller.principal.membership_id).await
+}
+
+/// 400 `field` OWN_CUSTODY when `employee` is the caller himself.
+pub(crate) async fn refuse_own(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee: uuid::Uuid,
+    field: &str,
+) -> Result<(), AppError> {
+    if own_employee(tx, caller).await? == Some(employee) {
+        return Err(invalid(field, "OWN_CUSTODY"));
+    }
+    Ok(())
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

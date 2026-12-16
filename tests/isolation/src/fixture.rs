@@ -542,6 +542,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custody assignment");
+    // T-0154 B3: an undecided damage case of it (damage FK probes).
+    sqlx::query(
+        "INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+         opened_by_membership_id) VALUES ($1, $2, $3, 'DAMAGED', $4 || ' damage', 1000, $5)",
+    )
+    .bind(id)
+    .bind(tenant.custody_assignment)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("custody damage case");
     // T-0148: a template, a rule, a series and a task of this tenant (tasks FK probes).
     tenant.task_template = sqlx::query_scalar(
         "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) \

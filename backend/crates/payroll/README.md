@@ -28,6 +28,10 @@ new input of the calculation is covered without any code here. Attendance is com
 The manual lock makes the same check (T-0219; it replaced its own checks of loans and objections): the refused run goes back to
 `CALCULATED` with the payslips the approver saw, and is calculated and sent again by HR.
 
+**Charges for custody items (src/custody_damage.rs, T-0154 B3).** Line `CUSTODY_DAMAGE`, held after loans and penalties: at most five
+days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wage budget. The rules are in the custody crate. A changed
+case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits.
+
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
 that employee, newest first, in any status, with the totals of the LOCKED months only. Stored payslips, nothing calculated

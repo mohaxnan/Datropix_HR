@@ -799,6 +799,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.custody_damage_cases",
+        insert: with_params!(
+            employee_cte!(),
+            ", a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    SELECT tenant_id, 'qa_d_' || tag, 'KEY', marker FROM p RETURNING tenant_id, id), \
+              s AS (INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, e RETURNING tenant_id, id, employee_id) \
+             INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+             opened_by_membership_id) \
+             SELECT s.tenant_id, s.id, s.employee_id, 'DAMAGED', p.marker || ' damage', 1000, p.membership_id FROM s, p"
+        ),
+    },
+    TenantTable {
         name: "public.custody_requests",
         insert: with_params!(
             employee_cte!(),
@@ -2115,6 +2128,73 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id) \
                     SELECT $2, e.id, 'ISSUE', t.id, DATE '2027-01-01', $1::uuid FROM employees e, custody_types t \
                     WHERE e.tenant_id = $2 AND t.tenant_id = $2 ORDER BY e.id, t.id LIMIT 1",
+    },
+    // T-0154 B3 damage cases; the fixture has one that is not decided.
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_assignment_fk",
+        target: FkTarget::CustodyAssignment,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id), \
+                    s AS (INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e WHERE e.tenant_id = $2 LIMIT 1 \
+                    RETURNING id, employee_id) \
+                    INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+                    opened_by_membership_id) SELECT $2, $1::uuid, s.employee_id, 'DAMAGED', 'probe damage', 1000, $3 FROM s",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id), \
+                    s AS (INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e WHERE e.tenant_id = $2 LIMIT 1 \
+                    RETURNING id, employee_id) \
+                    INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+                    opened_by_membership_id) SELECT $2, s.id, $1::uuid, 'DAMAGED', 'probe damage', 1000, $3 FROM s",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_opened_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id), \
+                    s AS (INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e WHERE e.tenant_id = $2 LIMIT 1 \
+                    RETURNING id, employee_id) \
+                    INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, \
+                    opened_by_membership_id) SELECT $2, s.id, s.employee_id, 'DAMAGED', 'probe damage', 1000, $1::uuid FROM s",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE custody_damage_cases SET status = 'NOT_CHARGED', decided_at = now(), \
+                    decided_by_membership_id = $1::uuid, decision_reason = 'probe', closed_at = now() WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE custody_damage_cases SET status = 'NOT_CHARGED', decided_at = now(), \
+                    decided_by_membership_id = $3, decision_reason = 'probe', closed_at = now(), \
+                    closed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_answered_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now(), decided_by_membership_id = $3, \
+                    decision_reason = 'probe', charge_amount = 1000, due_amount = 1000, recovery = 'PAYROLL', \
+                    objection_deadline = DATE '2027-01-01', deduct_month = DATE '2027-02-01', objection_status = 'REJECTED', \
+                    objection_text = 'probe', objected_at = now(), answered_at = now(), \
+                    answered_by_membership_id = $1::uuid, answer_reason = 'probe' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.custody_damage_cases.custody_damage_cases_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE custody_damage_cases SET status = 'CHARGED', decided_at = now(), decided_by_membership_id = $3, \
+                    decision_reason = 'probe', charge_amount = 1000, due_amount = 1000, recovery = 'PAYROLL', \
+                    objection_deadline = DATE '2027-01-01', deduct_month = DATE '2027-02-01', held_amount = 10, payroll_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM custody_damage_cases WHERE tenant_id = $2 AND status = 'OPEN' ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.discipline_violations.discipline_violations_employee_fk",

@@ -1058,6 +1058,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/damage-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyDamageCases"];
+        put?: never;
+        post: operations["openCustodyDamageCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyDamageCase"];
+        put: operations["updateCustodyDamageCase"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideCustodyDamageCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/objection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["objectToCustodyCharge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/objection/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["answerCustodyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/objection/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawCustodyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordCustodyPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/damage-cases/{case_id}/waive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["waiveCustodyCharge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/employees/{employee_id}/clearance": {
         parameters: {
             query?: never;
@@ -5588,6 +5716,7 @@ export interface components {
             condition_out: components["schemas"]["Condition"];
             created_at: components["schemas"]["Timestamp"];
             custody_type?: components["schemas"]["AssetTypeRef"] | null;
+            damage_case?: components["schemas"]["CustodyDamageRef"] | null;
             dispute?: components["schemas"]["CustodyDispute"] | null;
             /** Format: uuid */
             employee_id: string;
@@ -5605,6 +5734,8 @@ export interface components {
             return_note: string | null;
             returned_on: components["schemas"]["CivilDate"] | null;
             serial_number: string | null;
+            settled_as?: components["schemas"]["CustodySettledAs"] | null;
+            settled_on?: components["schemas"]["CivilDate"] | null;
             /** @description Derived by the server. */
             stage?: components["schemas"]["CustodyStage"];
             status: components["schemas"]["AssignmentStatus"];
@@ -5662,7 +5793,7 @@ export interface components {
             scope: components["schemas"]["ScopeKind"];
         };
         /** @enum {string} */
-        AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED";
+        AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED" | "SETTLED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -5994,12 +6125,13 @@ export interface components {
             amount: number;
             /**
              * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, or DISCIPLINARY_REFUND (an addition owed to the
+             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE, or DISCIPLINARY_REFUND (an addition owed to the
              *     employee, carried when he has no contract in the run).
              */
             code: string;
             /**
-             * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+             * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
+             *     ART_91_MONTHLY_DAMAGE_CAP (CUSTODY_DAMAGE ≤ 5 days' wage a month) or
              *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
              *     OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
              *     this run stays owed and is paid by the next run that covers him).
@@ -6010,7 +6142,7 @@ export interface components {
          * @description Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
          * @enum {string}
          */
-        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -6301,6 +6433,89 @@ export interface components {
             /** @description The condition handed over (not LOST). */
             condition: components["schemas"]["Condition"];
         };
+        /** @description A damaged, lost or incomplete item and what it costs the employee. */
+        CustodyDamageCase: {
+            asset_code: string;
+            asset_name: string;
+            /** Format: uuid */
+            assignment_id: string;
+            cause: components["schemas"]["CustodyDamageCause"];
+            charge_amount: components["schemas"]["Money"] | null;
+            closed_at: components["schemas"]["Timestamp"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            decision_reason: string | null;
+            deduct_from: components["schemas"]["CivilDate"] | null;
+            /** @description Deducted by locked payroll runs. */
+            deducted_amount: components["schemas"]["Money"];
+            description: string;
+            due_amount: components["schemas"]["Money"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            estimated_cost: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            /** @description Held by a payroll run that is not locked yet. */
+            in_payroll: components["schemas"]["Money"];
+            /** @description The employee may still object today (once per case). */
+            may_object: boolean;
+            objection: components["schemas"]["CustodyObjection"] | null;
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            paid_amount: components["schemas"]["Money"] | null;
+            paid_on: components["schemas"]["CivilDate"] | null;
+            payment_reference: string | null;
+            recovery: components["schemas"]["CustodyRecovery"] | null;
+            /** @description Still to pay: due, less deducted and paid (0 once the case is closed). */
+            remaining: components["schemas"]["Money"];
+            status: components["schemas"]["CustodyDamageStatus"];
+            waive_reason: string | null;
+        };
+        /**
+         * @description Why the case exists (from the recorded return).
+         * @enum {string}
+         */
+        CustodyDamageCause: "DAMAGED" | "LOST" | "ACCESSORIES_MISSING";
+        /** @description Decide a case. */
+        CustodyDamageDecisionInput: {
+            charge_amount?: components["schemas"]["Money"] | null;
+            outcome: components["schemas"]["CustodyDamageOutcome"];
+            /** @description 1–1000 characters. The employee reads it. */
+            reason: string;
+            recovery?: components["schemas"]["CustodyRecovery"] | null;
+        };
+        /** @description Open a case for a returned item. */
+        CustodyDamageInput: {
+            /**
+             * Format: uuid
+             * @description RETURNED as DAMAGED or LOST, or with missing accessories.
+             */
+            assignment_id: string;
+            /** @description What happened, 10–1000 characters. The employee reads it. */
+            description: string;
+            /** @description In halalas, 1 … 1 000 000 000. The book value is a hint only. */
+            estimated_cost: components["schemas"]["Money"];
+        };
+        /** @enum {string} */
+        CustodyDamageOutcome: "CHARGE" | "NO_CHARGE";
+        CustodyDamagePage: {
+            items: components["schemas"]["CustodyDamageCase"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The damage case of an assignment; its details are for the employee and who decides it. */
+        CustodyDamageRef: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["CustodyDamageStatus"];
+        };
+        /** @enum {string} */
+        CustodyDamageStatus: "OPEN" | "CHARGED" | "NOT_CHARGED" | "RECOVERED" | "WAIVED";
+        /** @description Correct a case that is not decided yet. */
+        CustodyDamageUpdate: {
+            /** @description 10–1000 characters. */
+            description: string;
+            /** @description In halalas, 1 … 1 000 000 000. */
+            estimated_cost: components["schemas"]["Money"];
+        };
         /** @description The employee's last objection to a hand-over. */
         CustodyDispute: {
             disputed_at: components["schemas"]["Timestamp"];
@@ -6345,6 +6560,45 @@ export interface components {
             /** @description `true` = an item in stock goes to maintenance; `false` = back in stock (repaired, or a lost item that was found). */
             in_maintenance: boolean;
         };
+        /** @description The employee's objection to a charge, and the answer. */
+        CustodyObjection: {
+            /** @description The written answer. */
+            answer_reason: string | null;
+            answered_at: components["schemas"]["Timestamp"] | null;
+            status: components["schemas"]["CustodyObjectionStatus"];
+            submitted_at: components["schemas"]["Timestamp"];
+            text: string;
+        };
+        /** @description Answer an objection. */
+        CustodyObjectionAnswerInput: {
+            amount?: components["schemas"]["Money"] | null;
+            outcome: components["schemas"]["CustodyObjectionOutcome"];
+            /** @description The written answer, 1–1000 characters. The employee reads it. */
+            reason: string;
+        };
+        /** @description Object to a charge. */
+        CustodyObjectionInput: {
+            /** @description 1–1000 characters. */
+            text: string;
+        };
+        /** @enum {string} */
+        CustodyObjectionOutcome: "ACCEPTED" | "REDUCED" | "REJECTED";
+        /** @enum {string} */
+        CustodyObjectionStatus: "SUBMITTED" | "WITHDRAWN" | "ACCEPTED" | "REDUCED" | "REJECTED";
+        /** @description Record that the employee paid what is left, outside payroll. */
+        CustodyPaymentInput: {
+            /** @description All that remains, as the person saw it (409 STALE when it changed). */
+            amount: components["schemas"]["Money"];
+            /** @description On or after the day of the decision, not after today. */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description The receipt or transfer number, up to 60 characters. */
+            reference?: string | null;
+        };
+        /**
+         * @description How a charge is recovered.
+         * @enum {string}
+         */
+        CustodyRecovery: "PAYROLL" | "DIRECT";
         /** @description A custody request. */
         CustodyRequest: {
             /**
@@ -6406,10 +6660,15 @@ export interface components {
         /** @enum {string} */
         CustodyRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
         /**
+         * @description How an item that did not come back was settled at the end of service.
+         * @enum {string}
+         */
+        CustodySettledAs: "CHARGED" | "WAIVED";
+        /**
          * @description Where an assignment stands today (spec 13 §10), derived by the server.
          * @enum {string}
          */
-        CustodyStage: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
+        CustodyStage: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED" | "SETTLED";
         /** @description What waits in the company's custody today. */
         CustodySummary: {
             /**
@@ -6419,9 +6678,19 @@ export interface components {
             awaiting_receipt: number;
             /**
              * Format: int64
+             * @description Damage cases that wait for a decision.
+             */
+            damage_undecided: number;
+            /**
+             * Format: int64
              * @description Hand-overs the employee disputes.
              */
             disputed: number;
+            /**
+             * Format: int64
+             * @description Objections to a charge that wait for an answer.
+             */
+            objections_open: number;
             /**
              * Format: int64
              * @description Items with employees (OPEN assignments).
@@ -6545,6 +6814,11 @@ export interface components {
             text_ar: string;
             /** @description 10–2000 characters. */
             text_en: string;
+        };
+        /** @description Give up what is left of a charge. */
+        CustodyWaiveInput: {
+            /** @description 1–1000 characters. The employee reads it. */
+            reason: string;
         };
         CustomPeriodInput: {
             end_time: string;
@@ -9125,12 +9399,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -9148,7 +9422,7 @@ export interface components {
             decision: string | null;
             /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …). */
             document_type: string | null;
-            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return. */
+            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object. */
             due_date: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
@@ -15534,8 +15808,8 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                stage?: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
-                status?: "OPEN" | "RETURNED" | "CANCELLED";
+                stage?: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED" | "SETTLED";
+                status?: "OPEN" | "RETURNED" | "CANCELLED" | "SETTLED";
                 type_id?: string;
             };
             header?: never;
@@ -15905,6 +16179,350 @@ export interface operations {
             };
         };
     };
+    listCustodyDamageCases: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's cases: one's own, or with `custody.damage.manage` on him; omit for the whole company. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only charges whose objection waits for an answer. */
+                objection_open?: boolean;
+                status?: "OPEN" | "CHARGED" | "NOT_CHARGED" | "RECOVERED" | "WAIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Damage cases, newest first: one's own with `employee_id`, otherwise with `custody.damage.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamagePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    openCustodyDamageCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyDamageInput"];
+            };
+        };
+        responses: {
+            /** @description The OPEN case of an item returned damaged, lost or incomplete; one per assignment. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `assignment_id` NO_DAMAGE / CASE_EXISTS. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyDamageCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The case: for the employee himself or with `custody.damage.manage` on him. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyDamageCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyDamageUpdate"];
+            };
+        };
+        responses: {
+            /** @description The corrected case while it is not decided (409 `status` ALREADY_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideCustodyDamageCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyDamageDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    objectToCustodyCharge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyObjectionInput"];
+            };
+        };
+        responses: {
+            /** @description The employee objects to his own charge (404 for anyone else's), once; nothing is deducted until it is answered. 409 `status` NOT_CHARGED / OBJECTION_EXISTS, `objection_deadline` OBJECTION_DEADLINE_PASSED. Audited without the text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    answerCustodyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyObjectionAnswerInput"];
+            };
+        };
+        responses: {
+            /** @description Accepted (no charge), reduced or rejected, with a reason; the employee is told (CUSTODY_CHARGE_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Not by the person who decided the charge (403 `status` DECIDER_CANNOT_ANSWER). 409 `status` OBJECTION_NOT_OPEN. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawCustodyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee takes his open objection back; the charge stands and there is no second objection. 409 `status` OBJECTION_NOT_OPEN. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordCustodyPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Records that the employee paid all that is left, outside payroll (no money moves here): RECOVERED. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED / OBJECTION_OPEN, `amount` STALE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    waiveCustodyCharge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyWaiveInput"];
+            };
+        };
+        responses: {
+            /** @description HR gives up what is left of the charge, with a reason; the employee is told. A payroll run that held it must be calculated again. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyDamageCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getCustodyClearance: {
         parameters: {
             query?: never;
@@ -15950,7 +16568,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited. */
+            /** @description The printed clearance of an employee who holds nothing any more, with the items charged or waived on his confirmed settlement. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him, DAMAGE_CASE_OPEN while a damage case is not closed. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20166,7 +20784,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). */
             200: {
                 headers: {
                     [name: string]: unknown;

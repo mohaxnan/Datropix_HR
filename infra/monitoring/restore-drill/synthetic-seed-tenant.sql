@@ -327,6 +327,11 @@ SELECT e.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD'
 FROM employees AS e JOIN custody_assets AS a ON a.tenant_id = e.tenant_id AND a.asset_code = 'LT-' || e.employee_code
 WHERE e.tenant_id = :'tenant'::uuid;
 UPDATE custody_assets SET status = 'ASSIGNED' WHERE tenant_id = :'tenant'::uuid;
+-- T-0154 B3 (migration 0057): a damage case that waits for its decision, per assignment.
+INSERT INTO custody_damage_cases (tenant_id, assignment_id, employee_id, cause, description, estimated_cost, opened_by_membership_id)
+SELECT s.tenant_id, s.id, s.employee_id, 'DAMAGED', 'Synthetic damage', 10000,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM custody_assignments AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0154 B2 custody lifecycle (migration 0049): one type, the undertaking and a request for an item per employee.
 INSERT INTO custody_types (tenant_id, category, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'PHONE', 'هاتف جوال', 'Phone');

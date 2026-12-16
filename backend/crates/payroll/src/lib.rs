@@ -36,6 +36,7 @@ pub mod calc;
 pub mod columns;
 pub mod company_names;
 pub mod components;
+mod custody_damage;
 pub mod decision;
 pub mod demo;
 pub mod entry_files;

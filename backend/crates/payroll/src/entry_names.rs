@@ -635,6 +635,7 @@ mod tests {
             "DISCIPLINARY_DEDUCTION",
             "SUSPENSION_UNPAID",
             discipline::payroll::REFUND_LINE,
+            custody::payroll::LINE_CODE,
         ] {
             assert!(is_reserved_code(code), "{code}");
         }

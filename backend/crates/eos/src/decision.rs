@@ -11,7 +11,8 @@
 //! [`LOANS_CHANGED`] and no loan is touched (no double deduction, no loan closed unpaid).
 //!
 //! The same holds for the custody (T-0125): if the un-returned custody at approval is not exactly
-//! the list resolved at submit, the settlement goes back to DRAFT with [`CUSTODY_CHANGED`].
+//! the list resolved at submit, the settlement goes back to DRAFT with [`CUSTODY_CHANGED`]. On
+//! confirmation those items are closed, charged or waived (T-0154), so the employee can be cleared.
 //!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
@@ -105,6 +106,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     }
     let mut next = next;
     let mut warning: Option<&str> = None;
+    let mut exit_items = Vec::new();
     if next == SettlementStatus::Confirmed {
         // The loan deduction was fixed at submit. If the free balance moved since (a payroll run
         // now holds an installment, or a new loan became ACTIVE), confirming would deduct twice or
@@ -122,8 +124,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         // outstanding (T-0125). If the un-returned custody is no longer exactly that list — an item
         // was assigned (not charged, not waived) or returned (charged for nothing) — send the
         // settlement back to DRAFT instead of confirming.
-        let frozen = settlements::frozen_custody_ids(calculation)
+        exit_items = settlements::frozen_custody(calculation)
             .ok_or_else(|| JobFailure::retry("decode settlement calculation failed"))?;
+        let frozen: Vec<Uuid> = exit_items.iter().map(|item| item.assignment_id).collect();
         let now: Vec<Uuid> = custody::clearance::outstanding_of(&mut tx, employee_id)
             .await
             .map_err(|_| JobFailure::retry("read outstanding custody failed"))?
@@ -157,6 +160,14 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             // Belt and braces: never commit a confirmation that settles another amount than the
             // one deducted; the retry re-reads the balance and sends the settlement back to DRAFT.
             return Err(JobFailure::retry("loan balance moved during confirmation"));
+        }
+        let today = approvals::saudi_date(chrono::Utc::now());
+        let closed = custody::exit::settle(&mut tx, employee_id, &exit_items, today)
+            .await
+            .map_err(|_| JobFailure::retry("settle custody failed"))?;
+        if closed != exit_items.len() {
+            // Returned or handed over between the two reads: the retry compares again.
+            return Err(JobFailure::retry("custody moved during confirmation"));
         }
     }
     tx.commit().await?;

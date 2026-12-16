@@ -100,10 +100,17 @@ pub enum NotificationKind {
     CustodyReturnDue,
     /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
     CustodyReturnOverdue,
+    /// You were charged for a damaged or lost item (`due_date` = the last day to object, T-0154).
+    CustodyCharged,
+    /// An employee objected to a charge for a custody item (never his text, T-0154).
+    CustodyChargeObjected,
+    /// Your objection was answered or the charge was waived (`decision` = ACCEPTED / REDUCED /
+    /// REJECTED / WAIVED, T-0154).
+    CustodyChargeDecided,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 41] = [
+    pub const ALL: [NotificationKind; 44] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -145,6 +152,9 @@ impl NotificationKind {
         NotificationKind::CustodyRequestWaiting,
         NotificationKind::CustodyReturnDue,
         NotificationKind::CustodyReturnOverdue,
+        NotificationKind::CustodyCharged,
+        NotificationKind::CustodyChargeObjected,
+        NotificationKind::CustodyChargeDecided,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -190,6 +200,9 @@ impl NotificationKind {
             NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
             NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",
             NotificationKind::CustodyReturnOverdue => "CUSTODY_RETURN_OVERDUE",
+            NotificationKind::CustodyCharged => "CUSTODY_CHARGED",
+            NotificationKind::CustodyChargeObjected => "CUSTODY_CHARGE_OBJECTED",
+            NotificationKind::CustodyChargeDecided => "CUSTODY_CHARGE_DECIDED",
         }
     }
 
@@ -224,10 +237,12 @@ pub enum EntityType {
     LeaveRequest,
     /// An employee's custody request (T-0154).
     CustodyRequest,
+    /// A damaged, lost or incomplete custody item and its charge (T-0154).
+    CustodyDamageCase,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 14] = [
+    pub const ALL: [EntityType; 15] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -242,6 +257,7 @@ impl EntityType {
         EntityType::AttendanceSheet,
         EntityType::LeaveRequest,
         EntityType::CustodyRequest,
+        EntityType::CustodyDamageCase,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -260,6 +276,7 @@ impl EntityType {
             EntityType::AttendanceSheet => "ATTENDANCE_SHEET",
             EntityType::LeaveRequest => "LEAVE_REQUEST",
             EntityType::CustodyRequest => "CUSTODY_REQUEST",
+            EntityType::CustodyDamageCase => "CUSTODY_DAMAGE_CASE",
         }
     }
 
@@ -286,7 +303,8 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
-    /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return;
+    /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return,
+    /// CUSTODY_CHARGED: the last day to object;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave.
     #[cfg_attr(feature = "openapi", schema(required = true))]
