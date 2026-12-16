@@ -451,7 +451,8 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 }
 
 /// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
-/// for a new calculation. Runs already sent, approved or locked keep their figures.
+/// for a new calculation. Runs already sent or approved are checked at the
+/// lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
         .iter()

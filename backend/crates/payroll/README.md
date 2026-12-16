@@ -124,8 +124,8 @@ layout grows, run the ignored test `the_longest_file_fits`.
 - overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute. Hour = monthly wage / 30 / 8, or / the
   contract's day when shorter (`payroll.overtime_day_hours` = `EIGHT_OR_CONTRACT`, default); `CONTRACT` = always the contract's day.
   The line carries the calculation (`overtime`: rule, divisor, hourly wages, amount of one hour). A CALCULATED run priced with
-  another rule, or before T-0218, reads as `needs_recalculation` (`src/overtime.rs`); sent, approved and locked runs keep
-  their figures. Sources: `ai-workspace/knowledge/overtime-hourly-wage.md`;
+  another rule, or before T-0218, reads as `needs_recalculation` (`src/overtime.rs`); a sent or approved run
+  is refused at the lock when it would pay differently now (T-0219); locked runs keep their figures. Sources: `ai-workspace/knowledge/overtime-hourly-wage.md`;
 - GOSI: contribution wage basic + housing within the regime's bounds, pro rata; regime derived from nationality and
   hire date (`SAUDI_LEGACY` / `SAUDI_NEW` from 2024-07-03 / `NON_SAUDI`). Seeded rates are the commonly published
   figures and are flagged `needs_verification` — verify against GOSI before production.
