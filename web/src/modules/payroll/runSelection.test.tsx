@@ -341,6 +341,21 @@ describe('facts in the row', () => {
     expect(JSON.parse(window.localStorage.getItem('datropix.payroll.run-columns')!)).toEqual(['department', 'payment']);
   });
 
+  it('on a phone there are no columns to choose: the facts stay under the name, with a missing bank account', async () => {
+    window.localStorage.setItem('datropix.payroll.run-columns', '["department","payment"]');
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    const page = await setup();
+    const unit = page.db.people.orgUnits.find((one) => one.id === page.paid[0]!.org_unit_id)!.name_ar;
+    expect(screen.queryByRole('button', { name: 'الأعمدة' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'القسم' })).toBeNull();
+    const head = within(screen.getByRole('row', { name: new RegExp(page.name(0)) })).getByRole('rowheader');
+    expect(head).toHaveTextContent(unit);
+    expect(head).not.toHaveTextContent('تحويل بنكي');
+    expect(screen.getAllByText('لا حساب بنكي مسجل').length).toBeGreaterThan(0);
+  });
+
   it('a server without the facts: no columns to choose, and the table works', async () => {
     const page = await setup();
     page.unmount();

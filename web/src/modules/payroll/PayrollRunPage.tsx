@@ -28,10 +28,11 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
+import { CellEntriesDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
-import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, UncalculatedMarks } from './RunTableEntries';
+import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
@@ -671,6 +672,8 @@ function EmployeesSection({
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
   const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null };
+  const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
   const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
   return (
     <>
@@ -684,10 +687,23 @@ function EmployeesSection({
         </InlineMessage>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable run={run} items={items} deleted={deleted} onAdd={onAdd} picking={picking} changed={month.changed} />
+        <EmployeesTable run={run} items={items} deleted={deleted} onShow={onShow} onAdd={onAdd} picking={picking} changed={month.changed} />
       ) : (
-        <DraftTable run={run} items={items} onAdd={onAdd} picking={picking} />
+        <DraftTable run={run} items={items} onShow={onShow} onAdd={onAdd} picking={picking} />
       )}
+      {showing ? (
+        <CellEntriesDialog
+          kind={showing.kind}
+          name={showing.name}
+          month={run.month}
+          entries={items.filter((item) => item.employee_id === showing.employeeId && item.kind === showing.kind)}
+          calculatedAt={run.calculated_at}
+          editable={editable}
+          onClose={() => setShowing(null)}
+          onDeleted={month.onDeleted}
+          onRefused={month.onStale}
+        />
+      ) : null}
       {adding ? (
         <EntryDialog
           run={run}
@@ -793,7 +809,8 @@ function PickOne({ person, picking, children }: { person: Person; picking: Picki
 
 const hiddenOf = (chosen: Chosen, shown: readonly Person[]) => chosen.size - shown.filter(({ id }) => chosen.has(id)).length;
 
-type AddFor = ((employeeId: string, name: string) => (kind: EntryKind) => void) | null;
+type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
+type AddFor = ShowFor | null;
 
 /**
  * Before the first calculation there are no salaries, but the month can be filled in: the active
@@ -802,11 +819,13 @@ type AddFor = ((employeeId: string, name: string) => (kind: EntryKind) => void) 
 function DraftTable({
   run,
   items,
+  onShow,
   onAdd,
   picking,
 }: {
   run: PayrollRun;
   items: readonly RunEntry[];
+  onShow: ShowFor;
   onAdd: AddFor;
   picking: Picking;
 }) {
@@ -859,13 +878,13 @@ function DraftTable({
                         <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                       </span>
                     </PickOne>
-                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onAdd={onAdd(employee.id, name)} />}
+                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onShow={onShow(employee.id, name)} onAdd={onAdd(employee.id, name)} />}
                   </th>
                   {wide
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
-                            <UncalculatedMarks changes={changes} employeeId={employee.id} kind={kind} />
+                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} />
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>
@@ -894,6 +913,7 @@ function EmployeesTable({
   run,
   items: entered,
   deleted,
+  onShow,
   onAdd,
   picking: { chosen, onChosen, onAddMany },
   changed,
@@ -901,6 +921,7 @@ function EmployeesTable({
   run: PayrollRun;
   items: readonly RunEntry[];
   deleted: readonly DeletedEntry[];
+  onShow: ShowFor;
   onAdd: AddFor;
   picking: Picking;
   changed: boolean;
@@ -1100,12 +1121,13 @@ function EmployeesTable({
                   .filter(Boolean)
                   .join(' · ');
                 const noAccount = !wide && people.get(payslip.employee_id)?.payment_method === 'NO_BANK_ACCOUNT';
+                const show = onShow(payslip.employee_id, name);
                 /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
                 const entryCell = (kind: EntryKind, amount: number) => (
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
                       <Sar halalas={amount} />
-                      {wide ? <UncalculatedMarks changes={changes} employeeId={payslip.employee_id} kind={kind} /> : null}
+                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                     </div>
                   </td>
@@ -1131,7 +1153,7 @@ function EmployeesTable({
                         <PhoneNet halalas={columns.net} />
                         <CarriedForwardNote lines={carriedOf(payslip)} />
                       </PickOne>
-                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onAdd={add} />}
+                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                     </th>
                     {factColumns.map((fact) => <td key={fact} className={tdClasses}>{factOf(payslip.employee_id, fact) ?? '—'}</td>)}
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>

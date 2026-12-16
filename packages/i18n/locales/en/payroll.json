@@ -526,6 +526,20 @@
     "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
     "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."
   },
+  "cell": {
+    "title": {
+      "ADDITION": "This month's additions: {{name}}",
+      "DEDUCTION": "This month's deductions: {{name}}",
+      "OVERTIME": "This month's overtime hours: {{name}}"
+    },
+    "fix": "This is what was entered for this month. To correct a number, delete the item and add it again.",
+    "readOnly": "This is what was entered for this month.",
+    "empty": "There are no items here now.",
+    "entered": "entered this month",
+    "hours": "h",
+    "show": "({{name}}): show the items",
+    "close": "Close"
+  },
   "bar": {
     "label": "Not calculated yet",
     "changed": "Items of this run changed after it was calculated.",

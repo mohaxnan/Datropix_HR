@@ -687,3 +687,16 @@
 - Rows are keyed by `employee_id`: a recalculation gives every payslip a new id, and a remount loses focus and place.
 - `fixedKind` on `EntryDialog` hides the kind. A refusal "not in this run" without an employee or month field is said at the top of the form.
 - A new worktree needs `npm run tokens` in `web` before `vite`; otherwise the page stays empty (missing `tokens.css`).
+
+## 41. 2026-12-16 — T-0197: the way back from the run table (IN REVIEW, branch `task/T-0197-entries-of-cell`)
+- `EntryMarks` in `RunTableEntries.tsx` shows a cell's entries (calculated, added, deleted); `CellEntriesDialog` opens them.
+- Our modal `DialogContent` does not give the focus back when it was opened without a Radix trigger: set it in `onCloseAutoFocus`.
+- A space at the edge INSIDE a `span` is lost in the accessible name. Put `{' '}` between the spans.
+- `timeout` before a Playwright script in Git Bash swallowed its output and its work; run `node` without it.
+
+## 42. 2026-12-16 — T-0197 PR 2: ticking employees in the run table (IN REVIEW, branch `task/T-0197-run-table-2`)
+- `chosen` (id to name) lives in `RunView`; both tables get it as `Picking`. `RunSelection.tsx` has the boxes, the bar, the print and the columns.
+- `EntryDialog` with `people` sends `entries/bulk`; one `idempotency_key` per opened form, also when somebody is dropped from the list.
+- `employees[]` of the payslip list is optional in our type until #442 is deployed. `PayslipEmployee` and `RunEntriesInput` are hand-written:
+  replace them with the generated types after #441 and #442 are on main.
+- `useIsWide()` decides between columns and facts under the name.
