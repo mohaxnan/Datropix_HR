@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
+  LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
+  only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):
+  read who else calls a function whose answer changed.
 - 2026-12-16 T-0199 server follow-up (branch task/T-0199-progress, stacked on #438, worktree `.claude/worktrees/be-t0199p`): `GET /v1/task-progress`,
   a receiver sees the result only on every path, `approvals/src/request_names.rs` = the facts of each built-in type (a module that sends a new
   fact adds it there, else the api test is red).
