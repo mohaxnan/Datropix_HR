@@ -728,3 +728,10 @@
 - The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
+
+## 46. 2026-12-16 — T-0222 web faults of demo walk 7 (IN REVIEW, branch `task/T-0222-walk7-web`)
+- (43 and 45 are T-0200, on `task/T-0200-web-job-changes`.)
+- `uncalculatedChanges().correction()` = edited entries of a cell (before, after). `of()` now holds only added and deleted ones.
+- `paidDays()` in `WorkDays.tsx` writes "31 + 1" isolated left to right (U+2066, U+2069): between Arabic words the numbers change places.
+- `returnToRow.ts`: the payslip remembers whose it was, the run's table goes to `tr[data-employee]` once.
+- Waits for the server: number of unusable files per entry, checking a file again, words of the payslip PDF (card).

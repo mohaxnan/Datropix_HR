@@ -219,8 +219,7 @@ describe('work days', () => {
     expect(screen.getByText('أيام الخدمة في الشهر')).toBeInTheDocument();
     slip.unmount();
 
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined);
     const first = api.show();
     const row = await screen.findByRole('row', { name: new RegExp(api.name) });
     expect(within(row).getByText(text)).toBeInTheDocument();
