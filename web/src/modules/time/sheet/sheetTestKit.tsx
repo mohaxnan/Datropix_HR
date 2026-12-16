@@ -88,6 +88,7 @@ export type Setup = ReturnType<typeof setUp>;
 
 export async function open(setup: Setup, { permissions = HR, locale = 'en' }: { permissions?: Permissions; locale?: 'ar' | 'en' } = {}) {
   const view = renderScreen(<SheetPage />, { client: setup.client, permissions, locale });
-  await screen.findByRole('list', { name: locale === 'en' ? 'Steps of the month' : 'خطوات الشهر' });
+  // A month of 90 people takes the mock more than the usual second on a busy machine.
+  await screen.findByRole('list', { name: locale === 'en' ? 'Steps of the month' : 'خطوات الشهر' }, { timeout: 15_000 });
   return view;
 }
