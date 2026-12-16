@@ -644,3 +644,10 @@
 - The report form remounts on every URL change. What must outlive that (chosen entity, the "department removed" message) lives in `ReportScreen`.
 - Notices of a payroll run: `payrollRunKey()` picks the words. In one written before #429 `employee` is the sender, not whose pay it is.
 - Mock data: the second entity has people only in Operations and Riyadh Branch (count 8).
+
+## 38. 2026-12-16 — T-0194w: for whom and what the approver decides (IN REVIEW, branch `task/T-0194w-approver-sees`)
+- "Sent for somebody else" = `sentFor(request)` in `approvals/forWhom.tsx`. Never compare `subject_ref` with `requester_membership_id`.
+- Free text (loan note, letter purpose) is not in the facts on purpose. `useRecordDetails` in `requestFactsUi.tsx` reads it from the record; 403 and 404 are silent.
+- A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
+- `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
+- Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.

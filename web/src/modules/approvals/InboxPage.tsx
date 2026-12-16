@@ -29,6 +29,7 @@ import {
 import { DelegationsPanel } from './DelegationsPanel';
 import { useNarrow } from './designer/designerUi';
 import { APPROVALS_PATHS } from './paths';
+import { SentForLine, useSentForName } from './forWhom';
 import { DecisionDialog } from './RequestDialogs';
 import { RequestFactsLine } from './requestFactsUi';
 import { usePaged } from './usePaged';
@@ -86,6 +87,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
   const pick = usePick();
   const dates = useDateFormatters();
   const member = useMemberLabel();
+  const sentForName = useSentForName();
   const list = usePaged((cursor) => approvalsApi.listInbox(client, { cursor }), [client]);
   const [deciding, setDeciding] = useState<{ request: ApprovalRequest; decision: Decision } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -127,6 +129,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
       >
         {typeName(request)}
       </Link>
+      <SentForLine request={request} />
       {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
       {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
       <RequestFactsLine request={request} />
@@ -142,23 +145,30 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
       {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
     </div>
   );
-  const buttons = (request: ApprovalRequest) => (
-    <div className="flex flex-wrap gap-2">
-      {DECISIONS.map(({ decision, key }) => (
-        <Button
-          key={decision}
-          type="button"
-          size="sm"
-          variant={decision === 'APPROVE' ? 'default' : 'outline'}
-          className="max-sm:h-11"
-          aria-label={t(`decide.${key}Row`, { number: shortRef(request.id) })}
-          onClick={() => setDeciding({ request, decision })}
-        >
-          {t(`decide.${key}`)}
-        </Button>
-      ))}
-    </div>
-  );
+  const buttons = (request: ApprovalRequest) => {
+    const name = sentForName(request);
+    const said = (key: (typeof DECISIONS)[number]['key']) => {
+      const action = t(`decide.${key}Row`, { number: shortRef(request.id) });
+      return name ? t('decide.rowFor', { action, name }) : action;
+    };
+    return (
+      <div className="flex flex-wrap gap-2">
+        {DECISIONS.map(({ decision, key }) => (
+          <Button
+            key={decision}
+            type="button"
+            size="sm"
+            variant={decision === 'APPROVE' ? 'default' : 'outline'}
+            className="max-sm:h-11"
+            aria-label={said(key)}
+            onClick={() => setDeciding({ request, decision })}
+          >
+            {t(`decide.${key}`)}
+          </Button>
+        ))}
+      </div>
+    );
+  };
 
   return (
     <>

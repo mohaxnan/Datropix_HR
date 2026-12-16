@@ -193,6 +193,7 @@
     "approveRow": "Approve request {{number}}",
     "rejectRow": "Reject request {{number}}",
     "returnRow": "Return request {{number}} for changes",
+    "rowFor": "{{action}}, for {{name}}",
     "approveTitle": "Approve this request?",
     "rejectTitle": "Reject this request?",
     "returnTitle": "Return this request for changes?",
@@ -874,6 +875,7 @@
       "loan_kind": "Loan type",
       "principal": "Loan amount",
       "installment_count": "Installments",
+      "first_month": "First month to deduct",
       "installment_share_bp": "Largest installment, share of the monthly wage",
       "warnings": "To review before approval",
       "loan_change_kind": "Requested change",
@@ -888,6 +890,12 @@
       "legal_entity": "Legal entity",
       "gross_total": "Total earnings",
       "deduction_total": "Total deductions"
+    },
+    "record": {
+      "note": "Note with the request",
+      "purpose": "Purpose of the letter",
+      "addressee": "Addressed to",
+      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision."
     },
     "value": {
       "letterType": {

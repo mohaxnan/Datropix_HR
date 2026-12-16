@@ -1,6 +1,6 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
-import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
+import { createApprovalsDb, createApprovalsHandlers, seedOnBehalf } from './approvalsHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
@@ -54,6 +54,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
+  seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const handlers: RequestHandler[] = [

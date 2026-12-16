@@ -197,6 +197,7 @@
     "approveRow": "اعتماد الطلب {{number}}",
     "rejectRow": "رفض الطلب {{number}}",
     "returnRow": "إعادة الطلب {{number}} للتعديل",
+    "rowFor": "{{action}}، الطلب يخص {{name}}",
     "approveTitle": "اعتماد هذا الطلب؟",
     "rejectTitle": "رفض هذا الطلب؟",
     "returnTitle": "إعادة هذا الطلب للتعديل؟",
@@ -894,6 +895,7 @@
       "loan_kind": "نوع السلفة",
       "principal": "مبلغ السلفة",
       "installment_count": "عدد الأقساط",
+      "first_month": "أول شهر للخصم",
       "installment_share_bp": "أكبر قسط من الأجر الشهري",
       "warnings": "للمراجعة قبل الاعتماد",
       "loan_change_kind": "التغيير المطلوب",
@@ -908,6 +910,12 @@
       "legal_entity": "الكيان النظامي",
       "gross_total": "إجمالي الاستحقاقات",
       "deduction_total": "إجمالي الحسميات"
+    },
+    "record": {
+      "note": "ملاحظة الطلب",
+      "purpose": "الغرض من الخطاب",
+      "addressee": "الجهة الموجّه إليها الخطاب",
+      "failed": "تعذّر تحميل بقية تفاصيل الطلب، وقد يكون فيها ما يهم القرار."
     },
     "value": {
       "letterType": {

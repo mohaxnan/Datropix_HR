@@ -50,12 +50,22 @@ export function useRunReturn(run: Pick<PayrollRun, 'status' | 'approval_request_
 }
 
 /**
+ * Calculated again after it was last sent: the next step is to send it, not to calculate. The run can only be
+ * calculated after sending once it came back, so the two times tell it also to who may not read the request.
+ */
+export function recalculatedSince(run: Pick<PayrollRun, 'status' | 'calculated_at' | 'reviewed_at' | 'needs_recalculation'>): boolean {
+  if (run.status !== 'CALCULATED' || run.needs_recalculation || !run.calculated_at || !run.reviewed_at) return false;
+  return Date.parse(run.calculated_at) > Date.parse(run.reviewed_at);
+}
+
+/**
  * Above the run's buttons: the run came back (returned or rejected), the approver's note, and what to do now. Without the
  * right to read the request it says only what the run itself shows: it was sent before and is open again.
  */
 export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; returned: RunReturn; mayManage: boolean }) {
   const { t } = usePayrollTranslation();
   const open = run.status === 'CALCULATED';
+  const recalculated = recalculatedSince(run);
   if (returned.kind === 'failed') {
     return (
       <InlineMessage tone="warning" role="status">
@@ -70,7 +80,7 @@ export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; re
     return (
       <InlineMessage tone="warning" role="status">
         <p>{t('returned.reopened')}</p>
-        {mayManage ? <p className="mt-1">{t('returned.stepsOpen')}</p> : null}
+        {mayManage ? <p className="mt-1">{t(recalculated ? 'returned.stepsSend' : 'returned.stepsOpen')}</p> : null}
       </InlineMessage>
     );
   }
@@ -78,8 +88,8 @@ export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; re
   const rejected = returned.kind === 'rejected';
   // Not open yet: calculating opens a returned run; a rejected one is opened by the server only.
   const steps: ReactNode = mayManage
-    ? t(open ? 'returned.stepsOpen' : rejected ? 'returned.stepsOpening' : 'returned.stepsStuck')
-    : t('returned.waitForHr');
+    ? t(recalculated ? 'returned.stepsSend' : open ? 'returned.stepsOpen' : rejected ? 'returned.stepsOpening' : 'returned.stepsStuck')
+    : t(recalculated ? 'returned.waitForSend' : 'returned.waitForHr');
   return (
     <InlineMessage tone="warning" role="status">
       <p className="font-semibold">{t(rejected ? 'returned.rejectedTitle' : 'returned.title')}</p>
