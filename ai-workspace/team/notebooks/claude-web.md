@@ -808,3 +808,13 @@
 - Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
 - A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
 - `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
+
+## 51. 2026-12-16 — T-0201 slice 1: the salary table as each person wants it (IN REVIEW, branch `task/T-0201-columns-filters`)
+- `tableView.ts` = the rules without React (columns, order, sorting, filters, storage); `RunTableView.tsx` = the buttons and panels.
+  `PayrollRunPage` draws head, cells and total from ONE list (`visible`): a new column needs its id there and one case in `head`, `cells`, `totalCells`.
+- The employee is no column of the list. An item column has the id `itemKey` (`DEDUCTION:CODE`); one that this run lacks stays remembered.
+- Storage key `datropix.payroll.table.<membership_id>`, column ids only. Filters are never stored.
+- The payslip print keeps the order of employee numbers, not the order on screen.
+- `npx` prints nothing and returns 0 here: run `node ../node_modules/<tool>/...` or the check did not happen.
+- `contracts/tools check` starts cargo; `generate` does not.
+- `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.

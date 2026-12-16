@@ -1177,8 +1177,8 @@ function EmployeesTable({
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-end gap-4">
-        <Field label={t(people.size > 0 ? 'facts.search' : 'table.search')} className="min-w-60">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Field label={t(people.size > 0 ? 'facts.search' : 'table.search')} className="w-60 max-md:w-full">
           {(control) => <Input {...control} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
         </Field>
         <CheckboxField name="changed" label={t('table.changedOnly')} checked={changedOnly} onChange={setChangedOnly} />
@@ -1208,8 +1208,8 @@ function EmployeesTable({
         <PrintResult print={print} scope="all" run={run} outdated={changed} nameOf={nameOf} />
       </div>
       <p className="mb-2 text-sm text-muted-foreground" role="status">
-        {t('table.count', { shown: rows.length, total: all.length })}
-        {partial && rows.length > 0 ? <> {t('view.partNote')}</> : null}
+        <span>{t('table.count', { shown: rows.length, total: all.length })}</span>
+        {partial && rows.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
       </p>
       {missing > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('view.missing', { count: missing })}</p> : null}
       {carriedCount > 0 ? (
@@ -1248,7 +1248,7 @@ function EmployeesTable({
       ) : (
         <TableRegion label={caption}>
           {/* Long heads wrap: with entries in the cells the last column must still be in view at 1280 px. */}
-          <table ref={tableRef} className="w-full text-sm [&_td]:px-2 [&_th]:px-2 [&_thead_th]:whitespace-normal">
+          <table ref={tableRef} className="w-full text-sm [&_td]:px-2 [&_th]:px-2 [&_thead_th]:align-middle [&_thead_th]:whitespace-normal">
             <caption className="sr-only">{caption}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
