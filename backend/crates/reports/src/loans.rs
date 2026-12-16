@@ -12,7 +12,9 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
-use crate::{Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, roster};
+use crate::{
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, roster,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -75,9 +77,13 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Loans).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(None, Some(report.as_of)),
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Loans, filter, sheets)
+        .export(opened, caller, meta, ReportCode::Loans, filter, figures)
         .await
 }
 
@@ -140,8 +146,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
 
 fn kind_label(kind: LoanKind) -> &'static str {
     match kind {
-        LoanKind::Loan => "قرض",
-        LoanKind::Advance => "سلفة راتب",
+        LoanKind::Loan => "سلفة",
+        LoanKind::Advance => "سلفة على الراتب",
     }
 }
 
@@ -177,11 +183,11 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
         .collect();
     vec![
         Sheet {
-            name: "القروض القائمة",
+            name: "السلف القائمة",
             columns: vec![
                 column("الرقم الوظيفي", 12.0),
                 column("الاسم", 30.0),
-                column("القسم", 20.0),
+                column("الإدارة", 20.0),
                 column("النوع", 12.0),
                 column("أصل المبلغ", 14.0),
                 column("عدد الأقساط", 10.0),

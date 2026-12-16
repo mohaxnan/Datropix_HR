@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
     Book, ENTITY_LABEL, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports,
-    count, info_sheet, invalid, roster, unit_row,
+    count, info_sheet, invalid, roster, unit_row, warning_row,
 };
 
 pub const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -122,12 +122,13 @@ pub async fn export(
     let report = build(&mut opened, filter).await?;
     let info = info_sheet(
         ReportCode::Payroll,
-        filter,
+        &filter.used(None, None),
         about(&mut opened, filter, &report).await?,
         opened.today,
     );
     let book = Book {
         info,
+        notes: notes(report.status),
         sheets: sheets(&report),
     };
     reports
@@ -135,7 +136,7 @@ pub async fn export(
         .await
 }
 
-/// What the report is about, by name (T-0168): month, legal entity, department.
+/// What the report is about, by name (T-0168): month, legal entity, department, then how far the run is.
 async fn about(
     opened: &mut Opened,
     filter: &ReportFilter,
@@ -154,7 +155,41 @@ async fn about(
     if let Some(unit) = filter.org_unit_id {
         rows.push(unit_row(opened, unit).await?);
     }
+    rows.push(vec![
+        Cell::text(STATUS_LABEL),
+        Cell::text(status_label(report.status)),
+    ]);
+    if can_change(report.status) {
+        rows.push(warning_row(PROVISIONAL));
+    }
     Ok(rows)
+}
+
+const STATUS_LABEL: &str = "حالة المسير";
+const PROVISIONAL: &str = "هذا المسير لم يُعتمد بعد، والأرقام قد تتغير.";
+
+/// The words of the report screen.
+fn status_label(status: RunStatus) -> &'static str {
+    match status {
+        RunStatus::Draft => "مسودة",
+        RunStatus::Calculated => "محسوب",
+        RunStatus::Reviewed => "بانتظار الاعتماد",
+        RunStatus::Approved => "معتمد",
+        RunStatus::Locked => "مقفل",
+    }
+}
+
+fn can_change(status: RunStatus) -> bool {
+    !matches!(status, RunStatus::Approved | RunStatus::Locked)
+}
+
+/// Above the figures of every sheet (T-0195): a copied sheet still says what it is worth.
+fn notes(status: RunStatus) -> Vec<String> {
+    let mut notes = vec![format!("{STATUS_LABEL}: {}", status_label(status))];
+    if can_change(status) {
+        notes.push(PROVISIONAL.to_owned());
+    }
+    notes
 }
 
 async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollReport, AppError> {
@@ -358,7 +393,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             column("الحسميات", 14.0),
             column("الصافي", 14.0),
             column("التأمينات (حصة الموظف)", 14.0),
-            column("التأمينات (حصة المنشأة)", 14.0),
+            column("التأمينات (حصة الشركة)", 14.0),
         ]
     };
     let mut summary_columns = vec![column("الشهر", 10.0), column(ENTITY_LABEL, 25.0)];
@@ -377,20 +412,20 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
                 Cell::text(match c.kind {
                     LineKind::Earning => "استحقاق",
                     LineKind::Deduction => "حسم",
-                    LineKind::Employer => "على المنشأة",
+                    LineKind::Employer => "على الشركة",
                 }),
                 Cell::Money(c.amount.halalas()),
                 Cell::Int(c.employee_count),
             ]
         })
         .collect();
-    let mut department_columns = vec![column("القسم", 25.0)];
+    let mut department_columns = vec![column("الإدارة", 25.0)];
     department_columns.extend(amount_columns());
     let departments = report
         .by_org_unit
         .iter()
         .map(|d| {
-            let mut row = vec![Cell::text(d.name_ar.as_deref().unwrap_or("بدون قسم"))];
+            let mut row = vec![Cell::text(d.name_ar.as_deref().unwrap_or("غير محدد"))];
             row.extend(amount_cells(&d.amounts));
             row
         })
@@ -417,7 +452,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             rows: vec![summary_row],
         },
         Sheet {
-            name: "حسب المكون",
+            name: "حسب البند",
             columns: vec![
                 column("البند", 34.0),
                 column("النوع", 12.0),
@@ -427,7 +462,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             rows: components,
         },
         Sheet {
-            name: "حسب القسم",
+            name: "حسب الإدارة",
             columns: department_columns,
             rows: departments,
         },
@@ -436,12 +471,12 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             columns: vec![
                 column("الرقم الوظيفي", 12.0),
                 column("الاسم", 30.0),
-                column("القسم", 20.0),
+                column("الإدارة", 20.0),
                 column("الإجمالي", 14.0),
                 column("الحسميات", 14.0),
                 column("الصافي", 14.0),
                 column("التأمينات (حصة الموظف)", 14.0),
-                column("التأمينات (حصة المنشأة)", 14.0),
+                column("التأمينات (حصة الشركة)", 14.0),
             ],
             rows: employees,
         },
@@ -498,6 +533,16 @@ mod tests {
             warnings: vec![],
             component_names: vec![],
         }
+    }
+
+    /// T-0195: the figures say how final they are, as the screen does.
+    #[test]
+    fn only_an_approved_or_locked_run_has_no_warning() {
+        for status in [RunStatus::Draft, RunStatus::Calculated, RunStatus::Reviewed] {
+            assert_eq!(notes(status).last().map(String::as_str), Some(PROVISIONAL));
+        }
+        assert_eq!(notes(RunStatus::Approved), ["حالة المسير: معتمد"]);
+        assert_eq!(notes(RunStatus::Locked), ["حالة المسير: مقفل"]);
     }
 
     /// T-0168: names instead of codes; the code only where two codes share a name.

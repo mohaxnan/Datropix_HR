@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #PRNUM: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
+  `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
+  stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo
+  walk 5 (notices that stay open) is analysed in the card, not built.
 - 2026-12-16 PR #429: T-0191 names in reports and payroll notices, departments of an entity (branch task/T-0191-report-names,
   worktree `.claude/worktrees/be-t0191`). No migration. Workbooks: `filter_rows` / `unit_row` in `reports/src/lib.rs` name the filter;
   an id that is unknown, foreign or out of reach = the same empty cell. Notices: `approvals::notices::subject_of` decides whom or what
