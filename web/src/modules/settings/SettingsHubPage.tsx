@@ -8,6 +8,7 @@ import { InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { SetupChecklist } from './SetupChecklist';
@@ -17,6 +18,7 @@ import {
   CLUSTER_ORDER,
   type Cluster,
   type HubSection,
+  SECTIONS,
   type SectionDef,
   isKeySection,
   popularSections,
@@ -27,7 +29,10 @@ import {
 } from './settingsSections';
 import { ForwardChevron, useChangerName } from './settingsUi';
 
-type Visible = { def: SectionDef; hub: HubSection };
+type Visible = { def: SectionDef; hub: Omit<HubSection, 'section'> };
+
+/** The status of a card the server's hub does not list: nothing to count, and its holder may change it. */
+const NO_STATUS: Visible['hub'] = { can_change: true, changed_count: null, last_changed_at: null, last_changed_by: null, list_count: null };
 
 /** True when the key press happened in a text field (the «/» shortcut must not steal typing). */
 function isTyping(target: EventTarget | null): boolean {
@@ -43,6 +48,7 @@ function isTyping(target: EventTarget | null): boolean {
 export function SettingsHubPage() {
   const { t } = useAdminTranslation();
   const client = useApiClient();
+  const { can } = usePermissions();
   const hub = useApiLoad(() => client.GET('/v1/settings/hub'), [client]);
   // Both optional: a failure only hides the setup bar / the key results of the search.
   const setup = useApiLoad(() => client.GET('/v1/settings/setup'), [client]);
@@ -53,11 +59,12 @@ export function SettingsHubPage() {
   const visible: Visible[] = useMemo(() => {
     if (hub.state.status !== 'ready') return [];
     const sections = Array.isArray(hub.state.data.sections) ? hub.state.data.sections : [];
-    return sections.flatMap((section) => {
+    const listed: Visible[] = sections.flatMap((section) => {
       const def = sectionDef(section.section);
       return def ? [{ def, hub: section }] : [];
     });
-  }, [hub.state]);
+    return [...listed, ...SECTIONS.filter((def) => def.needs && can(def.needs)).map((def) => ({ def, hub: NO_STATUS }))];
+  }, [hub.state, can]);
 
   if (hub.state.status === 'loading') {
     return (

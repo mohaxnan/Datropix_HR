@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server part 1 in review: PR #443; web part 1 on branch task/T-0170-excel-web, on top of it) |
+| Status | ACTIVE (server part 1 merged: PR #443; web part 1 in review: PR #465) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -137,3 +137,9 @@ Server part 1 (PR #443):
 - 2026-12-16 claude-research: rows and open points added at claude-orch's order. The card was started on 2026-12-16 (branch task/T-0170-entries-excel)
   and does not wait for T-0150; its header is updated on that branch.
 - 2026-12-16 claude-web: web part 1 built on branch task/T-0170-excel-web; decisions W1 to W7 above.
+- 2026-12-16 claude-qa: PR #443 (server part 1) fast lane APPROVE @ 406a320c; main merged into the branch (772e647d, Rust module list
+  conflict, both kept), ci-gate green there, merged to main --no-ff (noreply). Checked by reading: 2 MiB / 10 MiB unpacked / 500 parts /
+  1,000 rows / uniqueCount limits before parsing; formulas never evaluated, text written as string cells; numbers exact (Arabic digits,
+  groups of three, no rounding, negative refused); a repeat or a corrected file adds nothing (row meaning, under the run lock); employees
+  only of this run's entity in the tenant; open run + `payroll.run.manage`; audit with counts only. Partial save of READY rows is the
+  card's flow (q443-1). Backlog q443-1..8. Card stays active (part 2 #448, web).

@@ -723,7 +723,13 @@
 - Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
 - Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.
 
-## 44. 2026-12-16 — T-0170 part 1: items from one Excel file (IN REVIEW, branch `task/T-0170-excel-web`)
+## 44. 2026-12-16 — T-0148 W2 part 1: task rules (IN REVIEW, branch `task/T-0148-w2-rules`, PR #449)
+- `tasks/admin/`: `ruleModel.ts` (draft, check, server field paths), `useRuleAdmin` (list, dialog, switch) is shared by `RulesPage` and `TypeRules`.
+- The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
+- Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
+- `timeout` in this Git Bash gives no output and no work: use a background run and a log.
+
+## 45. 2026-12-16 — T-0170 part 1: items from one Excel file (IN REVIEW, branch `task/T-0170-excel-web`)
 - `useEntryFile(run)` holds the steps (check, save, download), `EntryFileDialog.tsx` shows them; `PayrollRunPage` only has `EntryFileSection`.
 - The dialog lives outside the `editable` check: when the run closes under it, it stays and says so.
 - Problem texts: `excel.problem.<field>.<CODE>`, else `<field>.other`. A new server code works without a change, only less exact.

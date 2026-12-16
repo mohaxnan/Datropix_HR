@@ -113,6 +113,7 @@ export function RequestTypesPage() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => navigate(APPROVALS_PATHS.type(type.id))}>{t('rd.list.open')}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => navigate(APPROVALS_PATHS.type(type.id, 'after'))}>{t('rd.list.after')}</DropdownMenuItem>
           {isBuiltIn(type) ? null : (
             <DropdownMenuItem onSelect={() => setDialog({ kind: 'new', copyFrom: type })}>{t('rd.list.copy')}</DropdownMenuItem>
           )}
