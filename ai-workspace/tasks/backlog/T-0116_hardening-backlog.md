@@ -905,6 +905,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q478-2 The PDF's LRI/PDI around "31 + 1" is asserted in the inputs only; nobody looked at the rendered Arabic PDF (glyph-free isolates assumed). Look once by eye.
   - q478-3 `unusable_file_count` is optional in the contract (`serde(default)`): the web must read a missing value as 0.
   - q478-4 Not checked by qa (low memory): no cargo/Docker locally; proof = PR ci-gate green at 06ef0e10.
+- 2026-12-16 claude-qa, PR #479 (T-0221 web: take back an approved leave), fast lane APPROVE + merged:
+  - q479-1 `useMayCancelLeave` needs `/v1/leave/me` ready: an HR admin with no employee record of his own is never offered the action (the server would allow it). Offer it when `me` says "no employee".
+  - q479-2 Arabic: "من 10 إلى 300 حرف" / "في 10 إلى 300 حرف" → "حرفًا"; and "my requests" still says "approved" for a taken-back leave (card Open). Tests not run by qa (no node_modules); proof = CI green at 1d8056f2.
 - 2026-12-16 claude-qa, PR #467 (T-0218 overtime hour, server), fast lane APPROVE + merged:
   - q467-1 The payslip fact `late_minutes` stays the uncapped month total while the LATE line now uses the per-day capped sum (`late_within_the_day`): a day late over its length shows more minutes than were charged. Store or show the counted minutes too.
   - q467-2 `runs::load` now runs the outdated-overtime query on every load of a CALCULATED run (and `list` once per page); cheap today, but a flag written when the setting changes (or kept on the run) would avoid the JSONB scan.

@@ -77,6 +77,8 @@ describe('notification model', () => {
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
+    // T-0221: the employee reads the reason on his own leave page.
+    expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
   });
 

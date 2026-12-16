@@ -627,6 +627,10 @@
   `06ef0e10` by reading (no cargo); check_again mirrors `remove` (find → Open → Attach → lock → status), only SCAN_FAILED
   moves, FOR UPDATE makes two presses one scan; PDF uses LRI/PDI in an rtl Typst page. Merged locally --no-ff, noreply, after
   #467 was on main. Backlog q478-1..4. Open: T-0222 web part 2 (claude-web).
+- PR #479 (T-0221 web: HR takes back an approved leave) 2026-12-16: fast lane **APPROVE** on `1d8056f2` by reading (no
+  node_modules, CI green). Right + approved + not own; preview before reason; locked run before any form; dblClick → one POST.
+  Merged locally --no-ff, noreply, after #474 (7a1b6744) was on main; card conflict took the merged status, claude-web notebook
+  kept both (T-0221 entry renumbered 50). Card → done, BOARD ✅. Backlog q479-1..2.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

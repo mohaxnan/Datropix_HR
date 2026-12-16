@@ -234,6 +234,7 @@ export function FormDialog({
   stickyActions = false,
   savingLabel,
   hideCancel = false,
+  hideSubmit = false,
   children,
 }: {
   title: string;
@@ -255,6 +256,8 @@ export function FormDialog({
   savingLabel?: string;
   /** The record is saved already: nothing is left to cancel. */
   hideCancel?: boolean;
+  /** Nothing can be sent yet, or at all: the dialog only tells. */
+  hideSubmit?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
@@ -313,9 +316,11 @@ export function FormDialog({
                   {dismissLabel ?? t('common.cancel')}
                 </Button>
               )}
-              <Button type="submit" variant={submitVariant} disabled={saving}>
-                {saving ? (savingLabel ?? t('common.saving')) : (submitLabel ?? t('common.save'))}
-              </Button>
+              {hideSubmit ? null : (
+                <Button type="submit" variant={submitVariant} disabled={saving}>
+                  {saving ? (savingLabel ?? t('common.saving')) : (submitLabel ?? t('common.save'))}
+                </Button>
+              )}
             </DialogFooter>
           </div>
         </form>
