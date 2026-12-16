@@ -191,7 +191,6 @@ function ComponentDialog({
   const client = useApiClient();
   const today = useTodayCivilDate();
   const [values, setValues] = useState<ComponentValues>({
-    code: '',
     name_ar: '',
     name_en: '',
     amount: '',
@@ -217,7 +216,9 @@ function ComponentDialog({
       onSaved(outcome.data);
       return false;
     }
-    const fields = serverErrors(outcome.failure.details);
+    // The code comes from the name, so a refused code is said there.
+    const { code, ...fields } = serverErrors(outcome.failure.details);
+    if (code) fields.name_ar ??= code;
     if (Object.keys(fields).length > 0) {
       setErrors(fields as ComponentErrors);
       return true;
@@ -239,11 +240,8 @@ function ComponentDialog({
       <Field label={t('pay.nameAr')} required error={error('name_ar')}>
         {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={(event) => set('name_ar', event.target.value)} />}
       </Field>
-      <Field label={t('pay.nameEn')} required error={error('name_en')}>
+      <Field label={t('pay.nameEn')} hint={t('pay.nameEnHint')} required error={error('name_en')}>
         {(control) => <Input {...control} lang="en" dir="ltr" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />}
-      </Field>
-      <Field label={t('col.code')} hint={t('pay.codeHint')} required error={error('code')}>
-        {(control) => <Input {...control} dir="ltr" value={values.code} onChange={(event) => set('code', event.target.value)} />}
       </Field>
       <Field label={t('pay.amountLabel')} hint={t('entries.amountHint')} required error={error('amount')}>
         {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}

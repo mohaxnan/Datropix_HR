@@ -34,6 +34,9 @@ export const PROBLEMS = [
   'SESSION',
   'FORBIDDEN',
   'RUN_CLOSED',
+  'RECORD_CLOSED',
+  'OWN_RECORD',
+  'TOO_MANY_UNSENT',
   'NOT_UPLOADED',
   'CONFLICT',
   'LEGAL_HOLD',
@@ -56,6 +59,12 @@ const DETAIL_PROBLEMS: Readonly<Record<string, Problem>> = {
   LEGAL_HOLD: 'LEGAL_HOLD',
   // The owning module's reason why its record takes no change. Payroll: the run was sent for approval or locked.
   RUN_NOT_OPEN: 'RUN_CLOSED',
+  // A refused or withdrawn leave, a closed loan, a move that was not done (T-0208).
+  REQUEST_CLOSED: 'RECORD_CLOSED',
+  LOAN_CLOSED: 'RECORD_CLOSED',
+  CHANGE_CLOSED: 'RECORD_CLOSED',
+  OWN_RECORD: 'OWN_RECORD',
+  TOO_MANY_UNSENT: 'TOO_MANY_UNSENT',
   // Checking again a file whose bytes never came.
   NOT_UPLOADED: 'NOT_UPLOADED',
 };

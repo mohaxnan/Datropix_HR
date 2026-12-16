@@ -151,7 +151,7 @@ function RequestForm({ type, subject, onLimit }: { type: AvailableType; subject:
     setBusy(false);
     // The route is a help, not a gate: without it the employee can still send.
     if (outcome.ok && outcome.data.answer_errors.length > 0) {
-      setErrors(serverAnswerErrors(outcome.data.answer_errors));
+      setErrors(serverAnswerErrors(outcome.data.answer_errors, 'answers', fields));
       focusFirstError();
       return;
     }
@@ -189,7 +189,7 @@ function RequestForm({ type, subject, onLimit }: { type: AvailableType; subject:
       onLimit();
       return;
     }
-    const fieldErrors = serverAnswerErrors(outcome.failure.details);
+    const fieldErrors = serverAnswerErrors(outcome.failure.details, 'answers', fields);
     if (Object.keys(fieldErrors).length > 0) {
       setErrors(fieldErrors);
       setStep({ kind: 'fill' });
@@ -225,7 +225,7 @@ function RequestForm({ type, subject, onLimit }: { type: AvailableType; subject:
           <h2 id="rd-review-heading" tabIndex={-1} className="text-base font-semibold outline-none">
             {t('rd.form.review')}
           </h2>
-          {fields.length > 0 ? <AnswersList fields={fields} answers={step.answers} /> : <p className="text-sm text-muted-foreground">{t('rd.form.no_answers')}</p>}
+          {fields.length > 0 ? <AnswersList fields={fields} answers={step.answers} values={values} /> : <p className="text-sm text-muted-foreground">{t('rd.form.no_answers')}</p>}
           {step.route ? (
             step.route.steps.length > 0 ? (
               <p className="text-sm">

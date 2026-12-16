@@ -61,8 +61,11 @@ export function TestTab({ context }: { context: DesignerContext }) {
       setResult(null);
       return;
     }
-    setResult(outcome.data);
-    setErrors(serverAnswerErrors(outcome.data.answer_errors));
+    // The test sends no file, so a missing one is no finding.
+    const fileFields = new Set(fields.filter((field) => field.field_type === 'ATTACHMENT').map((field) => `answers.${field.key}`));
+    const answer_errors = outcome.data.answer_errors.filter((error) => !fileFields.has(error.field));
+    setResult({ ...outcome.data, answer_errors });
+    setErrors(serverAnswerErrors(answer_errors));
   }
 
   return (
@@ -91,6 +94,7 @@ export function TestTab({ context }: { context: DesignerContext }) {
           errors={errors}
           today={today}
           idPrefix="test"
+          sampleFiles
           onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}
         />
         <Button type="button" className="self-start" disabled={running} onClick={() => void run()}>

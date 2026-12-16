@@ -219,7 +219,7 @@ describe('attachments control', () => {
     const db = createFilesDb();
     for (let i = 0; i < 10; i += 1) seedFile(db, TYPE, OWNER, { name: `${i}.pdf` });
     open(db);
-    expect(await screen.findByText(/You have reached the limit of 10 files/)).toBeVisible();
+    expect(await screen.findByText(/You have reached the limit of files \(10\)/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Choose files' })).toBeDisabled();
   });
 

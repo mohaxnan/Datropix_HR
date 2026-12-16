@@ -22,6 +22,7 @@ use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
+use payroll::run_table::RunTableInput;
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
@@ -881,6 +882,31 @@ pub async fn create_payslips_pdf(
     let pdf =
         payroll::payslips::pdf_many(&module(&state), &caller, &meta, path.run_id, &input).await?;
     crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/table/xlsx",
+    tag = "payroll",
+    operation_id = "createPayrollRunTable",
+    params(PayrollRunPath),
+    request_body = RunTableInput,
+    responses(
+        (status = 200, description = "The salary table as an Excel workbook (attachment, not cached): the people and columns named, in their order, and the total of those people. Every amount is read from the stored payslips and written as a number, every name as text. Needs payroll.run.read. All or nothing. 404 unknown run; 409 `status` NOT_CALCULATED; else see RunTableInput. Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_run_table(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunTableInput>,
+) -> Result<axum::response::Response, ApiError> {
+    let caller = caller(&state, principal);
+    let file =
+        payroll::run_table::xlsx(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
 }
 
 #[utoipa::path(
