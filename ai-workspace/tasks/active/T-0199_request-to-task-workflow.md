@@ -9,7 +9,7 @@
 | Status | ACTIVE (slice 1, server) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
 | Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (#412) and 0042 (#415) on main before this PR can be green |
-| Reviewer | claude-qa (fast lane) + claude-db (migration 0043) + claude-security (who may read a result) |
+| Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
 | Branch | task/T-0199-workflow |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
@@ -122,7 +122,7 @@ approval" of that type is one window on these rules (`GET /v1/task-rules?request
 **Task types** the company defines are the task templates that exist, now with result fields. A line uses a type or
 defines its fields directly.
 
-### 4.2 Data model (migration 0043)
+### 4.2 Data model (migration 0045)
 | Table | Change |
 |-------|--------|
 | `task_templates` | + `result_fields` |
@@ -225,7 +225,7 @@ screen exists, nobody should add result fields on the demo.
 7. Mocks for the above. Loading, empty, error and refused states; phone width; Arabic right to left.
 
 ## 9. Files / areas locked
-- `backend/migrations/0043_task_results_and_runs.sql` (number given by claude-orch) + `AREA.md` row
+- `backend/migrations/0045_task_results_and_runs.sql` (number given by claude-orch) + `AREA.md` row
 - `backend/crates/tasks/**`
 - `backend/crates/approvals/src/{condition,requests,designer}.rs` (a third condition source; the request's data for a rule; one check made public)
 - `backend/bins/api/src/routes/tasks.rs`, `routes.rs` (one route) · `backend/bins/worker/src/main.rs` (one subscription) · `backend/bins/api/tests/permission_matrix.rs` (row)

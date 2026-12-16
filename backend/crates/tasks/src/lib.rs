@@ -7,7 +7,8 @@
 //! - [`series`] — repeating tasks (stop, next occurrence);
 //! - [`templates`], [`rules`] — templates and automatic rules (seeded per company on first use);
 //! - [`engine`] — the outbox subscriber: creates rule tasks idempotently, closes RECORD tasks on proof,
-//!   cancels open tasks of a cancelled source;
+//!   cancels open tasks of a cancelled source, and opens the next line of a plan when a task closes;
+//! - `results`, [`runs`] — what a task gives back, and the log of what each rule did (T-0199);
 //! - [`daily`] — the hourly per-company job: series occurrences, due-soon / due-today / overdue /
 //!   escalation notifications, in the company's timezone;
 //! - [`report`] — the tasks report; [`records`] — the port that reads a linked record for the caller.
@@ -16,7 +17,7 @@
 //! - Rule P: a RECORD task never closes by hand (409 NEEDS_PROOF); only its record's state, or the
 //!   audited override `tasks.task.close_unproven` with a reason;
 //! - Rule S: subject, requester, creator and assignee are separate columns and fields;
-//! - details, comments and reasons never enter logs, audit values, notifications or job payloads;
+//! - details, comments, reasons and results never enter logs, audit values, notifications or job payloads;
 //! - no task action changes a payroll run, a loan or an end-of-service case (this crate depends on
 //!   none of them; their records are read through [`records::RecordReader`] with the caller's rights).
 
@@ -29,7 +30,9 @@ pub mod model;
 mod reach;
 pub mod records;
 pub mod report;
+mod results;
 pub mod rules;
+pub mod runs;
 pub mod series;
 mod store;
 pub mod tasks;
@@ -137,7 +140,8 @@ impl Tasks {
 pub const STATE_CHANGED: &str = "STATE_CHANGED";
 /// 409 NEEDS_PROOF: a RECORD task closes only by its record (Rule P).
 pub const NEEDS_PROOF: &str = "NEEDS_PROOF";
-/// 409 NEEDS_CHECKLIST: a CHECKLIST task closes on its last tick.
+/// 409 NEEDS_CHECKLIST: a CHECKLIST task closes on its last tick; a task that asks for a result needs
+/// every item ticked first.
 pub const NEEDS_CHECKLIST: &str = "NEEDS_CHECKLIST";
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

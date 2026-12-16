@@ -1,4 +1,4 @@
-//! The runs of the automatic rules (card T-0199, migration 0043): for every rule and event one row
+//! The runs of the automatic rules (card T-0199, migration 0045): for every rule and event one row
 //! that says whether the rule matched and keeps the plan as it was that day, and one row per decided
 //! line. Both tables are insert-only. The engine writes them and opens later lines from the run's
 //! own plan; `tasks.rule.manage` reads them as the log «what did the rule do, and why».

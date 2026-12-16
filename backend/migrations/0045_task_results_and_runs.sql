@@ -1,4 +1,4 @@
--- 0043 — T-0199 slice 1: a task gives a result back, and the result opens the next task.
+-- 0045 — T-0199 slice 1: a task gives a result back, and the result opens the next task.
 --
 -- (1) task_templates: `result_fields` (the questions a task of this type must answer: the request-form field shape of
 --     the approvals crate) and the assignee kind REQUESTER (the person who sent the request).
@@ -12,7 +12,7 @@
 --
 -- No data is written. Existing templates and tasks ask for nothing (default `[]`), so they close as before.
 --
--- Written by claude-backend (card T-0199, 0043 given by claude-orch; 0041 = T-0180, 0042 = T-0149), claude-db sign-off
+-- Written by claude-backend (card T-0199, 0045 given by claude-orch; 0041 = T-0180, 0042 = T-0149, 0043 = T-0198d, 0044 = T-0170), claude-db sign-off
 -- pending. Additive.
 
 -- (1) task_templates ----------------------------------------------------------------------------
