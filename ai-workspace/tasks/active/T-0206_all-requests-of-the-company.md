@@ -53,6 +53,9 @@ second press says when it was sent. Not possible: the request waits for nobody, 
 in the daily alert run, when the step's limit is at most N days away (company value, 0 = off), once per approver, and never
 on the day the step reached him. Both write the same notice, so an automatic one also counts as today's reminder.
 
+**Who may decide.** The request says it to each reader (`can_decide`): the approver, his delegate of today, or a holder of the role.
+Anybody else who may open it gets no buttons to approve or reject.
+
 **Print (slice 2).** One request with its steps and decisions as a PDF, Arabic or English, for whoever may open it, with
 exactly what he sees there.
 
@@ -90,8 +93,19 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   `/xlsx`, `approvals::overview`, `reports::all_requests`. No migration. Nothing compiled locally (machine): CI is the test.
   Tests: `reports/tests/all_requests_db.rs`, two rows in the permission matrix. Also locked: `backend/crates/reports/**`,
   `backend/crates/people/src/directory.rs` (the org port).
+- 2026-12-17 claude-backend: server of slice 2 built on branch -s2, on top of -s1: `POST /v1/approvals/requests/{id}/remind`,
+  `GET …/{id}/pdf`, setting `approvals.remind_before_days` (0 to 14, default 1), notice APPROVAL_REMINDER. No migration: the notices
+  already written say when a request was last reminded. Also locked: `backend/crates/{alerts,today,tenancy,leave}` (one function or
+  entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
 - 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
   condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
   formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
   Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.
+- 2026-12-17 claude-qa: PR #490 (server of slice 2) reviewed: APPROVE (fast lane). Remind: request locked FOR UPDATE, read
+  right checked before anything is told (404 out of reach = unknown), one a Saudi day from the notices themselves, recipients
+  = the rule of `authority` (person + today delegate, or active role holders whose scope covers the subject; never requester/
+  subject); scan 0 = off, company value read. Print = `requests::get` laid out (same withholding, answers only when seen),
+  audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
+  with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
+  ACTIVE: web is open.

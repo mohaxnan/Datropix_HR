@@ -18,6 +18,7 @@ use approvals::designer::{
     RequestForm, RequestFormInput,
 };
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
+use approvals::remind::RequestReminder;
 use approvals::requests::{
     ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
     RequestStatus, ResubmitInput, SubmitRequest,
@@ -35,7 +36,9 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
+use crate::routes::letters::PdfDocument;
+use crate::routes::me::PdfQuery;
+use crate::routes::reports::{XlsxWorkbook, attachment, xlsx_attachment};
 use crate::routes::tenancy::PageQuery;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
@@ -830,6 +833,62 @@ pub async fn get_request(
         approvals::requests::get(&engine(&state), &caller(&state, principal), path.request_id)
             .await?;
     Ok(ApiJson(detail))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/{request_id}/remind",
+    tag = "approvals",
+    operation_id = "remindRequestApprover",
+    params(RequestPath),
+    responses(
+        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn remind_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+) -> Result<ApiJson<RequestReminder>, ApiError> {
+    let sent = approvals::remind::remind(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+    )
+    .await?;
+    Ok(ApiJson(sent))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/requests/{request_id}/pdf",
+    tag = "approvals",
+    operation_id = "downloadRequestPdf",
+    params(RequestPath, PdfQuery),
+    responses(
+        (status = 200, description = "One request with its details and decisions as an A4 PDF (Arabic or English; attachment, not cached), for whoever may open it and with what he sees there. 400 `request_id` TOO_LONG when the file would be too large. Audited.", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_request_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestPath>,
+    ApiQuery(query): ApiQuery<PdfQuery>,
+) -> Result<Response, ApiError> {
+    let file = reports::request_print::pdf(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_id,
+        query.language.unwrap_or_default(),
+    )
+    .await?;
+    attachment(file, "application/pdf")
 }
 
 #[utoipa::path(
