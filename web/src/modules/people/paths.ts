@@ -5,10 +5,15 @@ export const PEOPLE_PATHS = {
   employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
   /** The employee's file opened on the pay tab (links from the payslip). */
   employeePay: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=pay`,
+  /** The employee's file opened on his place and its changes (T-0200). */
+  employeeJob: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=job`,
   editEmployee: (id: string) => `/people/employees/${encodeURIComponent(id)}/edit`,
   org: '/people/org',
   positions: '/people/positions',
   expiring: '/people/expiring-documents',
+  /** Dated changes of everybody: what is coming, what could not be done (T-0200). */
+  jobChanges: '/people/job-changes',
+  workLocations: '/people/work-locations',
   importJisr: '/people/import',
 } as const;
 
