@@ -172,6 +172,7 @@ fn worker(w: &World, id: &str, batch: u8) -> Worker {
     for event in [
         approvals::REQUEST_APPROVED,
         approvals::REQUEST_CANCELLED,
+        tasks::engine::RECORD_STATE_CHANGED,
         tasks::engine::TASK_CLOSED,
     ] {
         registry
