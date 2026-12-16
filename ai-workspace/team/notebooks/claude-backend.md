@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #443 (part 1) and PR #448 (part 2, contains part 1): T-0170 entries of a run from one Excel file, and the company's own
+  entry names (worktrees `.claude/worktrees/be-t0170`, `be-t0170b`). `payroll/src/entry_import.rs` + `entry_import/workbook.rs` (calamine reads,
+  rust_xlsxwriter writes), `company_names.rs`, migration 0044. A row is recognised by what it says, not by the file. A rename reaches open runs only.
+  LESSONS: INSERT is granted per column, so a new column in an INSERT (even `created_at`) needs a migration; calamine reserves memory for the
+  `uniqueCount` a file announces, measure an uploaded workbook before parsing it; look at the other branches of the same module before extracting a
+  helper (T-0198 had cut the same function in another shape).
 - 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
   task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
   and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by

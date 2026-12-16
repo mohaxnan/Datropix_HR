@@ -43,6 +43,28 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
+Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
+1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
+2. `POST …/entries-excel/check` (raw bytes): every filled row as READY, REFUSED (with `problems`) or ALREADY_SAVED, and `check`.
+3. `POST …/entries-excel?check=…` with the same bytes: saves all READY rows in one transaction under the run's row lock. When the
+   READY rows are no longer those that were shown: 409 `check: CHANGED`, nothing saved.
+4. `POST …/entries-excel/refused` with the same bytes: the REFUSED rows as a file with the reason in Arabic, to correct and send alone.
+
+- A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
+  Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
+- Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
+  filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
+
+## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
+`GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
+- A rename keeps the line code. Runs sent for approval or locked keep the old name: payslip lines carry it and are frozen, and
+  their entries show the copy saved with them. Open runs show the new name (`runs::use_current_names`); a CALCULATED one that uses
+  it gets `needs_recalculation`. Lock order: open runs, then the name, as a new entry does.
+- A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
+- The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.

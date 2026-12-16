@@ -31,7 +31,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::entry_names::{self, EntryItem, match_key};
-use crate::runs::{self, EntryKind, NewEntry, PayrollRun, RunEntry, RunEntryInput};
+use crate::runs::{self, EntryKind, PayrollRun, RunEntry, RunEntryInput};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid};
 use workbook::{Cell, Cells, Column, RowOut, SheetRow};
 
@@ -215,8 +215,9 @@ pub async fn check(
         judged
             .iter()
             .filter_map(|row| row.ready.as_ref())
-            .filter(|ready| ready.kind == wanted)
-            .filter_map(|ready| ready.amount)
+            .filter(|ready| ready.input.kind == wanted)
+            .filter_map(|ready| ready.input.amount)
+            .map(Money::halalas)
             .sum::<i64>()
     };
     Ok(EntryFileCheck {
@@ -261,22 +262,8 @@ pub async fn save(
         Some(_) => {}
     }
     for ready in judged.into_iter().filter_map(|row| row.ready) {
-        runs::insert_entry(
-            &mut tx,
-            caller,
-            meta,
-            run_id,
-            NewEntry {
-                employee_id: ready.employee_id,
-                kind: ready.kind,
-                item: ready.item,
-                amount: ready.amount,
-                minutes: ready.minutes,
-                note: ready.note.as_deref(),
-                idempotency_key: None,
-            },
-        )
-        .await?;
+        let item = runs::stored_item(&mut tx, caller, ready.input.kind, ready.item).await?;
+        runs::insert_entry(&mut tx, caller, meta, run_id, &ready.input, &item).await?;
     }
     runs::mark_stale(&mut tx, &run).await?;
     audit::record(
@@ -552,12 +539,8 @@ impl Stored {
 }
 
 struct ReadyEntry {
-    employee_id: Uuid,
-    kind: EntryKind,
+    input: RunEntryInput,
     item: EntryItem,
-    amount: Option<i64>,
-    minutes: Option<i32>,
-    note: Option<String>,
     meaning: Meaning,
     /// The company stopped using the name: refused, unless the run holds the entry already.
     stopped: bool,
@@ -615,8 +598,8 @@ fn judge_rows(staff: &Staff, names: &Names, stored: &Stored, rows: Vec<SheetRow>
             let mut ready = ready;
             if let Some(entry) = &ready {
                 shown.same_name_in_run = stored.named.contains(&(
-                    entry.employee_id,
-                    entry.kind.db_value(),
+                    entry.input.employee_id,
+                    entry.input.kind.db_value(),
                     entry.meaning.item.clone(),
                 ));
                 if !in_file.insert(entry.meaning.clone()) {
@@ -751,7 +734,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                     refuse(field, &problem.code);
                 }
             }
-            Ok((item, amount, minutes)) => {
+            Ok(item) => {
                 let known = match &item {
                     EntryItem::Name { name_ar, .. } => {
                         names.remembered.get(&(kind.db_value(), match_key(name_ar)))
@@ -779,8 +762,6 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                     }
                 };
                 entry = Some(ReadyEntry {
-                    employee_id: input.employee_id,
-                    kind,
                     meaning: Meaning::new(
                         input.employee_id,
                         kind,
@@ -789,9 +770,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                         input.note.as_deref(),
                     ),
                     item,
-                    amount,
-                    minutes,
-                    note: shown.note.clone(),
+                    input,
                     stopped,
                 });
             }
@@ -963,7 +942,10 @@ mod tests {
         assert!(!shown[4].1);
         assert_eq!(rows[3].shown.employee_id, Some(Uuid::from_u128(1)));
         assert_eq!(
-            rows[4].ready.as_ref().map(|r| (r.amount, r.minutes)),
+            rows[4]
+                .ready
+                .as_ref()
+                .map(|r| (r.input.amount, r.input.overtime_minutes)),
             Some((None, Some(90)))
         );
     }
