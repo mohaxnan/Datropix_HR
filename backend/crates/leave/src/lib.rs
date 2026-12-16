@@ -49,6 +49,9 @@ pub const REQUEST_SUBMIT: Permission = Permission::new("leave.request.submit");
 pub const REQUEST_SUBMIT_ON_BEHALF: Permission = Permission::new("leave.request.submit_on_behalf");
 /// Manage leave types, public holidays and balance adjustments.
 pub const LEAVE_MANAGE: Permission = Permission::new("leave.type.manage");
+/// Open the paper of a leave request (T-0208). Apart from [`LEAVE_READ`], which a manager has too: he
+/// sees only that a paper is there. Checked from slice 2 of T-0208 on.
+pub const PAPER_OPEN: Permission = Permission::new("leave.paper.open");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -58,7 +61,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0017.
+/// descriptions equal the catalog rows of migrations 0017 and 0052.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: LEAVE_READ,
@@ -79,6 +82,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: LEAVE_MANAGE,
         description: "Manage leave types, public holidays and balance adjustments",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: PAPER_OPEN,
+        description: "Open the paper of a leave request of people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
 ];
 

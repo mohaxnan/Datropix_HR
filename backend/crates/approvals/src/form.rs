@@ -24,10 +24,13 @@ pub const MAX_LABEL: usize = 100;
 pub const MAX_HELP: usize = 200;
 /// Serialized answers, bytes (also a DB CHECK).
 pub const MAX_ANSWERS_BYTES: usize = 16 * 1024;
+/// Files of one request, all its fields together (`files::MAX_FILES_PER_RECORD`).
+const MAX_FILES: u8 = 10;
 const MAX_DATE_OFFSET: i32 = 36_500;
 const MAX_RANGE_DAYS: u16 = 366;
 
-/// The kind of a form field. ATTACHMENT waits for file storage (T-0111, D4).
+/// The kind of a form field. ATTACHMENT only in a company-defined type (T-0208): its files are seen by
+/// everyone who sees the answers, and a built-in type may need a narrower circle (a medical paper).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -42,6 +45,7 @@ pub enum FieldType {
     MultiChoice,
     YesNo,
     Employee,
+    Attachment,
 }
 
 impl FieldType {
@@ -108,7 +112,7 @@ pub struct ShowIf {
 /// One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of
 /// 10^-decimals; AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`;
 /// SINGLE_CHOICE an option code; MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an
-/// employee id.
+/// employee id; ATTACHMENT a list of file ids (files sent as `unsent` before the request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -159,6 +163,10 @@ pub struct FormField {
     /// MULTI_CHOICE only.
     #[serde(default)]
     pub max_picks: Option<u8>,
+    /// ATTACHMENT only: the largest number of files, 1–10 (default 1); all fields of a form together
+    /// at most 10. Left out for every other type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_files: Option<u8>,
     /// SINGLE_CHOICE only (default LIST).
     #[serde(default)]
     pub display: Option<ChoiceDisplay>,
@@ -249,6 +257,7 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
     }
     let mut next_field = book.max_field;
     let mut seen = HashSet::new();
+    let mut files_left = MAX_FILES;
     let mut fields: Vec<FormField> = Vec::with_capacity(input.len());
     for (i, field) in input.iter().enumerate() {
         let at = |name: &str| format!("fields[{i}].{name}");
@@ -284,6 +293,7 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
             options: Vec::new(),
             min_picks: None,
             max_picks: None,
+            max_files: None,
             display: None,
             default_yes: None,
             employee_scope: None,
@@ -384,6 +394,15 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
             FieldType::YesNo => out.default_yes = field.default_yes,
             FieldType::Employee => {
                 out.employee_scope = Some(field.employee_scope.unwrap_or(EmployeeScope::Anyone));
+            }
+            FieldType::Attachment => {
+                let max_files = field.max_files.unwrap_or(1);
+                if (1..=files_left).contains(&max_files) {
+                    files_left -= max_files;
+                } else {
+                    problems.push(field_error(at("max_files"), "OUT_OF_RANGE"));
+                }
+                out.max_files = Some(max_files);
             }
         }
         if let Some(show_if) = &field.show_if {
@@ -492,6 +511,8 @@ pub struct Answers {
     pub facts: Facts,
     /// EMPLOYEE answers still to check against the org (key, employee id, scope).
     pub employees: Vec<(String, Uuid, EmployeeScope)>,
+    /// ATTACHMENT answers, still to be claimed from the requester's unsent files (key, file id).
+    pub files: Vec<(String, Uuid)>,
 }
 
 /// Validates `answers` against the fields of one form version on the Saudi civil date `today`.
@@ -555,6 +576,19 @@ pub fn validate_answers(
         };
         match answer_of(field, value, today) {
             Ok((stored, fact)) => {
+                if field.field_type == FieldType::Attachment {
+                    let ids = file_ids(&stored).unwrap_or_default();
+                    // One file answers one field.
+                    if ids
+                        .iter()
+                        .any(|id| out.files.iter().any(|(_, used)| used == id))
+                    {
+                        problems.push(field_error(path(), "INVALID_VALUE"));
+                        continue;
+                    }
+                    out.files
+                        .extend(ids.into_iter().map(|id| (key.to_owned(), id)));
+                }
                 if let (FieldType::Employee, Some(id)) = (
                     field.field_type,
                     stored.as_str().and_then(|s| Uuid::parse_str(s).ok()),
@@ -683,7 +717,28 @@ fn answer_of(
                 .ok_or("INVALID_VALUE")?;
             Ok((Value::String(id.to_string()), None))
         }
+        FieldType::Attachment => {
+            let ids = file_ids(value).ok_or("INVALID_VALUE")?;
+            let distinct: HashSet<&Uuid> = ids.iter().collect();
+            if distinct.len() != ids.len() {
+                return Err("INVALID_VALUE");
+            }
+            if ids.len() > usize::from(field.max_files.unwrap_or(1)) {
+                return Err("OUT_OF_RANGE");
+            }
+            let stored = ids.iter().map(|id| Value::String(id.to_string()));
+            Ok((Value::Array(stored.collect()), None))
+        }
     }
+}
+
+/// A list of file ids; `None` when it is anything else.
+fn file_ids(value: &Value) -> Option<Vec<Uuid>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|id| id.as_str().and_then(|text| Uuid::parse_str(text).ok()))
+        .collect()
 }
 
 fn date_of(value: &Value) -> Result<NaiveDate, &'static str> {
@@ -935,6 +990,69 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.details[0].field, "fields[0].show_if");
+    }
+
+    #[test]
+    fn a_file_field_says_how_many_and_takes_ids_only() {
+        let file = |more: Value| {
+            let mut one =
+                json!({"field_type": "ATTACHMENT", "label_ar": "مرفق", "label_en": "Paper"});
+            one.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            field(one)
+        };
+        let form = normalize_fields(
+            &[
+                file(json!({"required": true})),
+                file(json!({"max_files": 9})),
+            ],
+            &KeyBook::default(),
+        )
+        .unwrap();
+        assert_eq!(form[0].max_files, Some(1));
+        assert_eq!(form[1].max_files, Some(9));
+        assert!(!FieldType::Attachment.in_conditions());
+        for (bad, path) in [
+            (vec![file(json!({"max_files": 0}))], "fields[0].max_files"),
+            (vec![file(json!({"max_files": 11}))], "fields[0].max_files"),
+            // Together more than a request can hold.
+            (
+                vec![file(json!({"max_files": 6})), file(json!({"max_files": 5}))],
+                "fields[1].max_files",
+            ),
+        ] {
+            let error = normalize_fields(&bad, &KeyBook::default()).unwrap_err();
+            assert_eq!(error.details.len(), 1);
+            assert_eq!(error.details[0].field, path);
+        }
+
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let ok = validate_answers(&form, Some(&json!({"f1": [a], "f2": [b]})), today()).unwrap();
+        assert_eq!(ok.files, [("f1".to_owned(), a), ("f2".to_owned(), b)]);
+        assert_eq!(ok.values["f1"], json!([a]));
+        assert!(ok.facts.is_empty());
+        for (answers, path, code) in [
+            (json!({}), "answers.f1", "REQUIRED"),
+            (json!({"f1": []}), "answers.f1", "REQUIRED"),
+            (json!({"f1": [a, b]}), "answers.f1", "OUT_OF_RANGE"),
+            (json!({"f1": "x"}), "answers.f1", "INVALID_VALUE"),
+            (json!({"f1": ["x"]}), "answers.f1", "INVALID_VALUE"),
+            (
+                json!({"f1": [a], "f2": [b, b]}),
+                "answers.f2",
+                "INVALID_VALUE",
+            ),
+            (json!({"f1": [a], "f2": [a]}), "answers.f2", "INVALID_VALUE"),
+        ] {
+            let errors = validate_answers(&form, Some(&answers), today()).unwrap_err();
+            assert_eq!(errors.len(), 1, "{answers}");
+            assert_eq!(
+                (errors[0].field.as_str(), errors[0].code.as_str()),
+                (path, code)
+            );
+        }
+        assert_eq!(i64::from(MAX_FILES), files::MAX_FILES_PER_RECORD);
     }
 
     #[test]

@@ -18,6 +18,15 @@ attach, open or remove its files; this crate does everything else.
 Limits: PDF, JPEG, PNG; 1 byte to 10 MiB; 10 files per record; 8 transfers at a time per process. An upload that
 never arrives is closed after 24 hours.
 
+## A file before its record (T-0208)
+
+A request that needs a paper cannot be sent without it, so the paper comes first: `owner_type` `unsent` (`files::UNSENT`)
+with a random `owner_id` of the screen's choice, one per field. It goes through the same steps. Only the person who sent
+it sees it, and only a holder of one of the rights in `Owners::with_unsent` may send one; at most 30 wait per person.
+The module that creates the record calls `lifecycle::set_of_record` in the same transaction: the file moves to the record
+once (the trigger of migration 0052 allows nothing else) and from then on the module decides. A file nobody took is
+removed, bytes and all, 24 hours after it was registered, by the sweep job queued at that moment.
+
 ## Why the bytes pass through the API
 
 The storage library can make presigned addresses, so a browser could talk to storage directly. We do not use them:
@@ -33,9 +42,12 @@ means that no address of the storage is ever public, and that every opening is c
    sentence hangs on that code (`web/src/components/attachments/fileRules.ts`).
    The owner is asked before the bytes are sent and again before they count. An owner that locks its own record
    for a change does so in `authorize`, and before it calls `lifecycle` (one lock order).
-2. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
+   `FileAction::CheckAgain` (repeat a failed check) is asked for separately from attaching.
+2. A form that sends files with a new record: `files::lifecycle::set_of_record` (see above). It returns the files that
+   cannot go; refuse the request then, and the transaction leaves them where they were.
+3. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
    For a list that shows which records have files: `lifecycle::count_of_records` (usable and unusable files apart).
-3. Retention and hold: `lifecycle::set_retention`, `lifecycle::set_legal_hold`. The period is not decided (counsel).
+4. Retention and hold: `lifecycle::set_retention`, `lifecycle::set_legal_hold`. The period is not decided (counsel).
 
 ## Settings (api and worker, `.env.example`)
 
