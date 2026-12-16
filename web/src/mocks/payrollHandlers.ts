@@ -20,6 +20,8 @@ import type {
   RunEntry,
   RunEntriesInput,
   RunEntryInput,
+  RunEntryUpdate,
+  UnpaidDays,
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
@@ -60,6 +62,8 @@ export interface PayrollDb {
   payslips: Map<string, Payslip[]>;
   /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
   carried: Map<string, CarriedLine[]>;
+  /** Employee id → days not paid in full, as the next calculation writes them (T-0198d). */
+  unpaid: Map<string, UnpaidDays[]>;
   today: string;
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
@@ -92,6 +96,12 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
   };
 }
 
+/**
+ * Now, but always after `last`. The order of entries and calculations decides what is marked as not
+ * calculated; the server counts microseconds, the browser's clock gives two quick calls one millisecond.
+ */
+const nowAfter = (last: string | null | undefined) => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
+
 /** The files of an entry that can be opened or are still being checked. */
 const filesOf = (db: PayrollDb, entry: RunEntry) =>
   (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
@@ -104,7 +114,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -232,8 +242,21 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     for (const component of componentsIn(db, employee.id, run.period_start, run.period_end)) earn(component.code, component.amount);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
+    const monthly =
+      contract.basic_salary +
+      contract.housing_allowance +
+      contract.other_allowances +
+      componentsIn(db, employee.id, run.period_start, run.period_end).reduce((sum, component) => sum + component.amount, 0);
+    const byHand = { ADDITION: { days: 0, amount: 0 }, DEDUCTION: { days: 0, amount: 0 } };
     for (const entry of entries) {
       const name = freeName(entry);
+      if (entry.days && entry.kind !== 'OVERTIME') {
+        const amount = round((monthly / 30) * entry.days);
+        byHand[entry.kind].days += entry.days;
+        byHand[entry.kind].amount += amount;
+        lines.push({ code: entry.code, kind: entry.kind === 'ADDITION' ? 'EARNING' : 'DEDUCTION', amount, quantity: entry.days, unit: 'DAYS', rate_bp: null });
+        continue;
+      }
       if (entry.kind === 'OVERTIME') overtimeMinutes += entry.overtime_minutes ?? 0;
       else if (entry.kind === 'ADDITION') earn(entry.code, entry.amount ?? 0, null, null, name);
       else lines.push({ code: entry.code, kind: 'DEDUCTION', ...name, amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
@@ -259,6 +282,8 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const employer = lines.filter((line) => line.kind === 'EMPLOYER').reduce((sum, line) => sum + line.amount, 0);
     const days = Number(run.period_end.slice(8));
     const carried = db.carried.get(employee.id) ?? [];
+    const unpaid = db.unpaid.get(employee.id) ?? [];
+    const notPaid = unpaid.reduce((sum, item) => sum + (item.unpaid_bp === 10_000 ? item.days : 0), 0);
     const warnings = employee.iban ? [] : ['NO_IBAN'];
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
@@ -279,6 +304,17 @@ function calculate(db: PayrollDb, run: PayrollRun) {
       employer_contribution: employer,
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried },
+      work_days: {
+        days_in_month: days,
+        days_not_paid: notPaid,
+        days_paid: days - notPaid + byHand.ADDITION.days - byHand.DEDUCTION.days,
+        day_divisor: 30,
+        unpaid,
+        days_added: byHand.ADDITION.days,
+        days_added_amount: byHand.ADDITION.amount,
+        days_deducted: byHand.DEDUCTION.days,
+        days_deducted_amount: byHand.DEDUCTION.amount,
+      },
       warnings,
       component_names: [],
     });
@@ -294,7 +330,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
     // The people with a warning, not the warnings (contract: "Payslips with at least one warning").
     warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
-    calculated_at: new Date().toISOString(),
+    calculated_at: nowAfter(db.entries.filter((entry) => entry.run_id === run.id).map((entry) => entry.created_at).sort().at(-1)),
     needs_recalculation: false,
   } satisfies Partial<PayrollRun>);
 }
@@ -438,6 +474,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry
   // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
   // both); without either the "other" type, which needs a note. A listed type's name is that type.
   const problems: Array<{ field: string; code: string }> = [];
+  if (input.days != null) return addDays(db, run, input, input.days);
   const given = input.code?.trim() || null;
   const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
   const name = clean(input.name_ar);
@@ -478,11 +515,80 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry
     overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
     note: input.note ?? null,
     file_count: 0,
-    created_at: new Date().toISOString(),
+    version: 1,
+    created_at: nowAfter(run.calculated_at),
   };
   db.entries.push(entry);
   entriesChanged(run);
   return { entry };
+}
+
+/** An entry in work days (T-0198d): a note, and no amount, code or name. */
+function addDays(db: PayrollDb, run: PayrollRun, input: RunEntryInput, days: number): ReturnType<typeof addEntry> {
+  const problems: Array<{ field: string; code: string }> = [];
+  if (input.kind === 'OVERTIME') problems.push({ field: 'days', code: 'NOT_ALLOWED' });
+  else if (!Number.isInteger(days) || days < 1 || days > 31) problems.push({ field: 'days', code: 'OUT_OF_RANGE' });
+  for (const field of ['amount', 'code', 'name_ar'] as const) if (input[field] != null) problems.push({ field, code: 'NOT_ALLOWED' });
+  if (!input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
+  if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) problems.push({ field: 'employee_id', code: 'NOT_IN_RUN' });
+  if (problems.length > 0) return { problems };
+  const entry: RunEntry = {
+    id: uuid('94000000', ++db.seq),
+    run_id: run.id,
+    employee_id: input.employee_id,
+    kind: input.kind,
+    code: input.kind === 'ADDITION' ? 'WORK_DAYS_ADDED' : 'WORK_DAYS_DEDUCTED',
+    amount: null,
+    overtime_minutes: null,
+    days,
+    note: input.note ?? null,
+    file_count: 0,
+    version: 1,
+    created_at: nowAfter(run.calculated_at),
+  };
+  db.entries.push(entry);
+  entriesChanged(run);
+  return { entry };
+}
+
+/**
+ * PATCH of one entry (T-0198 item 3): what is sent replaces what is stored, and the whole is checked as a
+ * new entry. The same change again changes nothing.
+ */
+function changeEntry(db: PayrollDb, run: PayrollRun, entry: RunEntry, { expected_version, ...change }: RunEntryUpdate) {
+  const { employee_id, kind } = entry;
+  const note = change.note === undefined ? entry.note : change.note?.trim() || null;
+  const days = change.days ?? (change.amount == null ? entry.days : null);
+  const before = run.needs_recalculation;
+  const result = addEntry(
+    db,
+    run,
+    days != null
+      ? { employee_id, kind, days, note }
+      : {
+          employee_id,
+          kind,
+          note,
+          amount: change.amount ?? entry.amount,
+          overtime_minutes: change.overtime_minutes ?? entry.overtime_minutes,
+          ...(change.name_ar != null ? { name_ar: change.name_ar, name_en: change.name_en } : { code: change.code ?? (entry.days ? null : entry.code) }),
+        },
+  );
+  if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+  db.entries.pop();
+  const content = ({ code, name_ar, name_en, amount, overtime_minutes, days: count }: RunEntry) =>
+    JSON.stringify([code, name_ar, name_en, amount, overtime_minutes, count]);
+  const samePay = content(entry) === content(result.entry);
+  if (samePay) run.needs_recalculation = before;
+  if (samePay && entry.note === result.entry.note) return HttpResponse.json(shown(db, entry));
+  if (entry.version !== expected_version) {
+    run.needs_recalculation = before;
+    return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+  }
+  const { id, created_at } = entry;
+  for (const field of ['name_ar', 'name_en', 'days'] as const) delete entry[field];
+  Object.assign(entry, result.entry, { id, created_at, version: expected_version + 1 });
+  return HttpResponse.json(shown(db, entry));
 }
 
 /** `employee_ids[n]` NOT_IN_RUN for every person outside `allowed`. */
@@ -602,6 +708,13 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
       if (key) db.entryKeys.set(key, { entry: result.entry, sent });
       return HttpResponse.json(result.entry, { status: 201 });
+    }),
+    http.patch('*/v1/payroll/runs/:runId/entries/:entryId', async ({ params, request }) => {
+      const run = findRun(String(params.runId));
+      const entry = db.entries.find((candidate) => candidate.id === params.entryId);
+      if (!run || !entry) return error(404, 'NOT_FOUND');
+      if (!editable(run)) return notOpen();
+      return changeEntry(db, run, entry, (await request.json()) as RunEntryUpdate);
     }),
     http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
       const run = findRun(String(params.runId));

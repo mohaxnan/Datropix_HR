@@ -15,6 +15,7 @@ import type {
   RunEntriesInput,
   RunEntryInput,
   RunEntryList,
+  RunEntryUpdate,
   RunStatus,
   WpsFile,
 } from './payrollTypes';
@@ -29,6 +30,7 @@ type Init = { params?: { path?: Record<string, string>; query?: Record<string, u
 interface DraftClient {
   GET<T>(path: string, init?: Init): Promise<ClientResult<T>>;
   POST<T>(path: string, init?: Init): Promise<ClientResult<T>>;
+  PATCH<T>(path: string, init?: Init): Promise<ClientResult<T>>;
   DELETE<T>(path: string, init?: Init): Promise<ClientResult<T>>;
 }
 
@@ -125,6 +127,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
+  updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>
+    draft(client).PATCH<RunEntry>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
+      params: { path: { run_id: runId, entry_id: entryId } },
+      body,
+    }),
   deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
       params: { path: { run_id: runId, entry_id: entryId } },

@@ -251,7 +251,7 @@ describe('Payroll run', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Lock this run?' });
     await user.click(within(confirm).getByRole('button', { name: 'Yes, lock the run' }));
     const message = await screen.findByText(/^Not locked: an objection to a penalty changed/);
-    expect(message).toHaveTextContent('Employees affected: EMP-0004، EMP-0007.');
+    expect(message).toHaveTextContent('Employees affected: EMP-0004, EMP-0007.');
     expect(screen.queryByRole('dialog', { name: 'Lock this run?' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Recalculate now' })).toBeInTheDocument();
   });

@@ -30,8 +30,8 @@ function ItemActions({ item, busy, gone, run, giveOpinion }: ItemActionsProps) {
   const subject = text.subject(item);
 
   if (gone) return null;
-  if (item.own_record && (canDecide || canReview)) {
-    return <p className="max-w-xs text-xs text-muted-foreground">{t(isOwner ? 'own.owner' : 'own.row')}</p>;
+  if (item.own_record && (canReview || (canDecide && !isOwner))) {
+    return <p className="max-w-xs text-xs text-muted-foreground">{t('own.row')}</p>;
   }
   if (canReview) {
     const answers = item.state === 'OPEN' ? opinionsFor(item) : null;
@@ -72,6 +72,7 @@ function ItemActions({ item, busy, gone, run, giveOpinion }: ItemActionsProps) {
   if (!main) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {item.own_record ? <p className="w-full text-xs text-muted-foreground">{t('own.owner')}</p> : null}
       <Button
         type="button"
         size="sm"
@@ -148,7 +149,7 @@ function ItemDetails({ item }: { item: SheetItem }) {
   if (decision) {
     const date = dates.instant(decision.decided_at);
     lines.push(t('row.decision', { value: text.decision(item) }));
-    lines.push(decision.decided_by ? t('row.decisionBy', { name: text.name(decision.decided_by), date }) : t('row.decisionAt', { date }));
+    lines.push(text.decidedBy(decision.decided_by, item.employee, date));
     if (decision.reason) lines.push(t('row.reason', { reason: decision.reason }));
   }
   return (

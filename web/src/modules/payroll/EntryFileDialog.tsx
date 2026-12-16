@@ -203,7 +203,7 @@ function FilePicker({ state, label, primary = false }: { state: EntryFile; label
 function Problem({ state: { refusal, failure, unsure, file, check, busy, again } }: { state: EntryFile }) {
   const { t } = usePayrollTranslation();
   if (refusal) {
-    const columns = refusal.columns.map((field) => t(`excel.column.${field}`, { defaultValue: field })).join(t('excel.comma'));
+    const columns = refusal.columns.map((field) => t(`excel.column.${field}`, { defaultValue: field })).join(t('common.comma'));
     return (
       <InlineMessage tone="danger" role="alert">
         {t([`excel.file.${refusal.code}`, 'excel.file.NOT_XLSX'], { columns, max: MAX_ENTRY_ROWS })}

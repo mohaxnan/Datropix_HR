@@ -1,6 +1,7 @@
 {
   "common": {
     "sar": "SAR",
+    "comma": ", ",
     "unknownEmployee": "Unknown employee",
     "close": "Close"
   },
@@ -207,6 +208,11 @@
     "nameEnLabel": "Name in English (optional)",
     "nameEnHint": "If you leave it empty, the Arabic name shows everywhere.",
     "noteHint": "An internal HR note. The employee doesn't see it, and it isn't on the payslip.",
+    "useDays": "Or enter work days instead of an amount",
+    "useAmount": "Or enter an amount instead of days",
+    "daysLabel": "Number of work days",
+    "daysHint": "Whole days from 1 to 31. The system prices them: monthly wage ÷ 30 for each day.",
+    "noteDaysHint": "Required with days: write the reason. The employee doesn't see it, and it isn't on the payslip.",
     "noteOtherHint": "Required with “Other”: say what this item is. The employee doesn't see it, and it isn't on the payslip.",
     "hours": "{{h}} h",
     "remove": "Delete",
@@ -215,6 +221,8 @@
     "error": {
       "code": "Use capital English letters, digits and _ only, starting with a letter.",
       "hours": "Write the hours like 4 or 2:30.",
+      "days": "Write a whole number of days from 1 to 31.",
+      "daysNote": "Write in the note why days are added or deducted.",
       "otherNote": "You chose “Other”: write in the note what this item is.",
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
@@ -231,6 +239,8 @@
     "invalid": "This value isn't valid."
   },
   "line": {
+    "WORK_DAYS_ADDED": "Work days added",
+    "WORK_DAYS_DEDUCTED": "Work days deducted",
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",
@@ -412,6 +422,10 @@
   "pre": {
     "deduction": "SAR {{amount}} will be deducted from the {{month}} salary as “{{type}}”. It counts in the run's “Deductions” column and appears by name on the payslip.",
     "addition": "SAR {{amount}} will be added to the {{month}} salary as “{{type}}”. It counts in the run's “Allowances and additions” column and appears by name on the payslip.",
+    "days": {
+      "ADDITION": "The wage of {{days}} will be added to the {{month}} salary. The system prices it when the run is calculated, and it appears on the payslip as “Work days added”.",
+      "DEDUCTION": "The wage of {{days}} will be deducted from the {{month}} salary. The system prices it when the run is calculated, and it appears on the payslip as “Work days deducted”."
+    },
     "overtime": "Overtime ({{hours}}) will be added to the {{month}} salary. The system prices it when the run is calculated.",
     "dup": "This month already has an item with the same type and amount. Save only if this is another one."
   },
@@ -431,6 +445,7 @@
   "saved": {
     "draft": "Item saved. It shows in the salary when the run is calculated.",
     "calculated": "Item saved, but it isn't in the net yet.",
+    "edited": "Change saved.",
     "deleted": "Item deleted.",
     "many_one": "Item saved for 1 employee.",
     "many_other": "Item saved for {{count}} employees."
@@ -485,7 +500,6 @@
     "runClosedUnsure": "The run is no longer open, so it takes no items now. We don't know if the earlier save arrived: close this window and check the items of the run.",
     "runClosedSaved": "The run is no longer open, so it takes no new items now. What was saved before is still in it.",
     "again": "Check the file again",
-    "comma": ", ",
     "alreadyIn": "The items of this file are saved in the run, and none was saved twice.",
     "nextDraft": "Next step: calculate the run so that the items enter the salaries.",
     "nextStale": "Next step: recalculate the run. Until then the net and the totals don't include these items.",
@@ -673,15 +687,49 @@
     "readOnly": "This is what was entered for this month.",
     "empty": "There are no items here now.",
     "entered": "entered this month",
+    "enteredCorrected": "entered this month, then changed",
     "hours": "h",
+    "days_one": "day",
+    "days_other": "days",
     "show": "({{name}}): show the items",
     "close": "Close"
+  },
+  "edit": {
+    "open": "Edit",
+    "title": "Edit “{{type}}”",
+    "hint": "The change enters the net after a recalculation.",
+    "save": "Save the change",
+    "corrected": "This item was changed after it was entered.",
+    "correctedStale": "This item was changed after it was entered. The last calculation may not have the change.",
+    "changed": "Somebody else changed this item while you were typing, and your change wasn't saved. The item is now: {{item}}. If you save again, what is in the form replaces it.",
+    "gone": "Somebody else deleted this item, and your change wasn't saved. Close the form, and add it again if you need it.",
+    "closed": "The run's status changed, and the change wasn't saved."
+  },
+  "workDays": {
+    "title": "Work days",
+    "paid": "Days paid: {{paid}} of {{of}}",
+    "why": "Reason",
+    "days": "Days",
+    "amount": "Effect (SAR)",
+    "part": "{{percent}}% of each day not paid",
+    "unknown": "not known",
+    "reason": {
+      "JOINED": "Before the start date",
+      "LEFT": "After the end of service",
+      "NOT_EMPLOYED": "Outside the employment",
+      "NO_CONTRACT": "No contract covers the month",
+      "ABSENCE": "Absence",
+      "UNPAID_LEAVE": "Unpaid leave",
+      "SICK_LEAVE": "Sick leave"
+    }
   },
   "bar": {
     "label": "Not calculated yet",
     "changed": "Items of this run changed after it was calculated.",
     "added_one": "1 new item",
     "added_other": "{{count}} new items",
+    "edited_one": "1 changed item",
+    "edited_other": "{{count}} changed items",
     "removed_one": "1 deleted item",
     "removed_other": "{{count}} deleted items",
     "stale": "The net and the totals don't include them. Recalculate before sending the run for approval.",
@@ -719,7 +767,9 @@
     "notCalculated": "There are no payslips before the run is calculated. Calculate it first.",
     "parts": "One file holds {{max}} payslips, so that it is ready quickly, and you asked for {{total}}. Choose a part, then the next one after it is downloaded. They are in order of employee number.",
     "part": "Payslips {{from}} to {{to}}",
-    "partDone": "(downloaded)"
+    "partDone": "(downloaded)",
+    "without_one": "{{count}} ticked employee has no payslip in this run and is not in the file: {{names}}.",
+    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}."
   },
   "many": {
     "title": {
@@ -748,6 +798,7 @@
     "department": "Department",
     "jobTitle": "Job title",
     "payment": "Payment method",
+    "workDays": "Days paid",
     "method": {
       "BANK_TRANSFER": "Bank transfer",
       "NO_BANK_ACCOUNT": "No bank account on file"
