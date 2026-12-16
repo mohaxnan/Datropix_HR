@@ -28,6 +28,7 @@ One small PR each, in this order:
 Out: the web (T-0197). **Item 4, work-day differences per employee, is T-0198d with another agent (split 2026-12-16).**
 
 ## Files / areas locked
+- backend/crates/people/src/payroll.rs (item 5: row facts)
 - backend/crates/payroll/** (not the calculation's day counts: T-0198d), backend/bins/api/src/routes/payroll.rs, routes.rs (payroll
   lines), backend/bins/api/tests/permission_matrix.rs (payroll rows)
 - contracts/openapi.yaml (payroll paths), packages/api-client/src/** (generated)
@@ -53,6 +54,11 @@ person counts once) instead of `employee_id`. 201: the entries stored. All or no
 `PUT /v1/payroll/runs/{run_id}/entries/{entry_id}`, right `payroll.run.manage`: name or type, amount, overtime minutes, note. Employee
 and kind stay. 409 when the run is not open. **Entries in days:** T-0198d adds the field `days` to an entry; the edit takes it
 under the same name and the same rules. The second of the two PRs to merge completes this (items 2 and 3).
+
+### Item 5: facts per table row (branch task/T-0198-row-facts)
+`GET /v1/payroll/runs/{run_id}/payslips` (`payroll.run.read`) also answers `employees`, one per payslip of the page, matched by
+`employee_id`: `employee_code`, `org_unit_name_ar/en`, `job_title_ar/en` (null when not set), `payment_method`:
+`BANK_TRANSFER` (a bank account is on file) or `NO_BANK_ACCOUNT`. As recorded today, not frozen with the run. No bank number.
 
 ## Acceptance criteria
 Item 1

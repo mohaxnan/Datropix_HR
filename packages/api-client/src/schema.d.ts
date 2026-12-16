@@ -7723,6 +7723,11 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /**
+         * @description How a person can be paid, as far as the system knows it (T-0198).
+         * @enum {string}
+         */
+        PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
         /** @enum {string} */
         PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
         PayrollAmounts: {
@@ -7866,6 +7871,24 @@ export interface components {
              */
             warnings: string[];
         };
+        /**
+         * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+         *     by `employee_id`.
+         */
+        PayslipEmployee: {
+            /** @description The employee number today. */
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The job title; null when none is set. */
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            /** @description The department (org unit); null when none is set. */
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            /** @description Never with a bank number. */
+            payment_method: components["schemas"]["PaymentMethod"];
+        };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
             /**
@@ -7919,6 +7942,8 @@ export interface components {
          */
         PayslipLanguage: "AR" | "EN";
         PayslipPage: {
+            /** @description The people of `items`, by employee code: what the payroll table shows next to the amounts. */
+            employees?: components["schemas"]["PayslipEmployee"][];
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
