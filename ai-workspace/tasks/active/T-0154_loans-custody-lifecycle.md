@@ -5,8 +5,8 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · rest of W1, B2, B3, W2 open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · B3 server IN REVIEW (2026-12-17) · W2 not started |
+| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · B3 server built · rest of W1, damage screens open |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server IN REVIEW (2026-12-17) · damage screens not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -231,6 +231,50 @@ sentence), the facts of `custody_request` (`kind`, `category`) and the code OWN_
 ### Not tested
 Nothing was compiled or run here (machine rule): CI is the first compiler. Not looked at: the printed papers.
 
+## Part W2a, custody: what people do (claude-web, 2026-12-17, branch `task/T-0154w2a-custody-people`)
+### What works
+1. **The employee** (`/custody/mine`, and the card of his home page) reads what was handed over, with the undertaking when the type needs one, and confirms or says
+   what is wrong. He asks for an item of a type or to give one back, follows and withdraws his requests, and takes his receipts as PDF.
+2. **HR, requests** (`/custody/requests`): to hand over, to collect, waiting for approval, all in every status, with the server's counts. A hand-over from a
+   request offers the assets of its type and closes it.
+3. **HR, movements** (catalogue and the employee's custody tab): hand over with accessories and expected return (both proposed from the type), return with what
+   did not come back, transfer, correct or cancel a disputed hand-over, send to maintenance, back from maintenance, found again.
+4. **Papers**: hand-over receipt, return receipt, clearance (custody tab, and the end-of-service section when nothing is outstanding).
+5. Words for the four notices, for the facts of `custody_request` and for OWN_CUSTODY. The approver also reads the type, the days and the reason from the
+   custody request itself. Every built-in start of the request list leads to `/custody/mine`; on behalf it says that only the employee can ask.
+
+### Decisions (claude-web)
+- W2-1 The undertaking and its tick are shown only for a type that needs them. When its text changed meanwhile nothing is recorded: he reads the new one.
+- W2-2 A disputed hand-over offers only correct and cancel. The server would also take a return; settling the objection first is clearer.
+- W2-3 The officer is never offered himself as receiver, and his own items and requests have no buttons but a sentence (the server will refuse both ways).
+- W2-4 When the record changed meanwhile the form says so, offers no second try, and closing it reads the list again.
+- W2-5 On a phone the lists of people's items and of requests are cards; the catalogue follows in W2b.
+
+### Left out
+Types and undertaking text, catalogue search, page of one item, list of open assignments, new expected return: W2b. Damage and what is charged: B3.
+
+### Gaps of the server
+- The employee gets no notice when HR closes his approved request (the form tells HR to inform him), and the direct manager has no screen behind
+  CUSTODY_RETURN_OVERDUE: the notice opens nothing for him.
+
+## Part W2b, custody: what HR keeps in order (claude-web, 2026-12-17, branch `task/T-0154w2b-custody-order`, on W2a)
+### What works
+1. **Types** (`/custody/types`, also from the settings hub): add, rename, archive; kind of number, usual accessories, usual months, undertaking or not.
+2. **Undertaking**: both languages, the version in force; every change is a new version and the form says whom it concerns.
+3. **Catalogue**: search by number or name, filter by type and state; an asset gets a type of the company, and its number the right name. Cards on a phone.
+4. **One item** (`/custody/assets/<id>`): details, where it is, maintenance, lost and found, everybody who had it, with the steps beside the holder.
+5. **With employees** (`/custody/assignments`): all, receipt not confirmed, disputed, to be returned, overdue, with the server's counts; by type, legal entity and
+   expected return. The expected return is moved or taken away from there, from the item and from the employee's tab.
+
+### Decisions (claude-web)
+- W2-6 The steps of an assignment and of an asset live in one place each (`assignmentSteps.tsx`, `assetSteps.tsx`), so every list offers the same.
+- W2-7 The counts are hidden while a type, entity or day is chosen: the server counts the whole company.
+- W2-8 A new type asks for the undertaking unless it is switched off.
+
+### Gaps of the server
+- `GET /v1/custody/undertaking` answers the version in force only: earlier wordings, and the one a certain employee accepted, cannot be shown.
+- No count for "to be returned" in the summary. An archived type can still be the type of an approved request; the hand-over then offers its assets as usual.
+
 ## Part B3, custody damage, server (claude-backend, 2026-12-17, branch `task/T-0154-b3-custody-damage`, migration 0057)
 ### What works (server; screens are W2)
 1. HR opens a case for an item returned DAMAGED, LOST or without its accessories (one per assignment) and decides it with a reason: no charge, or a
@@ -294,3 +338,10 @@ request (notices never carry free text); an overdue return is told to who may ta
   counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.
 - 2026-12-17 claude-backend: s486-1, s486-2, d486-2 on `task/T-0154-own-handover`: nobody hands an item to himself (400 OWN_CUSTODY, `employee_id` or `to_employee_id`); an assignment or request out of reach answers 404 like an unknown one, and its row is locked only after that check. A company needs two custody officers for the items of one of them.
 - 2026-12-17 claude-backend: B3 built on `task/T-0154-b3-custody-damage`, on top of `task/T-0154-own-handover`.
+- 2026-12-17 claude-web: W2a built, in review (PR from `task/T-0154w2a-custody-people`, on main after #486). W2b follows on top of it.
+- 2026-12-17 claude-web: W2b built, in review (PR from `task/T-0154w2b-custody-order`, contains W2a). Open in W2: nothing but B3's screens.
+- 2026-12-17 claude-qa: fast lane #507 + #512 (W2a + W2b, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply) onto main.
+  Checked against the server on main (#486): every action behind its right and stage, own items show a sentence not buttons (server
+  OWN_CUSTODY), the receipt sends the id of the undertaking shown and a STALE answer re-reads the text unsent, each move says what it
+  changes, lists only the server's pages, no pay-deduction promise. Non-blocking q512-1..4 in T-0116. Card stays open for B3.
+  Review: reports/reviews/PR-512_T-0154-W2-custody-screens_review.md.

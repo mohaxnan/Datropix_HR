@@ -1558,8 +1558,10 @@ pub struct CustodySummary {
     /// Requests to give an item back that wait for the collection.
     pub requests_to_collect: i64,
     /// Damage cases that wait for a decision.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub damage_undecided: i64,
     /// Objections to a charge that wait for an answer.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub objections_open: i64,
 }
 

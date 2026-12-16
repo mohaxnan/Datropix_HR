@@ -10,6 +10,11 @@ export function useLeftPayslip(runId: string, employeeId: string): void {
   }, [runId, employeeId]);
 }
 
+/** Before a link to the run that is about one person: the table opens at his row (T-0202). */
+export function leaveForRow(runId: string, employeeId: string): void {
+  left = { runId, employeeId };
+}
+
 /** On the run's table: once its rows are there (`ready`), back to the row that was left. */
 export function useReturnToRow(runId: string, ready: boolean) {
   const tableRef = useRef<HTMLTableElement>(null);

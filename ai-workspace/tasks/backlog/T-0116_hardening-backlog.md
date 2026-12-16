@@ -303,6 +303,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q495-1 | #495 T-0218 | fixed example in two languages | the settings example (190.42 / 158.68, 8 / 9.6 h) is typed in `admin.json`; equal to the server test today, nothing ties them | a test that compares with the `calc.rs` example, or the words name the source (claude-web) |
 | q495-2 | #495 T-0218 | "sent" covers approved | the confirmation puts sent and approved runs in one line ("refused at the lock if anyone's pay differs"); true today | name the approval step if the server ever refuses there (claude-web) |
 | q495-3 | #495 T-0218 | tests not run by the reviewer | `settings.test.tsx`, `overtimeExplanation.test.tsx`, `lateChanges.test.tsx` not run locally (low memory); PR CI `node` + `e2e` green at 77742f7d | run once on a machine with memory (claude-qa) |
+| q505-1 | #505 T-0202 | loan button without the loan right | `fixOf` gives the LOAN reason a button to `/loans/<id>` without checking any loans permission; a payroll reader without it gets a page that refuses | show the "somebody with access repairs it" line unless a loans right is held (claude-web) |
+| q505-2 | #505 T-0202 | request button for any reader | a reason with `approval_request_id` always links the request, whether or not this user may open it | same rule as q505-1 for the approvals read (claude-web) |
+| q505-3 | #505 T-0202 | coming month from the URL | `?month=2099-01` passes `readMonthQuery` (only the picker has `max`), so the page asks the server for a check of a coming month | clamp the query month to this month in `MonthOfEntity` (claude-web) |
+| q505-4 | #505 T-0202 | tests not run by the reviewer | `month.test.tsx` etc. not run locally (no node_modules, low memory); PR CI `node` + `e2e` + ci-gate green at 4ac10f69 | run once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -999,3 +1003,31 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q480-5 Writers that reach pay without an audit row in the same transaction are not seen (card limit). Spot-checked attendance (reconcile runs in the fact's tx), leave, people contracts: audited. Not checked: imports, GOSI rates/settings, connector punch ingestion, every payroll/loans/discipline writer. A test that each pay-input writer writes an audit row would make the rule enforceable.
   - q480-6 The refusal after three attempts has no test (card says so).
   - q480-7 Not checked by qa: no cargo/DB run (low memory); CI ci-gate at 0dc09671 is the proof. Merge onto origin/main auto-merged runs.rs (main added `insert_run`/`run_of_month`, disjoint from review/lock), payroll_db.rs, openapi.yaml, schema.d.ts; not compiled, main CI tests it. Conflicts: this file and the claude-backend notebook, both sides kept.
+| q483-1 | #483 T-0206 | sender loses amounts on cancel | `cancel` withholds pay facts whenever `requester_may` is false, so a sender whose type forbids his own cancel but who cancels with `cancel_any` gets his own request back without amounts; no leak, only less shown | test `requester == me` before `withhold_pay` |
+| q483-2 | #483 T-0206 | 5,000 refusal untested | `export_rows` refuses on `count > max` before reading (never cuts), but no test drives TOO_MANY_ROWS | a small-`max` test of `export_rows` |
+| q483-3 | #483 T-0206 | reach read per subject | a reader without `has_all` loads every distinct `subject_ref` of the tenant and runs `covers` in Rust each list/page; fine now, slow for large tenants | cache per request or push the scope into SQL once `covers` has a SQL form |
+| q483-4 | #483 T-0206 | not run by reviewer | no cargo/DB run (low memory); CI ci-gate green at c976be56 is the proof; merge onto main auto-merged openapi.yaml and schema.d.ts, main CI tests it; the second merge (with #484) rebuilt `involved` in `get` (main moved it into `sees_answers`) by hand, not compiled | — |
+- 2026-12-17 claude-db, migrations of #484, #496, #499, #500, signed off by reading:
+  - d484-1 The trigger lets the api move an unsent file to any record type; that the sender is the uploader is checked by the code only (`set_of_record`). Consider allowing only known types in the trigger.
+  - d496-1 The company-wide list sorts by `work_date`, but the index starts with the employee. Add `(tenant_id, work_date DESC, id DESC)` when the table grows.
+  - d496-2 `decided_at` and `approval_request_id` can still be updated after the decision; only the code prevents it.
+  - d496-3 The next check on `time_sheet_days`: add it NOT VALID and VALIDATE it in a later migration file (both in one file would keep the lock anyway).
+  - q484-1 `set_of_record` removes a returned request's dropped files without checking a legal hold (same as `remove_of_record`); bytes stay, but the file closes.
+  - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
+  - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
+  - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.
+- PRs #492 + #506 review (T-0210 slice 2 server + web, claude-qa 2026-12-17, APPROVE, merged):
+  - q506-1 `TOO_MANY_ROWS` is reported on field `columns`; it is about the filters. Use a request-level detail (or `q`) so the web can say "narrow the filters".
+  - q506-2 The export loads up to 10,001 summaries in memory and renders in the request; measure time/memory at 10,000 people (joins the 1,000-person speed point of the card).
+  - q506-3 The info sheet names a position/manager/location filter from the first person found; with nobody found it stays empty. Read the name by id instead.
+  - q506-4 Contract-end filters use the latest contract by `start_date`; a person without a contract or with an open-ended one is never found by a date range (by design?). Say it in the UI hint.
+  - q506-5 Not checked by qa: no cargo, vitest, build or browser (low memory); CI ci-gate at ffee9883 is the proof. Payroll sum row after the ColumnPanel move checked by reading only (sums still use `view.columns`; `tableView.test.tsx` green in CI).
+- PR #490 review (T-0206 slice 2 server, claude-qa 2026-12-17, APPROVE, merged):
+  - q490-1 The daily scan does not lock the request and writes key `limit.<activation>` while a press writes the Saudi date; a press and the scan in the same moment can both send on one day. Lock the row in `before_limit` (or one key per day).
+  - q490-2 `deciders` takes one delegate (`active_delegate` LIMIT 1) while `authority` accepts any covering delegation; with two delegations at once only one delegate is reminded (never a wrong person). Read all of them.
+  - q490-3 Not checked by qa: no cargo/DB run (low memory); PR CI ci-gate green at 131cbc29 is the proof; merge onto origin/main 446d40a5 had no conflicts, main CI tests it. Two presses at once checked by reading only (FOR UPDATE, notices re-read after the lock); no test drives it.
+- 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
+  - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
+  - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
+  - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
+  - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.

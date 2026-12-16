@@ -3,7 +3,9 @@
     "sar": "SAR",
     "unknownEmployee": "Unknown employee",
     "loading": "Loading…",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "unknownType": "Unknown type",
+    "comma": ", "
   },
   "form": {
     "required": "This field is required.",
@@ -13,11 +15,26 @@
   "error": {
     "future": "The date cannot be after today.",
     "tooOld": "The date is more than a year ago.",
-    "beforeAssigned": "The return date is before the handover date.",
+    "beforeAssigned": "The date is before the hand-over.",
     "beforeHire": "The date is before the employee's start date.",
     "duplicateCode": "Another asset already has this asset number.",
     "notAvailable": "This asset is no longer available (handed over or retired).",
-    "inactive": "The employee is not active."
+    "inactive": "The employee is not active.",
+    "past": "The date can't be before today.",
+    "tooFar": "The date is more than a year away.",
+    "beforeWanted": "The return date is before the day you need it.",
+    "returnInstead": "A damaged or lost item can't be passed on. Record its return instead.",
+    "sameEmployee": "This employee has the item now. Choose someone else.",
+    "typeArchived": "This type is no longer available. Choose another one.",
+    "notHandedOver": "This accessory was not part of the hand-over. Close the window and open it again.",
+    "accessoryTwice": "This accessory is in the list already.",
+    "accessoriesMany": "20 accessories at most.",
+    "sayWhat": "Write what the problem is.",
+    "acceptFirst": "Read the undertaking, then tick that you accept it.",
+    "duplicateType": "You already have a type with this name.",
+    "months": "Enter 1 to {{max}} months, or leave it empty.",
+    "undertakingLength": "The text has {{min}} to {{max}} characters.",
+    "sameText": "The text has not changed."
   },
   "category": {
     "LAPTOP": "Laptop",
@@ -38,19 +55,12 @@
     "DAMAGED": "Damaged",
     "LOST": "Lost"
   },
-  "assetStatus": {
-    "AVAILABLE": "Available",
-    "ASSIGNED": "With an employee",
-    "RETIRED": "Retired"
-  },
   "assignment": {
-    "OPEN": "With the employee",
-    "RETURNED": "Returned",
-    "lost": "Lost",
     "acknowledged": "Receipt acknowledged",
     "signedForm": "Signed receipt form",
-    "notAcknowledged": "Waiting for acknowledgement",
-    "stillWithEmployee": "Not returned yet"
+    "stillWithEmployee": "Not returned yet",
+    "expected": "Expected back: {{date}}",
+    "missing": "Not returned"
   },
   "col": {
     "asset": "Asset",
@@ -64,7 +74,8 @@
   "asset": {
     "addTitle": "Add an asset",
     "editTitle": "Edit asset",
-    "hint": "Assets handed to employees in custody: devices, vehicles, cards, keys and more."
+    "hint": "Assets handed to employees in custody: devices, vehicles, cards, keys and more.",
+    "save": "Save"
   },
   "field": {
     "code": "Asset number",
@@ -74,7 +85,7 @@
     "pickCategory": "Choose a category",
     "name": "Description",
     "nameHint": "For example: 14-inch laptop.",
-    "serial": "Serial number",
+    "serial": "Number (serial, plate or card)",
     "value": "Book value in SAR",
     "valueHint": "Optional. Shown in the end-of-service clearance.",
     "note": "Note",
@@ -89,7 +100,19 @@
     "signedFormOff": "The employee acknowledges the receipt himself on the My custody page.",
     "returnedOn": "Return date",
     "conditionIn": "Condition at return",
-    "pickCondition": "Choose the condition"
+    "pickCondition": "Choose the condition",
+    "toEmployee": "To the employee",
+    "transferredOn": "Transfer date",
+    "conditionNow": "Condition now",
+    "expectedReturn": "Expected return",
+    "expectedReturnHint": "Optional. Leave it empty when no return is planned.",
+    "expectedReturnProposed": "Proposed from the usual time of “{{type}}”. Change or clear it.",
+    "accessories": "Accessories",
+    "accessoriesHint": "Keep ticked what was really handed over with the asset.",
+    "accessoryAdd": "Another accessory",
+    "accessoryAddButton": "Add",
+    "missing": "Accessories that did not come back",
+    "missingHint": "Tick what is missing."
   },
   "assign": {
     "title": "Hand over custody",
@@ -97,14 +120,19 @@
     "hint": "An asset is with one employee at a time, until its return is recorded.",
     "submit": "Hand over",
     "noneAvailable": "No assets are available. Add one to the custody list first.",
-    "assetsFailed": "The available assets could not be loaded. Close this window and try again."
+    "assetsFailed": "The available assets could not be loaded. Close this window and try again.",
+    "titleFor": "Hand over custody to {{name}}",
+    "forRequest": "For the approved request: {{type}}. The hand-over closes the request.",
+    "noneOfType": "No available asset of this type. Add one to the custody list, or show every type.",
+    "anyType": "Show assets of every type"
   },
   "return": {
     "title": "Return {{name}}",
     "hint": "Handed over on {{date}} in “{{condition}}” condition.",
     "submit": "Record the return",
-    "lostHint": "The asset is recorded as lost and shows as available again; retire it afterwards. Nothing is deducted from the employee automatically.",
-    "bookValue": "Its book value"
+    "lostHint": "The asset is recorded as lost and can't be handed over any more. If it is found later, bring it back from the custody list. Nothing is deducted from the employee automatically.",
+    "bookValue": "Its book value",
+    "damagedHint": "The asset goes to maintenance and can't be handed over until it is back. Nothing is deducted from the employee automatically."
   },
   "retire": {
     "title": "Retire {{name}}",
@@ -119,13 +147,18 @@
     "filter": "Filter by status",
     "all": "All",
     "emptyTitle": "No assets yet",
-    "emptyFiltered": "No assets with this status",
+    "emptyFiltered": "No assets match",
     "empty": "Add the devices, vehicles and cards you hand to employees to keep track of who holds what.",
     "since": "Since {{date}}",
     "assign": "Hand over",
     "return": "Return",
     "edit": "Edit",
-    "retire": "Retire"
+    "retire": "Retire",
+    "transfer": "Transfer",
+    "search": "Search the assets",
+    "searchLabel": "Asset number, its own number or description",
+    "searchButton": "Search",
+    "emptyFilteredHint": "Change the search, the type or the status."
   },
   "done": {
     "added": "{{name}} was added.",
@@ -133,10 +166,27 @@
     "assigned": "{{name}} was handed to {{employee}}.",
     "assignedShort": "{{name}} was handed over.",
     "returned": "The return of {{name}} was recorded.",
-    "lost": "{{name}} was recorded as lost. Retire it from the custody list.",
+    "lost": "{{name}} was recorded as lost and will not be handed to anyone.",
     "retired": "{{name}} was retired.",
     "signedForm": "The signed receipt form for {{name}} was recorded.",
-    "acknowledged": "Thank you, your receipt of {{name}} was recorded."
+    "acknowledged": "Thank you, your receipt of {{name}} was recorded.",
+    "damaged": "The return of {{name}} was recorded as damaged; it is in maintenance now.",
+    "inStock": "{{name}} is available again.",
+    "maintenance": "{{name}} was sent to maintenance.",
+    "transferred": "{{name}} was transferred to {{employee}}, who is asked to confirm the receipt.",
+    "corrected": "The hand-over of {{name}} was corrected, and the employee is asked to confirm again.",
+    "handoverCancelled": "The hand-over of {{name}} was cancelled; it is available again.",
+    "disputed": "Your message about {{name}} went to the custody officer.",
+    "asked": "Your request went to your manager.",
+    "returnAsked": "The custody officer was asked to collect {{name}}.",
+    "withdrawn": "The request was withdrawn.",
+    "requestClosed": "The request was closed.",
+    "expected": "The return date of {{name}} was saved, and the employee was told.",
+    "expectedCleared": "{{name}} has no return date any more.",
+    "typeAdded": "The type “{{name}}” was added.",
+    "typeSaved": "The type “{{name}}” was saved.",
+    "typeArchived": "The type “{{name}}” was archived. Its assets stay as they are.",
+    "undertaking": "The undertaking was saved as version {{n}}."
   },
   "tab": {
     "caption": "Employee custody",
@@ -158,11 +208,306 @@
   "mine": {
     "title": "My custody",
     "subtitle": "Company assets handed to you.",
-    "caption": "My custody",
     "notLinked": "Your account is not linked to an employee record, so there is no custody to show. Contact HR.",
-    "waiting": "Some items are waiting for your acknowledgement ({{count}}). Check each one, then choose “I received it”.",
     "emptyTitle": "You hold no custody",
     "empty": "When the company hands you a device, a card or anything else, it shows here.",
-    "acknowledge": "I received it"
+    "review": "Check and confirm receipt",
+    "waitingTitle": "Waiting for your confirmation",
+    "disputedTitle": "Problems waiting for an answer",
+    "disputedHint": "The custody officer corrects or cancels the hand-over. If it is corrected, you are asked to confirm again.",
+    "heldTitle": "In my custody",
+    "returnAsked": "You asked to return it; the custody officer still has to collect it.",
+    "giveBack": "Ask to return it",
+    "requestsTitle": "My requests",
+    "pastTitle": "History",
+    "handedOver": "Handed over on {{date}} · Condition: {{condition}}",
+    "returned": "Returned on {{date}} · Condition: {{condition}}"
+  },
+  "refused": {
+    "own": "You can't do this with your own custody: not hand over to yourself, not return, not transfer. Someone else who may manage custody has to do it.",
+    "closed": "This hand-over was closed a moment ago, so nothing changed. Close the window to see where it stands now.",
+    "notDisputed": "Nobody objects to this hand-over any more, so nothing changed. Close the window to see where it stands now.",
+    "disputed": "The employee objected to this hand-over. Correct or cancel it first.",
+    "acknowledged": "The receipt of this item was confirmed already. Close the window to see where it stands now.",
+    "requestGone": "This request no longer waits for a hand-over, so nothing was handed over. Close the window to see where it stands now.",
+    "notWaiting": "This request no longer waits for anyone, so nothing changed. Close the window to see where it stands now.",
+    "alreadyRequested": "You already asked to give this item back, and that request is still open.",
+    "notLinked": "Your account is not linked to an employee record, so the request can't be sent. Contact HR.",
+    "outstanding": "The employee still has an item that was not returned, so there is no clearance.",
+    "notReturned": "This item was not returned yet, so there is no return receipt.",
+    "lostNoPaper": "This item was recorded as lost, so there is no return receipt.",
+    "itemMoved": "This asset changed a moment ago, so nothing was done. Close the window to see where it stands now."
+  },
+  "own": {
+    "note": "This is your own custody: someone else who may manage custody hands it to you or takes it back."
+  },
+  "assetState": {
+    "AVAILABLE": "Available",
+    "ASSIGNED": "With an employee",
+    "MAINTENANCE": "In maintenance",
+    "LOST": "Lost",
+    "RETIRED": "Retired"
+  },
+  "stage": {
+    "AWAITING_RECEIPT": "Receipt not confirmed",
+    "DISPUTED": "Hand-over disputed",
+    "HELD": "With the employee",
+    "RETURN_DUE": "To be returned",
+    "RETURNED": "Returned",
+    "CANCELLED": "Hand-over cancelled",
+    "SETTLED": "Not returned, settled at the end of service",
+    "lost": "Lost",
+    "overdue": "Return overdue",
+    "HELD_own": "With you"
+  },
+  "transfer": {
+    "title": "Transfer {{name}} to another employee",
+    "hint": "{{name}}'s custody ends on the transfer date, and the new employee is asked to confirm the receipt.",
+    "submit": "Transfer",
+    "notDamaged": "A damaged or lost item can't be transferred; record its return."
+  },
+  "correct": {
+    "open": "Correct the hand-over",
+    "title": "Correct the hand-over of {{name}}",
+    "hint": "Put down what was really handed over. The employee is then asked to confirm again.",
+    "submit": "Save and ask again"
+  },
+  "cancelHandover": {
+    "open": "Cancel the hand-over",
+    "title": "Cancel the hand-over of {{name}}?",
+    "hint": "Cancelling means the hand-over did not take place. The asset is available again; what happened stays in the history.",
+    "hintRequest": "Cancelling means the hand-over did not take place. The asset is available again, and the employee's request waits for a hand-over again.",
+    "submit": "Yes, cancel the hand-over",
+    "keep": "Keep the hand-over"
+  },
+  "maintenance": {
+    "send": {
+      "open": "Send to maintenance",
+      "title": "Send {{name}} to maintenance?",
+      "hint": "It can't be handed to anyone until it is back.",
+      "submit": "Send to maintenance"
+    },
+    "repaired": {
+      "open": "Back from maintenance",
+      "title": "Is {{name}} back from maintenance?",
+      "hint": "The asset is available again.",
+      "submit": "Yes, make it available"
+    },
+    "found": {
+      "open": "Found, make available",
+      "title": "Was {{name}} found?",
+      "hint": "The asset is available again. The history keeps that it was recorded as lost.",
+      "submit": "Yes, make it available"
+    }
+  },
+  "receipt": {
+    "title": "Confirm receipt of custody",
+    "hint": "Check what was handed to you before you confirm.",
+    "noAccessories": "No accessories",
+    "undertaking": "Undertaking",
+    "accept": "I have read the undertaking, and I received the item in the condition stated",
+    "changed": "The company changed the undertaking a moment ago. Your confirmation was not recorded; read the new text, then confirm.",
+    "confirm": "Confirm receipt",
+    "later": "Later",
+    "object": "There is a problem",
+    "objectHint": "Don't confirm if you did not receive it, or if its condition or accessories are different."
+  },
+  "dispute": {
+    "title": "Problem with the hand-over of {{name}}",
+    "hint": "Your receipt is not recorded. Your message goes to the custody officer, who corrects or cancels the hand-over.",
+    "what": "What is the problem?",
+    "pick": "Choose",
+    "note": "Details",
+    "noteHint": "Example: the screen is scratched, or there is no charger.",
+    "submit": "Send",
+    "back": "Back to confirming",
+    "said": "The employee objected",
+    "saidOwn": "What you reported",
+    "reason": {
+      "NOT_RECEIVED": "I did not receive it",
+      "CONDITION_DIFFERS": "Its condition is different",
+      "MISSING_ACCESSORIES": "Accessories are missing",
+      "OTHER": "Another reason"
+    }
+  },
+  "ask": {
+    "open": "Request an item",
+    "title": "Request an item",
+    "hint": "The request goes to your manager. After approval the custody officer hands it over to you.",
+    "type": "Type",
+    "pickType": "Choose what you need",
+    "typesFailed": "The types couldn't be loaded. Close the window and try again.",
+    "wantedOn": "Needed from",
+    "reason": "Reason",
+    "reasonHint": "Optional. Your manager and the custody officer read it.",
+    "submit": "Send the request",
+    "returnTitle": "Ask to return {{name}}",
+    "returnHint": "The custody officer is asked to collect it from you. It stays in your custody until the return is recorded.",
+    "returnOn": "I return it on",
+    "returnReasonHint": "Optional. The custody officer reads it."
+  },
+  "withdraw": {
+    "open": "Withdraw the request",
+    "title": "Withdraw the request?",
+    "titleHr": "Close the request without acting on it?",
+    "hint": {
+      "issue": "The item will not be handed to you. You can send a new request later.",
+      "return": "The item stays with you. You can ask to return it later.",
+      "hr": "The request is cancelled, and the employee sees it as cancelled. Tell him why: he gets no notice of it."
+    },
+    "submit": "Yes, withdraw it",
+    "submitHr": "Yes, close it",
+    "keep": "Keep the request"
+  },
+  "request": {
+    "ISSUE": "Request: {{what}}",
+    "RETURN": "Return: {{what}}",
+    "wanted": "Needed from {{date}}",
+    "back": "Return on {{date}}",
+    "until": "Until {{date}}",
+    "follow": "Follow the request",
+    "why": "Read why it was rejected"
+  },
+  "requestStatus": {
+    "PENDING": "Waiting for approval",
+    "APPROVED_ISSUE": "Waiting for hand-over",
+    "APPROVED_RETURN": "Waiting for collection",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled",
+    "COMPLETED": "Done"
+  },
+  "requests": {
+    "title": "Custody requests",
+    "subtitle": "What employees asked for, and what they want to give back.",
+    "caption": "Custody requests",
+    "filter": "Choose the list",
+    "view": {
+      "handOver": "To hand over",
+      "collect": "To collect",
+      "deciding": "Waiting for approval",
+      "all": "All requests"
+    },
+    "empty": {
+      "handOver": "No request waits for a hand-over",
+      "collect": "Nothing waits to be collected",
+      "deciding": "No request waits for approval",
+      "all": "No requests yet"
+    },
+    "emptyHint": "Employees send requests from their “My custody” page.",
+    "what": "Request",
+    "when": "Wanted on",
+    "collect": "Collect",
+    "close": "Close the request",
+    "openApproval": "Open the approval"
+  },
+  "paper": {
+    "busy": "Preparing the file…",
+    "HANDOVER": "Hand-over receipt",
+    "RETURN": "Return receipt",
+    "CLEARANCE": "Custody clearance (PDF)"
+  },
+  "pages": {
+    "label": "Custody pages",
+    "assets": "Assets",
+    "assignments": "With employees",
+    "requests": "Requests",
+    "types": "Types and undertaking"
+  },
+  "type": {
+    "label": "Type",
+    "all": "All types",
+    "pick": "Choose the type"
+  },
+  "number": {
+    "SERIAL": "Serial number",
+    "PLATE": "Plate number",
+    "IMEI": "IMEI number",
+    "CARD_NUMBER": "Card or SIM number",
+    "NONE": "No number"
+  },
+  "expected": {
+    "open": "Return date",
+    "title": "Return date of {{name}}",
+    "hint": "The employee is told about the new day, and reminded seven days and one day before it.",
+    "clear": "Clear the date when no return is planned any more.",
+    "submit": "Save the date"
+  },
+  "open": {
+    "title": "Items with employees",
+    "subtitle": "What employees have now, and what waits for a step.",
+    "caption": "Items with employees",
+    "filter": "Choose the list",
+    "view": {
+      "open": "Everything with employees",
+      "awaiting": "Receipt not confirmed",
+      "disputed": "Disputed",
+      "due": "To be returned",
+      "overdue": "Return overdue"
+    },
+    "entity": "Legal entity",
+    "allEntities": "All legal entities",
+    "before": "Expected back by",
+    "clear": "Clear the filters",
+    "empty": {
+      "open": "No item is with an employee",
+      "awaiting": "Every receipt is confirmed",
+      "disputed": "Nothing is disputed",
+      "due": "Nothing is to be returned",
+      "overdue": "No return is overdue"
+    },
+    "emptyHint": "Every asset handed to an employee stands here until it is returned.",
+    "emptyFiltered": "No items match",
+    "emptyFilteredHint": "Change or clear the filters."
+  },
+  "item": {
+    "back": "Back to the assets",
+    "details": "Details of the asset",
+    "retiredAt": "Retired on",
+    "history": "Who had it",
+    "historyEmpty": "This asset was not handed to anyone yet.",
+    "historyDenied": "You do not have permission to see who had this asset.",
+    "now": {
+      "MAINTENANCE": "The asset is in maintenance and can't be handed over until it is back.",
+      "LOST": "The asset is recorded as lost and can't be handed over. If it was found, make it available again."
+    }
+  },
+  "types": {
+    "title": "Custody types and undertaking",
+    "subtitle": "What the company hands to its employees, and what they accept on receipt.",
+    "add": "Add a type",
+    "list": "Types",
+    "archived": "Archived",
+    "usual": "Usual accessories",
+    "withUndertaking": "Undertaking required",
+    "noUndertaking": "No undertaking",
+    "months_one": "Usually {{count}} month",
+    "months_other": "Usually {{count}} months",
+    "addTitle": "Add a type",
+    "editTitle": "Edit “{{name}}”",
+    "addHint": "Name the type as your company knows it, for example “Design laptop”.",
+    "editHint": "The change applies to what is handed over from now on. The new name also shows on existing assets.",
+    "categoryHint": "The group the type belongs to in reports and approvals. It can't change after saving.",
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "number": "What is the number of this type?",
+    "accessoriesHint": "Proposed at every hand-over.",
+    "monthsLabel": "Usual time with the employee, in months",
+    "monthsHint": "Optional. The return date is proposed from it.",
+    "undertaking": "The employee accepts the undertaking before confirming",
+    "undertakingHint": "Also for items handed over whose receipt is not confirmed yet.",
+    "archive": "Archive this type",
+    "archiveHint": "No new asset or request uses it. Assets that have it stay as they are."
+  },
+  "undertaking": {
+    "title": "Undertaking",
+    "hint": "The employee reads and accepts it before confirming a receipt.",
+    "edit": "Change the text",
+    "version": "Version {{n}} · since {{date}}",
+    "editTitle": "Change the undertaking",
+    "editHint": "A new version is saved, number {{n}}.",
+    "text_ar": "Text in Arabic",
+    "text_en": "Text in English",
+    "submit": "Save a new version",
+    "effect": "Who confirmed before keeps the text he accepted. Who has not confirmed yet reads the new text."
   }
 }

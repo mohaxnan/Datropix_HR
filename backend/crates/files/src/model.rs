@@ -10,6 +10,8 @@ use uuid::Uuid;
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 /// Files one record can hold at a time (removed ones do not count).
 pub const MAX_FILES_PER_RECORD: i64 = 10;
+/// Files one person can have waiting for a request he has not sent yet (T-0208).
+pub const MAX_UNSENT_PER_PERSON: i64 = 30;
 /// How long a download link works.
 pub const LINK_SECONDS: i32 = 60;
 
@@ -65,9 +67,10 @@ impl FileStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NewFileInput {
-    /// Code of the kind of record the file belongs to.
+    /// Code of the kind of record the file belongs to; `unsent` while the record does not exist yet
+    /// (the paper of a request that is still being written).
     pub owner_type: String,
-    /// Id of that record.
+    /// Id of that record; for `unsent` a new random id of the screen's choice, one per field.
     pub owner_id: Uuid,
     /// 1–200 characters, with the extension of `content_type`.
     pub file_name: String,

@@ -149,6 +149,10 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
+/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
+/// is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
+
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
 /// another company in crates/files tests/files_db.rs.
@@ -2666,6 +2670,12 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/xlsx",
+            "/v1/people/employees/xlsx?nationality=SAU&columns=NAME_AR,CONTRACT_END".into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
@@ -3343,11 +3353,33 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
         ),
+        // T-0206: every request of the people in the reader's reach.
+        case(
+            "GET",
+            "/v1/approvals/all-requests",
+            "/v1/approvals/all-requests?status=IN_APPROVAL&overdue=false&from=2026-01-01".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/xlsx",
+            "/v1/approvals/all-requests/xlsx?q=synthetic".into(),
+            None,
+            HR,
+        ),
         // `target`'s request: HR scope reads it, the `owner` role pool also may decide it.
         case(
             "GET",
             "/v1/approvals/requests/{request_id}",
             format!("/v1/approvals/requests/{decide}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/pdf",
+            format!("/v1/approvals/requests/{decide}/pdf?language=EN"),
             None,
             HR,
         ),
@@ -4032,6 +4064,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
+        .chain(REMIND_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .copied()

@@ -355,6 +355,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/all-requests/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -654,6 +686,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["decideRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadRequestPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["remindRequestApprover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1641,10 +1705,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. */
+        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. `unsent`: the caller's own files under that id. `approval_request`: all files of a request's file fields, for the people who see its answers; the answers say which file belongs to which field. */
         get: operations["listFiles"];
         put?: never;
-        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. */
+        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. For a request that is not sent yet: `owner_type` `unsent` and a new random `owner_id` per field; only the sender sees the file, the request takes it over when it is sent, and it is removed after 24 hours if none does. At most 30 such files per person (409 `owner_id` TOO_MANY_UNSENT). */
         post: operations["registerFile"];
         delete?: never;
         options?: never;
@@ -1679,7 +1743,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
+        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. The module that owns the record decides who may ask: payroll as for attaching, while the run is open (409 RUN_NOT_OPEN); a request, whoever sees its answers. The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
         post: operations["checkFileAgain"];
         delete?: never;
         options?: never;
@@ -3399,6 +3463,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The employee list as an Excel workbook: exactly the people `listEmployees` finds with the same filters, with
+         *     the columns you chose, in your order. Needs `people.employee.read`. At most 10,000 people (400
+         *     `TOO_MANY_ROWS` on `columns` above that). Audited with the filters, the columns and the number of
+         *     people; of a search only that there was one.
+         */
+        get: operations["exportEmployees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employment-changes": {
         parameters: {
             query?: never;
@@ -4543,7 +4629,7 @@ export interface paths {
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-         *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -6719,7 +6805,7 @@ export interface components {
              * Format: int64
              * @description Damage cases that wait for a decision.
              */
-            damage_undecided: number;
+            damage_undecided?: number;
             /**
              * Format: int64
              * @description Hand-overs the employee disputes.
@@ -6729,7 +6815,7 @@ export interface components {
              * Format: int64
              * @description Objections to a charge that wait for an answer.
              */
-            objections_open: number;
+            objections_open?: number;
             /**
              * Format: int64
              * @description Items with employees (OPEN assignments).
@@ -7418,6 +7504,8 @@ export interface components {
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
         EmployeeSummary: {
+            contract_end_date?: null | components["schemas"]["CivilDate"];
+            contract_type?: null | components["schemas"]["ContractType"];
             employee_code: string;
             end_date: components["schemas"]["CivilDate"] | null;
             full_name_ar: string;
@@ -7430,6 +7518,9 @@ export interface components {
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
+            /** @description Always sent. */
+            manager_name_ar?: string | null;
+            manager_name_en?: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
@@ -7440,6 +7531,11 @@ export interface components {
             position_title_ar: string | null;
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
+            work_email?: string | null;
+            /** Format: uuid */
+            work_location_id?: string | null;
+            work_location_name_ar?: string | null;
+            work_location_name_en?: string | null;
         };
         /** @description The employment inside the month and the full wage, as the calculation used them. */
         Employment: {
@@ -7868,10 +7964,10 @@ export interface components {
             label_en: string;
         };
         /**
-         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`.
+         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`. ATTACHMENT only in a company-defined type (400 `fields[i].field_type` NOT_ALLOWED in a built-in one and in the result of a task).
          * @enum {string}
          */
-        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
+        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE" | "ATTACHMENT";
         /**
          * Format: binary
          * @description The bytes of a file.
@@ -7932,7 +8028,8 @@ export interface components {
         /**
          * @description One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
          *     AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
-         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id; ATTACHMENT a list of file ids,
+         *     sent before as `unsent` files.
          */
         FormField: {
             /**
@@ -7972,6 +8069,11 @@ export interface components {
              * @description DATE only: latest allowed date relative to the submit day.
              */
             max_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description ATTACHMENT only: the largest number of files, 1–10 (default 1); all fields of a form together at most 10.
+             */
+            max_files?: number | null;
             /**
              * Format: int32
              * @description SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000).
@@ -9376,7 +9478,7 @@ export interface components {
             file_name: string;
             /** Format: uuid */
             owner_id: string;
-            /** @description Code of the kind of record the file belongs to. */
+            /** @description Code of the kind of record the file belongs to; `unsent` while the record does not exist yet. */
             owner_type: string;
             /** @description SHA-256 of the bytes, 64 lower-case hex characters. */
             sha256: string;
@@ -9443,10 +9545,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -10784,6 +10886,21 @@ export interface components {
              *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
              */
             answers: Record<string, never> | null;
+            /**
+             * @description The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
+             *     are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+             */
+            can_decide?: boolean;
+            /**
+             * @description You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
+             *     request waits for somebody else and no reminder went out today.
+             */
+            can_remind?: boolean;
+            /**
+             * @description Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+             *     right to see pay, loans or penalties (T-0206).
+             */
+            facts_withheld?: boolean;
             /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
             form_fields: components["schemas"]["FormField"][];
             /**
@@ -10792,6 +10909,8 @@ export interface components {
              */
             form_version: number | null;
             history: components["schemas"]["HistoryEntry"][];
+            /** @description When the approver was last reminded; null = never (T-0206). */
+            last_reminded_at?: null | components["schemas"]["Timestamp"];
             request: components["schemas"]["ApprovalRequest"];
             steps: components["schemas"]["StepSpec"][];
         };
@@ -10810,9 +10929,70 @@ export interface components {
         RequestFormInput: {
             fields: components["schemas"]["FormField"][];
         };
+        /** @description One request of the list of all requests. No facts and no answers: amounts are read on the request itself. */
+        RequestOverviewItem: {
+            /** @description The person it waits for; null when it waits for a role, for nobody, or he has no employee record. */
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            /** @description The role it waits for, with its name. */
+            assignee_role_code: string | null;
+            assignee_role_name_ar: string | null;
+            assignee_role_name_en: string | null;
+            /** @description You may remind him now: it waits for somebody else and no reminder went out today. */
+            can_remind?: boolean;
+            /**
+             * Format: int32
+             * @description The active step (1-based) while IN_APPROVAL, of `step_count`.
+             */
+            current_step: number | null;
+            decided_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description When the approver was last reminded; null = never (T-0206). */
+            last_reminded_at?: null | components["schemas"]["Timestamp"];
+            /** @description It still waits and the time limit has passed. */
+            overdue: boolean;
+            request_type_code: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
+            /** @description Who sent it; null when he has no employee record. */
+            requester: null | components["schemas"]["EmployeeRef"];
+            status: components["schemas"]["RequestStatus"];
+            /** Format: int32 */
+            step_count: number;
+            /** @description The time limit of this step; null without one. */
+            step_due_at: null | components["schemas"]["Timestamp"];
+            /** @description The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description Since when it waits for this person or role; null when it waits for nobody. */
+            waiting_since: null | components["schemas"]["Timestamp"];
+        };
+        RequestOverviewPage: {
+            /** @description Newest first. */
+            items: components["schemas"]["RequestOverviewItem"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many requests fit the filter, all pages together: only those the reader may see.
+             */
+            total: number;
+        };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description A reminder that was sent. */
+        RequestReminder: {
+            /**
+             * Format: int64
+             * @description How many people were told: 1 for a person, more when the request waits for a role.
+             */
+            recipient_count: number;
+            /** Format: uuid */
+            request_id: string;
+            sent_at: components["schemas"]["Timestamp"];
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
@@ -10966,7 +11146,7 @@ export interface components {
             expected_version: number;
         };
         ResubmitInput: {
-            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. Files: name those that stay and the new `unsent` ones; the others are removed. */
             answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
@@ -12486,6 +12666,8 @@ export interface components {
              * @description Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
              *     REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
              *     A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+             *     A file that cannot go along: 400 `answers.{key}` NOT_FOUND (not the caller's, removed, already sent),
+             *     NOT_UPLOADED, HARMFUL or CHECK_FAILED; one still being checked may. Nothing is sent then, and the files stay.
              */
             answers?: Record<string, never> | null;
             /**
@@ -14465,6 +14647,90 @@ export interface operations {
             };
         };
     };
+    listAllRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOverviewPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     updateApprovalChain: {
         parameters: {
             query?: never;
@@ -15347,6 +15613,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRequestPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One request with its details and decisions as an A4 PDF (Arabic or English; attachment, not cached), for whoever may open it and with what he sees there. 400 `request_id` TOO_LONG when the file would be too large. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remindRequestApprover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestReminder"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -20983,14 +21314,24 @@ export interface operations {
     listEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description Only employees of this legal entity. */
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
                 /** @description Only employees of this org unit or any unit below it. */
                 org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
                 /**
                  * @description Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
                  *     national ID or iqama number matches that employee exactly.
@@ -20998,6 +21339,8 @@ export interface operations {
                 q?: string;
                 /** @description Only employees with this status. */
                 status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -22103,6 +22446,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserLink"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployees: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
+                 *     `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
+                 *     `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
+                 *     `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
+                 *     repeated one 400 `DUPLICATE`.
+                 */
+                columns?: string;
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
+                legal_entity_id?: string;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
+                /** @description Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly. */
+                q?: string;
+                status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The filtered employee list as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -663,7 +663,8 @@
       "role_compare": "مقارنة دورين",
       "alert_schedule": "أيام التنبيه وأنواعه",
       "work_locations": "أماكن العمل",
-      "special_cases": "حالات خاصة"
+      "special_cases": "حالات خاصة",
+      "custody_types": "أنواع العهد والتعهد"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -700,7 +701,8 @@
       "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end",
       "work_locations": "الفروع، المواقع، مقر العمل، branches, sites, offices",
       "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours",
-      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
+      "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
