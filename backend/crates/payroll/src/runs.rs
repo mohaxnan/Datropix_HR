@@ -251,8 +251,8 @@ pub struct RunEntry {
 pub struct RunEntryList {
     /// Oldest first.
     pub items: Vec<RunEntry>,
-    /// What is missing for deductions with one of the company's names (T-0170): at most one per entry. They
-    /// refuse nothing. Only in the list of an open run; otherwise empty. Always sent.
+    /// What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+    /// change no amount. Only in the list of an open run; otherwise empty. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub legal_warnings: Vec<EntryLegalWarning>,
 }
@@ -1104,7 +1104,7 @@ pub async fn list_entries(
     let mut legal_warnings = Vec::new();
     if run.status.is_open() {
         use_current_names(&mut tx, items.iter_mut()).await?;
-        legal_warnings = company_names::legal_warnings(&mut tx, &items).await?;
+        legal_warnings = company_names::legal_warnings(&mut tx, run_id, &items).await?;
     }
     tx.commit().await?;
     Ok(RunEntryList {

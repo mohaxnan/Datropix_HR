@@ -7799,11 +7799,18 @@ export interface components {
         };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
-        /** @description A warning about one entry. It refuses nothing. */
+        /** @description A hint about one entry. It refuses nothing and changes no amount. */
         EntryLegalWarning: {
+            /**
+             * @description Above a limit: what is taken, of this entry (LOAN_ABOVE_TENTH) or of all the employee's entries under that
+             *     limit. Otherwise null. Always sent.
+             */
+            amount?: null | components["schemas"]["Money"];
             /** Format: uuid */
             entry_id: string;
             gap: components["schemas"]["LegalGap"];
+            /** @description Above a limit: the most the law allows, from the last calculation of the run. Otherwise null. Always sent. */
+            limit?: null | components["schemas"]["Money"];
         };
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
@@ -8941,12 +8948,17 @@ export interface components {
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
         /**
-         * @description What is missing for a deduction that has one of the company's names. BASIS_MISSING: no legal basis is recorded
-         *     for the name. CONSENT_FILE_MISSING: the name needs the employee's written consent, and the entry has no
-         *     file that can be opened.
+         * @description What to check for the lawfulness of a deduction. Show it as a hint to check, never as an error.
+         *     BASIS_MISSING: no legal basis is recorded for the company's name. CONSENT_FILE_MISSING: the name needs the
+         *     employee's written consent, and the entry has no file that can be opened. LOAN_ABOVE_TENTH (basis
+         *     EMPLOYER_LOAN): this deduction is more than 10 % of the wage due; Labor Law Art. 92. COURT_DEBT_ABOVE_QUARTER
+         *     (basis COURT_ORDER): the employee's court debts of the month are more than a quarter of the wage due, unless the
+         *     judgment says otherwise; Art. 92. DAMAGE_ABOVE_FIVE_DAYS (basis VIOLATION_OR_DAMAGE, or the listed type
+         *     DAMAGE_OR_LOSS): together more than the wage of five days in the month; Art. 91. The last three need a payslip
+         *     of the last calculation to compare with.
          * @enum {string}
          */
-        LegalGap: "BASIS_MISSING" | "CONSENT_FILE_MISSING";
+        LegalGap: "BASIS_MISSING" | "CONSENT_FILE_MISSING" | "LOAN_ABOVE_TENTH" | "COURT_DEBT_ABOVE_QUARTER" | "DAMAGE_ABOVE_FIVE_DAYS";
         /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
         Letter: {
             addressee: string | null;
@@ -11803,8 +11815,8 @@ export interface components {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
             /**
-             * @description What is missing for deductions with one of the company's names (T-0170): at most one per entry. They
-             *     refuse nothing. Only in the list of an open run; otherwise empty. Always sent.
+             * @description What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+             *     change no amount. Only in the list of an open run; otherwise empty. Always sent.
              */
             legal_warnings?: components["schemas"]["EntryLegalWarning"][];
         };

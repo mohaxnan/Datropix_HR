@@ -37,6 +37,7 @@
   `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
   of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
   `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
+  `legal_limits.rs` (PR on top, branch task/T-0170-limit-hints): hints above the special limits of Art. 91 and 92, never a refusal.
   LESSONS: an audit row keeps changed fields only, so a record is named by `entity_id`, never by a field that stays the same (`code`);
   a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
   the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;

@@ -20,7 +20,7 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, Timestamp};
+use kernel::{AppError, Money, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -28,8 +28,9 @@ use uuid::Uuid;
 
 use crate::entry_names::{EntryItem, item_of, match_key};
 use crate::name_join::is_joined;
+use crate::payslips::payslips_of;
 use crate::runs::{EntryKind, RunEntry};
-use crate::{Payroll, RUN_MANAGE, conflict, invalid, query_failed};
+use crate::{Payroll, RUN_MANAGE, conflict, invalid, legal_limits, query_failed};
 
 pub const ENTRY_NAME_UPDATED: Action = Action::new("payroll.entry_name.update");
 
@@ -163,7 +164,8 @@ fn present<'de, D: Deserializer<'de>>(
     Option::<DeductionBasis>::deserialize(deserializer).map(Some)
 }
 
-/// What is missing for the lawfulness of a deduction that has one of the company's names.
+/// What to check for the lawfulness of a deduction: something is missing, or it is above a special limit of
+/// the law ([`crate::legal_limits`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -172,14 +174,27 @@ pub enum LegalGap {
     BasisMissing,
     /// The name needs the employee's written consent, and the entry has no file that can be opened.
     ConsentFileMissing,
+    /// Legal basis EMPLOYER_LOAN: this deduction is more than 10 % of the wage due (Art. 92).
+    LoanAboveTenth,
+    /// Legal basis COURT_ORDER: the employee's court debts of the month are more than a quarter of the wage
+    /// due (Art. 92). The judgment may say otherwise.
+    CourtDebtAboveQuarter,
+    /// Legal basis VIOLATION_OR_DAMAGE, or the listed type DAMAGE_OR_LOSS: together more than the wage of
+    /// five days in the month (Art. 91).
+    DamageAboveFiveDays,
 }
 
-/// A warning about one entry. It refuses nothing.
+/// A hint about one entry. It refuses nothing and changes no amount.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EntryLegalWarning {
     pub entry_id: Uuid,
     pub gap: LegalGap,
+    /// Above a limit: what is taken, of this entry (LOAN_ABOVE_TENTH) or of all the employee's entries under
+    /// that limit. Otherwise null.
+    pub amount: Option<Money>,
+    /// Above a limit: the most the law allows, from the last calculation of the run. Otherwise null.
+    pub limit: Option<Money>,
 }
 
 /// Needs `payroll.run.manage`.
@@ -352,10 +367,11 @@ fn new_basis(
     Ok((basis, note))
 }
 
-/// What is missing for the deductions among `entries` that have one of the company's names. Their files
-/// must be counted before. The listed types are left to HR: the system does not say what allows them.
+/// What to check for the deductions among `entries`, all of one run; their files must be counted before. What
+/// allows a listed type is left to HR: the system does not say it.
 pub(crate) async fn legal_warnings(
     tx: &mut TenantTx,
+    run_id: Uuid,
     entries: &[RunEntry],
 ) -> Result<Vec<EntryLegalWarning>, AppError> {
     let deduction = |e: &&RunEntry| e.kind == EntryKind::Deduction && e.name_ar.is_some();
@@ -364,9 +380,6 @@ pub(crate) async fn legal_warnings(
         .filter(deduction)
         .map(|e| e.code.as_str())
         .collect();
-    if codes.is_empty() {
-        return Ok(Vec::new());
-    }
     let codes: Vec<&str> = codes.into_iter().collect();
     // A joined name has the basis of the name it was joined into.
     let rows: Vec<(String, Option<String>)> = sqlx::query_as(
@@ -379,13 +392,15 @@ pub(crate) async fn legal_warnings(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read legal bases"))?;
-    let bases: HashMap<String, Option<String>> = rows.into_iter().collect();
-    Ok(entries
+    let bases: HashMap<String, Option<DeductionBasis>> = rows
+        .into_iter()
+        .map(|(code, basis)| (code, basis.as_deref().and_then(DeductionBasis::from_db)))
+        .collect();
+    let mut warnings: Vec<EntryLegalWarning> = entries
         .iter()
         .filter(deduction)
         .filter_map(|entry| {
-            let basis = bases.get(&entry.code)?.as_deref();
-            let gap = match basis.and_then(DeductionBasis::from_db) {
+            let gap = match bases.get(&entry.code)? {
                 None => LegalGap::BasisMissing,
                 Some(DeductionBasis::WrittenConsent) if entry.file_count == 0 => {
                     LegalGap::ConsentFileMissing
@@ -395,9 +410,23 @@ pub(crate) async fn legal_warnings(
             Some(EntryLegalWarning {
                 entry_id: entry.id,
                 gap,
+                amount: None,
+                limit: None,
             })
         })
-        .collect())
+        .collect();
+    let limited: Vec<(&RunEntry, LegalGap)> = entries
+        .iter()
+        .filter_map(|entry| {
+            let basis = bases.get(&entry.code).copied().flatten();
+            Some((entry, legal_limits::limit_of(entry, basis)?))
+        })
+        .collect();
+    if !limited.is_empty() {
+        let payslips = payslips_of(tx, run_id, None).await?;
+        warnings.extend(legal_limits::above(&limited, &payslips));
+    }
+    Ok(warnings)
 }
 
 /// Every open run of the company, row-locked in one order: no entry is added and nothing is calculated
