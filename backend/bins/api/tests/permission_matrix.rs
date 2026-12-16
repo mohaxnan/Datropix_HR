@@ -3868,6 +3868,7 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+            short_absence: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
