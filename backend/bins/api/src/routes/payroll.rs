@@ -404,11 +404,11 @@ pub async fn create_payroll_entries(
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
     ApiJson(input): ApiJson<RunEntriesInput>,
-) -> Result<(StatusCode, Json<RunEntryList>), ApiError> {
+) -> Result<(StatusCode, ApiJson<RunEntryList>), ApiError> {
     let caller = caller(&state, principal);
     let entries =
         payroll::runs::add_entries(&module(&state), &caller, &meta, path.run_id, &input).await?;
-    Ok((StatusCode::CREATED, Json(entries)))
+    Ok((StatusCode::CREATED, ApiJson(entries)))
 }
 
 #[utoipa::path(
