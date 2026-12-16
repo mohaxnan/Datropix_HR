@@ -12,7 +12,9 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
-use crate::{Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, roster};
+use crate::{
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, roster,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -24,7 +26,11 @@ pub struct LoanRow {
     pub installment_count: i32,
     /// Deducted by payroll or settled.
     pub repaid: Money,
+    /// 0 while the loan is not paid out.
     pub outstanding: Money,
+    /// Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_payout: Option<Money>,
     pub open_installments: i32,
     /// `YYYY-MM` of the next scheduled installment.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -38,6 +44,9 @@ pub struct LoanKindTotal {
     pub loan_count: i64,
     pub principal: Money,
     pub outstanding: Money,
+    /// Approved but not paid out yet, not part of `outstanding`. Left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_payout: Option<Money>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -49,6 +58,9 @@ pub struct LoansReport {
     /// Employees with at least one active loan.
     pub employee_count: i64,
     pub outstanding_total: Money,
+    /// Approved but not paid out yet, not part of `outstanding_total`. Left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_payout_total: Option<Money>,
     pub by_kind: Vec<LoanKindTotal>,
     /// By employee code.
     pub items: Vec<LoanRow>,
@@ -75,9 +87,13 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Loans).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(None, Some(report.as_of)),
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Loans, filter, sheets)
+        .export(opened, caller, meta, ReportCode::Loans, filter, figures)
         .await
 }
 
@@ -103,6 +119,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
                 installment_count: p.installment_count,
                 repaid: Money::from_halalas(p.repaid),
                 outstanding: Money::from_halalas(p.outstanding),
+                awaiting_payout: p.awaiting_payout.map(Money::from_halalas),
                 open_installments: p.open_installments,
                 next_due_month: p
                     .next_due_month
@@ -122,6 +139,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
                 outstanding: Money::from_halalas(
                     rows.iter().map(|r| r.outstanding.halalas()).sum(),
                 ),
+                awaiting_payout: awaiting_payout(rows.iter().copied()),
             }
         })
         .collect();
@@ -133,15 +151,24 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
         loan_count: count(items.len()),
         employee_count: count(borrowers.len()),
         outstanding_total: Money::from_halalas(items.iter().map(|r| r.outstanding.halalas()).sum()),
+        awaiting_payout_total: awaiting_payout(items.iter()),
         by_kind,
         items,
     })
 }
 
+/// The sum over the loans not paid out yet; `None` when every loan is paid out.
+fn awaiting_payout<'a>(rows: impl Iterator<Item = &'a LoanRow>) -> Option<Money> {
+    rows.filter_map(|r| r.awaiting_payout)
+        .map(Money::halalas)
+        .reduce(|a, b| a + b)
+        .map(Money::from_halalas)
+}
+
 fn kind_label(kind: LoanKind) -> &'static str {
     match kind {
-        LoanKind::Loan => "قرض",
-        LoanKind::Advance => "سلفة راتب",
+        LoanKind::Loan => "سلفة",
+        LoanKind::Advance => "سلفة على الراتب",
     }
 }
 
@@ -159,6 +186,7 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 Cell::Money(item.outstanding.halalas()),
                 Cell::Int(i64::from(item.open_installments)),
                 Cell::opt_text(item.next_due_month.as_deref()),
+                Cell::Money(item.awaiting_payout.map_or(0, Money::halalas)),
             ]);
             row
         })
@@ -172,16 +200,17 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 Cell::Int(t.loan_count),
                 Cell::Money(t.principal.halalas()),
                 Cell::Money(t.outstanding.halalas()),
+                Cell::Money(t.awaiting_payout.map_or(0, Money::halalas)),
             ]
         })
         .collect();
     vec![
         Sheet {
-            name: "القروض القائمة",
+            name: "السلف القائمة",
             columns: vec![
                 column("الرقم الوظيفي", 12.0),
                 column("الاسم", 30.0),
-                column("القسم", 20.0),
+                column("الإدارة", 20.0),
                 column("النوع", 12.0),
                 column("أصل المبلغ", 14.0),
                 column("عدد الأقساط", 10.0),
@@ -189,6 +218,7 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 column("المتبقي", 14.0),
                 column("الأقساط المتبقية", 10.0),
                 column("القسط القادم", 10.0),
+                column("بانتظار الصرف", 14.0),
             ],
             rows,
         },
@@ -199,6 +229,7 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 column("العدد", 10.0),
                 column("أصل المبلغ", 14.0),
                 column("المتبقي", 14.0),
+                column("بانتظار الصرف", 14.0),
             ],
             rows: totals,
         },

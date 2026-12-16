@@ -2,7 +2,7 @@
 //! self-describing lines (code, kind, amount, quantity + unit, rate) and the facts it was calculated
 //! from; it never contains names or identity numbers (the employee is referenced by id + code).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -135,8 +135,8 @@ pub struct Payslip {
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
     /// pay, T-0182).
     pub warnings: Vec<String>,
-    /// The company's names of the line codes that are this employee's own pay components (the names the
-    /// PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+    /// The company's names of the line codes that are this employee's own pay components or free names
+    /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
     pub component_names: Vec<PayComponentName>,
 }
 
@@ -161,7 +161,28 @@ async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(),
             name_en,
         })
         .collect();
+    let free = free_names(std::slice::from_ref(payslip));
+    payslip.component_names.extend(free.into_values());
     Ok(())
+}
+
+/// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
+/// English one.
+pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
+    for line in payslips.iter().flat_map(|p| &p.lines) {
+        let Some(name_ar) = &line.name_ar else {
+            continue;
+        };
+        names
+            .entry(line.code.clone())
+            .or_insert_with(|| PayComponentName {
+                code: line.code.clone(),
+                name_ar: name_ar.clone(),
+                name_en: line.name_en.as_ref().unwrap_or(name_ar).clone(),
+            });
+    }
+    names
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -542,6 +563,107 @@ async fn finish_pdf(
     Ok(rendered)
 }
 
+/// One file with the payslips of chosen employees or of the whole run was downloaded (T-0198): the
+/// run, how many and whose; never their content.
+pub const PAYSLIPS_DOWNLOADED: Action = Action::new("payroll.payslip.download_many");
+
+/// Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+/// TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+/// `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+/// payslip in this run. Nothing is printed then.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipsPdfInput {
+    /// 1–200 employees of the run; omit for everyone.
+    pub employee_ids: Option<Vec<Uuid>>,
+    /// Default AR.
+    pub language: Option<PayslipLanguage>,
+}
+
+/// Needs `payroll.run.read` (company-wide), as [`pdf`] for one person. The payslips of the chosen
+/// employees, or of the whole run, as one PDF by employee code: all of them or none. 404 unknown run;
+/// 409 `status` NOT_CALCULATED; 400 see [`PayslipsPdfInput`]. Audited once, with the employees' ids.
+pub async fn pdf_many(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &PayslipsPdfInput,
+) -> Result<PayslipPdf, AppError> {
+    let language = input.language.unwrap_or_default();
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    if let Some(chosen) = &input.employee_ids {
+        if chosen.is_empty() {
+            return Err(invalid("employee_ids", "REQUIRED"));
+        }
+        if chosen.len() > payslip_pdf::MAX_PAYSLIPS {
+            return Err(payslip_pdf::too_many());
+        }
+    }
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let mut payslips = payslips_of(&mut tx, run_id, None).await?;
+    if payslips.is_empty() {
+        return Err(crate::conflict(
+            "The run has no payslips yet: calculate it first.",
+            "status",
+            "NOT_CALCULATED",
+        ));
+    }
+    if let Some(chosen) = &input.employee_ids {
+        let in_run: BTreeSet<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+        let missing: Vec<_> = chosen
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| !in_run.contains(*id))
+            .map(|(index, _)| crate::field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
+            .collect();
+        if !missing.is_empty() {
+            return Err(AppError::validation(missing));
+        }
+        let chosen: BTreeSet<Uuid> = chosen.iter().copied().collect();
+        payslips.retain(|p| chosen.contains(&p.employee_id));
+    }
+    if payslips.len() > payslip_pdf::MAX_PAYSLIPS {
+        return Err(payslip_pdf::too_many());
+    }
+    // As for one payslip (T-0156): no connection is held while the file is rendered, and only a
+    // file that was produced is audited.
+    let prepared =
+        payslip_pdf::prepare_file(&mut tx, &payslips, &run, language, module.today()).await?;
+    tx.commit().await?;
+    let rendered = prepared.render().await?;
+    let employee_ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYSLIPS_DOWNLOADED,
+            entity_type: "payroll_run",
+            entity_id: Some(run.id),
+            before: None,
+            after: Some(json!({
+                "language": language, "whole_run": input.employee_ids.is_none(),
+                "payslip_count": employee_ids.len(), "employee_ids": employee_ids,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(rendered)
+}
+
 // --- comparison ---------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -592,6 +714,9 @@ pub struct RunComparison {
     pub net_difference: Money,
     /// Every employee of either run, changed ones first (largest absolute difference), then by code.
     pub items: Vec<ComparisonItem>,
+    /// The printed name of every code in `changed_codes`, by code. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub names: Vec<PayComponentName>,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run.
@@ -623,14 +748,19 @@ pub async fn comparison(
         Some(id) => payslips_of(&mut tx, id, None).await?,
         None => Vec::new(),
     };
+    let mut result = compare(&run, previous_id, previous_start, &previous, &current);
+    let codes: BTreeSet<String> = result
+        .items
+        .iter()
+        .flat_map(|i| i.changed_codes.iter().cloned())
+        .collect();
+    let codes: Vec<String> = codes.into_iter().collect();
+    // A name that differs between the two months is shown as this month's payslips have it.
+    let mut free = free_names(&previous);
+    free.extend(free_names(&current));
+    result.names = crate::reporting::printed_names(&mut tx, &codes, &free).await?;
     tx.commit().await?;
-    Ok(compare(
-        &run,
-        previous_id,
-        previous_start,
-        &previous,
-        &current,
-    ))
+    Ok(result)
 }
 
 fn previous_month(start: NaiveDate) -> NaiveDate {
@@ -699,15 +829,16 @@ pub fn compare(
         current_net_total: Money::from_halalas(current_total),
         net_difference: Money::from_halalas(current_total - previous_total),
         items,
+        // Filled by the caller: the names are read from the database.
+        names: Vec::new(),
     }
 }
 
 fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
-    let sums = |p: Option<&Payslip>| -> HashMap<(String, bool), i64> {
+    let sums = |p: Option<&Payslip>| -> HashMap<(String, LineKind), i64> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
-            *map.entry((line.code.clone(), line.kind == LineKind::Employer))
-                .or_default() += line.amount;
+            *map.entry((line.code.clone(), line.kind)).or_default() += line.amount;
         }
         map
     };
@@ -760,6 +891,8 @@ mod tests {
             quantity: None,
             unit: None,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -769,6 +902,8 @@ mod tests {
                 quantity: None,
                 unit: None,
                 rate_bp: None,
+                name_ar: None,
+                name_en: None,
             });
         }
         Payslip {

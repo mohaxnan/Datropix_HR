@@ -2095,6 +2095,16 @@ paths:
       tags:
         - people
       operationId: listOrgUnits
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: |-
+            Only the units where this legal entity has employees (also former ones) and the units above
+            them. `active_employee_count` still counts the whole unit. Empty for an unknown entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Every org unit (flat; build the tree from parent_id).
@@ -3068,7 +3078,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The submitted request, waiting at step 1."
+          description: "The submitted request, waiting at step 1. Company-defined types only: 400 `request_type_code` STARTS_IN_MODULE for a built-in type (one with a `module`), which starts from its own module."
           content:
             application/json:
               schema:
@@ -5487,6 +5497,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/entry-names:
+    get:
+      tags:
+        - payroll
+      operationId: suggestPayrollEntryNames
+      parameters:
+        - name: kind
+          in: query
+          description: ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED).
+          required: true
+          schema:
+            type: string
+            enum:
+              - ADDITION
+              - DEDUCTION
+              - OVERTIME
+        - name: q
+          in: query
+          description: The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryNameList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/gosi-rates:
     get:
       tags:
@@ -5673,6 +5718,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/columns:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunColumns
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One column per item that occurs in the run's payslips, with its total. Needs payroll.run.read. 404 unknown run; no columns before the first calculation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunColumns"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/comparison:
     get:
       tags:
@@ -5742,7 +5812,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The entry (counted at the next calculation).
+          description: "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new."
           content:
             application/json:
               schema:
@@ -5839,6 +5909,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/pdf:
+    post:
+      tags:
+        - payroll
+      operationId: createPayslipsPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipsPdfInput"
+        required: true
+      responses:
+        "200":
+          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -6373,7 +6474,7 @@ paths:
                 - type: "null"
       responses:
         "200":
-          description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."
+          description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."
           content:
             application/json:
               schema:
@@ -16910,7 +17011,9 @@ components:
           description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
         period:
           type: [ string, "null" ]
-          description: "PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`."
+          description: |-
+            PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+            ATTENDANCE_*: the attendance month.
         run_id:
           type: [ string, "null" ]
           format: uuid
@@ -16924,6 +17027,24 @@ components:
         task_number:
           type: [ string, "null" ]
           description: "TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here)."
+        legal_entity_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: |-
+            The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+            notification's `legal_entity`, read live.
+    NotificationLegalEntity:
+      type: object
+      description: The legal entity a notification is about, read live (T-0191).
+      required: [ id, name_ar, name_en ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
     NotificationEmployee:
       type: object
       description: The employee a notification is about, read live (no identity numbers).
@@ -16958,6 +17079,11 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/NotificationEmployee"
           description: The employee it is about; null when there is none (or he no longer exists).
+        legal_entity:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationLegalEntity"
+          description: The legal entity it is about (a payroll run, T-0191); left out when there is none.
         params:
           $ref: "#/components/schemas/NotificationParams"
         read:
@@ -17118,6 +17244,51 @@ components:
         - ADDITION
         - DEDUCTION
         - OVERTIME
+    EntryName:
+      type: object
+      description: A name an addition or a deduction can be saved with.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - listed
+      properties:
+        code:
+          type: string
+          description: Send it as `code` of the entry.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        listed:
+          type: boolean
+          description: "true: a type every company has; false: a name this company remembers."
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, show the Arabic one."
+    EntryNameList:
+      type: object
+      required:
+        - items
+        - other_kind
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryName"
+          description: |-
+            Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+            names that start with the letters, then the newest).
+        other_kind:
+          oneOf:
+            - $ref: "#/components/schemas/EntryName"
+              description: |-
+                The typed name is a name of the OTHER kind (a deduction while an addition is entered, or the
+                reverse). Both can exist; they stay two names.
+            - type: "null"
     GosiRate:
       type: object
       description: One rate version.
@@ -17297,8 +17468,9 @@ components:
         code:
           type: string
           description: |-
-            `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
-            SICK_LEAVE_REDUCED (the calculation writes it).
+            `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
+            writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
+            RESERVED_CODE.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -17309,10 +17481,10 @@ components:
             - type: "null"
         name_ar:
           type: string
-          description: 1–100 characters.
+          description: 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
         name_en:
           type: string
-          description: 1–100 characters.
+          description: As `name_ar`.
       additionalProperties: false
     PayHistory:
       type: object
@@ -17459,6 +17631,18 @@ components:
             entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         kind:
           $ref: "#/components/schemas/LineKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: |-
+            The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
+            changes later. Not sent for any other line.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: The English name of `name_ar`. Not sent when there is none.
         quantity:
           type:
             - integer
@@ -17614,8 +17798,8 @@ components:
           items:
             $ref: "#/components/schemas/PayComponentName"
           description: |-
-            The company's names of the line codes that are this employee's own pay components (the names the
-            PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+            The company's names of the line codes that are this employee's own pay components or free names
+            (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
         days_in_period:
           type: integer
           format: int32
@@ -17743,6 +17927,76 @@ components:
           description: By employee code.
         page:
           $ref: "#/components/schemas/PageInfo"
+    PayslipsPdfInput:
+      type: object
+      description: |-
+        Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+        TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+        `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+        payslip in this run. Nothing is printed then.
+      properties:
+        employee_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+            format: uuid
+          description: 1–200 employees of the run; omit for everyone.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: Default AR.
+            - type: "null"
+      additionalProperties: false
+    RunColumn:
+      type: object
+      description: One item of a run over all its payslips.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - amount
+        - employee_count
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The sum over the run.
+        code:
+          type: string
+          description: The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`.
+        employee_count:
+          type: integer
+          format: int64
+          description: Payslips with this item.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+        name_ar:
+          type: string
+          description: "The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them."
+        name_en:
+          type: string
+          description: As `name_ar`, in English (the Arabic name when there is no English one).
+    RunColumns:
+      type: object
+      description: |-
+        The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
+        `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
+      required:
+        - run_id
+        - columns
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunColumn"
+          description: |-
+            Earnings, then deductions, then the employer's share; in each the system's own lines first, the
+            others in payslip order.
+        run_id:
+          type: string
+          format: uuid
     RunComparison:
       type: object
       description: This run against the same legal entity's run of the previous month.
@@ -17762,6 +18016,11 @@ components:
           items:
             $ref: "#/components/schemas/ComparisonItem"
           description: Every employee of either run, changed ones first (largest absolute difference), then by code.
+        names:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponentName"
+          description: The printed name of every code in `changed_codes`, by code. Always sent.
         net_difference:
           $ref: "#/components/schemas/Money"
         previous_month:
@@ -17809,6 +18068,16 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/EntryKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: The free name as saved with this entry. Not sent for a listed type or OVERTIME.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: The English name. Not sent when there is none.
         note:
           type:
             - string
@@ -17838,19 +18107,52 @@ components:
           type:
             - string
             - "null"
-          description: "`^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME)."
+          description: |-
+            A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
+            `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+            both the entry is the "other" type of its kind, which needs a note. A code that the calculation
+            writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         employee_id:
           type: string
           format: uuid
           description: An employee paid by this run (the run's legal entity, employed in its month).
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            A UUID that the client makes once per opened form and sends again with every retry: the entry is
+            stored once, and a repeat answers with the entry that is already there (also when the run has
+            closed since). The key with other content, for another run or of an entry that was deleted since:
+            409 `idempotency_key` KEY_REUSED. Optional; without it every request is a new entry.
         kind:
           $ref: "#/components/schemas/EntryKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: |-
+            A free name in any language instead of `code`: 1–60 characters with a letter or a digit. It is
+            printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
+            (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
+            listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
+            writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: |-
+            The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
+            shown everywhere. A name remembered with an English name keeps that one.
         note:
           type:
             - string
             - "null"
-          description: Up to 500 characters.
+          description: |-
+            For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
+            OTHER_DEDUCTION (`note` REQUIRED).
         overtime_minutes:
           type:
             - integer
@@ -18182,6 +18484,11 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        awaiting_payout_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet. Left out in every other stage."
         consent_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -18252,7 +18559,7 @@ components:
             - "null"
         outstanding:
           $ref: "#/components/schemas/Money"
-          description: Still to be repaid (ACTIVE loans only; 0 otherwise).
+          description: "Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193)."
         principal:
           $ref: "#/components/schemas/Money"
         repaid:
@@ -18599,7 +18906,7 @@ components:
           type:
             - string
             - "null"
-          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …)."
+          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent."
         reason:
           type:
             - string
@@ -18739,6 +19046,11 @@ components:
           type: integer
           format: int64
           description: Approved loans whose payment is not recorded.
+        awaiting_payout_total:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Their amount; not part of `outstanding_total` or `this_month_total`. Left out when there are none."
         carried:
           type: integer
           format: int64
@@ -18758,7 +19070,7 @@ components:
           $ref: "#/components/schemas/Money"
         this_month_total:
           $ref: "#/components/schemas/Money"
-          description: Open installments due in the current month.
+          description: Open installments of paid-out loans due in the current month.
     LoanTimeline:
       type: object
       required:
@@ -20887,8 +21199,8 @@ components:
         name_ar:
           type: string
           description: |-
-            The printed name of the code: system line, company component (newest name), entry type, else the
-            code made readable. Always sent. Two codes may carry the same name.
+            The printed name of the code: free name of an entry, system line, company component (newest
+            name), entry type, else the code made readable. Always sent. Two codes may carry the same name.
         name_en:
           type: string
           description: As `name_ar`, in English. Always sent.
@@ -21365,6 +21677,11 @@ components:
         - principal
         - outstanding
       properties:
+        awaiting_payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet, not part of `outstanding`. Left out when there is none."
         kind:
           $ref: "#/components/schemas/LoanKind"
         loan_count:
@@ -21387,6 +21704,11 @@ components:
         - open_installments
         - next_due_month
       properties:
+        awaiting_payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan."
         employee:
           $ref: "#/components/schemas/ReportEmployee"
         installment_count:
@@ -21425,6 +21747,11 @@ components:
         as_of:
           $ref: "#/components/schemas/CivilDate"
           description: The state is the current one (today).
+        awaiting_payout_total:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet, not part of `outstanding_total`. Left out when there is none."
         by_kind:
           type: array
           items:

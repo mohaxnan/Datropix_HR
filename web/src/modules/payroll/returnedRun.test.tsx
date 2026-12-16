@@ -19,13 +19,14 @@ import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from './payrollApi';
 import { PayrollRunPage } from './PayrollRunPage';
-import { returnOf } from './ReturnedRun';
+import { recalculatedSince, sentBackBy } from './ReturnedRun';
 
 vi.setConfig({ testTimeout: 20_000 });
 
 const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
 const NOTE = 'راجع بدل النقل للموظف الثاني';
 const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+const SEND = 'حُسب المسير من جديد. راجع الأرقام، ثم أرسله للاعتماد. يُرسل بطلب جديد.';
 const TITLE = 'أعاد المعتمِد المسير للتعديل.';
 
 /** This month's run, calculated and sent by `sender`; `close` is the approver's decision through the API mock. */
@@ -75,6 +76,10 @@ describe('a returned run on its own page (T-0185)', () => {
 
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    // T-0194: calculated, so the next step is to send it; the note stays.
+    expect(await notice.findByText(SEND)).toBeInTheDocument();
+    expect(notice.queryByText(/أعد الحساب/)).toBeNull();
+    expect(notice.getByText(NOTE)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
     expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
@@ -127,13 +132,98 @@ describe('a returned run on its own page (T-0185)', () => {
     expect(await screen.findByText(NOTE)).toBeInTheDocument();
   });
 
-  it('a rejected run is not called returned; a returned request cancelled afterwards still is', async () => {
+  it('tells a return from a rejection; a returned request cancelled afterwards is still returned', () => {
     const entry = (event: HistoryEntry['event']) => ({ event }) as HistoryEntry;
-    expect(returnOf([entry('SUBMIT'), entry('RETURN')])?.event).toBe('RETURN');
-    expect(returnOf([entry('SUBMIT'), entry('RETURN'), entry('CANCEL')])?.event).toBe('RETURN');
-    expect(returnOf([entry('SUBMIT'), entry('RETURN'), entry('RESUBMIT'), entry('REJECT')])).toBeNull();
-    expect(returnOf([entry('SUBMIT'), entry('CANCEL')])).toBeNull();
-    expect(returnOf([])).toBeNull();
+    expect(sentBackBy([entry('SUBMIT'), entry('RETURN')])?.event).toBe('RETURN');
+    expect(sentBackBy([entry('SUBMIT'), entry('RETURN'), entry('CANCEL')])?.event).toBe('RETURN');
+    expect(sentBackBy([entry('SUBMIT'), entry('RETURN'), entry('RESUBMIT'), entry('REJECT')])?.event).toBe('REJECT');
+    expect(sentBackBy([entry('SUBMIT'), entry('CANCEL')])).toBeNull();
+    // Approved, then the lock was refused: nobody sent it back.
+    expect(sentBackBy([entry('SUBMIT'), entry('APPROVE')])).toBeNull();
+    expect(sentBackBy([])).toBeNull();
+  });
+});
+
+describe('a rejected run on its own page (T-0189)', () => {
+  const REJECTED = 'رفض المعتمِد المسير.';
+
+  it('says it was rejected, with the note, the next steps and the request, until it is sent again', async () => {
+    const api = await setup();
+    await api.close('REJECT');
+    expect(api.run.status).toBe('CALCULATED');
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    const notice = within((await screen.findByText(REJECTED)).closest('[role="status"]') as HTMLElement);
+    expect(notice.getByText(NOTE)).toBeInTheDocument();
+    expect(notice.getByText(/صحّح ما يلزم، ثم اضغط «أعد الحساب».*يُرسل بطلب جديد/)).toBeInTheDocument();
+    expect(notice.getByRole('link', { name: 'افتح الطلب المرفوض' })).toHaveAttribute('href', `/requests/${api.request.id}`);
+    expect(screen.queryByText(TITLE)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    // T-0194: calculated, so the next step is to send it; the note stays.
+    expect(await notice.findByText(SEND)).toBeInTheDocument();
+    expect(notice.queryByText(/أعد الحساب/)).toBeNull();
+    expect(notice.getByText(NOTE)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+    expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    expect(screen.queryByText(REJECTED)).toBeNull();
+  });
+
+  it('reads in English; who only reads the run is told that it waits for the correction', async () => {
+    const api = await setup();
+    await api.close('REJECT');
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, locale: 'en', permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
+    const notice = (await screen.findByText('The approver rejected this run.')).closest('[role="status"]')!;
+    expect(notice).toHaveTextContent('The run is waiting to be corrected and recalculated.');
+    expect(notice).not.toHaveTextContent('Make the corrections');
+  });
+
+  it('who may not read the request gets no note and is not told "rejected"', async () => {
+    const api = await setup({ extra: [denied] });
+    await api.close('REJECT');
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    expect(await screen.findByText(/أُرسل هذا المسير للاعتماد من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.queryByText(REJECTED)).toBeNull();
+  });
+
+  it('rejected but not opened by the server yet: no "waiting for the decision" and no button that would be refused', async () => {
+    const api = await setup();
+    await api.close('REJECT');
+    api.run.status = 'REVIEWED';
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    expect(await screen.findByText(/يُفتح المسير للتعديل بعد لحظات/)).toBeInTheDocument();
+    expect(screen.queryByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+  });
+});
+
+describe('a run calculated again after it came back (T-0194)', () => {
+  it('compares the calculation with the last time it was sent', () => {
+    const run = { status: 'CALCULATED', calculated_at: '2026-12-16T08:00:00Z', reviewed_at: '2026-12-16T07:00:00Z', needs_recalculation: false } as const;
+    expect(recalculatedSince(run)).toBe(true);
+    expect(recalculatedSince({ ...run, calculated_at: '2026-12-16T06:00:00Z' })).toBe(false);
+    // An entry changed after the calculation: it has to be calculated again.
+    expect(recalculatedSince({ ...run, needs_recalculation: true })).toBe(false);
+    expect(recalculatedSince({ ...run, status: 'REVIEWED' })).toBe(false);
+    expect(recalculatedSince({ ...run, reviewed_at: null })).toBe(false);
+  });
+
+  it('says it to who only reads the run, and to HR without the right to the request, in English', async () => {
+    const api = await setup();
+    await api.close('REJECT');
+    await payrollApi.calculate(api.client, api.run.id);
+    const reader = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, locale: 'en', permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
+    expect(await screen.findByText('The run was recalculated and is waiting to be sent for approval as a new request.')).toBeInTheDocument();
+    reader.unmount();
+
+    const closed = await setup({ extra: [denied] });
+    await closed.close('REJECT');
+    await payrollApi.calculate(closed.client, closed.run.id);
+    renderScreen(<PayrollRunPage runId={closed.run.id} />, { client: closed.client, locale: 'en', permissions: HR });
+    expect(await screen.findByText(/^The run was recalculated\. Check the numbers/)).toBeInTheDocument();
+    expect(screen.queryByText(/press “Recalculate”/)).toBeNull();
   });
 });
 
@@ -160,7 +250,7 @@ describe('the returned request (T-0185)', () => {
     const api = await setup();
     await api.close('RETURN');
     const { user } = renderScreen(
-      <ResubmitDialog request={api.request} withFacts={false} onClose={() => undefined} onResubmitted={() => undefined} />,
+      <ResubmitDialog request={api.request} facts="record" onClose={() => undefined} onResubmitted={() => undefined} />,
       { client: api.client },
     );
     await user.click(await screen.findByRole('button', { name: 'إرسال الطلب' }));

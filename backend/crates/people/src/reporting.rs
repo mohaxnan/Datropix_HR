@@ -124,6 +124,53 @@ pub async fn org_unit_name(
         .map_err(query_failed("read org unit name"))
 }
 
+/// Does the scope hold an employee of this legal entity? Company-wide: always, also for an unknown id.
+pub async fn reaches_entity(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    legal_entity_id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(ids) = scope.ids() else {
+        return Ok(true);
+    };
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM employees \
+           WHERE tenant_id = $1 AND id = ANY($2) AND legal_entity_id = $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .bind(legal_entity_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the reach of a legal entity"))
+}
+
+/// Does the scope hold an employee of this org unit or any unit below it? Company-wide: always, also
+/// for an unknown id.
+pub async fn reaches_unit(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    org_unit_id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(ids) = scope.ids() else {
+        return Ok(true);
+    };
+    sqlx::query_scalar(
+        "WITH RECURSIVE units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = $3 \
+           UNION \
+           SELECT o.id FROM org_units o JOIN units u ON o.parent_id = u.id WHERE o.tenant_id = $1) \
+         SELECT EXISTS (SELECT 1 FROM employees \
+           WHERE tenant_id = $1 AND id = ANY($2) AND org_unit_id IN (SELECT id FROM units))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .bind(org_unit_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the reach of an org unit"))
+}
+
 /// Keeps the scope's employees that are in `ids` (the roster of a report as a scope).
 pub fn scope_of_ids(ids: impl IntoIterator<Item = Uuid>) -> EmployeeScope {
     let mut ids: Vec<Uuid> = ids.into_iter().collect();

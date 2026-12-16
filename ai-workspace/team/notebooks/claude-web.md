@@ -557,6 +557,17 @@
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
 
+## 30. 2026-12-16 — T-0180 part 3 + T-0182 web (branch `task/T-0180-web`, joined with the backend PR by orch)
+- `payroll/entryName.ts` (pure: `nameKey` = the server's `match_key`, `nameProblem`, `sameName`), `useEntryNames.ts` (debounced
+  suggestions; the listed types work without the server), `EntryNameField.tsx` (combobox). `useLineLabel()` takes a code OR a line /
+  entry: its own `name_ar` wins. Run table: `itemColumns` / `itemAmounts` / `itemGroupOf` in payrollModel.
+- `EntryDialog`: `onClose(unsure)` = a save got no answer, the parent reads again; `onSaved(entry, run)` carries the FRESH run.
+- `lib/useIsWide.ts` is the shared media hook (tasks re-exports it; `time/scheduleUi` still has its own copy).
+- Mock rules for names: `mocks/entryNames.ts`; `db.attendanceRecorded = false` gives NO_ATTENDANCE_RECORDED.
+- Traps: Radix listens for Escape on the document in the capture phase → an open list needs `onEscapeKeyDown` on the dialog (done in
+  approvals `FormDialog`). Native `<select>` options also have role `option` → scope tests to the listbox. A fresh worktree needs
+  `npm run tokens` before `npx vite`. eslint refuses ranges of combining marks in ONE character class → use alternation.
+- Browser check without Docker: `vite --mode mock --port 5198` + `playwright-core` (channel msedge) in the scratchpad.
 ## 30. 2026-12-16 — T-0184 faults of the demo walk (IN REVIEW, branch `task/T-0184-demo-walk-fixes`)
 - `approvals/requestFacts.ts` = THE list of facts per built-in request type (key, label, format). A module that sends a new fact
   needs a line there and `fact.label.*`, else the page only counts it ("1 more detail"). `requestFactsUi` draws list and line.
@@ -614,7 +625,70 @@
 - Look with mock data: `npx vite --mode mock --port <free>`, Playwright from a worktree that has `tests/e2e/node_modules`, `channel: 'msedge'`.
   In Git Bash do not start node through `timeout`: the output was lost.
 
-## 34. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, stacked on #415 and #412)
+## 34. 2026-12-16 — T-0186 web: request facts come from the record on resubmit (IN REVIEW, branch `task/T-0186-web`)
+- `approvals/resubmitFacts.tsx`: `factsSource(type, hasForm, loading)` decides what the resubmit dialog offers; built-in = `type.module !== null`.
+  A new built-in type needs a line in `AFTER_CANCEL` + `resubmit.after.*`, after checking what its decision job does on `request.cancelled`.
+- There is no web screen for a loan change request (`/v1/loans/{id}/change-requests`), nor for postpone or reschedule by HR.
+- T-0188 (same branch): `approvals/ownScreen.ts` says which screen starts a built-in type. A new one needs its module in `MODULE_SCREENS`, or a
+  line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
+- Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
+- Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
+
+## 35. 2026-12-16 — T-0189 rejected run and nameless people (IN REVIEW, branch `task/T-0189-walk-faults`)
+- `ReturnedRun.tsx`: `sentBackBy(history)` = last event that is not CANCEL, when it is RETURN or REJECT. Calculating opens a returned run that
+  is still REVIEWED, never a rejected one (server `reopen_returned`).
+- A user without an employee record has no name anywhere in the database (`users` has only the e-mail). In a history use
+  `member(id, employee, unnamed)` with `roleOfStep()`; it gives a role only when it is certain.
+- A department does not belong to a legal entity; only employees connect them. Do not filter departments by entity in the web.
+
+## 36. 2026-12-16 — T-0190: on behalf of an employee (IN REVIEW, branch `task/T-0190-on-behalf`)
+- `approvals/ownScreen.ts`: each module has `mine`, `forEmployee(id)` and the permission `onBehalf`. `startScreen(type, subject, can)` is the one
+  place that decides; with a subject it never returns `mine`.
+- `people/ForChosenEmployee.tsx`: wrap a staff screen's request dialog in it to open the screen with `?for=<employee>`. It renders nothing until the name is known.
+- After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
+- The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
+
+## 37. 2026-12-16 — T-0154 W1, loan part (IN REVIEW, branch `task/T-0154-loan-screens`)
+- `loans/loansModel.ts` `loanActions(loan, { own, can })` is the one place that says what is offered; `useLoanSave` turns a refusal into field errors, a
+  sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
+- `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
+- `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- An early payment must carry the approved request's id (server gap G9): `LoanPage` offers it only once the requests are read, and `SettleDialog` sends
+  nothing unlinked while they are unread.
+- Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
+- Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
+- A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
+- Git Bash refuses a very long command: create files with Write and run a short command.
+
+## 37. 2026-12-16 — T-0191w: departments of an entity, payroll notices (IN REVIEW, branch `task/T-0191w-report-names`)
+- Replaces the last line of section 35: the server now filters (`GET /v1/people/org-units?legal_entity_id=`). Use `useUnitOptions(entity)` from
+  `reports/reportsUi.tsx`; it tells a list of an earlier entity from the present one. `useApiLoad` drops late answers, but for one render after
+  its inputs change it still gives the old data.
+- The report form remounts on every URL change. What must outlive that (chosen entity, the "department removed" message) lives in `ReportScreen`.
+- Notices of a payroll run: `payrollRunKey()` picks the words. In one written before #429 `employee` is the sender, not whose pay it is.
+- Mock data: the second entity has people only in Operations and Riyadh Branch (count 8).
+
+## 38. 2026-12-16 — T-0194w: for whom and what the approver decides (IN REVIEW, branch `task/T-0194w-approver-sees`)
+- "Sent for somebody else" = `sentFor(request)` in `approvals/forWhom.tsx`. Never compare `subject_ref` with `requester_membership_id`.
+- Free text (loan note, letter purpose) is not in the facts on purpose. `useRecordDetails` in `requestFactsUi.tsx` reads it from the record; 403 and 404 are silent.
+- A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
+- `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
+- Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.
+
+## 39. 2026-12-16 — T-0193w: loans after the server gaps (IN REVIEW, branch `task/T-0193w-loan-gaps`)
+- `toPayOut(loan)` in `loansModel.ts` is the amount before the payout; `outstanding` is 0 then. Its fallback and `col.inOutstanding` are for a server from
+  before T-0193: remove them once that is deployed.
+- Facts of a loan change are in `requestFacts.ts`; a new kind of value `months` reads `2027-03,2027-04`.
+- Mock: `APPROVED_REQUEST_OPEN` and `PAID_MEANWHILE` follow the server; the last row of the loans report is not paid out.
+
+## 40. 2026-12-16 — T-0197 PR 1: add from the run table (IN REVIEW, branch `task/T-0197-run-table`)
+- `RunView` in `PayrollRunPage.tsx` owns the entries, the deletions of this screen and `calculate()`; both tabs get them as `RunMonth`.
+- `uncalculatedChanges()` in `payroll/runEntries.ts` is the only place that decides what is not calculated. Use it for new columns too.
+- Rows are keyed by `employee_id`: a recalculation gives every payslip a new id, and a remount loses focus and place.
+- `fixedKind` on `EntryDialog` hides the kind. A refusal "not in this run" without an employee or month field is said at the top of the form.
+- A new worktree needs `npm run tokens` in `web` before `vite`; otherwise the page stays empty (missing `tokens.css`).
+
+## 41. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, PR #422)
 - `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
   `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
 - `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.
@@ -622,7 +696,7 @@
 - Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
 - Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
   `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
-- After part 3: remove `payTruth`, `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
+- After part 3: remove `payTruth`, `payMeanwhile`, `payLink`, `diff.help.ADD` (no notice), `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
   ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
 - Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
 - Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.

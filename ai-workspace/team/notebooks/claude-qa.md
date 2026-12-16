@@ -9,6 +9,42 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #444 T-0197 PR 1 of 3 (run table: + إضافة / + ساعات / + حسم, uncalculated marks, bar) fast lane **APPROVE @
+  953fc3e5 + MERGED** (local --no-ff, noreply, fresh worktree qa-merge-444, clean merge; main had only #440 api-client types).
+  Card stays in review (PR 2, 3). Backlog q444-1..8. Review `reports/reviews/2026-12-16_claude-qa_PR-444_T-0197.md`. Reading + CI only,
+  no browser. Lesson: first-time-user check = find / see / next / undo; undo from the table is the gap to watch in PR 2.
+- 2026-12-16 (newest): #446 gap cards T-0201..T-0215 + roadmap 1.2 + QUALITY A.8/A.9 (documents only) fast lane **APPROVE @
+  86a5da4c + MERGED** (local --no-ff, noreply). Both private guards OK (tree + PR history), order = orch decision, ids unique,
+  links resolve. Backlog q446-1..2. Review `reports/reviews/2026-12-16_claude-qa_pr446-gap-cards.md`.
+- 2026-12-16 (newest): #436 T-0195 (report files carry the screen's warnings and words, backend) fast lane **APPROVE @ be13bd60 +
+  MERGED 2d70472f** (after #412: main merged into the branch as c3c8f6fd, only the backend notebook conflicted, both kept; ci-gate
+  green there; then local --no-ff, noreply, onto a main that had gained #434/#440 → q436-6). Card → done, BOARD ✅ (#436).
+  Backlog q436-1..6. Review `reports/reviews/PR-436_T-0195-report-warnings_review.md`. Reading + CI only.
+  Lessons: a cut-off session's uncommitted draft is a draft; re-check each claim and the delta to the new head. Poll loops with
+  `gh` need approval here: use a background `sleep N` and check by hand. A `git switch -c` can leave the index of the old branch
+  (Windows); check `git status` before merging.
+- 2026-12-16 (newest): #434 T-0193 (server) + #439 T-0193w (web) loan gaps fast lane **APPROVE @ 177d77fa / 0c1e09ee + MERGED**
+  (local --no-ff, noreply, fresh worktree qa-merge-439, #434 first; only conflict the backend notebook, both sides kept). Cards → done,
+  BOARD rows ✅ (#434), ✅ (#439), T-0196 ⬜. Backlog q434-1..5, q439-1..2. Review `reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md`.
+  Reading + CI only. Lesson: the loan row lock (`lock_with_schedule`) is what serializes settle / change create / decision — check it first.
+- 2026-12-16 (newest): #412 T-0180 free entry names (migration 0041), released by orch after the Owner tried payroll: delta review of
+  97a8e2f4..bcbd570c (two merges of main, each = `git merge-tree` result minus conflict markers + one duplicate import), 0041 unchanged,
+  ci-gate green on bcbd570c → **MERGED** to main (local --no-ff, noreply, reused clean worktree qa-412-main at origin/main); card → done,
+  BOARD ✅ (#412), next ID T-0201. Lesson: `git merge-tree --write-tree P1 P2` then `git diff <tree> <merge>` proves a merge resolution fast.
+- 2026-12-16 (newest): #435 T-0194w (web) + #431 T-0194 (server) "approver sees for whom and what" fast lane **APPROVE @ 43126a9e /
+  e95881b9 + MERGED** (local --no-ff, noreply, #435 first, then #431, then records/2026-12-16-demo-walk-5); cards → done, BOARD rows ✅.
+  Backlog q435-1..3, q431-1..2. Review `reports/reviews/2026-12-16_claude-qa_T-0194-T-0194w.md`. Reading + CI only (no tsc/vitest/cargo).
+  Lesson: a payroll run's `subject` is its sender — "on behalf" must exclude it by type; compare `subject.id` with `requester?.id`, never ids of two kinds.
+- 2026-12-16 (newest): #429 T-0191 (names in report files, org units per entity, payroll run notices) fast lane **APPROVE @ 2a9dd0b3 +
+  MERGED** (local --no-ff, noreply id, fresh origin/main); card → done, BOARD ✅ (#429) + T-0192 row (⬜), next ID stays T-0193 (no card
+  took it). Backlog q429-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-429_T-0191.md`. Reading + CI only.
+- 2026-12-16 (newest): #427 T-0189 (rejected run says why; no ids in history, web) fast lane **APPROVE @ 7387cc75 + MERGED**
+  (local --no-ff, noreply id, merge branch from fresh origin/main, records on top); card → done, BOARD ✅ (#427), next ID T-0193.
+  Backlog q427-1..4. Reading vs backend (payroll decision.rs / runs.rs reopen_returned, approvals authority/fallback/names) + CI log.
+- 2026-12-16 (newest): demo walk of spec 14 §8 + T-0171 at 6b619e78: flow and totals right, 11 faults, fix 1 (approval page
+  shows raw facts, net in halalas) and 2 (warning codes without text) before the Owner tries it. Record
+  `2026-12-16_claude-qa_demo-walk-payroll.md`. Lessons: restore beside the live database, compare a per-table hash, then
+  swap names; call `docker.exe` by full path (the Git Bash wrapper can print nothing with exit code 0).
 - 2026-12-16 (newest): #418 T-0185 returned payroll run (backend) fast lane **APPROVE @ 4f17a6c5 + MERGED** (local
   --no-ff, noreply id, clean merge; main gained only web/i18n since base). BOARD row added (backend ready, web open);
   card stays in review. Backlog q418-1..5. Key check: decision job matches `approval_request_id` under row lock.
@@ -1070,6 +1106,11 @@
 - 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
   merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
   review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.
+- 2026-12-16 04:50: demo walk 2 at `1712494e` → payroll ready, reports CHANGES REQUESTED (entity filter ignored, double form). Lessons: compare
+  the employee count after every filter, not only the totals; wait for the sign-in button or the menu before deciding who is signed in;
+  test settings (head, letter path) can be undone on the screens if the form is saved to a file first; requests stay in the history.
+- 2026-12-16 06:04: demo walk 3 at `8c4727da` → all passed, «إعادة للتعديل» is safe to press. Lesson: to check that an old request keeps its figures,
+  change the run between the two sendings (a deduction), otherwise equal numbers prove nothing.
 - 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
   handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
   on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.
@@ -1091,3 +1132,30 @@
 - 2026-12-16: fast lane #425 (T-0187 web report filters, phone inbox, warning count) → APPROVE, merged locally (noreply);
   q425-1..5. Lesson: a spread with a key set to undefined still overwrites; React siblings with the same key are not
   told apart (old child stays) — check keys whenever two siblings remount on the URL.
+- 2026-12-16: fast lane #424 (T-0186 + T-0188 web) → APPROVE, merged locally (noreply); q424-1..5, q420-4 + q423-4 closed;
+  cards done. Lesson: to check "how to correct" sentences, read each module's decision job (what CANCELLED does to the record)
+  and its uniqueness guard (only PENDING blocks a new correction); `BuiltinType.module` proves web "built-in = module" is safe.
+- 2026-12-16: fast lane #428 (T-0190 on behalf of an employee, web) → APPROVE, merged locally (noreply); q428-1..3; card done,
+  BOARD row ✅ (#428). Lesson: for "filed for the right person" follow the id from the URL into the form's initial state AND the
+  validator that builds the body (`validateLoan` adds `employee_id` only when `onBehalf`); `routePermissions.ts` is menu-only.
+- 2026-12-16: demo walk 4 @fb77b438 (T-0189/T-0190) → passed, 3 medium + 3 low faults. Lesson: for anything sent on behalf,
+  look at every list and dialog of the approver, not only the request page; and look as a manager, who may not read records.
+- 2026-12-16: fast lane #430 (T-0191w departments of the entity, payroll run notices, web) → APPROVE, merged locally (noreply)
+  with the records branch demo-walk-4; q430-1..4; card done, BOARD row ✅ (#430). Lesson: for "a late answer cannot overwrite",
+  check that the stale answer is mapped to `loading` (not just hidden), since the "department gone" effect fires only on `ready`.
+- 2026-12-16: fast lane #432 (T-0154 W1 loans web) → CHANGES REQUESTED, not merged: (1) the settle dialog's "no longer deducted from
+  salary" sentence shows for a part payment too; (2) the header "Early settlement" before the change requests load records a payment
+  without the approved request's id, so its "Record payment" button can record the same money twice. q432-3..5 in T-0116. Lessons: a
+  dialog description written for one choice must follow the choice; when a payment can "answer" a request, check what happens if the
+  request list has not loaded (an empty list must not mean "no request").
+- 2026-12-16: second look #432 @ 7dbd6614 → APPROVE, merged locally (noreply). Both items fixed; q432-6..7. Lesson: for "wait until
+  loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
+- 2026-12-16: demo walk 5 @ce1244c6 (T-0191/T-0191w) → names and figures right, 2 medium + 4 low faults. Lesson: compare the warnings of the
+  screen with the file too, not only the figures; and check first whether the demo's data can show the difference at all.
+- 2026-12-16: review #440 (T-0198 item 1, payslips in one PDF) @ af3d6c6e → APPROVE, merged locally (noreply); q440-1..5. Lesson: for a
+  "many in one file" endpoint, check that the single path now runs through the same code (so "equals the single one" holds by
+  construction) and where the count limit sits relative to the DB read and the render; a render pool without a semaphore is a load point.
+- 2026-12-16: delta #415 (T-0149 part 2b, migration 0042) after main with 0041 → APPROVE; merged current main (#434/#439/#440) into
+  the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
+  prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —
+  only the conflict resolutions remain to read.

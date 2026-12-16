@@ -55,7 +55,7 @@ Order: 1 → 2a → 2b → 3. 4a may start on the contract of 2a with mocks. The
 - Part 3: backend/crates/payroll/**
 - web/src/modules/time/**, web/src/modules/payroll/** (4b, after part 3), web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}, their mocks and i18n files
 - Part 4a also: web/src/modules/settings/**, web/src/modules/leave/RequestLeaveDialog.tsx (start date), web/src/lib/permissions.tsx, web/src/test/adminFixtures.ts
-- Confirming in the web also: web/src/modules/notifications/** (three kinds of notice; T-0148, in review, names the same folder)
+- Confirming in the web also: web/src/modules/notifications/** (three kinds of notice; T-0148, in review, names the same folder), web/src/app/router.tsx (a new page starts at its top)
 
 ## How an HR person tries it
 Twelve steps with invented data and expected amounts: spec §19.
@@ -199,6 +199,9 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     the dialog say that it is his own record, and the decision shows as the owner's on his own record. Everybody else is still refused.
   - W16 (q422-4) A confirmation refused for an open row or an earlier difference always shows that reason, even if the sheet read afterwards
     shows none.
+  - W17 (first-time look) The payroll box also tells HR what to do until part 3: add accepted overtime in the pay run; an excused absence is
+    still deducted there unless a leave is recorded or the time completed. With a link to the pay runs.
+  - W18 A new page starts at its top. Before, a click low in the menu opened the sheet 860 px below its title, so the screen looked empty.
   - **Open for 4b:** block on the run page, warning in the entry form, notice on the home page. All after part 3.
 - 2026-12-16 claude-db signed off 0042 on `1a2c2a44`; it does not change any more. claude-backend closed gaps 3, 4, 5 and 7 of the issue
   `2026-12-16_0430_sheet-confirm-contract-gaps.md` (claude-web, PR #422):

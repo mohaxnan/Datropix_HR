@@ -88,6 +88,8 @@ export const PERMISSION = {
   loansRequest: 'loans.loan.request',
   loansRequestOnBehalf: 'loans.loan.request_on_behalf',
   loansManage: 'loans.loan.manage',
+  /** Record the payout of an approved loan (T-0154). */
+  loansDisburse: 'loans.loan.disburse',
   // Custody + discipline (T-0124 contract, migration 0022 catalog).
   custodyAssetRead: 'custody.asset.read',
   custodyAssetManage: 'custody.asset.manage',

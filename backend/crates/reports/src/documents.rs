@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, add_days, invalid,
-    roster,
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, add_days,
+    invalid, roster,
 };
 
 pub const DEFAULT_WINDOW_DAYS: u32 = 90;
@@ -79,7 +79,14 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::ExpiringDocuments).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: ReportFilter {
+            within_days: Some(report.within_days),
+            ..filter.used(None, Some(report.as_of))
+        },
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
         .export(
             opened,
@@ -87,7 +94,7 @@ pub async fn export(
             meta,
             ReportCode::ExpiringDocuments,
             filter,
-            sheets,
+            figures,
         )
         .await
 }
@@ -163,11 +170,17 @@ fn document_label(document_type: DocumentType) -> &'static str {
         DocumentType::WorkPermit => "رخصة العمل",
         DocumentType::DrivingLicense => "رخصة القيادة",
         DocumentType::HealthCertificate => "الشهادة الصحية",
-        DocumentType::Other => "أخرى",
+        DocumentType::Other => "وثيقة أخرى",
     }
 }
 
 fn sheets(report: &ExpiringDocumentsReport) -> Vec<Sheet> {
+    // Only a document written in Hijri has a Hijri date here: the server converts none (CONSTRAINTS
+    // §6). Without such a document the column would be empty, so it is left out (T-0195).
+    let hijri = report
+        .documents
+        .iter()
+        .any(|d| d.expiry_date.hijri_as_written().is_some());
     let documents = report
         .documents
         .iter()
@@ -176,14 +189,12 @@ fn sheets(report: &ExpiringDocumentsReport) -> Vec<Sheet> {
             row.extend([
                 Cell::text(document_label(d.document_type)),
                 Cell::Date(d.expiry_date.civil_date().as_naive()),
-                Cell::opt_text(
-                    d.expiry_date
-                        .hijri_as_written()
-                        .map(|h| h.to_string())
-                        .as_deref(),
-                ),
-                Cell::Int(i64::from(d.days_left)),
             ]);
+            if hijri {
+                let written = d.expiry_date.hijri_as_written().map(|h| h.to_string());
+                row.push(Cell::opt_text(written.as_deref()));
+            }
+            row.push(Cell::Int(i64::from(d.days_left)));
             row
         })
         .collect();
@@ -194,8 +205,8 @@ fn sheets(report: &ExpiringDocumentsReport) -> Vec<Sheet> {
             let mut row = c.employee.cells().to_vec();
             row.extend([
                 Cell::text(match c.kind {
-                    ContractDateKind::ContractEnd => "انتهاء العقد",
-                    ContractDateKind::ProbationEnd => "انتهاء فترة التجربة",
+                    ContractDateKind::ContractEnd => "نهاية العقد",
+                    ContractDateKind::ProbationEnd => "نهاية فترة التجربة",
                 }),
                 Cell::Date(c.date.as_naive()),
                 Cell::Int(i64::from(c.days_left)),
@@ -207,16 +218,15 @@ fn sheets(report: &ExpiringDocumentsReport) -> Vec<Sheet> {
         vec![
             column("الرقم الوظيفي", 12.0),
             column("الاسم", 30.0),
-            column("القسم", 20.0),
+            column("الإدارة", 20.0),
         ]
     };
     let mut document_columns = employee_columns();
-    document_columns.extend([
-        column("نوع الوثيقة", 16.0),
-        column("تاريخ الانتهاء", 12.0),
-        column("تاريخ الانتهاء (هجري)", 14.0),
-        column("الأيام المتبقية", 10.0),
-    ]);
+    document_columns.extend([column("نوع الوثيقة", 16.0), column("تاريخ الانتهاء", 12.0)]);
+    if hijri {
+        document_columns.push(column("تاريخ الانتهاء الهجري كما في الوثيقة", 18.0));
+    }
+    document_columns.push(column("الأيام المتبقية", 10.0));
     let mut contract_columns = employee_columns();
     contract_columns.extend([
         column("الحدث", 18.0),
@@ -235,4 +245,58 @@ fn sheets(report: &ExpiringDocumentsReport) -> Vec<Sheet> {
             rows: contracts,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use kernel::HijriDate;
+
+    use super::*;
+
+    fn row(expiry_date: RecordedDate) -> DocumentRow {
+        DocumentRow {
+            employee: ReportEmployee {
+                id: Uuid::nil(),
+                employee_code: "E1".into(),
+                full_name_ar: "اسم".into(),
+                full_name_en: "Name".into(),
+                org_unit_id: None,
+                org_unit_name_ar: None,
+                org_unit_name_en: None,
+            },
+            document_id: Uuid::nil(),
+            document_type: DocumentType::Iqama,
+            expiry_date,
+            days_left: 20,
+        }
+    }
+
+    /// T-0195: the Hijri column is there only when a document was written in Hijri.
+    #[test]
+    fn the_hijri_column_is_never_empty() {
+        let day = CivilDate::from_ymd(2027, 1, 5).unwrap();
+        let report = |documents| ExpiringDocumentsReport {
+            as_of: CivilDate::from_ymd(2026, 12, 16).unwrap(),
+            within_days: 90,
+            expired_count: 0,
+            documents,
+            contracts: vec![],
+        };
+        let has = |sheet: &Sheet| sheet.columns.iter().any(|c| c.header.contains("الهجري"));
+
+        let plain = &sheets(&report(vec![row(RecordedDate::gregorian(day))]))[0];
+        assert!(!has(plain));
+        assert_eq!(plain.rows[0].len(), plain.columns.len());
+        assert_eq!(plain.rows[0][5], Cell::Int(20));
+
+        let written = HijriDate::new(1448, 7, 27).unwrap();
+        let mixed = &sheets(&report(vec![
+            row(RecordedDate::gregorian(day)),
+            row(RecordedDate::hijri(day, written)),
+        ]))[0];
+        assert!(has(mixed));
+        assert_eq!(mixed.rows[0][5], Cell::Empty);
+        assert_eq!(mixed.rows[1][5], Cell::text("1448-07-27"));
+        assert_eq!(mixed.rows[1][6], Cell::Int(20));
+    }
 }

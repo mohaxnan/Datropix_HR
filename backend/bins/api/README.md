@@ -12,6 +12,7 @@ Purpose: the one public API used by web and mobile (ADR-0005). It is a library (
 | `src/extract.rs` | `ApiJson` / `ApiPath` / `ApiQuery`: the ONLY request extractors handlers use (standard error, no input echo) |
 | `src/openapi.rs` | `ApiDoc` (info, shared schemas, tags) + `document()` = ApiDoc + registered routes, served at `/openapi.json` (for the T-0010 drift check) |
 | `src/server.rs` | serve with graceful shutdown + grace timeout |
+| `ops/` | Read-only queries an operator runs by hand (how: in the file's header); the server never runs them. `builtin_request_facts.sql` (T-0188): built-in approval requests whose facts are not those of their record |
 | `tests/` | `http.rs` behavior, `routes.rs` route ⇔ document guard, `extract.rs` rejections, `logging.rs` + `logging_trace.rs` log capture (one test each, own binary), `shutdown.rs` real socket |
 
 Must NOT go here: business rules (they live in domain crates), SQL.

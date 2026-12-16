@@ -130,6 +130,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "tenancy",
  "tokio",
  "tracing",
  "utoipa",
@@ -3563,6 +3564,7 @@ dependencies = [
  "tenancy",
  "tokio",
  "tracing",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]

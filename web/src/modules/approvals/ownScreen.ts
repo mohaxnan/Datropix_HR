@@ -1,0 +1,74 @@
+import { PERMISSION } from '@/lib/permissions';
+import { LETTERS_PATHS } from '@/modules/letters/paths';
+import { LOANS_PATHS } from '@/modules/loans/paths';
+import { TIME_PATHS } from '@/modules/time/paths';
+import type { AvailableType } from './approvalsTypes';
+
+type TypeRef = Pick<AvailableType, 'module' | 'code'>;
+type Can = (code: string) => boolean;
+
+interface ModuleScreens {
+  /** The user's own page, for himself only. */
+  mine: string;
+  /** The staff page with that employee chosen, and the module's own permission to file for someone else. */
+  forEmployee: (id: string) => string;
+  onBehalf: string;
+}
+
+const ATTENDANCE: ModuleScreens = {
+  mine: TIME_PATHS.attendance,
+  forEmployee: (id) => TIME_PATHS.employeeMonth(id),
+  onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
+};
+
+/** Built-in types are filled on their module's own screens (dates, balances, the day's punches…). */
+const MODULE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
+  leave: {
+    mine: '/leave/mine',
+    forEmployee: (id) => `/leave/balances?for=${encodeURIComponent(id)}`,
+    onBehalf: PERMISSION.leaveSubmitOnBehalf,
+  },
+  attendance: ATTENDANCE,
+  time: ATTENDANCE,
+  letters: { mine: LETTERS_PATHS.mine, forEmployee: LETTERS_PATHS.manageFor, onBehalf: PERMISSION.lettersRequestOnBehalf },
+  loans: { mine: LOANS_PATHS.mine, forEmployee: LOANS_PATHS.manageFor, onBehalf: PERMISSION.loansRequestOnBehalf },
+};
+
+/** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */
+const ON_A_RECORD: readonly string[] = ['loan_change'];
+
+function screensOf(type: TypeRef): ModuleScreens | null {
+  if (!type.module || ON_A_RECORD.includes(type.code)) return null;
+  return MODULE_SCREENS[type.module] ?? null;
+}
+
+/**
+ * The screen that starts a built-in type; null = none for this user (or a company-defined type, which has
+ * the form). With an employee chosen it is the staff screen of that employee, never the user's own page.
+ */
+export function startScreen(type: TypeRef, subject: string | null, can: Can): string | null {
+  const screens = screensOf(type);
+  if (!screens) return null;
+  if (!subject) return screens.mine;
+  return can(screens.onBehalf) ? screens.forEmployee(subject) : null;
+}
+
+/** Where a built-in type without a request screen starts: the text and the page. */
+const STAFF_STARTS = {
+  payroll_run: '/payroll/runs',
+  eos_settlement: '/eos/settlements',
+  discipline_penalty: '/discipline/violations',
+  loan_change: LOANS_PATHS.mine,
+} as const;
+
+export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'not_allowed_for' | 'module';
+
+/** What to tell someone who opens `/requests/new/<code>` of a type that `startScreen` has no screen for. */
+export function startOf(type: TypeRef, subject: string | null): { text: StartText; href: string | null } {
+  if (type.code === 'loan_change' && subject) return { text: 'loan_change_for', href: null };
+  if (type.code in STAFF_STARTS) {
+    const code = type.code as keyof typeof STAFF_STARTS;
+    return { text: code, href: STAFF_STARTS[code] };
+  }
+  return { text: subject && screensOf(type) ? 'not_allowed_for' : 'module', href: null };
+}

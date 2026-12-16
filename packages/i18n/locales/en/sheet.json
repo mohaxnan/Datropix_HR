@@ -346,6 +346,8 @@
     "by": "Left out by {{name}} on {{date}}"
   },
   "payTruth": "Your decisions and confirming the sheet do not change any pay now. A payroll run uses attendance as it is at calculation time and does not read the confirmed sheet yet.",
+  "payMeanwhile": "Until it does: add the overtime you accept to the pay run yourself. An absence you excuse is still deducted there, unless you record a leave or complete the time.",
+  "payLink": "Open the payroll runs",
   "confirm": {
     "button": "Confirm the sheet",
     "title": "Confirm the {{month}} attendance sheet",

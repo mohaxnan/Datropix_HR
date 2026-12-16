@@ -1,0 +1,389 @@
+import type { Schemas } from '@datropix/api-client';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
+import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
+import { type LoansDb, loanUuid } from './loansHandlers';
+
+/**
+ * The rules of the loans backend (`crates/loans/src/{loans,lifecycle,changes,timeline}.rs`) that the
+ * screens can meet, with the same refusal codes. The yearly postpone limit and the wage are the mock's
+ * own constants; the server reads them from the policy and the contract.
+ */
+
+type Change = Schemas['LoanChangeRequest'];
+type Event = Schemas['LoanTimelineEntry'];
+type PlanInput = Schemas['ReschedulePlanInput'];
+type Detail = { field: string; code: string };
+
+const MAX_POSTPONES = 2;
+const MAX_POSTPONE_AT_ONCE = 12;
+const SHARE_LIMIT_BP = 1000;
+const WAGE = 1_000_000;
+
+/** A refusal of the server: status + details. */
+export class Refusal extends Error {
+  readonly status: number;
+  readonly details: Detail[];
+  constructor(status: number, details: Detail[]) {
+    super('refused');
+    this.status = status;
+    this.details = details;
+  }
+}
+const invalid = (field: string, code: string) => new Refusal(400, [{ field, code }]);
+const conflict = (field: string, code: string) => new Refusal(409, [{ field, code }]);
+const now = () => new Date().toISOString();
+
+export const isFree = (item: LoanInstallment) => item.status === 'SCHEDULED' && !item.payroll_run_id;
+export const sumOf = (items: ReadonlyArray<{ amount: number }>) => items.reduce((sum, item) => sum + item.amount, 0);
+
+export function record(db: LoansDb, loan: Loan, kind: Event['kind'], more: Partial<Event> = {}) {
+  const entry: Event = { at: now(), kind, month: null, to_month: null, amount: null, count: null, reason: null, change_request_id: null, ...more };
+  db.events.set(loan.id, [...(db.events.get(loan.id) ?? []), entry]);
+}
+
+const STAGES = { PENDING: 'AWAITING_APPROVAL', COMPLETED: 'REPAID', REJECTED: 'REJECTED', CANCELLED: 'CANCELLED' } as const;
+
+/** Everything the server derives on a read: stage, states, balances, the next installment, the order. */
+export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'PAYROLL') {
+  if (loan.status === 'ACTIVE' && loan.disbursement && !loan.installments.some((item) => item.status === 'SCHEDULED')) {
+    Object.assign(loan, { status: 'COMPLETED', completed_via: via, completed_at: now() });
+    record(db, loan, 'COMPLETED');
+  }
+  loan.stage = loan.status === 'ACTIVE' ? (loan.disbursement ? 'REPAYING' : 'AWAITING_PAYOUT') : STAGES[loan.status];
+  const current = monthOf(db.today);
+  for (const item of loan.installments) {
+    if (item.status === 'DEDUCTED') item.state = 'DEDUCTED';
+    if (item.status !== 'SCHEDULED') continue;
+    if (item.payroll_run_id) item.state = 'IN_RUN';
+    else if (loan.stage === 'REPAYING' && item.due_month < current) item.state = 'CARRIED';
+    else item.state = item.postponed_from_month ? 'POSTPONED' : 'SCHEDULED';
+  }
+  loan.installments.sort((a, b) => a.due_month.localeCompare(b.due_month) || a.seq - b.seq);
+  const open = loan.status === 'ACTIVE' ? loan.installments.filter((item) => item.status === 'SCHEDULED') : [];
+  loan.repaid = sumOf(loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED'));
+  const unpaid = loan.stage === 'AWAITING_PAYOUT';
+  loan.outstanding = unpaid ? 0 : sumOf(open);
+  if (unpaid) loan.awaiting_payout_amount = sumOf(open);
+  else delete loan.awaiting_payout_amount;
+  loan.in_payroll = sumOf(open.filter((item) => item.payroll_run_id));
+  loan.next_installment = open[0] ? { due_month: open[0].due_month, amount: open[0].amount } : null;
+}
+
+function firstOpenMonth(db: LoansDb, from: string): string {
+  let month = from;
+  while (db.lockedMonths.has(month)) month = shiftMonth(month, 1);
+  return month;
+}
+
+function notOwn(db: LoansDb, loan: Loan) {
+  if (loan.employee_id === db.meEmployeeId) throw invalid('loan_id', 'OWN_LOAN');
+}
+
+function repaying(loan: Loan) {
+  if (loan.stage === 'AWAITING_PAYOUT') throw conflict('status', 'NOT_DISBURSED');
+  if (loan.stage !== 'REPAYING') throw conflict('status', 'NOT_ACTIVE');
+}
+
+function sameVersion(loan: Loan, seen: number) {
+  if (loan.schedule_version !== seen) throw conflict('schedule_version', 'STALE');
+}
+
+function checkReason(reason: string | null | undefined): string {
+  const text = (reason ?? '').trim();
+  if (text.length < 10 || text.length > 300) throw invalid('reason', 'LENGTH');
+  return text;
+}
+
+function checkPayment(db: LoansDb, input: Schemas['DisburseInput'], notBefore: string | null) {
+  const details: Detail[] = [];
+  if (input.paid_on > db.today) details.push({ field: 'paid_on', code: 'IN_THE_FUTURE' });
+  else if (notBefore && input.paid_on < notBefore) details.push({ field: 'paid_on', code: 'BEFORE_APPROVAL' });
+  const reference = input.reference?.trim() || null;
+  if (reference && reference.length > 60) details.push({ field: 'reference', code: 'TOO_LONG' });
+  else if (!reference && input.method === 'BANK_TRANSFER') details.push({ field: 'reference', code: 'REQUIRED' });
+  if ((input.note ?? '').trim().length > 300) details.push({ field: 'note', code: 'TOO_LONG' });
+  if (details.length > 0) throw new Refusal(400, details);
+  return { reference, note: input.note?.trim() || null };
+}
+
+/** The payment is recorded once; a schedule whose first month passed or is locked moves by whole months. */
+function disburse(db: LoansDb, loan: Loan, input: Schemas['DisburseInput']) {
+  notOwn(db, loan);
+  if (loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', loan.disbursement ? 'ALREADY_DISBURSED' : 'NOT_APPROVED');
+  const { reference, note } = checkPayment(db, input, loan.decided_at?.slice(0, 10) ?? null);
+  loan.disbursement = { paid_on: input.paid_on, method: input.method, reference, note, recorded_at: now() };
+  record(db, loan, 'DISBURSED', { amount: loan.principal });
+  const free = loan.installments.filter(isFree);
+  const target = firstOpenMonth(db, monthOf(input.paid_on));
+  const from = free[0]?.due_month;
+  if (!from || from >= target) return;
+  let months = 0;
+  while (shiftMonth(from, months) < target) months += 1;
+  for (const item of free) item.due_month = shiftMonth(item.due_month, months);
+  loan.schedule_version += 1;
+  record(db, loan, 'SHIFTED', { month: from, to_month: target, count: months });
+}
+
+function cancel(db: LoansDb, loan: Loan, input: Schemas['CancelLoanInput']) {
+  notOwn(db, loan);
+  const reason = checkReason(input.reason);
+  if (loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
+  loan.status = 'CANCELLED';
+  for (const item of loan.installments) Object.assign(item, { status: 'CANCELLED', state: 'CANCELLED' });
+  record(db, loan, 'CANCELLED', { reason });
+}
+
+function freeRows(loan: Loan, seqs: readonly number[]): LoanInstallment[] {
+  return seqs.map((seq) => {
+    const row = loan.installments.find((item) => item.seq === seq);
+    if (!row) throw invalid('installment_seqs', 'UNKNOWN');
+    if (row.status !== 'SCHEDULED') throw invalid('installment_seqs', 'NOT_OPEN');
+    if (row.payroll_run_id) throw conflict('installment_seqs', 'IN_PAYROLL');
+    return row;
+  });
+}
+
+function postpone(db: LoansDb, loan: Loan, seqs: readonly number[], reason: string | null, changeId: string | null) {
+  if (seqs.length === 0 || seqs.length > MAX_POSTPONE_AT_ONCE || new Set(seqs).size !== seqs.length) throw invalid('installment_seqs', 'INVALID_VALUE');
+  const rows = freeRows(loan, [...seqs].sort((a, b) => a - b));
+  const used = (db.events.get(loan.id) ?? []).filter((event) => event.kind === 'POSTPONED').length;
+  if (used + rows.length > MAX_POSTPONES) throw conflict('installment_seqs', 'POSTPONE_LIMIT');
+  const months = loan.installments.filter((item) => item.status !== 'CANCELLED').map((item) => item.due_month);
+  let next = shiftMonth(months.sort().at(-1)!, 1);
+  for (const row of rows) {
+    const to = firstOpenMonth(db, next);
+    record(db, loan, 'POSTPONED', { month: row.due_month, to_month: to, count: 1, reason, change_request_id: changeId });
+    row.postponed_from_month ??= row.due_month;
+    row.due_month = to;
+    next = shiftMonth(to, 1);
+  }
+  loan.schedule_version += 1;
+}
+
+/** The new amounts of the free balance, by number of installments or by monthly amount. */
+function plannedAmounts(free: number, input: PlanInput): number[] {
+  const { installment_count: count, monthly_amount: monthly } = input;
+  if ((typeof count === 'number') === (typeof monthly === 'number')) throw invalid('installment_count', 'ONE_OF');
+  if (typeof count === 'number') {
+    if (count < 1 || count > MAX_INSTALLMENTS) throw invalid('installment_count', 'ABOVE_MAX');
+    if (count > free) throw invalid('installment_count', 'TOO_MANY_FOR_PRINCIPAL');
+    return installmentPlan(free, count, input.from_month).map((item) => item.amount);
+  }
+  if (monthly! < 1 || Math.ceil(free / monthly!) > MAX_INSTALLMENTS) throw invalid('monthly_amount', 'TOO_SMALL');
+  const amounts: number[] = [];
+  for (let left = free; left > 0; left -= monthly!) amounts.push(Math.min(monthly!, left));
+  return amounts;
+}
+
+function planReschedule(db: LoansDb, loan: Loan, input: PlanInput): Schemas['ReschedulePreview'] {
+  const before = loan.installments.filter(isFree);
+  const free = sumOf(before);
+  if (free === 0) throw conflict('status', 'NOTHING_TO_RESCHEDULE');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.from_month)) throw invalid('from_month', 'INVALID_FORMAT');
+  if (input.from_month < monthOf(db.today)) throw invalid('from_month', 'IN_THE_PAST');
+  if (db.lockedMonths.has(input.from_month)) throw invalid('from_month', 'LOCKED_MONTH');
+  const amounts = plannedAmounts(free, input);
+  let left = free;
+  const after = amounts.map((amount, index) => {
+    left -= amount;
+    return { seq: index + 1, due_month: shiftMonth(input.from_month, index), amount, balance_after: left };
+  });
+  const share = Math.ceil((Math.max(...amounts) * 10_000) / WAGE);
+  const checks: Schemas['EligibilityCheck'][] = [
+    { code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP },
+  ];
+  const end = db.people.employees.find((employee) => employee.id === loan.employee_id)?.end_date;
+  if (end) checks.push({ code: 'EXIT_DATE', outcome: after.at(-1)!.due_month > monthOf(end) ? 'FAIL' : 'PASS', actual: null, limit: null });
+  return { free_balance: free, before, after, checks, ok: checks.every((check) => check.outcome !== 'FAIL') };
+}
+
+/** Cancels the free installments and appends the new ones as the next schedule version. */
+function replaceFree(loan: Loan, planned: ReadonlyArray<{ due_month: string; amount: number }>, settled?: { amount: number; due_month: string }) {
+  for (const item of loan.installments.filter(isFree)) Object.assign(item, { status: 'CANCELLED', state: 'RESCHEDULED', closed_at: now() });
+  const version = ++loan.schedule_version;
+  let seq = Math.max(...loan.installments.map((item) => item.seq));
+  const row = (item: { due_month: string; amount: number }): LoanInstallment => ({
+    seq: ++seq,
+    due_month: item.due_month,
+    amount: item.amount,
+    status: 'SCHEDULED',
+    state: 'SCHEDULED',
+    payroll_run_id: null,
+    closed_at: null,
+    postponed_from_month: null,
+    schedule_version: version,
+  });
+  if (settled) loan.installments.push({ ...row(settled), status: 'SETTLED', state: 'SETTLED_EARLY', closed_at: now() });
+  for (const item of planned) loan.installments.push(row(item));
+}
+
+function reschedule(db: LoansDb, loan: Loan, input: PlanInput, reason: string | null, changeId: string | null) {
+  const plan = planReschedule(db, loan, input);
+  if (!plan.ok) throw conflict('from_month', 'AFTER_EXIT');
+  const month = plan.before[0]?.due_month ?? null;
+  replaceFree(loan, plan.after);
+  record(db, loan, 'RESCHEDULED', {
+    month,
+    to_month: plan.after[0]?.due_month ?? null,
+    amount: plan.free_balance,
+    count: plan.after.length,
+    reason,
+    change_request_id: changeId,
+  });
+}
+
+function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): Schemas['EarlySettlement'] {
+  notOwn(db, loan);
+  repaying(loan);
+  const rows = loan.installments.filter(isFree);
+  const free = sumOf(rows);
+  if (free === 0) throw conflict('status', 'NOTHING_TO_SETTLE');
+  const waiting = db.changes.some((change) => change.loan_id === loan.id && change.kind === 'SETTLE' && change.status === 'APPROVED');
+  if (waiting && !input?.change_request_id) throw conflict('change_request_id', 'APPROVED_REQUEST_OPEN');
+  let amount = free;
+  if (input) {
+    checkPayment(db, input, null);
+    sameVersion(loan, input.schedule_version);
+    amount = input.amount ?? free;
+    if (amount > free) throw invalid('amount', 'ABOVE_FREE_BALANCE');
+    if (amount < free && amount < Math.min(...rows.map((row) => row.amount))) throw invalid('amount', 'BELOW_ONE_INSTALLMENT');
+    if (input.change_request_id) {
+      const request = db.changes.find((change) => change.id === input.change_request_id && change.loan_id === loan.id);
+      if (request?.kind !== 'SETTLE' || request.status !== 'APPROVED') throw conflict('change_request_id', 'NOT_APPROVED');
+      request.status = 'APPLIED';
+    }
+  }
+  if (amount === free) {
+    for (const item of rows) Object.assign(item, { status: 'SETTLED', state: 'SETTLED_EARLY', closed_at: now() });
+    loan.schedule_version += 1;
+  } else {
+    const rest = free - amount;
+    const due_month = rows[0]!.due_month;
+    const monthly = input?.effect === 'SMALLER_INSTALLMENTS' ? Math.ceil(rest / rows.length) : rows[0]!.amount;
+    const planned: Array<{ due_month: string; amount: number }> = [];
+    for (let left = rest; left > 0; left -= monthly) planned.push({ due_month: shiftMonth(due_month, planned.length), amount: Math.min(monthly, left) });
+    replaceFree(loan, planned, { amount, due_month });
+  }
+  record(db, loan, 'SETTLED_EARLY', { amount, change_request_id: input?.change_request_id ?? null });
+  refresh(db, loan, 'EARLY_SETTLEMENT');
+  return { settled_amount: amount, left_in_payroll: loan.in_payroll, payment_id: input ? loanUuid('a4000000', ++db.seq) : null, loan };
+}
+
+function requestChange(db: LoansDb, loan: Loan, input: Schemas['LoanChangeInput']): Change {
+  if ((input.reason ?? '').trim().length > 300) throw invalid('reason', 'TOO_LONG');
+  if (loan.employee_id !== db.meEmployeeId) throw new Refusal(403, []);
+  if (loan.stage !== 'REPAYING') throw conflict('status', 'NOT_REPAYING');
+  if (input.kind === 'POSTPONE') {
+    if (!input.installment_seqs?.length) throw invalid('installment_seqs', 'REQUIRED');
+    freeRows(loan, input.installment_seqs);
+  } else if (input.kind === 'RESCHEDULE') {
+    if (!input.from_month) throw invalid('from_month', 'REQUIRED');
+    planReschedule(db, loan, { from_month: input.from_month, installment_count: input.installment_count, monthly_amount: input.monthly_amount });
+  } else {
+    const free = sumOf(loan.installments.filter(isFree));
+    if (typeof input.amount === 'number' && (input.amount < 1 || input.amount > free)) throw invalid('amount', 'ABOVE_FREE_BALANCE');
+    if (input.intended_on && input.intended_on < db.today) throw invalid('intended_on', 'IN_THE_PAST');
+  }
+  const isOpen = (change: Change) => change.status === 'PENDING' || (input.kind === 'SETTLE' && change.kind === 'SETTLE' && change.status === 'APPROVED');
+  if (db.changes.some((change) => change.loan_id === loan.id && isOpen(change))) throw conflict('loan_id', 'PENDING_REQUEST');
+  const n = ++db.seq;
+  const change: Change = {
+    id: loanUuid('a2000000', n),
+    loan_id: loan.id,
+    kind: input.kind,
+    status: 'PENDING',
+    outcome_code: null,
+    installment_seqs: input.installment_seqs ?? [],
+    installment_count: input.installment_count ?? null,
+    monthly_amount: input.monthly_amount ?? null,
+    from_month: input.from_month ?? null,
+    amount: input.amount ?? null,
+    effect: input.effect ?? null,
+    intended_on: input.intended_on ?? null,
+    reason: input.reason?.trim() || null,
+    approval_request_id: loanUuid('a3000000', n),
+    created_at: now(),
+    decided_at: null,
+  };
+  db.changes.unshift(change);
+  record(db, loan, 'CHANGE_REQUESTED', { change_request_id: change.id });
+  return change;
+}
+
+function applyChange(db: LoansDb, loan: Loan, change: Change): Change['status'] {
+  if (change.kind === 'SETTLE') {
+    const events = db.events.get(loan.id) ?? [];
+    const sent = events.findIndex((event) => event.change_request_id === change.id);
+    if (events.slice(sent + 1).some((event) => event.kind === 'SETTLED_EARLY')) throw conflict('status', 'PAID_MEANWHILE');
+  }
+  if (loan.stage !== 'REPAYING') throw conflict('status', 'NOT_REPAYING');
+  if (change.kind === 'SETTLE') return 'APPROVED';
+  if (change.kind === 'POSTPONE') postpone(db, loan, change.installment_seqs, change.reason, change.id);
+  else {
+    const plan = { from_month: change.from_month!, installment_count: change.installment_count, monthly_amount: change.monthly_amount };
+    reschedule(db, loan, plan, change.reason, change.id);
+  }
+  return 'APPLIED';
+}
+
+/** The approvals decision of a change request: applied by the same rules, or the reason it could not be. */
+export function decideChange(db: LoansDb, changeId: string, approved: boolean): void {
+  const change = db.changes.find((candidate) => candidate.id === changeId && candidate.status === 'PENDING');
+  const loan = db.loans.find((candidate) => candidate.id === change?.loan_id);
+  if (!change || !loan) return;
+  change.decided_at = now();
+  try {
+    change.status = approved ? applyChange(db, loan, change) : 'REJECTED';
+  } catch (refused) {
+    if (!(refused instanceof Refusal)) throw refused;
+    Object.assign(change, { status: 'NOT_APPLIED', outcome_code: refused.details[0]?.code ?? null });
+  }
+  record(db, loan, 'CHANGE_DECIDED', { change_request_id: change.id });
+  refresh(db, loan);
+}
+
+/** A direct change by HR: never one's own loan, a reason, a repaying loan, the schedule he saw. */
+function direct(db: LoansDb, loan: Loan, input: { reason: string; schedule_version: number }): string {
+  notOwn(db, loan);
+  const reason = checkReason(input.reason);
+  repaying(loan);
+  sameVersion(loan, input.schedule_version);
+  return reason;
+}
+
+/** One call on one loan: the answer body, or a `Refusal`. */
+export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown): object {
+  refresh(db, loan);
+  switch (call) {
+    case 'post /disburse':
+      disburse(db, loan, body as Schemas['DisburseInput']);
+      break;
+    case 'post /cancel':
+      cancel(db, loan, body as Schemas['CancelLoanInput']);
+      break;
+    case 'post /postpone': {
+      const input = body as Schemas['PostponeInput'];
+      postpone(db, loan, input.installment_seqs, direct(db, loan, input), null);
+      break;
+    }
+    case 'post /reschedule': {
+      const input = body as Schemas['RescheduleInput'];
+      reschedule(db, loan, input, direct(db, loan, input), null);
+      break;
+    }
+    case 'post /reschedule/preview':
+      repaying(loan);
+      return planReschedule(db, loan, body as PlanInput);
+    case 'post /settle':
+      return settle(db, loan, body as Schemas['SettleInput'] | null);
+    case 'get /change-requests':
+      return { items: db.changes.filter((change) => change.loan_id === loan.id) };
+    case 'post /change-requests':
+      return requestChange(db, loan, body as Schemas['LoanChangeInput']);
+    case 'get /timeline':
+      return { items: db.events.get(loan.id) ?? [] };
+  }
+  refresh(db, loan);
+  return loan;
+}

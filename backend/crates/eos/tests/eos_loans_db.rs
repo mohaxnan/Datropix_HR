@@ -378,7 +378,12 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
     drain(&w).await;
     let loan = loans::loans::get(&w.loans, &staff, loan.id).await.unwrap();
     assert_eq!(loan.status, LoanStatus::Active);
-    assert_eq!(loan.outstanding.halalas(), 1_200_000);
+    // Not paid out yet: nothing is owed, the amount is its own figure (T-0193).
+    assert_eq!(loan.outstanding.halalas(), 0);
+    assert_eq!(
+        loan.awaiting_payout_amount.map(Money::halalas),
+        Some(1_200_000)
+    );
 
     // HR asks an advance for the junior; the owner approves; a rejected one closes its schedule.
     let advance = loans::loans::request(

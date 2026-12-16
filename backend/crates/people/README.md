@@ -20,6 +20,8 @@ contract block in `contracts/openapi.yaml`).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).
 - **Org units, their heads and positions** belong to the whole company: reading needs `people.employee.read` and
   changing needs `people.employee.write` with a company-wide grant (`Caller::require`); a narrower grant gets 403 (T-0183).
+  `GET /v1/people/org-units?legal_entity_id=` keeps the units where the entity has employees (also former ones) and
+  the units above them (T-0191).
 - **Head of a unit** (`heads`, T-0171): `PUT /v1/people/org-units/{id}/head` sets or clears him, audited. He can
   approve when he is ACTIVE with an active user; a recorded leaving date makes him INACTIVE at once. The approval step
   «department head» goes to the nearest such head from the employee's unit up, never to the requester or the subject;

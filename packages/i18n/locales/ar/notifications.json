@@ -53,6 +53,19 @@
     "eos_settlement": "تسوية نهاية الخدمة",
     "loan_change": "طلب تغيير السلفة"
   },
+  "payrollRun": {
+    "name": {
+      "full": "مسير رواتب {{period}} لـ{{entity}}",
+      "month": "مسير رواتب {{period}}",
+      "entity": "مسير رواتب لـ{{entity}}",
+      "sender": "مسير رواتب مُرسَل من {{name}}",
+      "plain": "مسير رواتب"
+    },
+    "APPROVAL_WAITING": "{{run}} بانتظار قرارك.",
+    "REQUEST_APPROVED": "تمت الموافقة على {{run}}.",
+    "REQUEST_REJECTED": "تم رفض {{run}}.",
+    "APPROVAL_PENDING_LONG": "{{run}} بانتظار القرار {{since}}."
+  },
   "kind": {
     "APPROVAL_WAITING": "{{type}} لـ{{name}} بانتظار قرارك.",
     "REQUEST_APPROVED": "تمت الموافقة على {{type}} لـ{{name}}.",

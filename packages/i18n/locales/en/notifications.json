@@ -45,6 +45,19 @@
     "eos_settlement": "The end-of-service settlement",
     "loan_change": "The loan change request"
   },
+  "payrollRun": {
+    "name": {
+      "full": "The {{period}} payroll run for {{entity}}",
+      "month": "The {{period}} payroll run",
+      "entity": "The payroll run for {{entity}}",
+      "sender": "The payroll run sent by {{name}}",
+      "plain": "The payroll run"
+    },
+    "APPROVAL_WAITING": "{{run}} is waiting for your decision.",
+    "REQUEST_APPROVED": "{{run}} was approved.",
+    "REQUEST_REJECTED": "{{run}} was rejected.",
+    "APPROVAL_PENDING_LONG": "{{run}} has been waiting for a decision {{since}}."
+  },
   "kind": {
     "APPROVAL_WAITING": "{{type}} for {{name}} is waiting for your decision.",
     "REQUEST_APPROVED": "{{type}} for {{name}} was approved.",

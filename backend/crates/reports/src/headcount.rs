@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    GroupCount, Opened, ReportCode, ReportFile, ReportFilter, Reports, count, group_counts,
-    month_start, range, roster,
+    Figures, GroupCount, Opened, ReportCode, ReportFile, ReportFilter, Reports, count,
+    group_counts, month_start, range, roster,
 };
 
 /// The longest movement period (two years).
@@ -84,9 +84,13 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Headcount).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(Some((report.from, report.to)), Some(report.as_of)),
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Headcount, filter, sheets)
+        .export(opened, caller, meta, ReportCode::Headcount, filter, figures)
         .await
 }
 
@@ -227,8 +231,8 @@ fn sheets(report: &HeadcountReport) -> Vec<Sheet> {
     ]);
     let mut groups = Vec::new();
     for (label, list) in [
-        ("الكيان القانوني", &report.by_legal_entity),
-        ("القسم", &report.by_org_unit),
+        (crate::ENTITY_LABEL, &report.by_legal_entity),
+        ("الإدارة", &report.by_org_unit),
         ("المسمى الوظيفي", &report.by_position),
         ("الجنسية", &report.by_nationality_group),
         ("الجنس", &report.by_gender),

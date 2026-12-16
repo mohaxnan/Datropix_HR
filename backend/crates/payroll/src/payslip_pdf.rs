@@ -5,6 +5,7 @@
 
 use chrono::NaiveDate;
 use db::TenantTx;
+use documents::RenderError;
 use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,6 +46,15 @@ pub struct PayslipHeader {
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
 fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> String {
     label_with(code, &header.component_names, language)
+}
+
+/// The printed name of a line: the free name frozen on it (T-0180), else [`label_of`] its code.
+fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) -> String {
+    match (&line.name_ar, &line.name_en, language) {
+        (Some(_), Some(en), PayslipLanguage::En) => en.clone(),
+        (Some(ar), _, _) => ar.clone(),
+        (None, _, _) => label_of(&line.code, header, language),
+    }
 }
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
@@ -96,7 +106,7 @@ pub fn month_name(month: &str, language: PayslipLanguage) -> String {
     }
 }
 
-/// A rendered payslip.
+/// One rendered payslip, or several in one file.
 #[derive(Debug, Clone)]
 pub struct PayslipPdf {
     pub file_name: String,
@@ -127,7 +137,7 @@ fn pick_label(
 
 /// The one-off entry types the web offers (the same list as web `payrollModel.ENTRY_TYPES` and
 /// the `payroll:line.*` strings). A company component with the same code keeps its own name.
-const ENTRY_LABELS: &[(&str, &str, &str)] = &[
+pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
     ("BONUS", "مكافأة", "Bonus"),
     ("COMMISSION", "عمولة", "Commission"),
     ("ALLOWANCE_DIFFERENCE", "فرق بدل", "Allowance difference"),
@@ -153,19 +163,19 @@ const ENTRY_LABELS: &[(&str, &str, &str)] = &[
 ];
 
 /// Lines the system writes (calculation, loans, discipline); they win over a company's names.
-const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
+pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic salary"),
     ("HOUSING", "بدل السكن", "Housing allowance"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
-    ("ABSENCE", "خصم الغياب", "Absence"),
+    ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
         "SICK_LEAVE_REDUCED",
         "حسم الإجازة المرضية",
         "Sick leave deduction",
     ),
-    ("LATE", "خصم التأخير", "Late arrival"),
+    ("LATE", "حسم التأخير", "Late arrival"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -229,6 +239,29 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
+/// What every page of a payslip says while its run is not locked; empty afterwards.
+fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
+    match (run.status, language) {
+        (RunStatus::Locked, _) => "",
+        (_, PayslipLanguage::Ar) => "مسودة — مسير الرواتب لم يُقفل بعد، والمبالغ قابلة للتغيير",
+        (_, PayslipLanguage::En) => "DRAFT — the payroll run is not locked yet; amounts may change",
+    }
+}
+
+/// The inputs of one file with `slips` ([`layout_inputs`] of each payslip of `run`).
+pub fn file_inputs(slips: Vec<Value>, run: &PayrollRun, language: PayslipLanguage) -> Value {
+    let (lang, one, several) = match language {
+        PayslipLanguage::Ar => ("ar", "قسيمة راتب", "قسائم الرواتب"),
+        PayslipLanguage::En => ("en", "Payslip", "Payslips"),
+    };
+    json!({
+        "lang": lang,
+        "title": if slips.len() == 1 { one } else { several },
+        "draft": draft_note(run, language),
+        "slips": slips,
+    })
+}
+
 /// The layout inputs of a payslip. `generated_on` is today (Saudi time).
 pub fn layout_inputs(
     payslip: &Payslip,
@@ -247,7 +280,7 @@ pub fn layout_inputs(
             .filter(|l| l.kind == kind)
             .map(|l| {
                 json!([
-                    label_of(&l.code, header, language),
+                    line_name(l, header, language),
                     detail(l, language),
                     money(l.amount)
                 ])
@@ -271,7 +304,7 @@ pub fn layout_inputs(
     let employer = rows(LineKind::Employer);
     if !employer.is_empty() {
         sections.push(json!({
-            "title": pick("مساهمات المنشأة (لا تُخصم من الراتب)", "Employer contributions (not deducted)"),
+            "title": pick("مساهمات المنشأة (لا تُحسم من الراتب)", "Employer contributions (not deducted)"),
             "rows": employer,
             "total_label": pick("الإجمالي", "Total"),
             "total": money(payslip.employer_contribution.halalas()),
@@ -291,7 +324,7 @@ pub fn layout_inputs(
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
-                (CarryReason::NoContract, true) => "لا يوجد عقد ساري في هذا الشهر",
+                (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
             };
             let label = label_of(&c.code, header, language);
@@ -335,19 +368,10 @@ pub fn layout_inputs(
             format!("{} / {}", payslip.employed_days, payslip.days_in_period)
         ]),
     ];
-    let draft = if run.status == RunStatus::Locked {
-        String::new()
-    } else {
-        pick(
-            "مسودة — مسير الرواتب لم يُقفل بعد، والمبالغ قابلة للتغيير",
-            "DRAFT — the payroll run is not locked yet; amounts may change",
-        )
-    };
     json!({
-        "lang": if ar { "ar" } else { "en" },
         "title": pick("قسيمة راتب", "Payslip"),
         "company": pick(&header.company_ar, &header.company_en),
-        "draft": draft,
+        "draft": draft_note(run, language),
         "facts": facts,
         "sections": sections,
         "net_label": pick("صافي الراتب", "Net pay"),
@@ -361,6 +385,12 @@ pub fn layout_inputs(
         },
     })
 }
+
+/// Payslips one file holds. A dense payslip takes about 8 KB without accessibility tags and the file
+/// limit is `documents::MAX_PDF_BYTES` (see the test `the_longest_file_fits`).
+pub const MAX_PAYSLIPS: usize = 200;
+/// Up to here the file keeps its accessibility tags: they are most of its size.
+const TAGGED_PAYSLIPS: usize = 40;
 
 /// The names of the employee's own pay components, the latest version of each code.
 pub(crate) async fn component_names(
@@ -395,26 +425,44 @@ pub async fn render(
 /// the transaction is closed (T-0156: the connection is not held during the Typst compile).
 pub struct Prepared {
     inputs: serde_json::Value,
+    tagged: bool,
     file_name: String,
 }
 
 impl Prepared {
     /// The Typst compile on a blocking thread; no database access.
     pub async fn render(self) -> Result<PayslipPdf, AppError> {
-        let inputs = self.inputs;
-        let bytes = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
+        let Prepared {
+            inputs,
+            tagged,
+            file_name,
+        } = self;
+        let bytes = tokio::task::spawn_blocking(move || render_file(&inputs, tagged))
             .await
             .map_err(|_| AppError::internal())?
-            .map_err(|error| {
+            .map_err(|error| match error {
+                RenderError::TooLarge => too_many(),
                 // The kind only: never the inputs (personal data).
-                tracing::error!(error = %error, "payslip render failed");
-                AppError::internal()
+                error => {
+                    tracing::error!(error = %error, "payslip render failed");
+                    AppError::internal()
+                }
             })?;
-        Ok(PayslipPdf {
-            file_name: self.file_name,
-            bytes,
-        })
+        Ok(PayslipPdf { file_name, bytes })
     }
+}
+
+fn render_file(inputs: &Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
+    if tagged {
+        documents::render_pdf(LAYOUT, inputs)
+    } else {
+        documents::render_pdf_untagged(LAYOUT, inputs)
+    }
+}
+
+/// 400: more payslips than one file holds.
+pub(crate) fn too_many() -> AppError {
+    crate::invalid("employee_ids", "TOO_MANY")
 }
 
 /// The database part of [`render`]: the layout inputs of `payslip` of `run`.
@@ -425,16 +473,50 @@ pub async fn prepare(
     language: PayslipLanguage,
     today: NaiveDate,
 ) -> Result<Prepared, AppError> {
-    let facts = people::letters::letter_facts(tx, payslip.employee_id, run.period_end.as_naive())
+    prepare_file(tx, std::slice::from_ref(payslip), run, language, today).await
+}
+
+/// [`prepare`] for one file with `payslips`, in the order given.
+pub async fn prepare_file(
+    tx: &mut TenantTx,
+    payslips: &[Payslip],
+    run: &PayrollRun,
+    language: PayslipLanguage,
+    today: NaiveDate,
+) -> Result<Prepared, AppError> {
+    let (company_ar, company_en) = tenancy::legal_entities::names(tx)
         .await?
-        .ok_or_else(AppError::internal)?;
-    let names = tenancy::legal_entities::names(tx).await?;
-    let (company_ar, company_en) = names
         .into_iter()
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .map(|(_, ar, en)| (ar, en))
         .ok_or_else(AppError::internal)?;
-    let header = PayslipHeader {
+    let mut slips = Vec::with_capacity(payslips.len());
+    for payslip in payslips {
+        let company = (company_ar.clone(), company_en.clone());
+        let header = header_of(tx, payslip, run, company).await?;
+        slips.push(layout_inputs(payslip, run, &header, language, today));
+    }
+    let file_name = match payslips {
+        [one] => format!("payslip-{}-{}.pdf", run.month, reference(one.id)),
+        several => format!("payslips-{}-{}.pdf", run.month, several.len()),
+    };
+    Ok(Prepared {
+        inputs: file_inputs(slips, run, language),
+        tagged: payslips.len() <= TAGGED_PAYSLIPS,
+        file_name,
+    })
+}
+
+async fn header_of(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    run: &PayrollRun,
+    (company_ar, company_en): (String, String),
+) -> Result<PayslipHeader, AppError> {
+    let facts = people::letters::letter_facts(tx, payslip.employee_id, run.period_end.as_naive())
+        .await?
+        .ok_or_else(AppError::internal)?;
+    Ok(PayslipHeader {
         company_ar,
         company_en,
         employee_name_ar: facts.full_name_ar,
@@ -444,10 +526,6 @@ pub async fn prepare(
         job_title_ar: facts.job_title_ar,
         job_title_en: facts.job_title_en,
         component_names: component_names(tx, payslip.employee_id).await?,
-    };
-    Ok(Prepared {
-        inputs: layout_inputs(payslip, run, &header, language, today),
-        file_name: format!("payslip-{}-{}.pdf", run.month, reference(payslip.id)),
     })
 }
 
@@ -466,6 +544,8 @@ mod tests {
             quantity: None,
             unit: None,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         }
     }
 
@@ -679,16 +759,115 @@ mod tests {
         assert_eq!(draft["sections"][1]["total_label"], "إجمالي الحسميات");
     }
 
+    /// T-0180: two free names are two rows with their own names; without an English name the Arabic
+    /// one is printed. The name on the line wins over everything else.
+    #[test]
+    fn free_names_print_one_row_each() {
+        let mut slip = payslip();
+        for (code, ar, en, amount) in [
+            (
+                "NAME_00000000000000AA",
+                "عجز الصندوق",
+                Some("Till shortage"),
+                5_000,
+            ),
+            ("NAME_00000000000000BB", "كسر زجاج", None, 7_000),
+        ] {
+            let mut named = line(code, LineKind::Deduction, amount);
+            named.name_ar = Some(ar.to_owned());
+            named.name_en = en.map(str::to_owned);
+            slip.lines.push(named);
+        }
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let rows = |language| {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, day);
+            assert!(!inputs.to_string().contains("NAME_"), "no code is printed");
+            inputs["sections"][1]["rows"].as_array().unwrap()[3..]
+                .iter()
+                .map(|r| {
+                    (
+                        r[0].as_str().unwrap().to_owned(),
+                        r[2].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let row = |name: &str, amount: &str| (name.to_owned(), amount.to_owned());
+        assert_eq!(
+            rows(PayslipLanguage::Ar),
+            [row("عجز الصندوق", "50.00"), row("كسر زجاج", "70.00")]
+        );
+        assert_eq!(
+            rows(PayslipLanguage::En),
+            [row("Till shortage", "50.00"), row("كسر زجاج", "70.00")]
+        );
+    }
+
     #[test]
     fn a_payslip_renders_in_both_languages() {
         let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             for status in [RunStatus::Locked, RunStatus::Calculated] {
-                let inputs = layout_inputs(&payslip(), &run(status), &header(), language, day);
-                let pdf = documents::render_pdf(LAYOUT, &inputs)
-                    .unwrap_or_else(|e| panic!("{language:?} {status:?}: {e:?}"));
-                assert!(pdf.starts_with(b"%PDF-"));
+                // One payslip, and several in one file.
+                for people in [1, 3] {
+                    let inputs = file(people, &payslip(), status, language, day);
+                    let pdf = render_file(&inputs, people == 1)
+                        .unwrap_or_else(|e| panic!("{language:?} {status:?} {people}: {e:?}"));
+                    assert!(pdf.starts_with(b"%PDF-"));
+                }
             }
+        }
+    }
+
+    fn file(
+        people: usize,
+        slip: &Payslip,
+        status: RunStatus,
+        language: PayslipLanguage,
+        day: NaiveDate,
+    ) -> Value {
+        let run = run(status);
+        let slips = (0..people)
+            .map(|_| layout_inputs(slip, &run, &header(), language, day))
+            .collect();
+        file_inputs(slips, &run, language)
+    }
+
+    /// The page header repeats the draft note, so every page of a run not locked yet says so.
+    #[test]
+    fn every_page_of_an_unlocked_run_says_draft() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        for (language, title) in [
+            (PayslipLanguage::Ar, "قسائم الرواتب"),
+            (PayslipLanguage::En, "Payslips"),
+        ] {
+            let approved = file(2, &payslip(), RunStatus::Approved, language, day);
+            assert_ne!(approved["draft"], "");
+            assert_eq!(approved["slips"][1]["draft"], approved["draft"]);
+            assert_eq!(approved["title"], title);
+            let locked = file(2, &payslip(), RunStatus::Locked, language, day);
+            assert_eq!(locked["draft"], "");
+        }
+        assert!(LAYOUT.contains("header: if sys.inputs.draft != \"\""));
+    }
+
+    /// The limits hold: the longest files stay under `documents::MAX_PDF_BYTES` (a larger one is
+    /// refused). `cargo test -p payroll --release the_longest_file -- --ignored`.
+    #[test]
+    #[ignore = "slow in a debug build; run by hand when the layout or a limit changes"]
+    fn the_longest_file_fits() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let mut slip = payslip();
+        for number in 0..8 {
+            let mut named = line("NAME_0", LineKind::Deduction, 5_000 + number);
+            named.name_ar = Some(format!("حسم تجريبي رقم {number}"));
+            slip.lines.push(named);
+        }
+        for people in [TAGGED_PAYSLIPS, MAX_PAYSLIPS] {
+            let inputs = file(people, &slip, RunStatus::Approved, PayslipLanguage::Ar, day);
+            let pdf = render_file(&inputs, people <= TAGGED_PAYSLIPS)
+                .unwrap_or_else(|e| panic!("{people}: {e:?}"));
+            println!("{people} payslips: {} bytes", pdf.len());
         }
     }
 
@@ -699,13 +878,7 @@ mod tests {
     fn write_sample_payslips() {
         let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
         for (language, name) in [(PayslipLanguage::Ar, "ar"), (PayslipLanguage::En, "en")] {
-            let inputs = layout_inputs(
-                &payslip(),
-                &run(RunStatus::Locked),
-                &header(),
-                language,
-                day,
-            );
+            let inputs = file(1, &payslip(), RunStatus::Locked, language, day);
             let pdf = documents::render_pdf(LAYOUT, &inputs).unwrap();
             let path = std::env::temp_dir().join(format!("datropix-payslip-sample-{name}.pdf"));
             std::fs::write(path, pdf).unwrap();

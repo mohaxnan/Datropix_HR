@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { currentMembership, useOptionalSession } from '@/modules/auth/session';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { TIME_PATHS, readSheetQuery } from '../paths';
@@ -465,7 +466,16 @@ function SheetBody({ stale, onRefresh }: { stale: boolean; onRefresh: () => void
       <SheetHead />
       <Steps />
       {isConfirmed ? <ConfirmedNote /> : null}
-      <InlineMessage tone="info">{t('payTruth')}</InlineMessage>
+      <InlineMessage tone="info">
+        <p>{t('payTruth')}</p>
+        {/* Until part 3: what the pay run does not take from here, HR has to do there. */}
+        {manages ? <p className="mt-1">{t('payMeanwhile')}</p> : null}
+        {manages && permissions.can(PERMISSION.payrollRunRead) ? (
+          <Link href={PAYROLL_PATHS.runs} className="mt-1 inline-block font-medium underline underline-offset-4">
+            {t('payLink')}
+          </Link>
+        ) : null}
+      </InlineMessage>
       {stale ? (
         <InlineMessage tone="warning" role="status">
           <span className="flex flex-wrap items-center gap-3">

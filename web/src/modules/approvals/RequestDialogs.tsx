@@ -18,7 +18,9 @@ import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, type Decision, type FormField, asApiObject } from './approvalsTypes';
 import { FormDialog } from './approvalsUi';
 import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
+import { SentForLine } from './forWhom';
 import { RequestFactsLine } from './requestFactsUi';
+import { type FactsSource, RecordFacts, UnknownFacts } from './resubmitFacts';
 import { RequestFormFields } from './designer/RequestFormFields';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -174,6 +176,7 @@ export function DecisionDialog({
           {t('detail.conflict')}
         </InlineMessage>
       ) : null}
+      <SentForLine request={request} className="text-sm font-medium" />
       <RequestFactsLine request={request} className="text-sm font-medium" />
       <CommentField
         label={required ? t('decide.commentRequired') : t('decide.commentOptional')}
@@ -258,20 +261,27 @@ export function CancelDialog({
 const SENT_FROM_RECORD = 'SENT_FROM_RECORD';
 
 /**
- * A RETURNED request back into approval: a note, plus new facts (a request without a form) or the
- * corrected answers of its own form version (T-0147, prefilled; s383-7).
+ * A RETURNED request back into approval: a note, plus new facts (a company-defined type without a form)
+ * or the corrected answers of its own form version (T-0147, prefilled; s383-7). The facts of a built-in
+ * type are its record's: shown, never edited or sent (T-0186).
  */
 export function ResubmitDialog({
   request,
-  withFacts = true,
+  facts: source,
+  mayCancel = true,
+  onRetryType,
   formFields = [],
   answers = null,
   onClose,
   onResubmitted,
 }: {
   request: ApprovalRequest;
-  /** False for a request with a form (T-0147): its facts come from the answers. */
-  withFacts?: boolean;
+  /** Where the request's facts come from ({@link FactsSource}). */
+  facts: FactsSource;
+  /** The type lets its requester cancel (T-0147 `requester_can_cancel`). */
+  mayCancel?: boolean;
+  /** Reads the request type again, when it could not be read. */
+  onRetryType?: () => void;
   /** The fields of the request's own form version; empty = no form. */
   formFields?: readonly FormField[];
   /** The current answers (prefilled). */
@@ -284,6 +294,7 @@ export function ResubmitDialog({
   const today = useTodayCivilDate();
   const fields = formFields.filter((field) => field.key);
   const withForm = fields.length > 0;
+  const withFacts = source === 'requester';
   const [rows, setRows] = useState<FactRow[]>(() => factsToRows(request.facts as Record<string, unknown>));
   const [values, setValues] = useState<FormValues>(() => valuesFromAnswers(fields, answers));
   const [answerErrors, setAnswerErrors] = useState<AnswerErrors>({});
@@ -330,7 +341,7 @@ export function ResubmitDialog({
   return (
     <FormDialog
       wide={withForm}
-      title={t('detail.resubmitTitle')}
+      title={t(withForm || withFacts ? 'detail.resubmitTitle' : 'resubmit.title')}
       description={t('detail.resubmitDescription')}
       saving={saving}
       failure={failure}
@@ -344,6 +355,8 @@ export function ResubmitDialog({
           {t('detail.sentFromRecord')}
         </InlineMessage>
       ) : null}
+      {source === 'record' ? <RecordFacts request={request} mayCancel={mayCancel} /> : null}
+      {source === 'loading' || source === 'unknown' ? <UnknownFacts loading={source === 'loading'} onRetry={onRetryType} /> : null}
       {withForm ? (
         <RequestFormFields
           fields={fields}

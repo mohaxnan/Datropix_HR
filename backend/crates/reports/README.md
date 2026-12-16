@@ -31,6 +31,12 @@ Rules that must stay true:
 - No identity number, IBAN, birth date or mobile is read by any report.
 - `xlsx.rs` is the only place that writes a workbook: right-to-left sheets, Arabic headers, real number / date
   cells, text ALWAYS as a string cell (never a formula); money stays integer halalas until the cell.
+- The information sheet names the legal entity and the department, never an id. Unknown, another company's or out of
+  the reader's reach: the same empty cell (T-0191).
+- A file never looks more final than the screen (T-0195): a warning on a report's screen also stands above the figures of every
+  sheet (`Figures::notes`) and on the information sheet. New warning on a screen = new note here. No raw codes; the words of
+  `packages/i18n/locales/ar/reports.json`.
+- The information sheet names the dates really used (`ReportFilter::used`); the audit event keeps the filter as chosen.
 - Every export writes one audit event `reports.report.export` (report, filters as ids/dates, row count).
 - Nothing else is written; reports never query another module's tables directly — new data goes through a
   `reporting` function of the owning crate.

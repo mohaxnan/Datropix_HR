@@ -35,11 +35,12 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
   },
   {
     code: 'loan',
-    facts: { kind: 'LOAN', principal: 1_200_000, installment_count: 6, installment_share_bp: 3333, warnings: 'PROBATION,MAX_AMOUNT' },
+    facts: { kind: 'LOAN', principal: 1_200_000, installment_count: 6, first_month: '2027-01', installment_share_bp: 3333, warnings: 'PROBATION,MAX_AMOUNT' },
     shown: [
       ['نوع السلفة', loansResources.ar.kind.LOAN],
       ['مبلغ السلفة', '12,000.00 ر.س'],
       ['عدد الأقساط', '6'],
+      ['أول شهر للخصم', 'يناير 2027'],
       ['أكبر قسط من الأجر الشهري', '33.33%'],
       ['للمراجعة قبل الاعتماد', 'الموظف في فترة التجربة، المبلغ أعلى من الحد الأعلى'],
     ],
@@ -50,6 +51,37 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     facts: { kind: 'POSTPONE', loan_id: ENTITY_REF },
     shown: [['التغيير المطلوب', 'تأجيل أقساط']],
     line: 'تأجيل أقساط',
+  },
+  // Since T-0193 the request says what is asked.
+  {
+    code: 'loan_change',
+    facts: { kind: 'POSTPONE', loan_id: ENTITY_REF, months: '2027-03,2027-04', postponed_amount: 400_000 },
+    shown: [
+      ['الأشهر المطلوب تأجيلها', 'مارس 2027، أبريل 2027'],
+      ['مجموع الأقساط المؤجلة', '4,000.00 ر.س'],
+    ],
+    line: 'تأجيل أقساط · 4,000.00 ر.س',
+  },
+  {
+    code: 'loan_change',
+    facts: { kind: 'RESCHEDULE', loan_id: ENTITY_REF, from_month: '2027-03', last_month: '2027-08', installment_count: 6, monthly_amount: 100_000 },
+    shown: [
+      ['أول شهر في الخطة الجديدة', 'مارس 2027'],
+      ['آخر شهر في الخطة الجديدة', 'أغسطس 2027'],
+      ['عدد الأقساط', '6'],
+      ['القسط الشهري الجديد', '1,000.00 ر.س'],
+    ],
+    line: 'إعادة جدولة الأقساط · عدد الأقساط 6',
+  },
+  {
+    code: 'loan_change',
+    facts: { kind: 'SETTLE', loan_id: ENTITY_REF, settle_amount: 250_000, effect: 'SMALLER_INSTALLMENTS', intended_on: '2027-03-10' },
+    shown: [
+      ['مبلغ السداد المبكر', '2,500.00 ر.س'],
+      ['أثر السداد', loansResources.ar.settle.effect.SMALLER_INSTALLMENTS],
+      ['اليوم الذي ينوي السداد فيه', '10 مارس 2027'],
+    ],
+    line: 'سداد مبكر · 2,500.00 ر.س',
   },
   {
     code: 'discipline_penalty',
@@ -143,6 +175,7 @@ describe('facts of the built-in request types (T-0184)', () => {
     // A value that is not what the server documents is not guessed at.
     expect(readFacts('payroll_run', { month: 'soon', net_total: '12' })).toMatchObject({ rows: [], hidden: 2 });
     expect(readFacts('loan', { kind: 'CAR', warnings: 'PROBATION,NEW_ONE' })).toMatchObject({ rows: [], hidden: 2 });
+    expect(readFacts('loan_change', { months: '2027-03,soon', effect: 'NEW_ONE' })).toMatchObject({ rows: [], hidden: 2 });
     // A company's own type: free text without its key; the answers of a form (`f1`) are shown elsewhere.
     expect(readFacts('letters.salary', { purpose: 'خطاب للبنك', amount: 500, f1: 7, ref: ENTITY_REF, state: 'on_hold' })).toEqual({
       rows: [],
@@ -168,6 +201,7 @@ describe('facts of the built-in request types (T-0184)', () => {
       expect(value.letterType).toEqual(lettersResources[locale].type);
       expect(value.letterLanguage).toEqual(lettersResources[locale].language);
       expect(value.loanKind).toEqual(loansResources[locale].kind);
+      expect(value.settleEffect).toMatchObject(loansResources[locale].settle.effect);
       expect(value.penaltyKind).toEqual(disciplineResources[locale].penaltyKind);
       expect(value.occurrence).toEqual(disciplineResources[locale].occurrence);
       expect(value.terminationType).toEqual(eosResources[locale].type);

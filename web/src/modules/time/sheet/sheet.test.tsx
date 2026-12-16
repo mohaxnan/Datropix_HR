@@ -45,6 +45,20 @@ describe('the page', () => {
     expect(screen.getByText('4 employees')).toBeInTheDocument();
   });
 
+  it('tells HR what to do in the pay run meanwhile, and a manager only that no pay changes', async () => {
+    const first = await open(setUp());
+    expect(screen.getByText(/^Until it does: add the overtime you accept to the pay run yourself\. An absence you excuse is still deducted/)).toBeInTheDocument();
+    // HR of attendance without access to payroll gets no link that would refuse him.
+    expect(screen.queryByRole('link', { name: 'Open the payroll runs' })).not.toBeInTheDocument();
+    first.unmount();
+    const second = await open(setUp(), { permissions: grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeSheetManage, PERMISSION.payrollRunRead]) });
+    expect(screen.getByRole('link', { name: 'Open the payroll runs' })).toHaveAttribute('href', '/payroll/runs');
+    second.unmount();
+    await open(setUp(), { permissions: MANAGER });
+    expect(screen.getByText(/do not change any pay now/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Until it does/)).not.toBeInTheDocument();
+  });
+
   it('reads in Arabic', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);

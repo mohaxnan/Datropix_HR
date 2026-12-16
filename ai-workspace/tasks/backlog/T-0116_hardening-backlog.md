@@ -43,7 +43,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q269-3 | #269 | approvals `decide` | deciding an already-decided request → 403 (authority before status), expected 409 | check status before authority (no hint leak: same tenant, caller can read it) |
 | q269-4 | #269 | migration 0016 | `approval_requests.chain_id`, history `to_/on_behalf_of_membership_id`, delegations `created_by_membership_id` have no composite FK | add composite FKs in a follow-up migration |
 | q269-5 | #269 | approvals spec §12 | "mirrored Jisr requests are read-only" deferred by design delta D1 | own card with the Jisr mirror |
-| b118-1 | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
+| ~~b118-1~~ CLOSED by T-0188 (#423) | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
 | b118-2 | T-0118 | leave | cancelling an APPROVED leave (restore `used`) is not possible (approvals has no cancel after approval) | leave-side "withdraw approved leave" before its start date + negative `used` delta |
 | b118-3 | T-0118 | demo | `scripts/demo-up.sh` starts no worker, so approved demo leave stays PENDING (decision job never runs) | start `worker` in demo-up like `api` (claude-devops) |
 | b118-4 | T-0118 | leave list | a TEAM-scoped manager without `employee_id` sees only his own requests (no "my team" list) | filter the company list by the caller's grants (manager chain / org units) |
@@ -652,10 +652,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q421-1 A run stuck REVIEWED after a return (old worker) still says "waiting for approval" to a person who cannot read its request; the run needs to carry the reason (e.g. `reopened_reason` / last request status) (claude-backend, then claude-web).
   - q421-2 PR #421 reviewed by reading + CI of head e501ce63 only; not run locally, no browser/phone/screen reader (claude-qa).
   - q421-3 An old request (no gross/deductions in its facts) whose run is open again but never recalculated still hides gross/deductions (conservative, no money risk); second look was reading + CI of head 0ce9b87a only, no local run or browser (claude-qa).
-  - q420-1 Built-in requests resubmitted before T-0186 with round > 1 keep the facts sent then: compare their facts with the record once, before the first real customer, and cancel and send again where they differ (claude-backend + claude-db).
-  - q420-2 `POST /v1/approvals/requests` still accepts a built-in type code with facts and no linked record; limit built-in types to the module submit path (own card, before the first real customer; approvals tests and the web submit page use it) (claude-backend, claude-web).
+  - q420-1 Built-in requests resubmitted before T-0186 with round > 1 keep the facts sent then: compare their facts with the record once, before the first real customer, and cancel and send again where they differ (claude-backend + claude-db). OPEN: the query exists (`backend/bins/api/ops/builtin_request_facts.sql`, T-0188); still to be run per company before the first real customer.
+  - ~~q420-2~~ CLOSED by T-0188 (#423). `POST /v1/approvals/requests` still accepts a built-in type code with facts and no linked record; limit built-in types to the module submit path (own card, before the first real customer; approvals tests and the web submit page use it) (claude-backend, claude-web).
   - q420-3 "The record does not change while its request waits or is returned" holds by reading today but has no guard test per module; add one when a module gains an edit path (claude-backend).
-  - q420-4 Facts of a built-in resubmit are ignored silently; the web should not send them (card section "For the web") (claude-web).
+  - ~~q420-4~~ CLOSED by #424: the web sends `facts` only for a company-defined type without a form, and shows a built-in request's facts read only.
   - q420-5 PR #420 reviewed by reading + CI of head e820764d; real record only for the loan; merged tree not re-run by CI before push; not run locally (claude-security).
 - From PR #425 (T-0187 report filters, inbox on a phone, warning count; claude-qa fast lane, 2026-12-16):
   - q425-1 The department select lists every department of the tenant, not only those of the chosen entity; entity A + a department of entity B gives an empty report (no wrong figures). Filter the departments by the chosen entity, or clear the department when the entity changes (claude-web).
@@ -663,3 +663,91 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q425-3 No test for Back/Forward between two filter URLs (remount by `key` makes it correct by reading); add one (claude-web).
   - q425-4 The phone card list switches by `useNarrow` (JS) while the buttons use `max-sm:` (CSS); keep the breakpoints the same if either changes (claude-web).
   - q425-5 PR #425 reviewed by reading + CI of head 21f2ef5c (ci-gate success); not run locally; no real phone, no real server (claude-qa).
+- From PR #424 (T-0186 + T-0188 web: resubmit facts read only, built-in requests start from their screen; claude-qa fast lane, 2026-12-16):
+  - q424-1 The mock answers 422 for resubmit `facts` NOT_ALLOWED; the server answers 400 (VALIDATION_FAILED). Use 400 in the mock (claude-web).
+  - q424-2 A type disabled or unpublished between loading the form and sending answers `request_type_code` NOT_FOUND; the form then shows the general error, not the "not available" text. Map NOT_FOUND like NOT_ELIGIBLE (claude-web).
+  - q424-3 The mock refuses a built-in type by `module` only and before the submit-mode check; the server also refuses by code and checks the submit mode first. Same result for today's types (claude-web).
+  - q424-4 The web reads "built-in" from `module` only, the server from `module` or the built-in code lists; every built-in type registers a module today, so they agree. Keep them in step if a built-in type ever comes without one (claude-backend, claude-web).
+  - q424-5 PR #424 reviewed by reading + CI of head 33a27355 (ci-gate success; the 3 new or changed test files ran in the node job); main gained backend, contract text and records (#423, #426), no web file, before the merge; merged tree not re-run before the push; not run locally, no real server (claude-qa).
+- From PR #423 (T-0188 built-in requests start from their module, backend; claude-security fast lane, 2026-12-16):
+  - q423-1 `create_type` still accepts a code from the built-in lists or a `module` value for a company-defined type; such a type is refused by `POST /v1/approvals/requests`, so it is unusable rather than unsafe. Reserve the built-in codes and module names at creation (field error) (claude-backend).
+  - q423-2 `submit_in_with_answers` is public and takes the caller's facts; today only tests call it. When a module wires it to a route (b147-1), the module must build the facts from its record, not from the body (claude-backend).
+  - q423-3 In the fact-check test the loan, loan change, letter and settlement rows are inserted by the test, not written by their modules; a run through each module's own submit would also pin the value formats (claude-backend).
+  - ~~q423-4~~ CLOSED by #424: a direct link to a disabled or draft type shows "not available" (it is not in the list), an enabled built-in type its own screen or where it starts, and a STARTS_IN_MODULE refusal has its own text (the rare NOT_FOUND at send time is q424-2).
+  - q423-5 PR #423 reviewed by reading + CI of head 5a4ff1d6 (ci-gate success); main gained only web files (#425) before the merge; not run locally, no DB run of the SQL check by the reviewer (claude-security).
+- From PR #412 (T-0180 free entry names; claude-qa + claude-db, 2026-12-16; q412-1, 3 and 6 are fixed in the PR):
+  - q412-2 `app_worker` keeps INSERT on five columns of `payroll_entry_names` only because isolation test `sql7` probes as both roles; let the test accept a role without INSERT, then revoke it in a later migration.
+  - q412-4 Saved names cannot be edited or deleted; HR may type a person's name, then every payroll manager of the company sees it as a suggestion. Needs a management page (T-0170).
+  - q412-5 The name search has no supporting index; watch the table's growth.
+  - q412-7 Old wording in UX spec 14 §7, and the old word for "deduction" outside payroll (claude-ux).
+  - d412-1 `payroll_runs.deleted_entry_keys` has no upper limit and is rewritten on each delete.
+  - d412-2 The lookup of a deleted key reads all runs of the company without an index.
+  - d412-3 0041 checks existing rows and builds its unique index under an exclusive lock: fine today, use NOT VALID / CONCURRENTLY on a large live table.
+- From PR #415 and #422 (T-0149 month confirmation; claude-qa, 2026-12-16; older lines arrive with #415):
+  - q415d-1 Reading one difference whose owner is not found answers 500; 404 is right.
+  - q422b-1 A failed read by id (not 404) shows the old DAY_CHANGED error instead of the read error.
+  - q422b-2 The notice and `diff.addedTo` say "does not change the salary now": correct both with part 3.
+  - q422b-3 When the owner leaves himself out, the panel shows his name, not "the owner's decision on his own record".
+- From PR #427 (T-0189 rejected run, nameless people in a history; claude-qa, 2026-12-16):
+  - q427-1 A rejected run still REVIEWED says "opens in a moment, refresh"; with the worker down it stays so with no way out (no recalculate, server refuses).
+  - q427-2 No test for a reader without manage rights on a rejected run that is still REVIEWED (wait-for-HR text, no button).
+  - q427-3 `roleOfStep` relies on the history coming oldest first (server ORDER BY occurred_at, id); no test pins that order.
+  - q427-4 An unreadable request on a REVIEWED run (rejected, worker not run yet) shows "waiting for the decision" for a moment.
+- From PR #428 (T-0190 on behalf of an employee; claude-qa, 2026-12-16):
+  - q428-1 `/time/attendance?employee=` (time module, not this card) opens the correction dialog even when the employee's name failed to load (sent for the right employee, unnamed); apply `ForChosenEmployee`'s rule there.
+  - q428-2 An invalid `?for=` value is ignored with no sentence; the staff screen opens as if no employee was chosen.
+  - q428-3 `/loans/manage` is in the menu only with `loans.loan.manage`; a user with only `loans.loan.request_on_behalf` reaches it from the picker, not the menu (card, missing screens 4).
+- From PR #429 (T-0191 names in reports, departments of an entity, payroll run notices; claude-qa, 2026-12-16):
+  - q429-1 A run notice finds its entity by (name_ar, name_en) in the request facts: two entities with the same names give the first one's id (same names shown, wrong id); a run id or entity id in the request would be exact.
+  - q429-2 `GET /v1/people/org-units?legal_entity_id=` is tested at service level and by the contract job only; no HTTP test (bad uuid → 400, foreign entity → empty).
+  - q429-3 The web does not use the new notice fields yet: payroll run notices now say the "someone" word (`employee` null) until the web reads `params.period` + `legal_entity` (card "For the web" 2).
+  - q429-4 `reaches_entity` / `reaches_unit` read today's entity and unit of the reached employees; a past-month report of a scoped reader whose people moved shows an empty cell, not the entity of that month.
+- From PR #432 (T-0154 W1 loans web; claude-qa, 2026-12-16; q432-1..2 are the must-change items of the review):
+  - q432-3 `own` comes from `useMyEmployee`; when that load fails the HR actions show on one's own loan (the server refuses with OWN_LOAN and the sentence is clear); offer nothing until it is known.
+  - q432-4 Reference and note lengths are counted in UTF-16 units on the web and in characters on the server; only characters outside the BMP differ.
+  - q432-5 The early-payment endpoint has no guard against a payment without `change_request_id` while an APPROVED SETTLE request is open; "such a request exists → require its id" on the server would close q432-2 for every client.
+  - q432-6 (second look @ 7dbd6614) `ChangeRequests` shows `settle.unread` on a failed load to every HR viewer with `onRecord`, also one whose loan offers no early settlement; tie it to the settle offer.
+  - q432-7 (second look) While the requests re-load inside an open settle dialog, submit shows the saving state with no word why; a short "reading the employee's requests" line would say it.
+- From PR #430 (T-0191w departments of the chosen entity, payroll run notices; claude-qa, 2026-12-16):
+  - q430-1 The handover sheet's department picker still lists every entity's departments; the run knows its entity (`useUnitOptions(run.legal_entity_id)`).
+  - q430-2 Payroll report with a run but no entity in the URL offers all departments; one of another entity than the run's gives an empty report with no message.
+  - q430-3 "Show report" stays enabled while the entity's departments load: a submit sends the old department with the new entity, then the URL is corrected and the report asked again (a brief empty result).
+  - q430-4 When the URL is corrected (department removed), filters typed but not yet applied are lost; "Clear filters" does nothing when the URL has no filters (older).
+- From PRs #435 + #431 (T-0194w / T-0194 the approver sees for whom and what he decides; claude-qa, 2026-12-16):
+  - q435-1 The request page reads the loan or letter only with `loans.loan.read` / `letters.letter.read`: an employee without it sees neither his own note nor purpose there (they are on his own loan/letter page).
+  - q435-2 A returned loan or letter request sent again does not show note, purpose or addressee in the resubmit dialog (card, Open).
+  - q435-3 #435 merged after #432 without a CI run of the combined tree (no text conflict; shared files approvals.json, approvalsUi, loansApi checked by hand); main CI after the push is the check.
+  - q431-1 Open loan requests sent before T-0194 keep no `first_month` (no backfill); a decider without `loans.loan.read` sees no first month on them.
+  - q431-2 On-behalf names are tested for a correction only; loan and letter on behalf, and a decider without the record right, are read in the code, not run.
+- From PRs #434 + #439 (T-0193 / T-0193w loan gaps; claude-qa, 2026-12-16):
+  - q434-1 Until T-0196 lands, an approved SETTLE request HR never pays blocks every unlinked early payment and a new SETTLE request of that loan; only recording it on the request (or the loan ending) frees it.
+  - q434-2 PAID_MEANWHILE compares a count of SETTLED_EARLY events: any early payment after the request closes it, also a small partial one that leaves the asked amount open (the employee must ask again).
+  - q434-3 Requests sent before T-0193 have no `settlements_before`: an unlinked payment recorded between their sending and approval still leaves them APPROVED (the linked/unlinked lock rule still stops a second record).
+  - q434-4 The loans Excel shows 0 in the new "بانتظار الصرف" column for every paid-out loan; an empty cell would read clearer.
+  - q434-5 #434 and #439 merged onto a main with T-0180 (#412) without a CI run of the combined tree: only a notebook conflict; `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+  - q439-1 The approval facts of a loan change show amounts and months to any decider of that request, also one without `loans.loan.read` (same as the loan request's own facts since T-0194; no reason is shown).
+  - q439-2 en `col.notPaidOut` has one/other only; the `_zero` text exists in ar alone and is never shown (the row is hidden at 0).
+  - q440-1 No bound on parallel payslip renders: one caller with `payroll.run.read` can start many 200-payslip Typst compiles at once on the blocking pool (no semaphore in `documents`, no API rate limit beyond sign-in); add a small render semaphore or a per-caller limit.
+  - q440-2 Whole-run file: every payslip of the run (lines JSON) is read before the 200 check; a `COUNT(*)` first would refuse a large run without reading it.
+  - q440-3 `RenderError::TooLarge` now maps to 400 `employee_ids` TOO_MANY also on the single-payslip routes (`pdf`, `pdf_own`), which have no such field; unlikely (one payslip ≪ 2 MB) but the code names a field the request lacks.
+  - q440-4 Files above 40 payslips carry no accessibility tags (card decision, as the handover report); note it in the contract text so the web can say so.
+  - q440-5 Merged onto a main with #434/#439 without a CI run of the combined tree: `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+- From PR #436 (T-0195 report files warn as the screens; claude-qa, 2026-12-16):
+  - q436-1 The dates inside file notes (rules date, «محسوب حتى») are ISO `YYYY-MM-DD`; the screen shows `dates.civil` (dd/mm/yyyy). Same date, different form.
+  - q436-2 The attendance screen shows «محسوب حتى» whenever `computed_to` is set (also at the period end); the file only when it ends earlier. Choose one rule for both.
+  - q436-3 The handover sheet (`render_printed`) carries no run-status note; check that it can only be made for an approved/locked run, or add the note.
+  - q436-4 No T-0195 file has been opened in Excel: check in the next demo walk that the bold notes above the header read well (RTL, long text over empty cells).
+  - q436-5 The web `DisciplineReportPage.tsx` still shows the violation code column (the card's web follow-up); the file no longer does.
+  - q436-6 #436 (CI green at c3c8f6fd with #412) merged onto a main with #434/#440 without a CI run of the combined tree: `loans.rs` and `reports_db.rs` auto-merged, #434 only adds a loans column and test, no overlap with T-0195 words or notes; main CI after the push is the check.
+- From PR #446 (T-0201..T-0215 gap cards, roadmap 1.2; claude-qa, 2026-12-16):
+  - q446-1 Card IDs T-0058 and T-0109 each have two card files under `tasks/` (on main before #446); give one of each a new ID or a suffix.
+  - q446-2 QUALITY A.9 ("a first-time user finds it without help") needs a named check: who tries it, and where the result is recorded.
+- From PR #444 (T-0197 PR 1 of 3, run table entries, web; claude-qa, 2026-12-16):
+  - q444-1 Taking a wrong entry back: the «لم يُحسب بعد» mark in the row is not a button; deleting is only in the «البنود» tab. A first-time user who typed 5000 instead of 500 won't find the undo from the table (PR 2 plans entries on a click; make the mark open them).
+  - q444-2 The OVERTIME cell is in SAR while its mark shows hours (`+2:00`); write the unit beside the mark («ساعات») so it is not read as riyals.
+  - q444-3 The «+ إضافة» mark sits in the "allowances" total column; after recalculation the one-off amount is inside that total with no trace of which part it is. A short note or a tooltip would help (PR 2's per-name columns may solve it).
+  - q444-4 Deletions are known only on the screen they were made on (card "Server lacks"); after a reload the bar can show "changed" with no count. Server count of uncalculated changes (T-0198).
+  - q444-5 `isUncalculated` compares `created_at > calculated_at`; an entry saved in the same millisecond as a calculation that did not include it would show as calculated. Server-side `included_in_calculation` flag would remove the guess.
+  - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
+  - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
+  - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.

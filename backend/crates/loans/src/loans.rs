@@ -350,8 +350,12 @@ pub struct Loan {
     pub approval_request_id: Option<Uuid>,
     /// Deducted by payroll or settled.
     pub repaid: Money,
-    /// Still to be repaid (ACTIVE loans only; 0 otherwise).
+    /// Still to be repaid: paid-out ACTIVE loans only, 0 otherwise.
     pub outstanding: Money,
+    /// Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet.
+    /// Left out in every other stage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_payout_amount: Option<Money>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     pub installments: Vec<LoanInstallment>,
@@ -448,6 +452,9 @@ pub struct LoanSummary {
     pub this_month_total: Money,
     /// Approved loans whose payment is not recorded.
     pub awaiting_payout: i64,
+    /// Their amount; not part of `outstanding_total` or `this_month_total`. Left out when there are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_payout_total: Option<Money>,
     /// Repaying loans with an installment whose month passed undeducted.
     pub carried: i64,
     /// Repaying loans with an installment after the employee's end-of-service month.
@@ -550,10 +557,11 @@ pub async fn request(
         .map_err(query_failed("insert installment"))?;
     }
     // Approval facts are scalars only (approvals::condition): the share is left out without a wage,
-    // the warning codes travel as one comma-separated string.
+    // the warning codes travel as one comma-separated string. The note is never a fact (T-0194): a
+    // decider without `loans.loan.read` reads the facts too; the loan itself has it.
     let mut facts = json!({
         "kind": input.kind.db_value(), "principal": principal,
-        "installment_count": input.installment_count,
+        "installment_count": input.installment_count, "first_month": format_month(first_month),
     });
     if let Some(share) = preview.installment_share_bp {
         facts["installment_share_bp"] = json!(share);
@@ -915,18 +923,23 @@ pub async fn summary(
         outstanding_total: Money::ZERO,
         this_month_total: Money::ZERO,
         awaiting_payout: 0,
+        awaiting_payout_total: None,
         carried: 0,
         ends_after_exit: 0,
     };
     let (mut principal, mut repaid, mut outstanding, mut this_month) = (0_i64, 0_i64, 0_i64, 0_i64);
+    let mut to_pay_out = 0_i64;
     for (_, employee, stage, p, r, o, m, carried, last_open) in rows {
         out.count += 1;
         principal += p;
         repaid += r;
-        outstanding += o;
-        this_month += m;
         if stage == LoanStage::AwaitingPayout.db_value() {
+            // Nothing is owed or deducted before the payment (T-0193).
             out.awaiting_payout += 1;
+            to_pay_out += o;
+        } else {
+            outstanding += o;
+            this_month += m;
         }
         if carried {
             out.carried += 1;
@@ -940,6 +953,7 @@ pub async fn summary(
     out.repaid_total = Money::from_halalas(repaid);
     out.outstanding_total = Money::from_halalas(outstanding);
     out.this_month_total = Money::from_halalas(this_month);
+    out.awaiting_payout_total = (out.awaiting_payout > 0).then(|| Money::from_halalas(to_pay_out));
     Ok(out)
 }
 
@@ -1125,11 +1139,14 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         )
     });
     let active = status == LoanStatus::Active;
-    let outstanding = if active {
+    let open = if active {
         sum(&|i| i.status == InstallmentStatus::Scheduled)
     } else {
         0
     };
+    // Nothing is owed before the payment (T-0193).
+    let awaiting_payout = stage == LoanStage::AwaitingPayout;
+    let outstanding = if awaiting_payout { 0 } else { open };
     let in_payroll = if active {
         sum(&|i| i.status == InstallmentStatus::Scheduled && i.payroll_run_id.is_some())
     } else {
@@ -1159,6 +1176,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         approval_request_id: row.try_get("approval_request_id")?,
         repaid: Money::from_halalas(repaid),
         outstanding: Money::from_halalas(outstanding),
+        awaiting_payout_amount: awaiting_payout.then(|| Money::from_halalas(open)),
         note: row.try_get("note")?,
         installments,
         decided_at: at("decided_at")?,

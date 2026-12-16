@@ -279,6 +279,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll::delete_pay_component))
+        .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(
             payroll::list_payroll_runs,
@@ -296,6 +297,8 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(payroll::download_payslip_pdf))
+        .routes(routes!(payroll::create_payslips_pdf))
+        .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
         .routes(routes!(loans::list_loans, loans::request_loan))

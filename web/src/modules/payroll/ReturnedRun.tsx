@@ -11,22 +11,22 @@ import type { PayrollRun } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
- * How the last approval request of an open or waiting run ended (T-0185).
+ * How the last approval request of an open or waiting run ended (T-0185; a rejection: T-0189).
  * `unreadable`: the server does not let this person read the request, so nobody can tell him whether
  * it was returned, rejected or cancelled.
  */
 export type RunReturn =
   | { kind: 'none' | 'loading' | 'unreadable' }
   | { kind: 'failed'; retry: () => void }
-  | { kind: 'returned'; note: string | null };
+  | { kind: 'returned' | 'rejected'; note: string | null };
 
 /**
- * The return that sent the run back, if that is how the request ended. Closing a returned request
- * afterwards changes nothing in the run, so a later CANCEL does not count.
+ * The return or rejection that sent the run back, if that is how the request ended. Closing a returned
+ * request afterwards changes nothing in the run, so a later CANCEL does not count.
  */
-export function returnOf(history: readonly HistoryEntry[]): HistoryEntry | null {
+export function sentBackBy(history: readonly HistoryEntry[]): HistoryEntry | null {
   const last = history.findLast((entry) => entry.event !== 'CANCEL');
-  return last?.event === 'RETURN' ? last : null;
+  return last?.event === 'RETURN' || last?.event === 'REJECT' ? last : null;
 }
 
 /** Reads the run's request only while the answer matters: a run that is open again, or still waiting. */
@@ -45,17 +45,27 @@ export function useRunReturn(run: Pick<PayrollRun, 'status' | 'approval_request_
   }
   // The answer of the request before this one, for the moment until the new one is read.
   if (!state.data || state.data.request.id !== id) return { kind: 'loading' };
-  const entry = returnOf(state.data.history);
-  return entry ? { kind: 'returned', note: entry.comment?.trim() || null } : { kind: 'none' };
+  const entry = sentBackBy(state.data.history);
+  return entry ? { kind: entry.event === 'REJECT' ? 'rejected' : 'returned', note: entry.comment?.trim() || null } : { kind: 'none' };
 }
 
 /**
- * Above the run's buttons: the run came back, the approver's note, and what to do now. Without the
+ * Calculated again after it was last sent: the next step is to send it, not to calculate. The run can only be
+ * calculated after sending once it came back, so the two times tell it also to who may not read the request.
+ */
+export function recalculatedSince(run: Pick<PayrollRun, 'status' | 'calculated_at' | 'reviewed_at' | 'needs_recalculation'>): boolean {
+  if (run.status !== 'CALCULATED' || run.needs_recalculation || !run.calculated_at || !run.reviewed_at) return false;
+  return Date.parse(run.calculated_at) > Date.parse(run.reviewed_at);
+}
+
+/**
+ * Above the run's buttons: the run came back (returned or rejected), the approver's note, and what to do now. Without the
  * right to read the request it says only what the run itself shows: it was sent before and is open again.
  */
 export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; returned: RunReturn; mayManage: boolean }) {
   const { t } = usePayrollTranslation();
   const open = run.status === 'CALCULATED';
+  const recalculated = recalculatedSince(run);
   if (returned.kind === 'failed') {
     return (
       <InlineMessage tone="warning" role="status">
@@ -70,15 +80,19 @@ export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; re
     return (
       <InlineMessage tone="warning" role="status">
         <p>{t('returned.reopened')}</p>
-        {mayManage ? <p className="mt-1">{t('returned.stepsOpen')}</p> : null}
+        {mayManage ? <p className="mt-1">{t(recalculated ? 'returned.stepsSend' : 'returned.stepsOpen')}</p> : null}
       </InlineMessage>
     );
   }
-  if (returned.kind !== 'returned') return null;
-  const steps: ReactNode = mayManage ? t(open ? 'returned.stepsOpen' : 'returned.stepsStuck') : t('returned.waitForHr');
+  if (returned.kind !== 'returned' && returned.kind !== 'rejected') return null;
+  const rejected = returned.kind === 'rejected';
+  // Not open yet: calculating opens a returned run; a rejected one is opened by the server only.
+  const steps: ReactNode = mayManage
+    ? t(recalculated ? 'returned.stepsSend' : open ? 'returned.stepsOpen' : rejected ? 'returned.stepsOpening' : 'returned.stepsStuck')
+    : t(recalculated ? 'returned.waitForSend' : 'returned.waitForHr');
   return (
     <InlineMessage tone="warning" role="status">
-      <p className="font-semibold">{t('returned.title')}</p>
+      <p className="font-semibold">{t(rejected ? 'returned.rejectedTitle' : 'returned.title')}</p>
       {returned.note ? (
         <>
           <p className="mt-2 text-xs">{t('returned.note')}</p>
@@ -91,7 +105,7 @@ export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; re
       {run.approval_request_id ? (
         <p className="mt-2">
           <Link href={APPROVALS_PATHS.request(run.approval_request_id)} className="font-medium underline underline-offset-4">
-            {t('returned.openRequest')}
+            {t(rejected ? 'returned.openRejected' : 'returned.openRequest')}
           </Link>
         </p>
       ) : null}

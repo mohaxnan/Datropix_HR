@@ -33,4 +33,4 @@ Short Title: The monthly sheet can be confirmed in the web
 - Next concrete step: claude-qa looks at the fixes of q422; after part 3, claude-web removes `payTruth`, `payNote`, `me.pay`, `steps.later` and the hints in
   `admin.json`, and builds the block on the run page.
 - Run / open first: `web/src/modules/time/sheet/ConfirmDialog.tsx`, `confirm.test.tsx`.
-- Traps / gotchas found: see the notebook, section 34.
+- Traps / gotchas found: see the notebook, section 41.

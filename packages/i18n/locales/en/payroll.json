@@ -71,7 +71,6 @@
     "waitingApproval": "The run was sent for approval and can't be edited until it is decided.",
     "openRequest": "Open the approval request",
     "report": "Run report (names and net, print and Excel)",
-    "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
     "openWarnings_one": "1 employee in this run has warnings. Check the marked employee before sending it.",
     "openWarnings_other": "{{count}} employees in this run have warnings. Check the marked employees before sending it.",
@@ -108,14 +107,19 @@
   },
   "returned": {
     "title": "The approver returned this run for changes.",
+    "rejectedTitle": "The approver rejected this run.",
     "note": "Approver's note",
     "noNote": "The approver didn't write a note.",
     "stepsOpen": "Make the corrections, press “Recalculate” and check the numbers, then send it for approval. It goes out as a new request.",
     "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
+    "stepsOpening": "The run opens for changes in a moment. Refresh the page, then correct it, recalculate, and send it for approval. It goes out as a new request.",
     "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
+    "stepsSend": "The run was recalculated. Check the numbers, then send it for approval. It goes out as a new request.",
+    "waitForSend": "The run was recalculated and is waiting to be sent for approval as a new request.",
     "openRequest": "Open the returned request",
+    "openRejected": "Open the rejected request",
     "reopened": "This run was sent for approval before, then opened again without being locked. You don't have access to the request, so ask the person who sent it for the reason.",
-    "failed": "The approval request couldn't be loaded, so this page can't show whether the run was returned for changes."
+    "failed": "The approval request couldn't be loaded, so this page can't show whether the run was rejected or returned for changes."
   },
   "approval": {
     "title": "The payroll run to approve",
@@ -148,8 +152,17 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
+    "openHint": "Press “Allowances and additions” or “Deductions” in the table header to see one column per item.",
+    "byItem": "item by item",
+    "itemOf": {
+      "allowances": "Of allowances and additions:",
+      "deductions": "Of deductions:"
+    },
+    "namesFailed": "The item names couldn't be loaded, so a code may show instead of a name. The amounts are correct.",
+    "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
-    "notCalculated": "After calculating, each employee's pay and its items appear here."
+    "notCalculated": "After calculating, each employee's pay and its items appear here.",
+    "emptyDraft": "Change the search."
   },
   "diff": {
     "NEW": "New this month",
@@ -166,7 +179,6 @@
   "entries": {
     "caption": "This month's additions, deductions and overtime",
     "hint": "One-off items for this month. After any change, recalculate the run.",
-    "readOnly": "Items can't be changed at this stage.",
     "add": "Add item",
     "addTitle": "Add an item for this month",
     "addHint": "An addition or deduction with an amount, or overtime hours the system prices (Article 107).",
@@ -177,7 +189,21 @@
     "hoursHint": "Whole hours (like 4) or hours and minutes (like 2:30).",
     "kindLabel": "Item",
     "typeLabel": "Type",
-    "pickType": "Choose a type",
+    "namePlaceholder": "Write a name or choose one",
+    "nameList": "Suggested names",
+    "nameCount": "Suggested names: {{n}}",
+    "nameHint": {
+      "ADDITION": "Write any name, or choose from the list.",
+      "DEDUCTION": "Write any name, or choose from the list. A name alone doesn't make a deduction lawful."
+    },
+    "remembered": "Saved name",
+    "newName": "A new name. It is saved for your company, and you will find it in the list later.",
+    "otherKind": {
+      "ADDITION": "“{{name}}” is saved in your company as an addition. Here it will be saved as a deduction, and the two stay separate names.",
+      "DEDUCTION": "“{{name}}” is saved in your company as a deduction. Here it will be saved as an addition, and the two stay separate names."
+    },
+    "nameEnLabel": "Name in English (optional)",
+    "nameEnHint": "If you leave it empty, the Arabic name shows everywhere.",
     "noteHint": "An internal HR note. The employee doesn't see it, and it isn't on the payslip.",
     "noteOtherHint": "Required with “Other”: say what this item is. The employee doesn't see it, and it isn't on the payslip.",
     "hours": "{{h}} h",
@@ -187,7 +213,11 @@
     "error": {
       "code": "Use capital English letters, digits and _ only, starting with a letter.",
       "hours": "Write the hours like 4 or 2:30.",
-      "otherNote": "You chose “Other”: write in the note what this item is."
+      "otherNote": "You chose “Other”: write in the note what this item is.",
+      "nameLong": "The name is too long. Use at most 60 characters.",
+      "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
+      "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
+      "nameGone": "This name is no longer saved. Save again to store it as a new name."
     }
   },
   "form": {
@@ -390,6 +420,12 @@
     "deleteClosed": "The run's status changed, and the item wasn't deleted.",
     "recalcClosed": "The run's status changed, and it wasn't recalculated."
   },
+  "lost": {
+    "found": "The system didn't answer the save, but the {{month}} salary now has an equal item: {{item}}. It was most likely saved by your first attempt.",
+    "keep": "Yes, this is the item",
+    "saveAnother": "Save another one like it",
+    "unsure": "We don't know whether the item was saved. If you press save again, we check first so it isn't saved twice."
+  },
   "saved": {
     "draft": "Item saved. It shows in the salary when the run is calculated.",
     "calculated": "Item saved, but it isn't in the net yet.",
@@ -462,5 +498,48 @@
     "openRun": "Back to the run",
     "count_one": "{{count}} employee",
     "count_other": "{{count}} employees"
+  },
+  "row": {
+    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row.",
+    "add": "Add:",
+    "kind": {
+      "ADDITION": "Addition",
+      "DEDUCTION": "Deduction",
+      "OVERTIME": "Hours"
+    },
+    "column": {
+      "ADDITION": "This month's additions",
+      "DEDUCTION": "This month's deductions",
+      "OVERTIME": "Overtime hours"
+    },
+    "title": {
+      "ADDITION": "Add to the pay of {{name}}",
+      "DEDUCTION": "Deduct from the pay of {{name}}",
+      "OVERTIME": "Overtime hours: {{name}}"
+    },
+    "entersDraft": "{{month}} salary. It enters when the run is calculated.",
+    "entersCalculated": "{{month}} salary. It shows in the table at once and enters the net after a recalculation.",
+    "uncalculated": "not calculated yet",
+    "draftCaption": "This month's items per employee before the run is calculated (SAR)",
+    "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
+    "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."
+  },
+  "bar": {
+    "label": "Not calculated yet",
+    "changed": "Items of this run changed after it was calculated.",
+    "added_one": "1 new item",
+    "added_other": "{{count}} new items",
+    "removed_one": "1 deleted item",
+    "removed_other": "{{count}} deleted items",
+    "stale": "The net and the totals don't include them. Recalculate before sending the run for approval.",
+    "draft": "They enter the salaries when the run is calculated."
+  },
+  "closed": {
+    "title": "Nothing can be changed in this run now.",
+    "REVIEWED": "The run is with the approver. It opens again if the approver returns or rejects it, or if the person who sent it cancels the approval request.",
+    "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
+    "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
+    "LOCKED": "This run is locked: its numbers and payslips never change, and nobody can open it. Enter the correction in next month's run.",
+    "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
   }
 }

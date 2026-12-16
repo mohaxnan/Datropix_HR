@@ -2,7 +2,8 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
-import type { LoanInput, LoanInstallment, LoanKind, LoanStatus } from './loanTypes';
+import { PERMISSION } from '@/lib/permissions';
+import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -87,14 +88,72 @@ export function repaidPercent(loan: { principal: number; repaid: number }): numb
   return loan.principal > 0 ? Math.min(100, Math.floor((loan.repaid * 100) / loan.principal)) : 0;
 }
 
-/** Early settlement is offered only on an active loan with scheduled installments left. */
-export function canSettle(loan: { status: LoanStatus; installments: ReadonlyArray<{ status: string }> }): boolean {
-  return loan.status === 'ACTIVE' && loan.installments.some((item) => item.status === 'SCHEDULED');
+/**
+ * Approved but not paid out: the amount still to pay to the employee; null in every other stage. Nothing is
+ * owed yet. A server from before T-0193 gives this amount as `outstanding`.
+ */
+export function toPayOut(loan: Pick<Loan, 'stage' | 'outstanding' | 'awaiting_payout_amount'>): number | null {
+  return loan.stage === 'AWAITING_PAYOUT' ? (loan.awaiting_payout_amount ?? loan.outstanding) : null;
+}
+
+/** Installments no payroll run holds: the only ones that can still change. */
+export function freeInstallments(loan: Pick<Loan, 'installments'>): LoanInstallment[] {
+  return loan.installments.filter((item) => item.status === 'SCHEDULED' && !item.payroll_run_id);
+}
+
+/**
+ * What the server would accept from this person at this stage (`crates/loans/src/lifecycle.rs`).
+ * Nobody acts on their own loan (OWN_LOAN), whatever they hold.
+ */
+export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
+  const manage = !own && can(PERMISSION.loansManage);
+  const changeable = loan.stage === 'REPAYING' && freeInstallments(loan).length > 0;
+  return {
+    disburse: !own && can(PERMISSION.loansDisburse) && loan.stage === 'AWAITING_PAYOUT',
+    cancel: manage && loan.stage === 'AWAITING_PAYOUT',
+    settle: manage && changeable,
+    postpone: manage && changeable,
+    reschedule: manage && changeable,
+    /** The only thing someone does on their own loan: ask. */
+    requestChange: own && can(PERMISSION.loansRequest) && changeable,
+  };
 }
 
 /** The regular installment (the first one; the last may differ by the remainder). */
 export function regularInstallment(loan: { installments: ReadonlyArray<{ amount: number }> }): number {
   return loan.installments[0]?.amount ?? 0;
+}
+
+/** Characters as the server counts them (code points, not UTF-16 units). */
+const lengthOf = (text: string) => [...text].length;
+
+/** A payment made outside the system (the payout of a loan): the server's limits of `lifecycle.rs`. */
+export interface PaymentValues {
+  paid_on: string;
+  method: PayoutMethod | '';
+  reference: string;
+  note: string;
+}
+
+export const EMPTY_PAYMENT: PaymentValues = { paid_on: '', method: '', reference: '', note: '' };
+export const PAYOUT_METHODS: readonly PayoutMethod[] = ['BANK_TRANSFER', 'CASH', 'CHEQUE'];
+export const REFERENCE_MAX = 60;
+export const PAYMENT_NOTE_MAX = 300;
+
+export type PaymentErrors = Partial<Record<keyof PaymentValues, string>>;
+
+export function validatePayment(values: PaymentValues, today: string): { errors: PaymentErrors; body?: DisburseInput } {
+  const errors: PaymentErrors = {};
+  const reference = values.reference.trim();
+  const note = values.note.trim();
+  if (!values.paid_on) errors.paid_on = 'form.required';
+  else if (values.paid_on > today) errors.paid_on = 'error.IN_THE_FUTURE';
+  if (!values.method) errors.method = 'form.required';
+  if (!reference && values.method === 'BANK_TRANSFER') errors.reference = 'payment.referenceRequired';
+  else if (lengthOf(reference) > REFERENCE_MAX) errors.reference = 'form.tooLong';
+  if (lengthOf(note) > PAYMENT_NOTE_MAX) errors.note = 'form.tooLong';
+  if (Object.keys(errors).length > 0 || !values.method) return { errors };
+  return { errors, body: { paid_on: values.paid_on, method: values.method, reference: reference || null, note: note || null } };
 }
 
 /**
@@ -113,4 +172,130 @@ export function payrollConflictKey(failure: Pick<ApiFailure, 'details'>): string
     if (key) return key;
   }
   return null;
+}
+
+/** The fields a change of a loan can have, named as the server names them. */
+export type ChangeField = 'reason' | 'installment_seqs' | 'installment_count' | 'monthly_amount' | 'from_month';
+
+/** The fields of an employee's change request. */
+export type RequestField = ChangeField | 'amount' | 'intended_on';
+
+export const REASON_MIN = 10;
+export const REASON_MAX = 300;
+
+/** HR's reason for a direct change → its error, or null. */
+export function checkReason(reason: string): string | null {
+  const length = lengthOf(reason.trim());
+  if (length === 0) return 'form.required';
+  return length < REASON_MIN || length > REASON_MAX ? 'error.LENGTH' : null;
+}
+
+/** A new plan for what is left: a number of installments or a monthly amount, from a month on. */
+export interface PlanValues {
+  mode: 'count' | 'amount';
+  count: string;
+  amount: string;
+  from_month: string;
+}
+
+export type PlanErrors = Partial<Record<'installment_count' | 'monthly_amount' | 'from_month', string>>;
+
+/** Where a new plan starts unless another month is chosen: the first month that can still change. */
+export function firstPlanMonth(loan: Pick<Loan, 'installments'>, currentMonth: string): string {
+  const due = freeInstallments(loan)[0]?.due_month ?? currentMonth;
+  return due < currentMonth ? currentMonth : due;
+}
+
+export function validatePlan(values: PlanValues, currentMonth: string): { errors: PlanErrors; body?: PlanInput } {
+  const errors: PlanErrors = {};
+  if (!values.from_month) errors.from_month = 'form.required';
+  else if (!MONTH.test(values.from_month)) errors.from_month = 'request.error.month';
+  else if (values.from_month < currentMonth) errors.from_month = 'request.error.pastMonth';
+  const count = parseCount(values.count);
+  const amount = parseSar(values.amount);
+  if (values.mode === 'count') {
+    if (!values.count.trim()) errors.installment_count = 'form.required';
+    else if (count === null || count < 1 || count > MAX_INSTALLMENTS) errors.installment_count = 'request.error.count';
+  } else if (!values.amount.trim()) errors.monthly_amount = 'form.required';
+  else if (amount === null) errors.monthly_amount = 'error.AMOUNT';
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    errors,
+    body: { from_month: values.from_month, ...(values.mode === 'count' ? { installment_count: count } : { monthly_amount: amount }) },
+  };
+}
+
+/** An early payment: everything outside payroll runs, or a part and what the part changes. */
+export interface SettleValues {
+  part: 'all' | 'part';
+  amount: string;
+  effect: SettleEffect;
+}
+
+/** `amount: null` = the whole free balance, worked out by the server. */
+export function validateSettle(values: SettleValues): { errors: { amount?: string }; body?: Pick<SettleInput, 'amount' | 'effect'> } {
+  if (values.part === 'all') return { errors: {}, body: { amount: null, effect: null } };
+  if (!values.amount.trim()) return { errors: { amount: 'form.required' } };
+  const amount = parseSar(values.amount);
+  return amount === null ? { errors: { amount: 'error.AMOUNT' } } : { errors: {}, body: { amount, effect: values.effect } };
+}
+
+/** Codes that belong to one field of a form → the sentence under that field. */
+const FIELD_ERRORS: Readonly<Record<string, string>> = {
+  REQUIRED: 'form.required',
+  TOO_LONG: 'form.tooLong',
+  IN_THE_FUTURE: 'error.IN_THE_FUTURE',
+  BEFORE_APPROVAL: 'error.BEFORE_APPROVAL',
+  LENGTH: 'error.LENGTH',
+  INVALID_FORMAT: 'form.invalid',
+  INVALID_VALUE: 'form.invalid',
+  IN_THE_PAST: 'request.error.pastMonth',
+  LOCKED_MONTH: 'conflict.LOCKED_MONTH',
+  ABOVE_MAX: 'error.ABOVE_MAX',
+  TOO_SMALL: 'error.TOO_SMALL',
+  TOO_MANY_FOR_PRINCIPAL: 'request.error.tooMany',
+  ABOVE_FREE_BALANCE: 'error.ABOVE_FREE_BALANCE',
+  BELOW_ONE_INSTALLMENT: 'error.BELOW_ONE_INSTALLMENT',
+};
+
+/** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
+const REFUSALS: readonly string[] = [
+  'OWN_LOAN',
+  'STALE',
+  'ALREADY_DISBURSED',
+  'NO_PAYOUT_NEEDED',
+  'NOT_APPROVED',
+  'APPROVED_REQUEST_OPEN',
+  'NOT_AWAITING_PAYOUT',
+  'NOT_ACTIVE',
+  'NOT_DISBURSED',
+  'NOT_REPAYING',
+  'PENDING_REQUEST',
+  'NOT_OPEN',
+  'UNKNOWN',
+  'IN_PAYROLL',
+  'POSTPONE_LIMIT',
+  'AFTER_EXIT',
+  'NOTHING_TO_SETTLE',
+  'NOTHING_TO_RESCHEDULE',
+  'TOO_MANY_CHANGES',
+];
+
+/** The sentence for a refused action; null = no known code (the general failure message is shown). */
+export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {
+  const known = failure.details.find((detail) => REFUSALS.includes(detail.code));
+  // NOT_APPROVED on the request that a payment answers is about that request, not about the loan.
+  if (known?.field === 'change_request_id' && known.code === 'NOT_APPROVED') return 'refused.REQUEST_NOT_APPROVED';
+  return known ? `refused.${known.code}` : payrollConflictKey(failure);
+}
+
+/** Known codes on the form's own fields → its field errors (empty = not about a field). */
+export function fieldErrors<F extends string>(failure: Pick<ApiFailure, 'details'>, fields: readonly F[]): Partial<Record<F, string>> {
+  const errors: Partial<Record<F, string>> = {};
+  for (const detail of failure.details) {
+    const field = fields.find((name) => name === detail.field);
+    const text = field === 'intended_on' && detail.code === 'IN_THE_PAST' ? 'error.DAY_PAST' : FIELD_ERRORS[detail.code];
+    if (field && text) errors[field] = text;
+  }
+  return errors;
 }

@@ -12,22 +12,15 @@ import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { approvalsApi } from './approvalsApi';
 import { type AvailableType, CATEGORIES } from './approvalsTypes';
 import { usePersonLabel, usePick } from './approvalsUi';
+import { startScreen } from './ownScreen';
 import { APPROVALS_PATHS, parseSubject } from './paths';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
-/** Built-in types are filled on their module's own screen (dates, balances, the day's punches…). */
-const MODULE_SCREENS: Readonly<Record<string, string>> = {
-  leave: '/leave/mine',
-  attendance: '/time/attendance',
-  time: '/time/attendance',
-  letters: '/letters/mine',
-  loans: '/loans/mine',
-};
+type Can = (code: string) => boolean;
 
-/** Where a type's row leads: its module's screen, else the generated form. */
-export function typeHref(type: Pick<AvailableType, 'module' | 'code'>, subject: string | null): string {
-  const screen = type.module ? MODULE_SCREENS[type.module] : undefined;
-  return screen ?? APPROVALS_PATHS.requestForm(type.code, subject);
+/** Where a type's row leads: a built-in type's own screen, a company-defined type's generated form. */
+function typeHref(type: AvailableType, subject: string | null, can: Can): string {
+  return startScreen(type, subject, can) ?? APPROVALS_PATHS.requestForm(type.code, subject);
 }
 
 /** Search both languages; Arabic letters folded (أ/إ/آ → ا, ى → ي, ة → ه), no diacritics. */
@@ -41,9 +34,15 @@ function normalise(text: string): string {
     .trim();
 }
 
-/** Types offered for the way the user submits (for himself, or on behalf of `subject`). */
-export function offeredTypes(types: readonly AvailableType[], onBehalf: boolean): AvailableType[] {
-  return types.filter((type) => (onBehalf ? type.submit_mode !== 'SELF' : type.submit_mode !== 'ON_BEHALF'));
+/**
+ * Types offered for the way the user submits (for himself, or on behalf of `subject`). A built-in type
+ * without a screen for this (payroll, end of service, discipline…, or an employee the user may not file
+ * this type for) is not offered: nothing here starts it.
+ */
+function offeredTypes(types: readonly AvailableType[], subject: string | null, can: Can): AvailableType[] {
+  return types
+    .filter((type) => (subject ? type.submit_mode !== 'SELF' : type.submit_mode !== 'ON_BEHALF'))
+    .filter((type) => !type.module || startScreen(type, subject, can) !== null);
 }
 
 /**
@@ -73,7 +72,7 @@ export function NewRequestPage() {
     );
   }
 
-  const offered = types.state.status === 'ready' ? offeredTypes(types.state.data.items, !!subject) : [];
+  const offered = types.state.status === 'ready' ? offeredTypes(types.state.data.items, subject, permissions.can) : [];
   const needle = normalise(query);
   const matches = offered.filter(
     (type) => !needle || normalise(`${type.name_ar} ${type.name_en} ${type.description_ar ?? ''} ${type.description_en ?? ''}`).includes(needle),
@@ -95,7 +94,7 @@ export function NewRequestPage() {
     return (
       <li key={type.id}>
         <Link
-          href={typeHref(type, subject)}
+          href={typeHref(type, subject, permissions.can)}
           className="flex min-h-(--control-height) items-center justify-between gap-3 rounded-input px-3 py-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <span className="flex min-w-0 flex-col">

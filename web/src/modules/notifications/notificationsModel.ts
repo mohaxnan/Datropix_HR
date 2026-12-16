@@ -123,12 +123,36 @@ export interface SentenceParts {
   task: string;
 }
 
+const waitingSince = (n: Notification) => ({ key: 'since' as const, count: Math.max(0, n.params.pending_days ?? 0) });
+
+const APPROVAL_KINDS: ReadonlyArray<string> = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'];
+
+/** A payroll run's approval is about a month and a legal entity, never about a person (T-0191). */
+export function isPayrollRun(n: Notification): boolean {
+  return n.params.request_type_code === 'payroll_run' && APPROVAL_KINDS.includes(n.kind);
+}
+
+/**
+ * Which i18n key names the payroll run, from what the notification carries. One written before T-0191 has
+ * only an `employee`, who is the person who SENT the run: it is named as that, never as whose pay it is.
+ */
+export function payrollRunKey(n: Notification): string {
+  const { period } = n.params;
+  if (period) return n.legal_entity ? 'payrollRun.name.full' : 'payrollRun.name.month';
+  if (n.legal_entity) return 'payrollRun.name.entity';
+  return n.employee ? 'payrollRun.name.sender' : 'payrollRun.name.plain';
+}
+
 /**
  * Which i18n key (namespace `notifications`) writes a notification, and its counted phrase. Pure, so the
  * rules are unit-tested; `useNotificationText` fills in the words.
  */
 export function sentenceKey(n: Notification): { key: string; counted?: { key: 'within' | 'since'; count: number } } {
   const p = n.params;
+  if (isPayrollRun(n)) {
+    const key = `payrollRun.${n.kind}`;
+    return n.kind === 'APPROVAL_PENDING_LONG' ? { key, counted: waitingSince(n) } : { key };
+  }
   switch (n.kind) {
     case 'APPROVAL_WAITING':
     case 'REQUEST_APPROVED':
@@ -174,7 +198,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     }
     case 'CUSTODY_UNACKNOWLEDGED':
     case 'APPROVAL_PENDING_LONG':
-      return { key: `kind.${n.kind}`, counted: { key: 'since', count: Math.max(0, p.pending_days ?? 0) } };
+      return { key: `kind.${n.kind}`, counted: waitingSince(n) };
     default:
       return { key: 'kind.UNKNOWN' };
   }

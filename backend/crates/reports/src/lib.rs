@@ -11,7 +11,9 @@
 //! - takes the filters date range / as-of date, legal entity and org unit (with its sub-units);
 //! - is served as JSON and as an Excel workbook ([`xlsx`]); every export is audited
 //!   (`reports.report.export`: who, which report, the filters, the row count);
-//! - never carries identity numbers, IBAN, birth date or mobile.
+//! - never carries identity numbers, IBAN, birth date or mobile;
+//! - a file never looks more final than the screen: the screen's warnings stand on its sheets of
+//!   figures, in words, and it names the dates really used (T-0195).
 //!
 //! The salary handover sheet of a payroll run ([`handover`], T-0168) follows the same rules; it is a
 //! PDF to print or an Excel workbook, never JSON. The files of the monthly attendance sheet
@@ -197,7 +199,7 @@ impl ReportCode {
             ReportCode::Payroll => "تقرير ملخص مسير الرواتب",
             ReportCode::ExpiringDocuments => "تقرير الوثائق والعقود المنتهية",
             ReportCode::EosLiability => "تقرير التزامات نهاية الخدمة",
-            ReportCode::Loans => "تقرير السلف والقروض القائمة",
+            ReportCode::Loans => "تقرير السلف القائمة",
             ReportCode::Discipline => "تقرير ملخص المخالفات والجزاءات",
         }
     }
@@ -245,6 +247,22 @@ impl ReportFilter {
         put("run_id", self.run_id.map(|i| i.to_string()));
         put("within_days", self.within_days.map(|d| d.to_string()));
         Value::Object(out)
+    }
+
+    /// The filter as the report used it, for the information sheet: the dates it was computed for,
+    /// chosen or default, and none that it does not read. The audit event keeps the filter as chosen.
+    pub(crate) fn used(
+        &self,
+        period: Option<(CivilDate, CivilDate)>,
+        as_of: Option<CivilDate>,
+    ) -> Self {
+        ReportFilter {
+            from: period.map(|(from, _)| from),
+            to: period.map(|(_, to)| to),
+            as_of,
+            within_days: None,
+            ..*self
+        }
     }
 }
 
@@ -322,9 +340,19 @@ pub struct Reports {
     pub clock: Arc<dyn Clock>,
 }
 
-/// A workbook to export: the information sheet, then the report's sheets.
+/// A workbook to export: the information sheet, then the report's sheets, each under `notes`.
 pub(crate) struct Book {
     pub info: Sheet,
+    pub notes: Vec<String>,
+    pub sheets: Vec<Sheet>,
+}
+
+/// The figures of a report without its information sheet.
+pub(crate) struct Figures {
+    /// [`ReportFilter::used`].
+    pub used: ReportFilter,
+    /// What the screen warns of, above the figures and on the information sheet.
+    pub notes: Vec<String>,
     pub sheets: Vec<Sheet>,
 }
 
@@ -372,23 +400,33 @@ impl Reports {
         })
     }
 
-    /// Renders `sheets` (after an information sheet), audits the export and commits.
+    /// Renders `figures` (after an information sheet), audits the export and commits.
     pub(crate) async fn export(
         &self,
-        opened: Opened,
+        mut opened: Opened,
         caller: &Caller<'_>,
         meta: &RequestMeta,
         report: ReportCode,
         filter: &ReportFilter,
-        sheets: Vec<Sheet>,
+        Figures {
+            used,
+            notes,
+            sheets,
+        }: Figures,
     ) -> Result<ReportFile, AppError> {
-        let info = info_sheet(report, filter, id_rows(filter), opened.today);
-        self.export_book(opened, caller, meta, report, filter, Book { info, sheets })
+        let mut about = filter_rows(&mut opened, filter).await?;
+        about.extend(notes.iter().map(|note| warning_row(note)));
+        let book = Book {
+            info: info_sheet(report, &used, about, opened.today),
+            notes,
+            sheets,
+        };
+        self.export_book(opened, caller, meta, report, filter, book)
             .await
     }
 
-    /// [`Self::export`] with the report's own information sheet (the payroll report names the
-    /// month, the entity and the department instead of printing their ids, T-0168).
+    /// [`Self::export`] with the report's own information sheet (the payroll report also names the
+    /// month of its run, T-0168).
     pub(crate) async fn export_book(
         &self,
         opened: Opened,
@@ -396,13 +434,15 @@ impl Reports {
         meta: &RequestMeta,
         report: ReportCode,
         filter: &ReportFilter,
-        Book { info, sheets }: Book,
+        Book {
+            info,
+            notes,
+            sheets,
+        }: Book,
     ) -> Result<ReportFile, AppError> {
         let Opened { mut tx, today, .. } = opened;
         let row_count: usize = sheets.iter().map(|sheet| sheet.rows.len()).sum();
-        let mut all = vec![info];
-        all.extend(sheets);
-        let bytes = xlsx::render(&all)?;
+        let bytes = xlsx::render_book(&info, &notes, &sheets)?;
         audit::record(
             &mut tx,
             &Actor::from_principal(&caller.principal),
@@ -463,20 +503,54 @@ pub async fn catalog(reports: &Reports, caller: &Caller<'_>) -> Result<ReportCat
     Ok(ReportCatalog { items })
 }
 
-/// The ids of the filter, for a report that does not read their names.
-fn id_rows(filter: &ReportFilter) -> Vec<Vec<Cell>> {
-    [
-        ("الكيان القانوني (المعرف)", filter.legal_entity_id),
-        ("القسم (المعرف)", filter.org_unit_id),
-        ("المسير (المعرف)", filter.run_id),
-    ]
-    .into_iter()
-    .filter_map(|(label, id)| Some(vec![Cell::text(label), Cell::text(id?.to_string())]))
-    .collect()
+/// The label of a legal entity in every workbook (specs/ux/README.md, glossary).
+pub(crate) const ENTITY_LABEL: &str = "الكيان النظامي";
+
+/// The legal entity and the department of the filter by name, never by id (T-0191). The value is
+/// empty, the same for each, when the id is unknown, is another company's, or names something the
+/// reader reaches nobody in.
+async fn filter_rows(
+    opened: &mut Opened,
+    filter: &ReportFilter,
+) -> Result<Vec<Vec<Cell>>, AppError> {
+    let entity = if let Some(id) = filter.legal_entity_id {
+        if people::reporting::reaches_entity(&mut opened.tx, &opened.scope, id).await? {
+            let names = tenancy::legal_entities::names(&mut opened.tx).await?;
+            let name = names.into_iter().find(|(entity, _, _)| *entity == id);
+            Cell::opt_text(name.as_ref().map(|(_, ar, _)| ar.as_str()))
+        } else {
+            Cell::Empty
+        }
+    } else {
+        Cell::text("جميع الكيانات ضمن صلاحيتك")
+    };
+    let mut rows = vec![vec![Cell::text(ENTITY_LABEL), entity]];
+    if let Some(unit) = filter.org_unit_id {
+        rows.push(unit_row(opened, unit).await?);
+    }
+    Ok(rows)
+}
+
+/// The department of the filter by name; empty as in [`filter_rows`].
+pub(crate) async fn unit_row(opened: &mut Opened, unit: Uuid) -> Result<Vec<Cell>, AppError> {
+    let name = if people::reporting::reaches_unit(&mut opened.tx, &opened.scope, unit).await? {
+        people::reporting::org_unit_name(&mut opened.tx, unit).await?
+    } else {
+        None
+    };
+    Ok(vec![
+        Cell::text("الإدارة والإدارات التابعة لها"),
+        Cell::opt_text(name.as_ref().map(|(ar, _)| ar.as_str())),
+    ])
+}
+
+/// A warning of the screen on the information sheet.
+pub(crate) fn warning_row(text: &str) -> Vec<Cell> {
+    vec![Cell::text("تنبيه"), Cell::text(text)]
 }
 
 /// The first sheet of every workbook: what the report is and how it was filtered. `about` names the
-/// entity, department or run of the filter.
+/// entity, department or run of the filter; `filter` is the one really used.
 pub(crate) fn info_sheet(
     report: ReportCode,
     filter: &ReportFilter,

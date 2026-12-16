@@ -5,7 +5,8 @@
 //! On approval (the decision job, [`apply_decision`]): a POSTPONE / RESCHEDULE is applied by the
 //! system with the same rules as the HR action (APPLIED), or recorded NOT_APPLIED with the reason
 //! code when it is no longer possible (held by payroll meanwhile, limit reached, …); a SETTLE waits
-//! for HR to record the payment (APPROVED → APPLIED by `settle` with `change_request_id`).
+//! for HR to record the payment (APPROVED → APPLIED by `settle` with `change_request_id`), unless an
+//! early payment was recorded since the request was sent (NOT_APPLIED `PAID_MEANWHILE`, T-0193).
 //! The employee is told (LOAN_CHANGE_DECIDED) and `loan.change.decided` is published.
 
 use access::Caller;
@@ -16,15 +17,15 @@ use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::lifecycle::{
-    ChangeBy, Event, ReschedulePlanInput, SettleEffect, apply_postpone, apply_reschedule,
-    lock_with_schedule, plan_reschedule, record_event,
+    ChangeBy, Event, MAX_POSTPONE, ReschedulePlanInput, SettleEffect, apply_postpone,
+    apply_reschedule, lock_with_schedule, plan_reschedule, record_event,
 };
-use crate::loans::{InstallmentStatus, Loan, load, parse_month, require_repaying};
+use crate::loans::{InstallmentStatus, Loan, format_month, load, parse_month, require_repaying};
 use crate::{
     CHANGE_APPROVAL_TYPE_CODE, LOAN_CHANGE_DECIDED_EVENT, LOAN_READ, LOAN_REQUEST, Loans,
     PayrollMonths, conflict, ensure_setup, invalid, notices, query_failed, require_on_employee,
@@ -168,6 +169,12 @@ struct Payload {
     amount: Option<i64>,
     effect: Option<SettleEffect>,
     intended_on: Option<NaiveDate>,
+    /// SETTLE: the early payments recorded on the loan when this was asked (T-0193).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settlements_before: Option<i64>,
+    /// What the approver is shown besides kind and loan_id (T-0193): the approval's own facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    facts: Option<Map<String, Value>>,
 }
 
 /// The employee asks to change his OWN repaying loan (`loans.loan.request`). 404 unknown / out of
@@ -213,11 +220,15 @@ pub async fn create(
         .await?
         .ok_or_else(AppError::internal)?;
     let payload = check_request(&mut tx, module, &loan, &employee, kind, input).await?;
+    // An approved early payment HR has not recorded yet is open too: a second one would let the
+    // same money be recorded twice (T-0193).
     let pending: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM loan_change_requests WHERE tenant_id = $1 AND loan_id = $2 AND status = 'PENDING')",
+        "SELECT EXISTS (SELECT 1 FROM loan_change_requests WHERE tenant_id = $1 AND loan_id = $2 \
+           AND (status = 'PENDING' OR ($3 AND kind = 'SETTLE' AND status = 'APPROVED')))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loan_id)
+    .bind(kind == LoanChangeKind::Settle)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("check pending change"))?;
@@ -230,6 +241,9 @@ pub async fn create(
     }
     ensure_setup(&mut tx).await?;
     let payload_json = serde_json::to_value(&payload).map_err(|_| AppError::internal())?;
+    let mut facts = payload.facts.unwrap_or_default();
+    facts.insert("kind".to_owned(), json!(kind.db_value()));
+    facts.insert("loan_id".to_owned(), json!(loan_id));
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, payload, reason, \
          requested_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
@@ -253,7 +267,7 @@ pub async fn create(
             request_type_code: CHANGE_APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(loan.employee_id),
             entity_ref: Some(id),
-            facts: Some(json!({ "kind": kind.db_value(), "loan_id": loan_id })),
+            facts: Some(Value::Object(facts)),
         },
     )
     .await?;
@@ -298,7 +312,8 @@ pub async fn create(
     Ok(created)
 }
 
-/// The request's own checks (the same rules the HR action applies when it is approved).
+/// The request's own checks (the same rules the HR action applies when it is approved), and the
+/// facts that tell the approver what is asked: months, amounts and the new plan, never the reason.
 async fn check_request(
     tx: &mut TenantTx,
     module: &Loans,
@@ -308,6 +323,8 @@ async fn check_request(
     input: &LoanChangeInput,
 ) -> Result<Payload, AppError> {
     let mut payload = Payload::default();
+    let mut facts = Map::new();
+    let mut fact = |key: &str, value: Value| facts.insert(key.to_owned(), value);
     match kind {
         LoanChangeKind::Postpone => {
             let seqs = input
@@ -315,6 +332,14 @@ async fn check_request(
                 .clone()
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| invalid("installment_seqs", "REQUIRED"))?;
+            let mut distinct = seqs.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            if distinct.len() != seqs.len() || seqs.len() > MAX_POSTPONE {
+                return Err(invalid("installment_seqs", "INVALID_VALUE"));
+            }
+            let mut months = Vec::new();
+            let mut total = 0;
             for seq in &seqs {
                 let row = loan
                     .installments
@@ -331,7 +356,13 @@ async fn check_request(
                         "IN_PAYROLL",
                     ));
                 }
+                months.push(row.due_month.as_str());
+                total += row.amount.halalas();
             }
+            // At most MAX_POSTPONE × "YYYY-MM": inside the length of a text fact.
+            months.sort_unstable();
+            fact("months", json!(months.join(",")));
+            fact("postponed_amount", json!(total));
             payload.installment_seqs = seqs;
         }
         LoanChangeKind::Reschedule => {
@@ -343,7 +374,7 @@ async fn check_request(
                 installment_count: input.installment_count,
                 monthly_amount: input.monthly_amount,
             };
-            plan_reschedule(
+            let planned = plan_reschedule(
                 tx,
                 module.payroll_months.as_ref(),
                 loan,
@@ -351,7 +382,14 @@ async fn check_request(
                 &plan,
                 module.today(),
             )
-            .await?;
+            .await?
+            .planned;
+            if let (Some(first), Some(last)) = (planned.first(), planned.last()) {
+                fact("from_month", json!(format_month(first.due_month)));
+                fact("last_month", json!(format_month(last.due_month)));
+                fact("installment_count", json!(planned.len()));
+                fact("monthly_amount", json!(first.amount));
+            }
             payload.from_month = Some(plan.from_month);
             payload.installment_count = plan.installment_count;
             payload.monthly_amount = plan.monthly_amount.map(Money::halalas);
@@ -370,11 +408,28 @@ async fn check_request(
             {
                 return Err(invalid("intended_on", "IN_THE_PAST"));
             }
+            // As `settle` records it: no amount, or all of it, pays the whole free balance.
+            let amount = input.amount.map_or(free, Money::halalas);
+            let effect = if amount == free {
+                "FULL"
+            } else {
+                input
+                    .effect
+                    .unwrap_or(SettleEffect::FewerInstallments)
+                    .db_value()
+            };
+            fact("settle_amount", json!(amount));
+            fact("effect", json!(effect));
+            if let Some(day) = input.intended_on {
+                fact("intended_on", json!(day));
+            }
             payload.amount = input.amount.map(Money::halalas);
             payload.effect = input.effect;
             payload.intended_on = input.intended_on.map(|d| d.as_naive());
+            payload.settlements_before = Some(recorded_settlements(tx, loan.id).await?);
         }
     }
+    payload.facts = Some(facts);
     Ok(payload)
 }
 
@@ -465,6 +520,49 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LoanChangeRequest, sqlx::Er
     })
 }
 
+/// `outcome_code` of an approved SETTLE request when an early payment was recorded after it was sent
+/// (T-0193): the money is already in the loan, so nothing waits for HR any more.
+pub const PAID_MEANWHILE: &str = "PAID_MEANWHILE";
+
+/// The early payments recorded on the loan so far, with or without a request.
+async fn recorded_settlements(tx: &mut TenantTx, loan_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 AND kind = 'SETTLED_EARLY'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count early payments"))
+}
+
+/// `settle` WITHOUT `change_request_id` (T-0193): refused while an approved settlement of this loan
+/// waits for its payment (409 `change_request_id` APPROVED_REQUEST_OPEN), or the same money could be
+/// recorded again against the request. The loan is locked by the caller; the decision takes the same
+/// lock, so the two cannot pass each other.
+pub(crate) async fn refuse_beside_approved(
+    tx: &mut TenantTx,
+    loan_id: Uuid,
+) -> Result<(), AppError> {
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM loan_change_requests WHERE tenant_id = $1 AND loan_id = $2 \
+           AND kind = 'SETTLE' AND status = 'APPROVED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check approved settlement"))?;
+    if open {
+        return Err(conflict(
+            "An approved early payment of this loan waits to be recorded: record it on that request.",
+            "change_request_id",
+            "APPROVED_REQUEST_OPEN",
+        ));
+    }
+    Ok(())
+}
+
 /// `settle` with `change_request_id`: the request must be this loan's APPROVED SETTLE request
 /// (409 `change_request_id` NOT_APPROVED); it becomes APPLIED.
 pub(crate) async fn mark_settle_applied(
@@ -535,7 +633,6 @@ pub(crate) async fn apply_decision(
     let (next, outcome) = match approved {
         None => (LoanChangeStatus::Cancelled, None),
         Some(false) => (LoanChangeStatus::Rejected, None),
-        Some(true) if kind == LoanChangeKind::Settle => (LoanChangeStatus::Approved, None),
         Some(true) => {
             // Applied inside a savepoint: a refusal leaves no partial change behind.
             sqlx::query("SAVEPOINT loan_change")
@@ -549,6 +646,8 @@ pub(crate) async fn apply_decision(
                 today,
             };
             match apply_approved(tx, months, loan_id, kind, &payload, by).await {
+                // HR still has to record the payment.
+                Ok(()) if kind == LoanChangeKind::Settle => (LoanChangeStatus::Approved, None),
                 Ok(()) => (LoanChangeStatus::Applied, None),
                 // T-0164: a payroll run of that month is being processed right now; a server
                 // error may be transient too. Retried later, while attempts are left (T-0166).
@@ -633,6 +732,16 @@ async fn apply_approved(
     by: ChangeBy<'_>,
 ) -> Result<(), AppError> {
     let loan = lock_with_schedule(tx, loan_id).await?;
+    // Requests from before T-0193 have no count to compare with.
+    if let Some(before) = payload.settlements_before
+        && recorded_settlements(tx, loan_id).await? > before
+    {
+        return Err(conflict(
+            "An early payment was recorded after this request.",
+            "status",
+            PAID_MEANWHILE,
+        ));
+    }
     if require_repaying(&loan).is_err() {
         return Err(conflict("Not repaying.", "status", "NOT_REPAYING"));
     }

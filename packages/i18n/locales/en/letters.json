@@ -73,7 +73,8 @@
       "notLinked": "Your account is not linked to an employee record, so you cannot request a letter for yourself.",
       "noContract": "This employee has no contract in force, and this letter needs the salary details.",
       "templateInactive": "This letter type is switched off in your company."
-    }
+    },
+    "titleForName": "Request a letter on behalf of {{name}}"
   },
   "mine": {
     "title": "My letters",
