@@ -306,7 +306,7 @@ describe('Attendance calendar + corrections', () => {
     const section = await screen.findByRole('region', { name: 'Attendance correction details' });
     expect(await within(section).findByText('Forgot')).toBeInTheDocument();
     expect(within(section).getByText('08:01')).toBeInTheDocument();
-    expect(await within(section).findByText(db.employees[3]!.full_name_en)).toBeInTheDocument();
+    expect(within(section).getByText(`${db.employees[3]!.full_name_en} · ${db.employees[3]!.employee_code}`)).toBeInTheDocument();
     expect(within(section).getByRole('link', { name: "Open the employee's attendance for this month" })).toHaveAttribute(
       'href',
       `/time/attendance?employee=${db.employees[3]!.id}&month=${LAST_MONTH}`,

@@ -94,8 +94,7 @@ G3 preview and limit of a postpone · G5 names and carried months in the history
 - Not tested: the new refusal over HTTP (service tests only); a request approved when the loan is already closed (`NOT_REPAYING`);
   `this_month_total` with a loan due this month that is not paid out; the new line of the PDF statement and the new Excel columns by their
   content; a request stored before this card; the web of #432 built against the new client. Nothing ran locally.
-- Merge with #431: conflicts in `builtin_request_facts.sql` (two comment lines, keep both) and `permission_matrix.rs` (keep the `loan`
-  line of #431 and the `loan_change` lines of this card). #432 merges without conflict.
+- main with #431, #432 and #435 is merged in; the conflicts were in the two files of the request-fact check (both sides kept) and the notebook.
 
 ## For the web
 1. Record a payment on the approved request: send its `change_request_id` from every "early settlement" button, and wait until the requests are

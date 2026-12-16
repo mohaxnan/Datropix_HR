@@ -195,7 +195,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
 | T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 + W2 in the roadmap, area 7 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
-| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
 | T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
 | T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |
@@ -216,6 +216,8 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
+| T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |
+| T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
 | T-0191 | Names instead of ids in report files, departments per legal entity, payroll run notices name entity and month (backend) | claude-backend | claude-backend | ✅ (#429) | P2 | T-0189 |
 | T-0191w | Departments of the chosen entity in reports, payroll run notices name month and entity (web) | claude-web | claude-web | ✅ (#430) | P2 | T-0191 |
 | T-0192 | A display name for users without an employee record | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0191 |

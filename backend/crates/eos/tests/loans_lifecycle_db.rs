@@ -325,20 +325,21 @@ async fn a_resubmitted_loan_request_shows_the_loan_itself() {
     let w = world().await;
     let engine = &w.loans.approvals;
     let staff = caller(&w.staff);
-    let loan = loans::loans::request(
-        &w.loans,
-        &staff,
-        &meta(),
-        &input(None, 300_000, 3, "2027-03"),
-    )
-    .await
-    .unwrap();
+    let mut wanted = input(None, 300_000, 3, "2027-03");
+    wanted.note = Some("synthetic private note".to_owned());
+    let loan = loans::loans::request(&w.loans, &staff, &meta(), &wanted)
+        .await
+        .unwrap();
     let approval = loan.approval_request_id.unwrap();
     let first = approvals::requests::get(engine, &caller(&w.owner), approval)
         .await
         .unwrap()
         .request;
     assert_eq!(first.facts["principal"], 300_000);
+    // T-0194: the first month is a fact; the note stays on the loan, for those who may read it.
+    assert_eq!(first.facts["first_month"], "2027-03");
+    assert!(!first.facts.to_string().contains("synthetic private note"));
+    assert_eq!(loan.note.as_deref(), Some("synthetic private note"));
     // No manager: the first step waits with HR.
     approvals::requests::decide(
         engine,

@@ -6,6 +6,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
@@ -13,21 +14,51 @@ import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { loansApi } from './loansApi';
 import { regularInstallment } from './loansModel';
-import { LoanStatusBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
-import type { Loan, LoanStatus } from './loanTypes';
+import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
+import type { Loan, LoanStage, LoanSummary } from './loanTypes';
 import { LOANS_PATHS } from './paths';
 import { RequestLoanDialog } from './RequestLoanDialog';
 import { useLoansTranslation } from './useLoansTranslation';
 
-type Filter = 'ALL' | LoanStatus;
-const FILTERS: Filter[] = ['ALL', 'PENDING', 'ACTIVE', 'COMPLETED', 'REJECTED'];
+type Filter = 'ALL' | LoanStage;
+const FILTERS: Filter[] = ['ALL', 'AWAITING_APPROVAL', 'AWAITING_PAYOUT', 'REPAYING', 'REPAID', 'REJECTED', 'CANCELLED'];
 
-/** One table for both lists; `withEmployee` adds the employee column (HR view). */
-function LoansTable({ loans, caption, withEmployee }: { loans: readonly Loan[]; caption: string; withEmployee: boolean }) {
+/** The next installment while repaying; before that, the plan that was asked for. */
+function InstallmentCell({ loan }: { loan: Loan }) {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  if (loan.stage === 'REPAYING' && loan.next_installment) {
+    return (
+      <>
+        <Money halalas={loan.next_installment.amount} />
+        <span className="block text-xs text-muted-foreground">{monthLabel(loan.next_installment.due_month)}</span>
+      </>
+    );
+  }
+  if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') return <>—</>;
+  return (
+    <>
+      {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
+      <span className="block text-xs text-muted-foreground">{t('detail.from', { month: monthLabel(loan.first_month) })}</span>
+    </>
+  );
+}
+
+/** One table for both lists; `withEmployee` adds the employee column (HR view). `summary` = the server's totals over the whole list. */
+function LoansTable({
+  loans,
+  summary,
+  caption,
+  withEmployee,
+}: {
+  loans: readonly Loan[];
+  summary: LoanSummary | null;
+  caption: string;
+  withEmployee: boolean;
+}) {
   const { t } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   const directory = useEmployeeDirectory();
-  const outstanding = loans.reduce((sum, loan) => sum + loan.outstanding, 0);
   return (
     <TableRegion label={caption}>
       <table className="w-full text-sm">
@@ -37,7 +68,6 @@ function LoansTable({ loans, caption, withEmployee }: { loans: readonly Loan[]; 
             <th scope="col" className={thClasses}>{withEmployee ? t('col.employee') : t('col.loan')}</th>
             <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
             <th scope="col" className={moneyClasses}>{t('col.installment')}</th>
-            <th scope="col" className={thClasses}>{t('col.start')}</th>
             <th scope="col" className={thClasses}>{t('col.status')}</th>
             <th scope="col" className={thClasses}>{t('col.repaid')}</th>
             <th scope="col" className={moneyClasses}>{t('col.outstanding')}</th>
@@ -69,23 +99,27 @@ function LoansTable({ loans, caption, withEmployee }: { loans: readonly Loan[]; 
                   </span>
                 </th>
                 <td className={moneyClasses}><Money halalas={loan.principal} /></td>
-                <td className={moneyClasses}>
-                  {t('col.times', { n: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
-                </td>
-                <td className={tdClasses}>{monthLabel(loan.first_month)}</td>
-                <td className={tdClasses}><LoanStatusBadge status={loan.status} /></td>
-                <td className={tdClasses}>{loan.status === 'ACTIVE' || loan.status === 'COMPLETED' ? <RepaidBar loan={loan} /> : '—'}</td>
+                <td className={moneyClasses}><InstallmentCell loan={loan} /></td>
+                <td className={tdClasses}><LoanStageBadge stage={loan.stage} /></td>
+                <td className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
                 <td className={`${moneyClasses} font-semibold`}><Money halalas={loan.outstanding} /></td>
               </tr>
             );
           })}
         </tbody>
-        <tfoot className="border-t border-border font-semibold">
-          <tr>
-            <th scope="row" colSpan={6} className={thClasses}>{t('col.totalOutstanding')}</th>
-            <td className={moneyClasses}><Money halalas={outstanding} unit /></td>
-          </tr>
-        </tfoot>
+        {summary ? (
+          <tfoot className="border-t border-border font-semibold">
+            <tr>
+              <th scope="row" colSpan={5} className={thClasses}>
+                {t('col.totalOutstanding')}
+                {summary.awaiting_payout > 0 ? (
+                  <span className="block text-xs font-normal text-muted-foreground">{t('col.totalIncludesUnpaid', { count: summary.awaiting_payout })}</span>
+                ) : null}
+              </th>
+              <td className={moneyClasses}><Money halalas={summary.outstanding_total} unit /></td>
+            </tr>
+          </tfoot>
+        ) : null}
       </table>
     </TableRegion>
   );
@@ -114,6 +148,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
   const client = useApiClient();
   const permissions = usePermissions();
   const list = usePaged((cursor) => loansApi.list(client, { employee_id: employeeId, cursor }), [client, employeeId]);
+  const totals = useApiLoad(() => loansApi.summary(client, { employee_id: employeeId }), [client, employeeId]);
   const [requesting, setRequesting] = useState(false);
   const mayRequest = permissions.can(PERMISSION.loansRequest);
   const requestButton = (variant: 'default' | 'outline') =>
@@ -135,7 +170,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
         <EmptyState icon={HandCoinsIcon} title={t('mine.emptyTitle')} description={t('mine.empty')} action={requestButton('outline') ?? undefined} />
       ) : (
         <>
-          <LoansTable loans={list.items} caption={t('mine.caption')} withEmployee={false} />
+          <LoansTable loans={list.items} summary={totals.state.status === 'ready' ? totals.state.data : null} caption={t('mine.caption')} withEmployee={false} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
@@ -152,9 +187,17 @@ export function LoansPage() {
   const client = useApiClient();
   const permissions = usePermissions();
   const [filter, setFilter] = useState<Filter>('ALL');
-  const list = usePaged((cursor) => loansApi.list(client, { status: filter === 'ALL' ? undefined : filter, cursor }), [client, filter]);
+  const stage = filter === 'ALL' ? undefined : filter;
+  const list = usePaged((cursor) => loansApi.list(client, { stage, cursor }), [client, stage]);
+  const totals = useApiLoad(() => loansApi.summary(client, { stage }), [client, stage]);
+  const all = useApiLoad(() => loansApi.summary(client), [client]);
+  const awaiting = all.state.status === 'ready' ? all.state.data.awaiting_payout : 0;
   const [requesting, setRequesting] = useState(false);
   const mayFile = permissions.can(PERMISSION.loansRequestOnBehalf);
+  const filterLabel = (key: Filter) => {
+    if (key === 'ALL') return t('manage.all');
+    return key === 'AWAITING_PAYOUT' && awaiting > 0 ? t('manage.awaitingCount', { n: awaiting }) : t(`stage.${key}`);
+  };
 
   return (
     <>
@@ -185,19 +228,22 @@ export function LoansPage() {
       </ForChosenEmployee>
       <FilterTabs
         label={t('manage.filter')}
-        tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : t(`status.${key}`) }))}
+        tabs={FILTERS.map((key) => ({ key, label: filterLabel(key) }))}
         value={filter}
         onChange={setFilter}
       />
       {list.state.status === 'loading' ? (
         <LoadingState lines={6} />
+      ) : list.state.status === 'failed' && list.state.failure.kind === 'denied' && mayFile ? (
+        // He may file for others without seeing everyone's loans: the page is still of use to him.
+        <InlineMessage tone="info">{t('manage.fileOnly')}</InlineMessage>
       ) : list.state.status === 'failed' ? (
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
       ) : list.items.length === 0 ? (
         <EmptyState icon={HandCoinsIcon} title={filter === 'ALL' ? t('manage.emptyTitle') : t('manage.emptyFiltered')} description={t('manage.empty')} />
       ) : (
         <>
-          <LoansTable loans={list.items} caption={t('manage.caption')} withEmployee />
+          <LoansTable loans={list.items} summary={totals.state.status === 'ready' ? totals.state.data : null} caption={t('manage.caption')} withEmployee />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
