@@ -38,24 +38,6 @@ export function offeredColumns(facts: readonly RowFact[], items: Record<'allowan
   ];
 }
 
-/** Shows a column at its standard place among the others, or hides it. */
-export function withColumn(columns: readonly ColumnId[], id: ColumnId, on: boolean, offered: readonly ColumnId[]): ColumnId[] {
-  const rest = columns.filter((one) => one !== id);
-  if (!on) return rest;
-  const after = rest.findIndex((one) => offered.indexOf(one) > offered.indexOf(id));
-  return after < 0 ? [...rest, id] : [...rest.slice(0, after), id, ...rest.slice(after)];
-}
-
-/** Moves a column one place; a remembered column that this run does not have is jumped over. */
-export function movedColumn(columns: readonly ColumnId[], id: ColumnId, step: 1 | -1, offered: readonly ColumnId[]): ColumnId[] {
-  const visible = columns.filter((one) => offered.includes(one));
-  const neighbour = visible[visible.indexOf(id) + step];
-  if (!visible.includes(id) || !neighbour) return [...columns];
-  const rest = columns.filter((one) => one !== id);
-  rest.splice(rest.indexOf(neighbour) + (step === 1 ? 1 : 0), 0, id);
-  return rest;
-}
-
 // --- sorting ---------------------------------------------------------------------------------------
 
 /** Words start at the first letter, amounts at the largest. */

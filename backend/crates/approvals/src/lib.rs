@@ -5,10 +5,12 @@
 //! - [`config`] — request types and chains (priority + safe [`condition`] + ordered [`chain`] steps);
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
+//! - [`overview`] — every request the reader may see, with whom it waits for (T-0206);
 //! - [`delegations`] — "Y may decide for X between two civil dates";
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
-//!   server-validated answers, who may submit, publish, the picker and the dry-run.
+//!   server-validated answers, who may submit, publish, the picker and the dry-run;
+//! - [`request_files`] — who opens the files of a request's file fields (T-0208).
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
 //! `request.rejected`, `request.cancelled`), so the owning module applies them exactly when the
@@ -30,6 +32,8 @@ pub mod money;
 mod names;
 mod notices;
 pub mod org;
+pub mod overview;
+pub mod request_files;
 pub mod request_names;
 pub mod requests;
 mod templates;

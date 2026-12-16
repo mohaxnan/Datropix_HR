@@ -157,6 +157,7 @@ fn base(field_type: FieldType, label_ar: &str, label_en: &str, required: bool) -
         options: Vec::new(),
         min_picks: None,
         max_picks: None,
+        max_files: None,
         display: None,
         default_yes: None,
         employee_scope: None,

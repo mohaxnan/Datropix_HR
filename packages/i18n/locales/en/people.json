@@ -49,7 +49,7 @@
   },
   "list": {
     "title": "Employees",
-    "subtitle": "Search for an employee or filter by legal entity, department or status.",
+    "subtitle": "Search for an employee, filter the list, choose its columns and download it.",
     "add": "Add employee",
     "import": "Import from Jisr",
     "search": "Search",
@@ -62,19 +62,41 @@
     "clear": "Clear filters",
     "caption": "Employees",
     "col": {
-      "name": "Employee",
-      "code": "Employee no.",
-      "position": "Position",
-      "orgUnit": "Department",
-      "legalEntity": "Entity",
-      "hireDate": "Start date",
-      "status": "Status"
+      "NAME": "Employee",
+      "EMPLOYEE_CODE": "Employee no.",
+      "POSITION": "Position",
+      "ORG_UNIT": "Department",
+      "LEGAL_ENTITY": "Entity",
+      "MANAGER": "Direct manager",
+      "WORK_LOCATION": "Work location",
+      "NATIONALITY": "Nationality",
+      "GENDER": "Gender",
+      "HIRE_DATE": "Start date",
+      "END_DATE": "Last working day",
+      "CONTRACT_TYPE": "Contract type",
+      "CONTRACT_END": "Contract end",
+      "WORK_EMAIL": "Work e-mail",
+      "STATUS": "Status"
     },
     "emptyTitle": "No employees yet",
     "empty": "Add the first employee to start your employee records.",
     "noResultsTitle": "No matching employees",
     "noResults": "Try another search or clear the filters.",
-    "pagination": "Employee pages"
+    "pagination": "Employee pages",
+    "more": "More filters",
+    "moreActive": "More filters ({{n}})",
+    "reportsTo": "Reports to",
+    "contractEnd": "Contract end",
+    "from": "From",
+    "to": "To",
+    "reversed": "This day is before the start day.",
+    "contractEndHint": "People whose contract has no end aren't shown.",
+    "columns": "Columns",
+    "download": "Download list (Excel)",
+    "downloadHint": "Everyone the filters find, not only this page, with the columns shown and in their order.",
+    "downloading": "Preparing the file…",
+    "downloaded": "File downloaded.",
+    "tooMany": "The list has more than 10,000 employees, so nothing was downloaded. Choose a department or a legal entity and download each part by itself."
   },
   "profile": {
     "tabs": "Employee record sections",
@@ -478,25 +500,6 @@
     "deleted": "Removed from the file.",
     "deleteTitle": "Delete {{name}}?",
     "addNamed": "Add {{name}}",
-    "missing": {
-      "title": "Still missing from this file",
-      "add": "Add",
-      "none": "All the main data is recorded.",
-      "unchecked": "Some parts could not be checked, so something else may be missing.",
-      "private": "Home address, emergency contacts and family are private, so they are not checked here. Open them under “Personal”.",
-      "item": {
-        "contact": "Work e-mail and phone",
-        "mobile": "Mobile number",
-        "birth_date": "Date of birth",
-        "iban": "IBAN",
-        "org_unit_id": "Department",
-        "position_id": "Position",
-        "work_location_id": "Work location",
-        "contract": "Contract",
-        "documents": "Identity documents",
-        "qualifications": "Qualifications"
-      }
-    },
     "contents": {
       "title": "What is in this file?",
       "personal": "Name, ID number, mobile and IBAN, home address, emergency contacts and family.",
@@ -667,10 +670,8 @@
     }
   },
   "job": {
-    "glance": "Place in the company",
     "details": "Details and changes",
     "next": "Coming change from {{date}}",
-    "andMore": "More changes after it: {{n}}",
     "today": "Place today",
     "none": "None",
     "unknown": "Unknown",
@@ -796,6 +797,110 @@
       "title": "Open {{name}} again?",
       "description": "It comes back to the list when employees are moved.",
       "done": "Work location open again."
+    }
+  },
+  "first": {
+    "open": "Open",
+    "closed": "{{part}}: closed to you.",
+    "failed": "This part could not be loaded: {{part}}.",
+    "failedAgain": "It could not be loaded again: {{part}}. Try in a little while.",
+    "trying": "Loading…",
+    "again": "Try again",
+    "arrived": "This part is loaded.",
+    "today": {
+      "title": "Where is this person today?",
+      "unknown": "The parts open to you don't tell where this person is today.",
+      "attendance": "Attendance",
+      "leave": "Leave",
+      "in": "Checked in at",
+      "out": "Checked out at",
+      "noCheckIn": "No check-in today.",
+      "hours": "Working hours",
+      "until": "to",
+      "month": "Attendance this month",
+      "calendar": "Leave calendar",
+      "onLeave": "On leave:",
+      "nextLeave": "Next leave:",
+      "noLeave": "No approved leave in the coming days.",
+      "range": "From {{from}} to {{to}}",
+      "status": {
+        "AT_WORK": "At work",
+        "CHECKED_OUT": "Finished work today",
+        "NOT_CHECKED_IN": "Not checked in yet",
+        "ABSENT": "Absent",
+        "ON_LEAVE": "On leave",
+        "HOLIDAY": "Public holiday",
+        "DAY_OFF": "Day off",
+        "NOT_SCHEDULED": "No work pattern",
+        "EXEMPT": "Doesn't have to check in",
+        "NOT_EMPLOYED": "Not employed today"
+      }
+    },
+    "job": {
+      "title": "Job and manager",
+      "noManager": "No direct manager",
+      "contract": "Contract",
+      "until": "Until {{date}}"
+    },
+    "missing": {
+      "title": "Missing from this file",
+      "add": "Add",
+      "setManager": "Choose a manager",
+      "none": "All the main data is recorded.",
+      "noManager": "No direct manager. That is normal for the person at the top of the company.",
+      "personal": "Emergency contact and national address",
+      "item": {
+        "NATIONAL_ID": "National ID number",
+        "IQAMA_NUMBER": "Iqama number",
+        "IDENTITY_DOCUMENT": "National ID or iqama with its expiry date",
+        "CONTRACT": "A valid contract",
+        "IBAN": "IBAN",
+        "MOBILE": "Mobile number",
+        "BIRTH_DATE": "Date of birth",
+        "ORG_UNIT": "Department",
+        "POSITION": "Position",
+        "MANAGER": "Direct manager",
+        "MANAGER_INACTIVE": "An active manager: the present one has left",
+        "WORK_LOCATION": "Work location",
+        "EMERGENCY_CONTACT": "Emergency contact",
+        "NATIONAL_ADDRESS": "National address"
+      }
+    },
+    "ending": {
+      "title": "Ending soon",
+      "none": "Nothing ends within {{n}} days.",
+      "today": "Ends today",
+      "tomorrow": "Ends tomorrow",
+      "in_one": "In 1 day",
+      "in_other": "In {{count}} days",
+      "ago_one": "Ended 1 day ago",
+      "ago_other": "Ended {{count}} days ago",
+      "kind": {
+        "IDENTITY_DOCUMENT": "Document",
+        "QUALIFICATION": "Qualification or licence",
+        "CONTRACT_END": "End of contract",
+        "PROBATION_END": "End of probation"
+      }
+    },
+    "requests": {
+      "title": "Open requests about this person",
+      "none": "No open requests.",
+      "waits": "Waiting for a decision",
+      "waitsFor": "Waiting for: {{name}}",
+      "returned": "Sent back to the requester to correct",
+      "sent": "Sent {{date}}",
+      "overdue": "Answer overdue",
+      "more": "Only the {{n}} oldest requests are shown; there are more."
+    },
+    "tasks": {
+      "title": "Open tasks about this person",
+      "none": "No open tasks.",
+      "with": "With: {{name}}",
+      "noOne": "Nobody has taken it yet",
+      "due": "Due {{date}}",
+      "more": "Only the {{n}} newest tasks are shown; there are more.",
+      "late_one": "1 day late",
+      "late_other": "{{count}} days late"
     }
   }
 }

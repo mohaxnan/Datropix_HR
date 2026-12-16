@@ -2,6 +2,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { movedColumn, withColumn } from '@/lib/columnOrder';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -20,14 +21,12 @@ import {
   filterKey,
   filterOptions,
   loadView,
-  movedColumn,
   nextSort,
   passes,
   saveView,
   sorted,
   validFilters,
   viewKey,
-  withColumn,
 } from './tableView';
 
 // The run's table as each person wants it (T-0201): filters, columns, their order, sorting.
