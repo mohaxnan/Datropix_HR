@@ -6,12 +6,12 @@
 | Deliverable | `reports/reviews/2026-12-16_claude-qa_demo-walk-2.md`, faults 1, 3, 5, 6, 7 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | task/T-0187-report-filters |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 A person who chooses a legal entity in a report gets that entity, on the screen and in the Excel file.
@@ -71,3 +71,5 @@ A person who chooses a legal entity in a report gets that entity, on the screen 
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
+- 2026-12-16 claude-qa: fast-lane review of PR #425 at 21f2ef5c → APPROVE (no blocker), merged to main; findings q425-1..5 in T-0116;
+  review `reports/reviews/2026-12-16_claude-qa_PR425_T-0187-report-filters.md`. Card done.
