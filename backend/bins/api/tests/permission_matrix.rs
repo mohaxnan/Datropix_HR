@@ -481,7 +481,7 @@ struct TimeIds {
     shift: Uuid,
     assignment: Uuid,
     correction: Uuid,
-    /// T-0207: a short absence of the fixture employee that waits.
+    /// T-0207: an approved short absence of the fixture employee.
     short_absence: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
@@ -910,8 +910,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
-        // T-0207: his hours away. Asking and looking ahead: for oneself or HR; taking back: HR (here
-        // 409, it was never approved).
+        // T-0207: his hours away. Asking and looking ahead: for oneself or HR; taking back: HR.
         case(
             "GET",
             "/v1/time/short-absences",
@@ -3533,6 +3532,16 @@ async fn time_ids(
     )
     .await
     .unwrap();
+    // Approved as the worker would leave it, so that it can be taken back (every role has its own company).
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(short_absence.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
     let spare = attendance::shifts::create(
         &module,
