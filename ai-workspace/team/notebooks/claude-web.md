@@ -848,3 +848,9 @@
 - `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
 - The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
 - A date field sends 0002, 0020, … while the year is typed: check before asking the server.
+
+## 47. 2026-12-17 — T-0226 web faults of demo walk 8 (IN REVIEW, branch `task/T-0226-walk8-web`)
+- `MoneyWarnings.tsx` holds the list of warnings that can mean a wrong amount. A new warning of the server is general until it is added there.
+- `componentCode(name)` makes the code of an allowance; its result is stored, so the function must never change (a test fixes one value).
+- `paidDaysText` replaced `paidDays`: sums like "31 + 1" read wrongly from the right, write them in words.
+- Waits for the server: English name optional, delete a run, overtime in hours in Excel, words of the PDF (card).
