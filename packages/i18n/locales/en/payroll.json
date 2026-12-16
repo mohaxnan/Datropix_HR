@@ -311,7 +311,7 @@
     "period": "Period {{from}} to {{to}}",
     "employee": "Employee",
     "code": "Employee number",
-    "daysWorked": "Paid days",
+    "daysWorked": "Days employed in the month",
     "daysOf": "{{n}} of {{of}} days",
     "gosi": "GOSI scheme",
     "earnings": "Earnings",
@@ -555,6 +555,8 @@
     "entersDraft": "{{month}} salary. It enters when the run is calculated.",
     "entersCalculated": "{{month}} salary. It shows in the table at once and enters the net after a recalculation.",
     "uncalculated": "not calculated yet",
+    "was": "was",
+    "willBe": "will be",
     "draftCaption": "This month's items per employee before the run is calculated (SAR)",
     "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
     "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."

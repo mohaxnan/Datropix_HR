@@ -72,9 +72,12 @@
     "hijriHint": "Type the Hijri date as year-month-day, e.g. 1448-07-01.",
     "counting": "Counting days…",
     "countFailed": "Could not count the days now; they are counted when you send.",
-    "counted": "{{n}} days will be counted",
+    "counted": "Days counted: {{n}}",
+    "countedMine": "Days counted from your balance: {{n}}",
+    "countedOf": "Days counted from the balance of {{name}}: {{n}}",
     "countBreakdown": "Working days: {{working}} · Calendar days: {{calendar}}",
     "overBalance": "That is more than your available balance; the request may be refused.",
+    "overBalanceOf": "That is more than the available balance of {{name}}; the request may be refused.",
     "noteHint": "Optional, up to {{max}} characters.",
     "submitted": "Your leave request was sent for approval.",
     "submittedFor": "The leave request for {{name}} was sent for approval."

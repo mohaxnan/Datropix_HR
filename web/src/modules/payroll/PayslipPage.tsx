@@ -19,6 +19,7 @@ import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useLeftPayslip } from './returnToRow';
 import { WorkDaysSection } from './WorkDays';
 
 /**
@@ -33,6 +34,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const monthLabel = useMonthLabel();
   const entities = useLegalEntities();
   const directory = useEmployeeDirectory();
+  useLeftPayslip(runId, employeeId);
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   const payslip = useApiLoad(() => payrollApi.getPayslip(client, runId, employeeId), [client, runId, employeeId]);
   const lineLabel = useLineLabel(payslip.state.status === 'ready' ? payslip.state.data.component_names : []);

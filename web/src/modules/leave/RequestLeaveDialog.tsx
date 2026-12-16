@@ -223,11 +223,17 @@ export function RequestLeaveDialog({
           <p className="text-sm text-muted-foreground">{t('request.countFailed')}</p>
         ) : count.status === 'ready' ? (
           <InlineMessage tone={short ? 'warning' : 'info'}>
-            <p className="font-medium">{t('request.counted', { n: count.data.days })}</p>
+            <p className="font-medium">
+              {selected?.balance_rule !== 'ACCRUAL'
+                ? t('request.counted', { n: count.data.days })
+                : employeeId
+                  ? t('request.countedOf', { n: count.data.days, name: employeeName })
+                  : t('request.countedMine', { n: count.data.days })}
+            </p>
             <p className="text-xs">
               {t('request.countBreakdown', { working: count.data.working_days, calendar: count.data.calendar_days })}
             </p>
-            {short ? <p className="mt-1 text-xs">{t('request.overBalance')}</p> : null}
+            {short ? <p className="mt-1 text-xs">{employeeId ? t('request.overBalanceOf', { name: employeeName }) : t('request.overBalance')}</p> : null}
           </InlineMessage>
         ) : null}
       </div>
