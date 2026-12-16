@@ -17,8 +17,10 @@ use discipline::objections::{Objection, ObjectionInput};
 use discipline::violations::{MyViolation, MyViolationPage, ViolationStatus};
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
+use payroll::payments::PayslipPayment;
 use payroll::payslip_pdf::{PayslipLanguage, PayslipPdf};
 use payroll::payslips::{MyPayslipPage, Payslip};
+use payroll::receipts::SalaryAnswerInput;
 use selfservice::{MySummary, SelfService};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -215,6 +217,32 @@ pub async fn list_my_payslips(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::payslips::list_own(&payroll_module(&state), &caller, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/me/payslips/{run_id}/receipt",
+    tag = "me",
+    operation_id = "answerMySalaryReceipt",
+    params(MyPayslipPath),
+    request_body = SalaryAnswerInput,
+    responses(
+        (status = 200, description = "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited.", body = PayslipPayment),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn answer_my_salary_receipt(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<MyPayslipPath>,
+    ApiJson(input): ApiJson<SalaryAnswerInput>,
+) -> Result<ApiJson<PayslipPayment>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = payroll_module(&state);
+    Ok(ApiJson(
+        payroll::receipts::answer_own(&module, &caller, &meta, path.run_id, &input).await?,
     ))
 }
 

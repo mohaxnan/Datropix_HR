@@ -2195,6 +2195,7 @@ async fn lock_once(
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    crate::payments::announce_locked(&mut tx, &updated).await?;
     // The last statement before the commit: a change that landed during the check was not read.
     if crate::inputs::committed_changes(&mut tx).await? != changes {
         tx.rollback().await?;

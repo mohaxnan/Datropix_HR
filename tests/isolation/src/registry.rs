@@ -1722,14 +1722,14 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",
         target: FkTarget::PayrollRun,
         statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
-                    by_membership_id) SELECT $2, s.id, $1::uuid, s.employee_id, 1, 'RECORDED', $3 \
+                    by_membership_id) SELECT $2, s.id, $1::uuid, s.employee_id, 1, 'NOT_RECEIVED', $3 \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payment_events.payroll_payment_events_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, \
-                    by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'RECORDED', $1::uuid \
+                    by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
     // T-0200: the employee file.

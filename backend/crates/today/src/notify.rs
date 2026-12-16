@@ -10,6 +10,7 @@
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
 //! | CUSTODY_RETURN_DUE | an item is expected back within 7 days, then within 1 (T-0154) | the employee |
 //! | CUSTODY_RETURN_OVERDUE | the expected return has passed and the item is still out (T-0154) | HR + direct manager |
+//! | SALARY_RECEIPT_REMINDER | a recorded salary payment is unanswered `payroll.receipt_reminder_days` after it (T-0150) | the employee, once |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
@@ -37,6 +38,8 @@ use crate::generate::bucket;
 const CONTRACT_LOOKBACK_DAYS: u64 = 365;
 /// The employee is reminded of an expected custody return this many days before it (spec 13 §15).
 const CUSTODY_RETURN_DAYS: [i32; 2] = [7, 1];
+/// A salary reminder that a missed run did not send is still sent this many days later, not after.
+const RECEIPT_CATCH_UP_DAYS: u64 = 7;
 
 /// What one scan did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -193,6 +196,7 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
     }
 
     custody_returns(tx, today, &settings, &mut audience, &mut scanned).await?;
+    salary_receipts(tx, today, &mut scanned).await?;
 
     let submitted_before = now - TimeDelta::days(i64::from(settings.approval_pending_days));
     let waiting = if settings.is_enabled(NotificationKind::ApprovalPendingLong) {
@@ -277,6 +281,34 @@ async fn custody_returns(
             .once_per(threshold_key(due, threshold));
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+    Ok(())
+}
+
+/// SALARY_RECEIPT_REMINDER: the one reminder to say whether the salary arrived (T-0150).
+async fn salary_receipts(
+    tx: &mut TenantTx,
+    today: chrono::NaiveDate,
+    scanned: &mut Scanned,
+) -> Result<(), AppError> {
+    let wait = tenancy::settings::current_settings(tx)
+        .await?
+        .receipt_reminder_days;
+    let recorded_by = today
+        .checked_sub_days(Days::new(u64::from(wait)))
+        .unwrap_or(today);
+    let from = recorded_by
+        .checked_sub_days(Days::new(RECEIPT_CATCH_UP_DAYS))
+        .unwrap_or(recorded_by);
+    let waiting = payroll::receipts::unanswered(tx, from, recorded_by).await?;
+    let employees: Vec<Uuid> = waiting.iter().map(|payment| payment.employee_id).collect();
+    let users = people::directory::memberships_of(tx, &employees).await?;
+    for payment in waiting {
+        let Some(user) = users.get(&payment.employee_id) else {
+            continue;
+        };
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &payment.reminder(), &[*user]).await?;
     }
     Ok(())
 }

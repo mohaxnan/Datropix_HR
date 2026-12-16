@@ -852,6 +852,7 @@ paths:
         `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
         `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
+        `payroll.receipt_reminder_days` 1–30 (default 3) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
@@ -7019,6 +7020,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/received:
+    post:
+      tags:
+        - payroll
+      operationId: recordSignedSalarySheet
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryReceiptInput"
+        required: true
+      responses:
+        "200":
+          description: "Records the sheet these people signed: their money arrived. The changed rows and the new sums of the run; all of them or nobody. Needs payroll.run.manage; nobody records the receipt of his own salary here. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in SalaryReceiptInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payments/received/undo:
+    post:
+      tags:
+        - payroll
+      operationId: undoSignedSalarySheet
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryPaymentUndoInput"
+        required: true
+      responses:
+        "200":
+          description: "Takes recorded sheets back, with a reason: each payment is again what it was, also NOT_RECEIVED when the employee had said so. The changed rows and the new sums; all of them or none. Needs payroll.run.manage. 409 `payslips[n]` RECEIVED_BY_EMPLOYEE: what the employee confirmed himself stays. The other refusals as for recording. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/payments/record:
     post:
       tags:
@@ -9760,6 +9823,37 @@ paths:
             application/pdf:
               schema:
                 $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/payslips/{run_id}/receipt:
+    post:
+      tags:
+        - me
+      operationId: answerMySalaryReceipt
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryAnswerInput"
+        required: true
+      responses:
+        "200":
+          description: "The caller says whether his own salary of this run arrived; the payment as it is now. Possible while `payment.can_answer` is true. RECEIVED cannot be taken back; NOT_RECEIVED is told to HR at once and he can still confirm later. The same answer again changes nothing. Needs payroll.payslip.read_own. 404 unknown run, not locked, or no payslip of the caller; 409 `expected_version` STALE when the record changed before the answer, `status` NOT_TRACKED; 400 `note` NOT_ALLOWED / TOO_LONG. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipPayment"
         default:
           description: Any error, in the standard error format.
           content:
@@ -20182,7 +20276,10 @@ components:
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
-        direct manager).
+        direct manager). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as
+        paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered),
+        SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the
+        record was withdrawn).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -20225,6 +20322,10 @@ components:
         - CUSTODY_REQUEST_WAITING
         - CUSTODY_RETURN_DUE
         - CUSTODY_RETURN_OVERDUE
+        - SALARY_PAID
+        - SALARY_RECEIPT_REMINDER
+        - SALARY_NOT_RECEIVED
+        - SALARY_RECORD_UNDONE
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -20284,12 +20385,12 @@ components:
         period:
           type: [ string, "null" ]
           description: |-
-            PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+            PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
             ATTENDANCE_*: the attendance month.
         run_id:
           type: [ string, "null" ]
           format: uuid
-          description: "PAYSLIP_AVAILABLE: the payroll run of the payslip."
+          description: "PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip."
         pending_days:
           type: [ integer, "null" ]
           format: int32
@@ -22374,20 +22475,66 @@ components:
       additionalProperties: false
     SalaryPaymentStatus:
       type: string
-      description: "Where the net pay of one locked payslip is. Derived by the server. NOTHING_TO_PAY: The net pay is zero or below. DUE: Not paid yet. HANDED_OVER: HR recorded that the money was given or sent."
+      description: "Where the net pay of one locked payslip is. Derived by the server. NOTHING_TO_PAY: The net pay is zero or below. DUE: Not paid yet. HANDED_OVER: HR recorded that the money was given or sent. RECEIVED: Paid, and the employee confirmed it or HR recorded the sheet he signed. NOT_RECEIVED: Recorded as paid, but the employee says that nothing arrived."
       enum:
         - NOTHING_TO_PAY
         - DUE
         - HANDED_OVER
+        - RECEIVED
+        - NOT_RECEIVED
+    SalaryReceiptVia:
+      type: string
+      description: "Who says that the money arrived. EMPLOYEE: The employee confirmed it himself. SIGNED_SHEET: HR recorded the sheet he signed."
+      enum:
+        - EMPLOYEE
+        - SIGNED_SHEET
+    SalaryReceipt:
+      type: object
+      description: "The last answer to a payment: the money arrived, or it did not. For HR only."
+      required:
+        - via
+        - received_on
+        - note
+        - at
+        - by_membership_id
+        - by
+      properties:
+        via:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryReceiptVia"
+            - type: "null"
+          description: "Who says that it arrived; null when the employee says it did not."
+        received_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "SIGNED_SHEET: the day he signed."
+        note:
+          type:
+            - string
+            - "null"
+          description: "What the employee wrote with \"not received\"."
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by_membership_id:
+          type: string
+          format: uuid
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "The employee himself, or who recorded the sheet; null for a user without an employee record."
     SalaryPaymentAction:
       type: string
-      description: "What the caller may do with one amount now."
+      description: "What the caller may do with one amount now. RECORD_RECEIPT: Record the sheet the employee signed. UNDO_RECEIPT: Take the recorded sheet back."
       enum:
         - RECORD
         - UNDO
+        - RECORD_RECEIPT
+        - UNDO_RECEIPT
     RunPaymentState:
       type: string
-      description: "How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due. DONE: Nobody is due."
+      description: "How far the payment of a locked run is. Calculated, never set by hand. NOT_TRACKED: Locked before payments were recorded in the system: no record, and nothing can be recorded. NOT_STARTED: Nobody is paid yet. PARTLY: Some are paid, somebody is still due or says that nothing arrived. DONE: Nobody is due and nobody says that nothing arrived. Employees who have not answered do not count."
       enum:
         - NOT_TRACKED
         - NOT_STARTED
@@ -22407,7 +22554,7 @@ components:
           $ref: "#/components/schemas/Money"
     RunPaymentSummary:
       type: object
-      description: "The payment of a whole run. Always `to_pay` = `due` + `paid`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED."
+      description: "The payment of a whole run. Always `to_pay` = `due` + `paid` + `not_received`, and the run's `net_total` = `to_pay` + `below_zero`. All zero when `state` is NOT_TRACKED."
       required:
         - state
         - to_pay
@@ -22425,6 +22572,14 @@ components:
           description: "Not paid yet."
         paid:
           $ref: "#/components/schemas/RunPaymentSum"
+          description: "Paid, whether the employee answered or not."
+        not_received:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Recorded as paid, but these employees say that nothing arrived."
+        awaiting_receipt:
+          type: integer
+          format: int64
+          description: "How many of the paid have not answered yet, and no signed sheet is recorded."
         below_zero:
           $ref: "#/components/schemas/RunPaymentSum"
           description: "Net pay below zero: nothing is paid, and the system never deducts it later by itself. The amount is the negative sum."
@@ -22507,7 +22662,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SalaryPayment"
             - type: "null"
-          description: "HANDED_OVER only."
+          description: "HANDED_OVER, RECEIVED, NOT_RECEIVED."
+        receipt:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryReceipt"
+            - type: "null"
+          description: "RECEIVED, NOT_RECEIVED; null for the others."
+        has_login:
+          type: boolean
+          description: "He can answer himself. False: no user, or it is closed; record the signed sheet."
         allowed_actions:
           type: array
           items:
@@ -22553,17 +22716,33 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: "HANDED_OVER only."
+          description: "Null for DUE and NOTHING_TO_PAY."
         method:
           oneOf:
             - $ref: "#/components/schemas/PayoutMethod"
             - type: "null"
-          description: "HANDED_OVER only."
+          description: "Null for DUE and NOTHING_TO_PAY."
+        receipt_via:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryReceiptVia"
+            - type: "null"
+          description: "RECEIVED: the employee himself, or the sheet he signed; null for the others."
+        can_answer:
+          type: boolean
+          description: "The employee may say now whether the money arrived (`POST /v1/me/payslips/{run_id}/receipt`)."
+        version:
+          type: integer
+          format: int32
+          description: "Sent back with the answer as `expected_version`."
     SalaryPaymentEventKind:
       type: string
+      description: "RECEIVED: By the employee himself, or with `received_on` by HR from the signed sheet. NOT_RECEIVED: By the employee himself. RECEIPT_UNDONE: The recorded sheet was taken back."
       enum:
         - RECORDED
         - UNDONE
+        - RECEIVED
+        - NOT_RECEIVED
+        - RECEIPT_UNDONE
     SalaryPaymentEvent:
       type: object
       description: "One step in the payment of a payslip."
@@ -22591,10 +22770,20 @@ components:
           type:
             - string
             - "null"
-          description: "UNDONE: why."
+          description: "UNDONE, RECEIPT_UNDONE: why."
+        received_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "RECEIVED from a signed sheet: the day he signed."
+        note:
+          type:
+            - string
+            - "null"
+          description: "NOT_RECEIVED: what the employee wrote."
         payment:
           $ref: "#/components/schemas/SalaryPayment"
-          description: "The payment that was recorded, or that was undone."
+          description: "The payment the step is about."
     SalaryPaymentHistory:
       type: object
       description: "The payment of one payslip with everything that happened to it."
@@ -22679,7 +22868,7 @@ components:
       additionalProperties: false
     SalaryPaymentUndoInput:
       type: object
-      description: "Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more."
+      description: "Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first."
       required:
         - payslips
         - reason
@@ -22693,6 +22882,52 @@ components:
         reason:
           type: string
           description: "10–300 characters (LENGTH). HR only."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "As in SalaryPaymentInput."
+      additionalProperties: false
+    SalaryAnswer:
+      type: string
+      description: "What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived. HR is told at once; he can still confirm later."
+      enum:
+        - RECEIVED
+        - NOT_RECEIVED
+    SalaryAnswerInput:
+      type: object
+      description: "The caller's answer about his own salary."
+      required:
+        - answer
+        - expected_version
+      properties:
+        answer:
+          $ref: "#/components/schemas/SalaryAnswer"
+        note:
+          type:
+            - string
+            - "null"
+          description: "With NOT_RECEIVED only (NOT_ALLOWED), up to 300 characters (TOO_LONG). HR reads it."
+        expected_version:
+          type: integer
+          format: int32
+          description: "`payment.version` of the payslip. 409 STALE when the payment changed since: read it again."
+      additionalProperties: false
+    SalaryReceiptInput:
+      type: object
+      description: "The sheet these people signed: their money arrived. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 OWN_SALARY, NOT_IN_RUN, DUPLICATE, SHEET_BEFORE_PAYMENT (signed before the payment date), SHEET_BEFORE_DENIAL (he said later that nothing arrived: a sheet signed on that day or after it is needed); 409 ALREADY_RECEIVED, NOTHING_TO_PAY, STALE (also when no payment is recorded). 400 `payslips` REQUIRED or TOO_MANY."
+      required:
+        - payslips
+        - received_on
+        - idempotency_key
+      properties:
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–500 people who signed on the same day."
+        received_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The day on the sheet, at most today in Saudi Arabia (FUTURE_DATE)."
         idempotency_key:
           type: string
           format: uuid

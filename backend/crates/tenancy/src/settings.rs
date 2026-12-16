@@ -132,6 +132,10 @@ pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
 /// How many hours a day has when the overtime hour is priced (T-0218): `EIGHT_OR_CONTRACT` (default)
 /// or `CONTRACT`. See [`OvertimeDayRule`].
 pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
+/// Days after a recorded salary payment before the employee who has not answered is reminded, once (T-0150).
+pub const RECEIPT_REMINDER_DAYS: &str = "payroll.receipt_reminder_days";
+/// 1 to 30 days.
+pub const RECEIPT_REMINDER_DAYS_RANGE: (i64, i64) = (1, 30);
 /// The last day the monthly attendance sheet judges (T-0149, spec ux/15 §8): `MONTH_END` (default)
 /// or a day of the month; later days become differences of the next sheet. Owner question O1.
 pub const SHEET_CLOSE_DAY: &str = "time.sheet_close_day";
@@ -399,6 +403,16 @@ pub const SETTINGS: [SettingDef; 49] = [
                     OvertimeDayRule::Contract.code(),
                 ],
             )
+        },
+    },
+    SettingDef {
+        key: RECEIPT_REMINDER_DAYS,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = RECEIPT_REMINDER_DAYS_RANGE;
+            int_in(v, min, max)
         },
     },
     SettingDef {
@@ -762,6 +776,8 @@ pub struct CompanySettings {
     pub late_allowance_minutes: u32,
     /// The hours of a day when the overtime hour is priced (T-0218).
     pub overtime_day: OvertimeDayRule,
+    /// Days before an employee is reminded to say whether his salary arrived (T-0150).
+    pub receipt_reminder_days: u16,
     /// Alert lead days, largest first, distinct (T-0130).
     pub alert_lead_days: Vec<u16>,
     /// Days without a custody acknowledgement before an alert (T-0130).
@@ -998,6 +1014,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         } else {
             OvertimeDayRule::EightOrContract
         },
+        receipt_reminder_days: u16::try_from(int(RECEIPT_REMINDER_DAYS)).unwrap_or(3),
         alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
         alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
         alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
@@ -1849,7 +1866,9 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 51] = [
+        let cases: [(&str, Value, Result<(), &str>); 53] = [
+            (RECEIPT_REMINDER_DAYS, json!(30), Ok(())),
+            (RECEIPT_REMINDER_DAYS, json!(0), Err("OUT_OF_RANGE")),
             (OVERTIME_DAY_HOURS, json!("EIGHT_OR_CONTRACT"), Ok(())),
             (OVERTIME_DAY_HOURS, json!("CONTRACT"), Ok(())),
             (OVERTIME_DAY_HOURS, json!(8), Err("INVALID_VALUE")),

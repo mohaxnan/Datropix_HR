@@ -396,6 +396,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::list_run_payments))
         .routes(routes!(payroll_payments::record_run_payments))
         .routes(routes!(payroll_payments::undo_run_payments))
+        .routes(routes!(payroll_payments::record_signed_salary_sheet))
+        .routes(routes!(payroll_payments::undo_signed_salary_sheet))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
 }
 
@@ -531,6 +533,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))
         .routes(routes!(me::get_my_payslip))
+        .routes(routes!(me::answer_my_salary_receipt))
         .routes(routes!(me::download_my_payslip_pdf))
         .routes(routes!(me::list_my_violations))
         .routes(routes!(me::get_my_violation))

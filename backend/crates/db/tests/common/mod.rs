@@ -349,8 +349,9 @@ pub const TENANT_TABLES: [TenantTable; 95] = [
     // T-0150: the seeded run is locked and its one payslip was paid and undone, so it is free again.
     TenantTable {
         name: "payroll_payment_events",
-        insert: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, by_membership_id) \
-                 SELECT $1, id, run_id, employee_id, 9, 'RECORDED', $3 FROM payroll_salary_places LIMIT 1",
+        insert: "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, reason, \
+                 by_membership_id) \
+                 SELECT $1, id, run_id, employee_id, 9, 'UNDONE', 'Synthetic reason', $3 FROM payroll_salary_places LIMIT 1",
     },
     TenantTable {
         name: "payroll_salary_places",
