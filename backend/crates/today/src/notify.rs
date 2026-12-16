@@ -200,9 +200,11 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
             EntityType::ApprovalRequest,
             request.request_id,
         )
-        .about(request.employee_id)
+        .about(request.about.employee_id)
         .with(NotificationParams {
             request_type_code: Some(request.request_type_code.clone()),
+            period: request.about.period.clone(),
+            legal_entity_id: request.about.legal_entity_id,
             pending_days: Some(settings.approval_pending_days),
             ..NotificationParams::default()
         })

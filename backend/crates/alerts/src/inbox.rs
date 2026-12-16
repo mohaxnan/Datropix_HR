@@ -16,7 +16,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::kinds::{EntityType, NotificationKind, NotificationParams};
-use crate::{Alerts, NOTIFICATION_READ_OWN, NotificationEmployee, invalid, query_failed};
+use crate::{
+    Alerts, NOTIFICATION_READ_OWN, NotificationEmployee, NotificationLegalEntity, invalid,
+    query_failed,
+};
 
 /// One notification as its recipient sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -30,6 +33,9 @@ pub struct Notification {
     /// The employee it is about; null when there is none (or he no longer exists).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employee: Option<NotificationEmployee>,
+    /// The legal entity it is about (a payroll run, T-0191); left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legal_entity: Option<NotificationLegalEntity>,
     pub params: NotificationParams,
     pub read: bool,
     pub created_at: Timestamp,
@@ -129,6 +135,23 @@ pub async fn list(
             .map(|employee| (employee.id, employee))
             .collect()
     };
+    let about_entity = |row: &Row| row.5.get("legal_entity_id").is_some();
+    let entities: BTreeMap<Uuid, NotificationLegalEntity> = if rows.iter().any(about_entity) {
+        tenancy::legal_entities::names(&mut tx)
+            .await?
+            .into_iter()
+            .map(|(id, name_ar, name_en)| {
+                let entity = NotificationLegalEntity {
+                    id,
+                    name_ar,
+                    name_en,
+                };
+                (id, entity)
+            })
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
     tx.commit().await?;
 
     let mut items = Vec::with_capacity(rows.len());
@@ -146,13 +169,17 @@ pub async fn list(
             created_at,
             id,
         });
+        let params = NotificationParams::from_db(params);
         items.push(Notification {
             id,
             kind,
             entity_type,
             entity_id,
             employee: employee_id.and_then(|id| employees.get(&id).cloned()),
-            params: NotificationParams::from_db(params),
+            legal_entity: params
+                .legal_entity_id
+                .and_then(|id| entities.get(&id).cloned()),
+            params,
             read: !unread,
             created_at: Timestamp::from(created_at),
         });

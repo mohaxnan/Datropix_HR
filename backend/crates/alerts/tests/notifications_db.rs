@@ -262,6 +262,65 @@ async fn notify_is_idempotent_and_each_user_reads_only_his_own() {
     assert_eq!(err.code, ErrorCode::ValidationFailed);
 }
 
+/// T-0191: a notice about a payroll run stores the id of its legal entity; the name is read live, and
+/// only an entity of the reader's own company has one.
+#[tokio::test]
+async fn a_notice_names_its_own_legal_entity_live() {
+    let w = world().await;
+    let other_tenant = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let entity = |tenant: TenantContext, name: &'static str| {
+        let db = &w.db;
+        async move {
+            let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', $2) RETURNING id",
+            )
+            .bind(tenant.tenant_id.as_uuid())
+            .bind(name)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            id
+        }
+    };
+    let own = entity(w.tenant, "Own").await;
+    let foreign = entity(other_tenant, "Foreign").await;
+    let about = |legal_entity_id| {
+        Notice::new(
+            NotificationKind::ApprovalWaiting,
+            EntityType::ApprovalRequest,
+            Uuid::now_v7(),
+        )
+        .with(NotificationParams {
+            request_type_code: Some("payroll_run".into()),
+            period: Some("2026-11".into()),
+            legal_entity_id,
+            ..NotificationParams::default()
+        })
+    };
+    let named = about(Some(own));
+    notify(&w, &named, &[w.owner.membership_id]).await;
+    for id in [Some(foreign), Some(Uuid::now_v7()), None] {
+        notify(&w, &about(id), &[w.owner.membership_id]).await;
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE legal_entities SET name_en = 'Renamed' WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let items = page(&w, &w.owner, false, 50, None).await.items;
+    assert_eq!(items.len(), 4);
+    for item in items {
+        let name = item.legal_entity.map(|entity| entity.name_en);
+        let expected = (item.entity_id == named.entity_id).then(|| "Renamed".to_owned());
+        assert_eq!(name, expected);
+    }
+}
+
 #[tokio::test]
 async fn notifications_never_cross_tenants() {
     let w = world().await;

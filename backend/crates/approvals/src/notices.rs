@@ -8,6 +8,7 @@
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use db::TenantTx;
 use kernel::AppError;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::engine::{Assignee, RequestRow};
@@ -18,6 +19,47 @@ use crate::requests::RequestStatus;
 /// before the people module, where the subject's membership IS the subject).
 pub(crate) fn employee_of(request: &RequestRow) -> Option<Uuid> {
     (request.subject_membership != Some(request.subject_ref)).then_some(request.subject_ref)
+}
+
+/// Whom or what a notice names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoticeSubject {
+    pub employee_id: Option<Uuid>,
+    /// `YYYY-MM`.
+    pub period: Option<String>,
+    pub legal_entity_id: Option<Uuid>,
+}
+
+/// The employee of `request`; for a payroll run (T-0191) its month and legal entity instead: its
+/// subject is only the person who sent it, and "payroll for <name>" reads as one person's salary.
+/// The entity is the one with the names in the request's facts: a notice stores ids, never a name.
+pub(crate) async fn subject_of(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+) -> Result<NoticeSubject, AppError> {
+    if request.type_code != "payroll_run" {
+        return Ok(NoticeSubject {
+            employee_id: employee_of(request),
+            ..NoticeSubject::default()
+        });
+    }
+    let fact = |key: &str| request.facts.get(key).and_then(Value::as_str);
+    let names = fact("legal_entity_name_ar").zip(fact("legal_entity_name_en"));
+    let legal_entity_id = match names {
+        Some((name_ar, name_en)) => tenancy::legal_entities::names(tx)
+            .await?
+            .into_iter()
+            .find(|(_, ar, en)| ar == name_ar && en == name_en)
+            .map(|(id, _, _)| id),
+        None => None,
+    };
+    Ok(NoticeSubject {
+        employee_id: None,
+        period: fact("month")
+            .filter(|month| alerts::kinds::is_period(month))
+            .map(str::to_owned),
+        legal_entity_id,
+    })
 }
 
 /// The people to tell that `request` waits for them: the assigned person, or the ACTIVE members
@@ -55,14 +97,17 @@ pub(crate) async fn waiting(
     assignee: &Assignee,
 ) -> Result<(), AppError> {
     let recipients = approvers(tx, request, assignee).await?;
+    let subject = subject_of(tx, request).await?;
     let notice = Notice::new(
         NotificationKind::ApprovalWaiting,
         EntityType::ApprovalRequest,
         request.id,
     )
-    .about(employee_of(request))
+    .about(subject.employee_id)
     .with(NotificationParams {
         request_type_code: Some(request.type_code.clone()),
+        period: subject.period,
+        legal_entity_id: subject.legal_entity_id,
         ..NotificationParams::default()
     })
     .once_per(activation.to_string());
@@ -85,10 +130,13 @@ pub(crate) async fn decided(
     };
     let mut recipients = vec![request.requester];
     recipients.extend(request.subject_membership);
+    let subject = subject_of(tx, request).await?;
     let notice = Notice::new(kind, EntityType::ApprovalRequest, request.id)
-        .about(employee_of(request))
+        .about(subject.employee_id)
         .with(NotificationParams {
             request_type_code: Some(request.type_code.clone()),
+            period: subject.period,
+            legal_entity_id: subject.legal_entity_id,
             ..NotificationParams::default()
         })
         .once_per(request.round.to_string());

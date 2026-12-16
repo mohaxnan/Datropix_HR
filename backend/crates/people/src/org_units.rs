@@ -69,15 +69,47 @@ macro_rules! select {
     };
 }
 
-/// Needs `people.employee.read`.
+/// `$1` tenant, `$2` legal entity: the units with employees of the entity (whatever their status: a
+/// report of a past month covers people who left) and every unit above them, so the tree stays whole.
+macro_rules! select_of_entity {
+    () => {
+        concat!(
+            "WITH RECURSIVE kept (id, parent_id) AS ( \
+               SELECT o.id, o.parent_id FROM org_units o WHERE o.tenant_id = $1 AND o.id IN ( \
+                 SELECT e.org_unit_id FROM employees e WHERE e.tenant_id = $1 AND e.legal_entity_id = $2) \
+               UNION \
+               SELECT p.id, p.parent_id FROM org_units p JOIN kept k ON p.id = k.parent_id \
+                 WHERE p.tenant_id = $1) ",
+            select!(),
+            " AND u.id IN (SELECT id FROM kept) ORDER BY u.name_en, u.id"
+        )
+    };
+}
+
+/// Every unit. Needs `people.employee.read` company-wide.
 pub async fn list(ctx: &Ctx<'_>) -> Result<OrgUnitList, AppError> {
+    list_of(ctx, None).await
+}
+
+/// [`list`], or only the units where the legal entity has employees and the units above them
+/// (T-0191). An entity that is unknown or another company's has none: an empty list.
+pub async fn list_of(
+    ctx: &Ctx<'_>,
+    legal_entity_id: Option<Uuid>,
+) -> Result<OrgUnitList, AppError> {
     let mut tx = ctx
         .database
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
-    let rows = sqlx::query(concat!(select!(), " ORDER BY u.name_en, u.id"))
-        .bind(tx.tenant().tenant_id.as_uuid())
+    let query = match legal_entity_id {
+        None => sqlx::query(concat!(select!(), " ORDER BY u.name_en, u.id"))
+            .bind(tx.tenant().tenant_id.as_uuid()),
+        Some(entity) => sqlx::query(select_of_entity!())
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(entity),
+    };
+    let rows = query
         .fetch_all(&mut *tx)
         .await
         .map_err(query_failed("list org units"))?;
@@ -315,4 +347,79 @@ async fn record(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use access::Registry;
+    use access::testing::tenant_with_roles;
+    use db::testing::{TestDb, owner_tenant_tx};
+    use serde_json::Value;
+
+    use super::*;
+
+    const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, crate::PERMISSIONS]);
+
+    /// The pages a query read (a count, so the same on every machine).
+    fn pages(plan: &Value) -> i64 {
+        let read = |key: &str| plan[0]["Plan"][key].as_i64().unwrap();
+        read("Shared Hit Blocks") + read("Shared Read Blocks")
+    }
+
+    /// T-0191: the filter reads no more pages than the whole list (200 units, 4,000 employees, two
+    /// entities; the smaller one is in a tenth of the units). It needs no index of its own.
+    #[tokio::test]
+    async fn the_units_of_an_entity_cost_no_more_than_all_units() {
+        let db = TestDb::create().await;
+        let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+        let t = *tenant.tenant_id.as_uuid();
+        let mut tx = owner_tenant_tx(db.migrator(), &tenant).await.unwrap();
+        let entities: Vec<Uuid> = sqlx::query_scalar(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+             VALUES ($1, 'منشأة', 'Small'), ($1, 'منشأة', 'Large') RETURNING id",
+        )
+        .bind(t)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "WITH units AS (INSERT INTO org_units (tenant_id, code, name_ar, name_en) \
+               SELECT $1, 'U' || n, 'وحدة', 'Unit ' || n FROM generate_series(1, 200) n RETURNING id, code) \
+             INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+               family_name_en, nationality, gender, hire_date, legal_entity_id, org_unit_id) \
+             SELECT $1, units.code || '-' || n, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', \
+               DATE '2020-01-01', CASE WHEN right(units.code, 1) = '0' THEN $2::uuid ELSE $3::uuid END, units.id \
+             FROM units, generate_series(1, 20) n",
+        )
+        .bind(t)
+        .bind(entities[0])
+        .bind(entities[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for analyze in ["ANALYZE employees", "ANALYZE org_units"] {
+            sqlx::query(analyze).execute(&mut *tx).await.unwrap();
+        }
+        let all: Value = sqlx::query_scalar(concat!(
+            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ",
+            select!(),
+            " ORDER BY u.name_en, u.id"
+        ))
+        .bind(t)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        let small: Value = sqlx::query_scalar(concat!(
+            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ",
+            select_of_entity!()
+        ))
+        .bind(t)
+        .bind(entities[0])
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(pages(&small) <= pages(&all), "{small:#}\n{all:#}");
+        tx.commit().await.unwrap();
+        db.drop_database().await;
+    }
 }

@@ -70,6 +70,15 @@ pub struct NotificationEmployee {
     pub full_name_en: String,
 }
 
+/// The legal entity a notification is about, read live (T-0191).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NotificationLegalEntity {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
 /// The future returned by [`EmployeeNames::names`].
 pub type NamesFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<NotificationEmployee>, AppError>> + Send + 'a>>;
