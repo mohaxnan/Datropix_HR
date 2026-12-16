@@ -93,8 +93,7 @@ and the sentence that the salary follows later.
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
-- Slice 1, server: nothing compiled or run locally (memory); CI is the test. On the PR `rust` stops at the gapless-number test until 0050
-  is on main. The full result comes from a throwaway branch with the same code and the migration numbered 0050 (see the Log).
+- Slice 1, server: nothing compiled or run locally (memory); CI is the test. 0050 is on main, so the PR runs the whole suite.
   Tests: `attendance/tests/short_absence_db.rs` (4), `compute.rs::approved_hours_are_not_late_early_or_short`, permission matrix, isolation
   registry with four FK probes, the check of built-in request facts. Not tested: a week of an hours-per-week pattern with an approved absence;
   a night shift; the PDF and Excel of the sheet do not show the covered minutes.
