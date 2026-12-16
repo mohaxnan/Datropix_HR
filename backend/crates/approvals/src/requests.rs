@@ -29,6 +29,16 @@ pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit"
 const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
+/// Built-in types whose module corrects its own record after a return and sends it as a NEW request
+/// (T-0185, payroll run): the returned request stays as history and is never resubmitted, so an old
+/// approval never waits next to a changed record.
+const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run"];
+
+/// Is a RETURNED request of this type closed for good (see [`SENT_AGAIN_AS_NEW`])?
+pub(crate) fn return_is_final(request_type_code: &str) -> bool {
+    SENT_AGAIN_AS_NEW.contains(&request_type_code)
+}
+
 /// The rule of [`inbox`] on `approval_requests r`: `$1` tenant, `$2` membership, `$3` today
 /// (Saudi civil date, for delegation windows).
 macro_rules! waiting_for_membership {
@@ -610,6 +620,19 @@ pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, A
     .map_err(|error| AppError::from(db::DbError::from(error)))
 }
 
+/// The status of request `id` (in the caller's transaction, no permission check), for the module that
+/// owns its record. `None` for an unknown request.
+pub async fn status_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<RequestStatus>, AppError> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM approval_requests WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("read request status"))?;
+    Ok(status.as_deref().map(RequestStatus::from_db))
+}
+
 /// APPROVE / REJECT / RETURN the active step. Only the step's assignee, a member of its role pool
 /// (with a scope covering the subject) or an active delegate of the assigned person may decide;
 /// the requester and the subject never can (spec §6).
@@ -776,7 +799,8 @@ pub async fn cancel(
 }
 
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
-/// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12).
+/// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12). 409
+/// `request_type_code: SENT_FROM_RECORD` for a type whose module sends a new request (payroll run).
 pub async fn resubmit(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -798,6 +822,13 @@ pub async fn resubmit(
     }
     if request.status != RequestStatus::Returned {
         return Err(conflict("Only a returned request can be resubmitted."));
+    }
+    if return_is_final(&request.type_code) {
+        let mut refused = conflict(
+            "This request was returned for good: correct the record itself and send it for approval again.",
+        );
+        refused.details = vec![field_error("request_type_code", "SENT_FROM_RECORD")];
+        return Err(refused);
     }
     let request_type = crate::config::find_type(&mut tx, request.request_type_id)
         .await?

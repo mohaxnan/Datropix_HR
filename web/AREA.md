@@ -18,6 +18,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer (today's date below `sm`, T-0060), NavLinks, TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher) | every page |
 | `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS; `dialog.tsx` (centered `DialogContent`, inline-end `DrawerContent`), `field.tsx` (`Field`, `Input`, `Select`, `InlineMessage`) (T-0096) | all components |
 | `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038); `ApiFailureState` (403 → denied, else error) + `SaveFailureMessage` (T-0096) | every future screen |
+| `src/components/attachments/` | `Attachments` (T-0111 F2): the one attachment control of every record, lazy; use and rules in README "Attachments" | modules that attach files (first: payroll entry, F3) |
 | `src/components/common/` | `LanguageSwitcher`, `ApiStatus`, `TodayDate` (today in Hijri + Gregorian, T-0050; `placement` `topbar` from `sm` / `menu` below `sm`, T-0060) | TopBar, MobileNav |
 | `src/lib/api.tsx` | `createWebApiClient`, `ApiClientProvider`, `useApiClient()` — the ONLY way to call the API | every future screen |
 | `src/lib/apiHealth.ts` | `checkApiHealth`, `useApiHealth` (`/health`, T-0026) | ApiStatus |
@@ -70,6 +71,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/app/AppErrorBoundary.test.tsx` | same |
 | `src/components/states/states.test.tsx` | same |
 | `src/components/common/ApiStatus.test.tsx` | same |
+| `src/components/attachments/*.test.ts(x)` (checks, queue, retry without a second registration, polling, focus, ar/en) | same |
 | `src/lib/date.test.tsx` | same |
 | `src/components/common/TodayDate.test.tsx` (shell date: both calendars, language, Saudi time, midnight; mobile-menu placement same text + sr label) | same |
 | `tests/e2e/specs/locale-and-dates.spec.ts` (owner claude-qa; G4 in a real browser; 375px phone + 700px tablet date placement, T-0060) | `npm --prefix tests/e2e test` |
