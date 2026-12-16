@@ -398,6 +398,46 @@ async fn the_rights_of_the_entry_are_the_rights_of_its_files() {
     assert_eq!(w.listed_count().await, 0);
 }
 
+/// A name that needs the employee's written consent asks for its paper until a file is on the entry.
+#[tokio::test]
+async fn the_paper_of_a_written_consent_is_a_file_of_the_entry() {
+    use payroll::company_names::{CompanyEntryNamePatch, DeductionBasis, LegalGap};
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let input = RunEntryInput {
+        employee_id: w.employee,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: Some("عجز الصندوق".into()),
+        name_en: None,
+        amount: Some(Money::from_halalas(5_000)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+    };
+    let entry = payroll::runs::add_entry(&w.module, &hr, &meta(), w.run, &input)
+        .await
+        .unwrap();
+    let consent = CompanyEntryNamePatch {
+        legal_basis: Some(Some(DeductionBasis::WrittenConsent)),
+        ..CompanyEntryNamePatch::default()
+    };
+    payroll::company_names::update(&w.module, &hr, &meta(), &entry.code, &consent)
+        .await
+        .unwrap();
+    let gaps = async || -> Vec<LegalGap> {
+        let list = payroll::runs::list_entries(&w.module, &hr, w.run)
+            .await
+            .unwrap();
+        list.legal_warnings.iter().map(|w| w.gap).collect()
+    };
+    assert_eq!(gaps().await, [LegalGap::ConsentFileMissing]);
+    w.clean_file(entry.id).await;
+    assert!(gaps().await.is_empty());
+}
+
 #[tokio::test]
 async fn a_file_that_did_not_arrive_is_not_counted() {
     let w = world().await;

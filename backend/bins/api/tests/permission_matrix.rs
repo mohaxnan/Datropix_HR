@@ -491,6 +491,8 @@ struct PayrollIds {
     component: Uuid,
     /// T-0170: the hex digits of the line code of the entry's free name.
     entry_name: u64,
+    /// Two more names of that kind, the first one joined into the second.
+    joined_names: [u64; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -1283,7 +1285,9 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         approved,
         component,
         entry_name,
+        joined_names,
     } = fixture.payroll;
+    let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -1472,6 +1476,28 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/company-entry-names/{code}/join",
+            format!(
+                "/v1/payroll/company-entry-names/{}/join?into={}",
+                name(entry_name),
+                name(joined_names[1])
+            ),
+            None,
+            ADMINS,
+        ),
+        // Joined already: the same join again answers 200.
+        case(
+            "POST",
+            "/v1/payroll/company-entry-names/{code}/join",
+            format!(
+                "/v1/payroll/company-entry-names/{}/join",
+                name(joined_names[0])
+            ),
+            Some(json!({"into": name(joined_names[1]), "check": ""})),
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/payroll/entry-names",
             "/v1/payroll/entry-names?kind=DEDUCTION&q=till".to_owned(),
             None,
@@ -1544,26 +1570,37 @@ async fn payroll_ids(
     let draft = payroll::runs::create(&module, &as_owner, &meta, &run("2026-10"))
         .await
         .unwrap();
-    let entry = payroll::runs::add_entry(
-        &module,
-        &as_owner,
-        &meta,
-        draft.id,
-        &payroll::runs::RunEntryInput {
+    let mut added = Vec::new();
+    for name in ["اسم تجريبي", "اسم أول", "اسم ثان"] {
+        let input = payroll::runs::RunEntryInput {
             days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: None,
-            name_ar: Some("اسم تجريبي".into()),
+            name_ar: Some(name.into()),
             name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
             note: None,
             idempotency_key: None,
-        },
-    )
-    .await
-    .unwrap();
+        };
+        let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
+            .await
+            .unwrap();
+        added.push(entry);
+    }
+    let codes = [1, 2].map(|at: usize| added[at].code.clone());
+    let shown = payroll::name_join::preview(&module, &as_owner, &codes[0], &codes[1])
+        .await
+        .unwrap();
+    let join = payroll::name_join::EntryNameJoinInput {
+        into: codes[1].clone(),
+        check: shown.check,
+    };
+    payroll::name_join::join(&module, &as_owner, &meta, &codes[0], &join)
+        .await
+        .unwrap();
+    let digits = |code: &str| u64::from_str_radix(code.trim_start_matches("NAME_"), 16).unwrap();
     let mut runs = Vec::new();
     for month in ["2026-09", "2026-08"] {
         let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
@@ -1604,11 +1641,12 @@ async fn payroll_ids(
     .unwrap();
     PayrollIds {
         draft: draft.id,
-        entry: entry.id,
+        entry: added[0].id,
         calculated: runs[0],
         approved,
         component: component.id,
-        entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
+        entry_name: digits(&added[0].code),
+        joined_names: [digits(&codes[0]), digits(&codes[1])],
     }
 }
 
@@ -3955,6 +3993,7 @@ fn the_matrix_lists_every_documented_operation() {
             approved: Uuid::nil(),
             component: Uuid::nil(),
             entry_name: 0,
+            joined_names: [0; 2],
         },
         eos: EosIds {
             loan: Uuid::nil(),

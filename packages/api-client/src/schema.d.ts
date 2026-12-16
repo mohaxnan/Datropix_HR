@@ -2540,9 +2540,45 @@ export interface paths {
          *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
          *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
          *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
-         *     has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+         *     has this name already (also a stopped or joined one), LISTED_NAME for the name of a listed type. 409 `code`
+         *     NAME_JOINED: the name was joined into another one and cannot be changed. `legal_basis` and its note are a
+         *     record for HR: they change no amount, no limit and no run. 400 `legal_basis` NOT_ALLOWED (an ADDITION) or
+         *     REQUIRED (a note without it), `legal_basis_note` TOO_LONG.
          */
         patch: operations["updateCompanyEntryName"];
+        trace?: never;
+    };
+    "/v1/payroll/company-entry-names/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of joining two of the company's names that mean the same: what it would do now. Writes nothing.
+         *     `code` is the name that goes, `into` the name that stays. Entries of open runs take the name `into`
+         *     (`moves`); runs sent for approval, approved or locked keep the old name with their payslips, columns and
+         *     reports. No amount changes. Needs `payroll.run.manage`. 404 unknown `code`; 400 `into` NOT_FOUND, SAME_NAME
+         *     or OTHER_KIND (an addition and a deduction never become one); 409 `code` or `into` NAME_JOINED (joined
+         *     before) and `into` NAME_STOPPED (use that name again first). The name that goes may be a stopped one.
+         */
+        get: operations["previewCompanyEntryNameJoin"];
+        put?: never;
+        /**
+         * @description Step 2: joins the name `code` into the name `into`. It cannot be undone, so it wants the `check` of the
+         *     preview that was shown: 409 `check` CHANGED when the effect is another one by now (nothing is done; show the
+         *     preview again). Otherwise the refusals of the preview. Needs `payroll.run.manage`. The joined name stays in the
+         *     list with `joined_into` and `stopped_at` and cannot be changed any more. Typing it again, by hand or in an
+         *     Excel file, finds the name that stayed. CALCULATED runs whose entries moved get `needs_recalculation`. A run
+         *     that was sent before and is opened again (returned, or refused at the lock) gets it too, and its entries
+         *     follow with the calculation. The same join again answers 200 with `moved_entries` 0.
+         */
+        post: operations["joinCompanyEntryNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/payroll/employees/{employee_id}/pay": {
@@ -6375,9 +6411,18 @@ export interface components {
              * @description Entries in all runs that carry it.
              */
             entry_count: number;
+            /**
+             * @description The code of the name that took this one over. Such a name is stopped for good: typing it finds the
+             *     other one, and only the runs that were sent or locked before still carry it. Null: not joined. Always sent.
+             */
+            joined_into?: string | null;
             kind: components["schemas"]["EntryKind"];
             /** @description The newest payroll month with such an entry (`YYYY-MM`). Null: none. */
             last_month: string | null;
+            /** @description DEDUCTION: what allows it, as HR recorded it. Null: not recorded (and for every ADDITION). Always sent. */
+            legal_basis?: null | components["schemas"]["DeductionBasis"];
+            /** @description HR's own words to the legal basis. Null: none. Always sent. */
+            legal_basis_note?: string | null;
             name_ar: string;
             /** @description Null: no English name, the Arabic one is shown. */
             name_en: string | null;
@@ -6389,6 +6434,16 @@ export interface components {
         };
         /** @description What changes; a field that is not sent stays as it is. */
         CompanyEntryNamePatch: {
+            /**
+             * @description What allows a deduction with this name; null removes it, with its note. An ADDITION has none
+             *     (`legal_basis` NOT_ALLOWED).
+             */
+            legal_basis?: null | components["schemas"]["DeductionBasis"];
+            /**
+             * @description Up to 500 characters, only with a legal basis (else `legal_basis` REQUIRED); an empty text removes
+             *     it. For HR only: never on a payslip.
+             */
+            legal_basis_note?: string | null;
             /** @description The new name, with the limits of `name_ar` of a new entry. */
             name_ar?: string | null;
             /** @description The new English name; an empty text removes it. */
@@ -6418,7 +6473,10 @@ export interface components {
         /** @description One employee in the comparison. */
         ComparisonItem: {
             change: components["schemas"]["ComparisonChange"];
-            /** @description The line codes whose amount differs, sorted. */
+            /**
+             * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
+             *     in a month that still carries it.
+             */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
             current_net: components["schemas"]["Money"] | null;
@@ -6892,6 +6950,15 @@ export interface components {
             comment?: string | null;
             decision: components["schemas"]["Decision"];
         };
+        /**
+         * @description What allows a deduction (Labor Law Art. 92), as HR recorded it. The system does not check it and calculates
+         *     nothing from it. WRITTEN_CONSENT: each employee agreed in writing (keep the paper on the entry).
+         *     EMPLOYER_LOAN: repayment of a loan from the employer. STATUTORY: social insurance and other contributions the
+         *     law asks for. SAVINGS_FUND, HOUSING_SCHEME: the employer's schemes. VIOLATION_OR_DAMAGE: a fine for a violation,
+         *     or the amount of damaged property. COURT_ORDER: a debt by court judgment.
+         * @enum {string}
+         */
+        DeductionBasis: "WRITTEN_CONSENT" | "EMPLOYER_LOAN" | "STATUTORY" | "SAVINGS_FUND" | "HOUSING_SCHEME" | "VIOLATION_OR_DAMAGE" | "COURT_ORDER";
         /**
          * @description Where the money of the penalty stands.
          * @enum {string}
@@ -7673,6 +7740,11 @@ export interface components {
             ready_additions: components["schemas"]["Money"];
             /** @description Sum of the READY deductions. */
             ready_deductions: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Sum of the minutes of the READY overtime rows. Always sent.
+             */
+            ready_overtime_minutes?: number;
             /** Format: int64 */
             refused: number;
             /** @description In the order of the file. */
@@ -7727,6 +7799,12 @@ export interface components {
         };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+        /** @description A warning about one entry. It refuses nothing. */
+        EntryLegalWarning: {
+            /** Format: uuid */
+            entry_id: string;
+            gap: components["schemas"]["LegalGap"];
+        };
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
             /** @description Send it as `code` of the entry. */
@@ -7738,6 +7816,56 @@ export interface components {
             /** @description Null: no English name, show the Arabic one. */
             name_en: string | null;
         };
+        EntryNameJoinInput: {
+            /** @description `check` of the preview that was shown. */
+            check: string;
+            /** @description `code` of the name that stays. */
+            into: string;
+        };
+        /** @description What joining `from` into `into` would do now. */
+        EntryNameJoinPreview: {
+            /** @description Send it back as `check` to join exactly this. */
+            check: string;
+            /** @description The name that goes: stopped for good, kept for the months that have it. */
+            from: components["schemas"]["CompanyEntryName"];
+            /** @description The name that stays, with its own legal basis: the one of `from` is not taken over. */
+            into: components["schemas"]["CompanyEntryName"];
+            /**
+             * Format: int64
+             * @description Entries of open runs: they take the name `into`.
+             */
+            moving_entries: number;
+            /** @description Every run with an entry of `from`, newest month first. */
+            runs: components["schemas"]["EntryNameJoinRun"][];
+            /**
+             * Format: int64
+             * @description Entries of runs sent for approval, approved or locked: they keep the name `from`.
+             */
+            staying_entries: number;
+        };
+        /** @description A run with entries of the name that goes. */
+        EntryNameJoinRun: {
+            /**
+             * Format: int64
+             * @description Employees of this run who have both names in it: the same item may have been entered twice. Both
+             *     entries stay, each with its amount.
+             */
+            employees_with_both: number;
+            /**
+             * Format: int64
+             * @description Entries of `from` in this run.
+             */
+            entry_count: number;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description true: an open run, its entries take the other name; CALCULATED: it must be calculated again. */
+            moves: boolean;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         EntryNameList: {
             /**
              * @description Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
@@ -7745,6 +7873,23 @@ export interface components {
              */
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
+        };
+        /** @description What was joined. */
+        EntryNamesJoined: {
+            /** @description The name that went, with `joined_into`. */
+            from: components["schemas"]["CompanyEntryName"];
+            /** @description The name that stays. */
+            into: components["schemas"]["CompanyEntryName"];
+            /**
+             * Format: int64
+             * @description Entries that took the name `into` now; 0 when the names had been joined before.
+             */
+            moved_entries: number;
+            /**
+             * Format: int64
+             * @description Calculated runs among them: calculate them again.
+             */
+            runs_to_calculate: number;
         };
         /**
          * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
@@ -8795,6 +8940,13 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /**
+         * @description What is missing for a deduction that has one of the company's names. BASIS_MISSING: no legal basis is recorded
+         *     for the name. CONSENT_FILE_MISSING: the name needs the employee's written consent, and the entry has no
+         *     file that can be opened.
+         * @enum {string}
+         */
+        LegalGap: "BASIS_MISSING" | "CONSENT_FILE_MISSING";
         /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
         Letter: {
             addressee: string | null;
@@ -11650,6 +11802,11 @@ export interface components {
         RunEntryList: {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
+            /**
+             * @description What is missing for deductions with one of the company's names (T-0170): at most one per entry. They
+             *     refuse nothing. Only in the list of an open run; otherwise empty. Always sent.
+             */
+            legal_warnings?: components["schemas"]["EntryLegalWarning"][];
         };
         /**
          * @description A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
@@ -20072,6 +20229,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanyEntryName"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewCompanyEntryNameJoin: {
+        parameters: {
+            query: {
+                /** @description `code` of the name that stays. */
+                into: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What joining the two names would do now. Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNameJoinPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    joinCompanyEntryNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryNameJoinInput"];
+            };
+        };
+        responses: {
+            /** @description The names are one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNamesJoined"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -30,9 +30,9 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::entry_names::{self, EntryItem, match_key};
+use crate::entry_names::{self, EntryItem, KnownName, Remembered, match_key};
 use crate::runs::{self, EntryKind, PayrollRun, RunEntry, RunEntryInput};
-use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, name_join};
 use workbook::{Cell, Cells, Column, RowOut, SheetRow};
 
 pub use workbook::{MAX_FILE, MAX_ROWS, too_large};
@@ -136,6 +136,9 @@ pub struct EntryFileCheck {
     pub ready_additions: Money,
     /// Sum of the READY deductions.
     pub ready_deductions: Money,
+    /// Sum of the minutes of the READY overtime rows. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub ready_overtime_minutes: i64,
     /// Send it back as `check` to save exactly the READY rows. Null when there is none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub check: Option<String>,
@@ -226,6 +229,11 @@ pub async fn check(
         already_saved: count(&judged, EntryRowStatus::AlreadySaved),
         ready_additions: Money::from_halalas(sum(EntryKind::Addition)),
         ready_deductions: Money::from_halalas(sum(EntryKind::Deduction)),
+        ready_overtime_minutes: judged
+            .iter()
+            .filter_map(|row| row.ready.as_ref()?.input.overtime_minutes)
+            .map(i64::from)
+            .sum(),
         check: fingerprint(run_id, &judged)?,
         rows: judged.into_iter().map(|row| row.shown).collect(),
     })
@@ -420,7 +428,7 @@ impl Staff {
 /// The names an entry can have: the listed types and what the company remembers.
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
-    remembered: HashMap<(&'static str, String), (entry_names::Remembered, bool)>,
+    remembered: HashMap<(&'static str, String), (Remembered, bool)>,
     /// For the list in the file.
     offered: BTreeSet<String>,
 }
@@ -434,29 +442,50 @@ impl Names {
             .filter_map(|code| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
             .collect();
-        let mut remembered = HashMap::new();
-        for known in &all {
-            let (_, name_ar, name_en) = &known.name;
-            if !known.stopped {
-                offered.insert(name_ar.clone());
-            }
-            if let Some(name_en) = name_en {
-                remembered.insert(
-                    (known.kind.db_value(), match_key(name_en)),
-                    (known.name.clone(), known.stopped),
-                );
-            }
-        }
-        // Second, so that an Arabic name wins over an equal English one.
-        for known in all {
-            let key = (known.kind.db_value(), match_key(&known.name.1));
-            remembered.insert(key, (known.name, known.stopped));
-        }
+        offered.extend(
+            all.iter()
+                .filter(|known| !known.stopped)
+                .map(|known| known.name.1.clone()),
+        );
         Ok(Names {
-            remembered,
+            remembered: by_typed_name(&all),
             offered,
         })
     }
+}
+
+/// What a typed name is, by kind and key: the remembered name, or the one it was joined into, and whether the
+/// company stopped using that.
+fn by_typed_name(all: &[KnownName]) -> HashMap<(&'static str, String), (Remembered, bool)> {
+    let of_code: HashMap<&str, &KnownName> = all
+        .iter()
+        .map(|known| (known.name.0.as_str(), known))
+        .collect();
+    let found = |known: &KnownName| {
+        let lives_on = known
+            .joined_into
+            .as_deref()
+            .and_then(|code| of_code.get(code).copied())
+            .unwrap_or(known);
+        (lives_on.name.clone(), lives_on.stopped)
+    };
+    let mut names = HashMap::new();
+    // Later ones win: the English name of a living name over that of a joined one, then every Arabic name, as
+    // for a name typed by hand.
+    for joined in [true, false] {
+        for known in all.iter().filter(|k| k.joined_into.is_some() == joined) {
+            if let Some(name_en) = &known.name.2 {
+                names.insert((known.kind.db_value(), match_key(name_en)), found(known));
+            }
+        }
+    }
+    for known in all {
+        names.insert(
+            (known.kind.db_value(), match_key(&known.name.1)),
+            found(known),
+        );
+    }
+    names
 }
 
 /// What an entry says: employee, kind, name or code, amount or minutes, note. Two entries that say the
@@ -586,7 +615,15 @@ async fn judge(
 ) -> Result<Vec<Judged>, AppError> {
     let staff = Staff::of(tx, run).await?;
     let names = Names::load(tx).await?;
-    let stored = Stored::new(&runs::entries_of(tx, run.id).await?);
+    let mut entries = runs::entries_of(tx, run.id).await?;
+    // An entry that still carries a joined name is the same entry as a row with the name that stayed.
+    let joined = name_join::joined_codes(tx).await?;
+    for entry in &mut entries {
+        if let Some(code) = joined.get(&entry.code) {
+            entry.code.clone_from(code);
+        }
+    }
+    let stored = Stored::new(&entries);
     Ok(judge_rows(&staff, &names, &stored, rows))
 }
 

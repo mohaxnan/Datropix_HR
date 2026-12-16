@@ -33,6 +33,14 @@
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
+- 2026-12-17 IN REVIEW T-0170 server part 3 (branch task/T-0170-names-join-basis, worktree `.claude/worktrees/T-0170-join`, migration 0054):
+  `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
+  of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
+  `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
+  LESSONS: an audit row keeps changed fields only, so a record is named by `entity_id`, never by a field that stays the same (`code`);
+  a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
+  the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
+  the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
