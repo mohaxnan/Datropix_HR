@@ -5,8 +5,8 @@
 //! A rejected, returned or cancelled approval brings the run back to CALCULATED. The database enforces the
 //! state machine and freezes the payslips and entries of a reviewed run (migration 0020 triggers).
 //!
-//! One-off entries (additions, deductions, overtime minutes) belong to the run and change only
-//! while it is DRAFT or CALCULATED. Changing one after the calculation raises
+//! One-off entries (additions, deductions, overtime minutes, days more or less) belong to the run and
+//! change only while it is DRAFT or CALCULATED. Changing one after the calculation raises
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
 //! second layer: the status trigger of migration 0037).
 
@@ -26,11 +26,12 @@ use uuid::Uuid;
 
 use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
-    monthly_penalty_cap,
+    manual_deductions, monthly_penalty_cap,
 };
 use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
+use crate::work_days::Employment;
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
     field_error, invalid, query_failed,
@@ -46,6 +47,8 @@ pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
 const MAX_AMOUNT: i64 = 100_000_000_000;
+/// Days of one entry: no month is longer.
+const MAX_DAYS: i32 = 31;
 
 macro_rules! run_columns {
     () => {
@@ -58,7 +61,7 @@ macro_rules! run_columns {
 
 macro_rules! entry_columns {
     () => {
-        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, note, created_at"
+        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, days, note, created_at"
     };
 }
 
@@ -207,12 +210,17 @@ pub struct RunEntry {
     /// The English name. Not sent when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_en: Option<String>,
-    /// ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null.
+    /// ADDITION / DEDUCTION: the amount (halalas). Null for OVERTIME and for an entry in `days`: the
+    /// calculation sets it, see the payslip line.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// OVERTIME: the minutes; otherwise null.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime_minutes: Option<i32>,
+    /// ADDITION / DEDUCTION in work days (T-0198d); `code` is then WORK_DAYS_ADDED or
+    /// WORK_DAYS_DEDUCTED. Not sent for any other entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     pub created_at: Timestamp,
@@ -248,13 +256,18 @@ pub struct RunEntryInput {
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
     pub name_en: Option<String>,
-    /// ADDITION / DEDUCTION: halalas, > 0.
+    /// ADDITION / DEDUCTION: halalas, > 0. Not together with `days`.
     pub amount: Option<Money>,
     /// OVERTIME: 1–20000 minutes.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
-    /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
-    /// OTHER_DEDUCTION (`note` REQUIRED).
+    /// Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
+    /// days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+    /// `amount`, `code` and names; the note is required. Not for OVERTIME.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
+    pub days: Option<i32>,
+    /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION,
+    /// OTHER_DEDUCTION and an entry in `days` (`note` REQUIRED).
     pub note: Option<String>,
     /// A UUID that the client makes once per opened form and sends again with every retry: the entry is
     /// stored once, and a repeat answers with the entry that is already there (also when the run has
@@ -530,6 +543,7 @@ pub async fn add_entry(
                 && stored.kind == input.kind
                 && stored.amount.map(|a| a.halalas()) == amount
                 && stored.overtime_minutes == minutes
+                && stored.days == input.days
                 && stored.note.as_deref() == note
                 && is_item(&stored, &item);
             return if same { Ok(stored) } else { Err(key_reused()) };
@@ -574,8 +588,8 @@ pub async fn add_entry(
     };
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
-         note, created_by_membership_id, name_ar, name_en, idempotency_key) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ",
+         note, created_by_membership_id, name_ar, name_en, idempotency_key, days) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -590,6 +604,7 @@ pub async fn add_entry(
     .bind(name_ar)
     .bind(name_en)
     .bind(input.idempotency_key)
+    .bind(input.days)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
@@ -615,7 +630,7 @@ pub async fn add_entry(
             before: None,
             after: Some(json!({
                 "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
-                "amount": amount, "overtime_minutes": minutes,
+                "amount": amount, "overtime_minutes": minutes, "days": input.days,
             })),
         },
     )
@@ -682,7 +697,12 @@ pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 /// (what it is, amount, minutes) of a valid entry.
 fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<i32>), AppError> {
     let mut problems = Vec::new();
-    let item = entry_names::item_of(
+    let read = if input.days.is_some() {
+        entry_names::days_item
+    } else {
+        entry_names::item_of
+    };
+    let item = read(
         input.kind,
         input.code.as_deref(),
         input.name_ar.as_deref(),
@@ -705,6 +725,15 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
                 problems.push(field_error("overtime_minutes", "NOT_ALLOWED"));
             }
             match input.amount {
+                // In days: the calculation sets the amount.
+                amount if input.days.is_some() => {
+                    if amount.is_some() {
+                        problems.push(field_error("amount", "NOT_ALLOWED"));
+                    }
+                    if input.days.is_some_and(|d| !(1..=MAX_DAYS).contains(&d)) {
+                        problems.push(field_error("days", "OUT_OF_RANGE"));
+                    }
+                }
                 Some(a) if (1..=MAX_AMOUNT).contains(&a.halalas()) => {}
                 _ => problems.push(field_error("amount", "OUT_OF_RANGE")),
             }
@@ -720,7 +749,9 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
     }
     // "Other" says nothing by itself: the note is the only place that says what it was (q398-1).
     let other = matches!(&item, Ok(EntryItem::Code(c)) if [OTHER_ADDITION, OTHER_DEDUCTION].contains(&c.as_str()));
-    if other && input.note.as_deref().is_none_or(|n| n.trim().is_empty()) {
+    // Days by hand change the pay for a reason that stands nowhere else (T-0198d).
+    if (other || input.days.is_some()) && input.note.as_deref().is_none_or(|n| n.trim().is_empty())
+    {
         problems.push(field_error("note", "REQUIRED"));
     }
     match item {
@@ -806,6 +837,7 @@ pub async fn delete_entry(
             before: Some(json!({
                 "run_id": run_id, "employee_id": deleted.employee_id, "kind": deleted.kind,
                 "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
+                "days": deleted.days,
             })),
             after: None,
         },
@@ -871,6 +903,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         name_en: row.try_get("name_en")?,
         amount: amount.map(Money::from_halalas),
         overtime_minutes: row.try_get("overtime_minutes")?,
+        days: row.try_get("days")?,
         note: row.try_get("note")?,
         created_at: Timestamp::from_datetime(created),
     })
@@ -1051,8 +1084,12 @@ pub async fn calculate_in(
         let mut additions = Vec::new();
         let mut minus = Vec::new();
         let mut overtime_minutes = 0i64;
+        let (mut days_added, mut days_deducted) = (0i64, 0i64);
         for entry in mine {
+            let days = i64::from(entry.days.unwrap_or(0));
             match entry.kind {
+                EntryKind::Addition if days > 0 => days_added += days,
+                EntryKind::Deduction if days > 0 => days_deducted += days,
                 EntryKind::Addition => {
                     additions.push((entry.code.clone(), entry.amount.map_or(0, Money::halalas)))
                 }
@@ -1065,7 +1102,7 @@ pub async fn calculate_in(
             }
         }
         let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
-        let facts = PayslipFacts {
+        let mut facts = PayslipFacts {
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,
             unpaid_leave_days,
@@ -1076,6 +1113,7 @@ pub async fn calculate_in(
             attendance_computed_to: (attendance_to >= from && !unrecorded)
                 .then(|| CivilDate::from_naive(attendance_to)),
             carried_forward: Vec::new(),
+            employment: None,
         };
         let month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
@@ -1099,15 +1137,22 @@ pub async fn calculate_in(
                 })
                 .collect(),
             overtime_minutes,
+            days_added,
+            days_deducted,
             additions,
             deductions: minus,
             gosi: terms_on(&rates, regime, to),
             late_rule,
         });
+        facts.employment = Some(Employment {
+            first_day: CivilDate::from_naive(first),
+            last_day: CivilDate::from_naive(last),
+            monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
+        });
         // Without a contract there is no pay: nothing is held (the budget stays 0).
         if let Some(month) = &month {
             let half = deduction_budget(&calculate(month));
-            let manual: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
+            let manual = manual_deductions(month);
             if manual > half {
                 manual_over_half.push(employee.id);
             }
@@ -1670,6 +1715,7 @@ mod tests {
 
     fn entry(kind: EntryKind) -> RunEntryInput {
         RunEntryInput {
+            days: None,
             employee_id: Uuid::nil(),
             kind,
             code: Some("BONUS".to_owned()),
@@ -1745,6 +1791,62 @@ mod tests {
         assert_eq!(fields, vec!["code", "amount"]);
     }
 
+    /// T-0198d: days instead of an amount, always with the reason.
+    #[test]
+    fn days_by_hand_need_a_note_and_nothing_else() {
+        let in_days = |kind, days| RunEntryInput {
+            code: None,
+            amount: None,
+            days: Some(days),
+            note: Some("Worked on two rest days".to_owned()),
+            ..entry(kind)
+        };
+        let problems = |input: &RunEntryInput| -> Vec<String> {
+            check_entry(input)
+                .unwrap_err()
+                .details
+                .iter()
+                .map(|d| format!("{}:{}", d.field, d.code))
+                .collect()
+        };
+        for (kind, fixed) in [
+            (EntryKind::Addition, "WORK_DAYS_ADDED"),
+            (EntryKind::Deduction, "WORK_DAYS_DEDUCTED"),
+        ] {
+            let mut input = in_days(kind, 2);
+            assert_eq!(check_entry(&input).unwrap(), (code(fixed), None, None));
+            input.code = Some(fixed.to_owned());
+            assert!(check_entry(&input).is_ok());
+            // Never as an amount.
+            input.days = None;
+            input.amount = Some(Money::from_halalas(100));
+            assert_eq!(problems(&input), ["code:RESERVED_CODE"]);
+        }
+        for days in [0, -1, 32] {
+            assert_eq!(
+                problems(&in_days(EntryKind::Addition, days)),
+                ["days:OUT_OF_RANGE"]
+            );
+        }
+        let mut all = in_days(EntryKind::Deduction, 1);
+        all.code = Some("TRAFFIC_FINE".to_owned());
+        all.name_ar = Some("اسم".to_owned());
+        all.amount = Some(Money::from_halalas(100));
+        all.note = Some("  ".to_owned());
+        assert_eq!(
+            problems(&all),
+            [
+                "code:NOT_ALLOWED",
+                "name_ar:NOT_ALLOWED",
+                "amount:NOT_ALLOWED",
+                "note:REQUIRED"
+            ]
+        );
+        let mut overtime = in_days(EntryKind::Overtime, 1);
+        overtime.overtime_minutes = Some(60);
+        assert_eq!(problems(&overtime), ["days:NOT_ALLOWED"]);
+    }
+
     /// T-0167: the web form called the code optional, the server refused an empty one.
     #[test]
     fn an_entry_without_a_code_gets_the_other_code_of_its_kind() {
@@ -1813,6 +1915,7 @@ mod tests {
             name_en: name.and_then(|(_, en)| en).map(str::to_owned),
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
+            days: None,
             note: None,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
         };

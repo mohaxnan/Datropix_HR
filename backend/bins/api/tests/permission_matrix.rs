@@ -1326,6 +1326,7 @@ async fn payroll_ids(
         &meta,
         draft.id,
         &payroll::runs::RunEntryInput {
+            days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: Some("BONUS".into()),

@@ -18,6 +18,7 @@ use crate::calc::{LineKind, PayLine};
 use crate::gosi::GosiRegime;
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, RunStatus, load};
+use crate::work_days::{Employment, WorkDays, work_days};
 use crate::{PAYSLIP_READ_OWN, Payroll, RUN_READ, invalid, query_failed};
 
 macro_rules! payslip_columns {
@@ -58,6 +59,10 @@ pub struct PayslipFacts {
     /// legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
     #[serde(default)]
     pub carried_forward: Vec<CarriedLine>,
+    /// The employment inside the month and the full wage (T-0198d). Not sent for payslips calculated
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employment: Option<Employment>,
 }
 
 impl PayslipFacts {
@@ -126,6 +131,9 @@ pub struct Payslip {
     pub employer_contribution: Money,
     pub lines: Vec<PayLine>,
     pub facts: PayslipFacts,
+    /// Days paid and not paid, why, and the amount each reason moved (T-0198d). Read from `lines` and
+    /// `facts`: also for payslips calculated before.
+    pub work_days: WorkDays,
     /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
     /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
     /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
@@ -302,21 +310,34 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
     let money = |column: &str| -> Result<Money, sqlx::Error> {
         Ok(Money::from_halalas(row.try_get(column)?))
     };
+    let lines: Vec<PayLine> = serde_json::from_value(lines).map_err(|_| decode("lines"))?;
+    let facts: PayslipFacts = serde_json::from_value(facts).map_err(|_| decode("facts"))?;
+    let warnings: Vec<String> = row.try_get("warnings")?;
+    let days_in_period: i32 = row.try_get("days_in_period")?;
+    let employed_days: i32 = row.try_get("employed_days")?;
+    let work_days = work_days(
+        days_in_period,
+        employed_days,
+        !warnings.iter().any(|w| w == "NO_CONTRACT"),
+        &lines,
+        facts.employment.as_ref(),
+    );
     Ok(Payslip {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
         employee_code: row.try_get("employee_code")?,
         gosi_regime: regime.as_deref().and_then(GosiRegime::from_db),
-        days_in_period: row.try_get("days_in_period")?,
-        employed_days: row.try_get("employed_days")?,
+        days_in_period,
+        employed_days,
         gross_amount: money("gross_amount")?,
         deduction_amount: money("deduction_amount")?,
         net_amount: money("net_amount")?,
         employer_contribution: money("employer_contribution")?,
-        lines: serde_json::from_value(lines).map_err(|_| decode("lines"))?,
-        facts: serde_json::from_value(facts).map_err(|_| decode("facts"))?,
-        warnings: row.try_get("warnings")?,
+        lines,
+        facts,
+        work_days,
+        warnings,
         component_names: Vec::new(),
     })
 }
@@ -806,6 +827,7 @@ mod tests {
             });
         }
         Payslip {
+            work_days: crate::work_days::work_days(30, 30, true, &[], None),
             id: Uuid::from_u128(employee + 100),
             run_id: Uuid::nil(),
             employee_id: Uuid::from_u128(employee),
@@ -819,6 +841,7 @@ mod tests {
             employer_contribution: Money::from_halalas(0),
             lines,
             facts: PayslipFacts {
+                employment: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

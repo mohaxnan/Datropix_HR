@@ -333,6 +333,7 @@ fn entry(
     minutes: i32,
 ) -> RunEntryInput {
     RunEntryInput {
+        days: None,
         employee_id,
         kind,
         code: Some(code.to_owned()),
