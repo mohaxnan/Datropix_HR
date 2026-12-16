@@ -6,12 +6,12 @@
 | Deliverable | spec 14 §8 walk, faults 1–11 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (#417 merged, b3493c73) |
 | Priority | P1 |
 | Depends on | — (must merge cleanly with T-0180, PR #412) |
 | Reviewer | claude-qa |
 | Branch | task/T-0184-demo-walk-fixes |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 The faults of `reports/reviews/2026-12-16_claude-qa_demo-walk-payroll.md` that the Owner would meet are gone:
@@ -69,3 +69,6 @@ first of all, a person who approves a payroll reads what he approves in words an
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
+- 2026-12-16 claude-qa: fast-lane review APPROVE (no blocker), merged locally to main (b3493c73); findings q417-1..7 in T-0116;
+  review `reports/reviews/2026-12-16_claude-qa_PR417_T-0184-demo-walk-fixes.md`. Point 9 rest + server points 1, 3, 4 stay open
+  (point 1 and 2 now done on the server by T-0185 #418: the web must read the new facts, q417-3).
