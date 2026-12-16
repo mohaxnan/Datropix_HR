@@ -55,9 +55,11 @@ import { Attachments } from '@/components/attachments';
 - Never block the save on files: with the storage off (503) the record is saved without them.
 - `attached` counts only once `loaded` is true (the server's list was read). It includes `checkFailed`, the files that never open.
 - It holds no form field and submits nothing, so it may sit inside a `<form>` or a dialog.
+- A file whose check could not be done offers "Check again" to whoever may attach (`readOnly` hides it); a harmful file only its removal.
 - A file that is being checked cannot be opened. "Open" asks for the 60-second link at the click and downloads the file.
 - Tests and `--mode mock`: `createFilesHandlers(createFilesDb({ storageOff, closed, hidden, checks }))` and `seedFile` in
-  `src/mocks/filesHandlers.ts`. A name with `harmful` is refused by the mock check, one with `unclear` cannot be checked.
+  `src/mocks/filesHandlers.ts`. A name with `harmful` is refused by the mock check, one with `unclear` cannot be checked
+  (`scannerDown: false`: checked again, it passes).
 
 Inside: `fileRules` (checks before sending, reason codes), `attachmentQueue` (all behaviour, no React), `filesApi`,
 `uploadTransport` (XMLHttpRequest for the progress, under the generated client), `AttachmentControl` (the view).
