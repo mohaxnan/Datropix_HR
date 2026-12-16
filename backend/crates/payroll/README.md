@@ -51,6 +51,10 @@ first employee (smallest id) gets the key itself, each other `key XOR employee i
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
 
+**Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
+people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
+nothing else is known about how a person is paid. Never a bank number.
+
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
 most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft

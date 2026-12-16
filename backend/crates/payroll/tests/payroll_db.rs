@@ -3445,3 +3445,85 @@ async fn a_repeated_save_for_several_employees_is_stored_once() {
     assert_eq!(entries(&w, run).await.len(), 2);
     w.db.drop_database().await;
 }
+
+// --- T-0198: the people of the payroll table -------------------------------------------------------
+
+#[tokio::test]
+async fn the_payslip_list_says_who_the_people_are() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let unit: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'المالية', 'Finance') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let position: Uuid = sqlx::query_scalar(
+        "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'محاسب', 'Accountant') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET org_unit_id = $2, position_id = $3 WHERE id = $1")
+        .bind(w.saudi)
+        .bind(unit)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let read = async |limit: Option<u32>, cursor: Option<String>| {
+        payroll::payslips::list(
+            &w.module,
+            &caller(&w.officer),
+            run,
+            &PageRequest::new(limit, cursor).unwrap(),
+        )
+        .await
+        .unwrap()
+    };
+    let page = read(None, None).await;
+    let people = |page: &payroll::payslips::PayslipPage| -> Vec<Uuid> {
+        page.employees.iter().map(|e| e.employee_id).collect()
+    };
+    let slips: Vec<Uuid> = page.items.iter().map(|p| p.employee_id).collect();
+    assert_eq!(people(&page), slips);
+    let of = |id: Uuid| {
+        page.employees
+            .iter()
+            .find(|e| e.employee_id == id)
+            .unwrap()
+            .clone()
+    };
+    let saudi = of(w.saudi);
+    assert_eq!(saudi.employee_code, "SAU01");
+    assert_eq!(saudi.org_unit_name_ar.as_deref(), Some("المالية"));
+    assert_eq!(saudi.org_unit_name_en.as_deref(), Some("Finance"));
+    assert_eq!(saudi.job_title_ar.as_deref(), Some("محاسب"));
+    assert_eq!(saudi.job_title_en.as_deref(), Some("Accountant"));
+    assert_eq!(
+        saudi.payment_method,
+        payroll::payslips::PaymentMethod::BankTransfer
+    );
+    let expat = of(w.expat);
+    assert_eq!(expat.org_unit_name_ar, None);
+    assert_eq!(expat.job_title_en, None);
+    assert_eq!(
+        expat.payment_method,
+        payroll::payslips::PaymentMethod::NoBankAccount
+    );
+    // No bank number anywhere in the answer.
+    let sent = serde_json::to_string(&page).unwrap();
+    assert!(!sent.contains("SA03800000006080"));
+    assert!(!sent.to_lowercase().contains("iban"));
+
+    // A page carries its own people only.
+    let first = read(Some(1), None).await;
+    assert_eq!(people(&first), slips[..1]);
+    w.db.drop_database().await;
+}
