@@ -42,7 +42,21 @@
     "attendance_correction": "The attendance correction",
     "discipline_penalty": "The penalty decision",
     "payroll_run": "The payroll run",
-    "eos_settlement": "The end-of-service settlement"
+    "eos_settlement": "The end-of-service settlement",
+    "loan_change": "The loan change request"
+  },
+  "payrollRun": {
+    "name": {
+      "full": "The {{period}} payroll run for {{entity}}",
+      "month": "The {{period}} payroll run",
+      "entity": "The payroll run for {{entity}}",
+      "sender": "The payroll run sent by {{name}}",
+      "plain": "The payroll run"
+    },
+    "APPROVAL_WAITING": "{{run}} is waiting for your decision.",
+    "REQUEST_APPROVED": "{{run}} was approved.",
+    "REQUEST_REJECTED": "{{run}} was rejected.",
+    "APPROVAL_PENDING_LONG": "{{run}} has been waiting for a decision {{since}}."
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} for {{name}} is waiting for your decision.",
@@ -77,7 +91,13 @@
     "TASK_MENTION": "You were mentioned on task {{task}}",
     "TASK_DONE": "A task you assigned is done: {{task}}",
     "TASK_REASSIGNED": "A task of yours was reassigned: {{task}}",
-    "TASK_CANCELLED": "Task cancelled: {{task}}"
+    "TASK_CANCELLED": "Task cancelled: {{task}}",
+    "SCHEDULE_PUBLISHED": "Your work schedule was published. Check your days and times.",
+    "LOAN_DISBURSED": "Your loan was paid out.",
+    "LOAN_SHIFTED": "The first installment of your loan moved to {{period}}.",
+    "LOAN_CARRIED": "An installment of your loan was moved to a later month.",
+    "LOAN_COMPLETED": "Your loan is fully repaid.",
+    "LOAN_CHANGE_DECIDED": "Your loan change request was decided."
   },
   "settings": {
     "title": "Alert settings",

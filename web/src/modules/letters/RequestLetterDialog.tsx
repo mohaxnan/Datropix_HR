@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { lettersApi } from './lettersApi';
 import {
@@ -43,17 +44,25 @@ const SERVER_CODE: Record<string, string> = {
  */
 export function RequestLetterDialog({
   onBehalf,
+  employee,
   onClose,
   onCreated,
 }: {
   onBehalf: boolean;
+  /** Chosen before the dialog opened: the request is for him, shown by name and not changed here. */
+  employee?: DirectoryEmployee;
   onClose: () => void;
   onCreated: (letter: Letter) => void;
 }) {
   const { t, i18n } = useLettersTranslation();
   const client = useApiClient();
   const directory = useEmployeeDirectory({ activeOnly: true });
-  const [values, setValues] = useState<LetterFormValues>(() => emptyLetterForm(i18n.language === 'en' ? 'EN' : 'AR'));
+  const pick = usePick();
+  const employeeName = employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
+  const [values, setValues] = useState<LetterFormValues>(() => ({
+    ...emptyLetterForm(i18n.language === 'en' ? 'EN' : 'AR'),
+    employee_id: employee?.id ?? '',
+  }));
   const [errors, setErrors] = useState<LetterFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -94,7 +103,7 @@ export function RequestLetterDialog({
 
   return (
     <FormDialog
-      title={onBehalf ? t('request.titleFor') : t('request.title')}
+      title={employee ? t('request.titleForName', { name: employeeName }) : onBehalf ? t('request.titleFor') : t('request.title')}
       description={t('request.hint')}
       saving={saving}
       failure={failure}
@@ -105,15 +114,19 @@ export function RequestLetterDialog({
     >
       {onBehalf ? (
         <Field label={t('request.employee')} required error={err('employee_id')}>
-          {(control) => (
-            <EmployeeSelect
-              control={control}
-              employees={directory.list}
-              value={values.employee_id}
-              onChange={(id) => set('employee_id', id)}
-              placeholder={t('request.pickEmployee')}
-            />
-          )}
+          {(control) =>
+            employee ? (
+              <Input {...control} name="employee" readOnly className="bg-muted" value={`${employeeName} · ${employee.employee_code}`} />
+            ) : (
+              <EmployeeSelect
+                control={control}
+                employees={directory.list}
+                value={values.employee_id}
+                onChange={(id) => set('employee_id', id)}
+                placeholder={t('request.pickEmployee')}
+              />
+            )
+          }
         </Field>
       ) : null}
       <Field label={t('request.type')} hint={t(`typeHint.${values.letter_type}`)} required error={err('letter_type')}>

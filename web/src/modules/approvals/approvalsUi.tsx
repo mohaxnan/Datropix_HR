@@ -14,9 +14,11 @@ import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
-import type { ApiFailure } from '@/lib/apiResult';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
+import { approvalsApi } from './approvalsApi';
 import { shortRef } from './approvalsForms';
 import type { EmployeeRef, RequestStatus, RoleView, StepSpec } from './approvalsTypes';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -45,11 +47,12 @@ export function useMemberLabel() {
   const { t } = useApprovalsTranslation();
   const me = useMyMembershipId();
   const person = usePersonLabel();
-  return (id: string | null | undefined, employee?: EmployeeRef | null): string => {
+  /** `unnamed`: what to say instead of the short reference (T-0189). */
+  return (id: string | null | undefined, employee?: EmployeeRef | null, unnamed?: string): string => {
     if (!id) return employee ? person(employee) : t('common.system');
     if (me && id === me) return t('common.you');
     if (employee) return person(employee);
-    return t('common.member', { ref: shortRef(id) });
+    return unnamed ?? t('common.member', { ref: shortRef(id) });
   };
 }
 
@@ -117,19 +120,46 @@ export function isOverdue(dueAt: string | null | undefined, now: number = Date.n
   return !!dueAt && Date.parse(dueAt) < now;
 }
 
+/** The roles every company starts with: their names are the same everywhere. */
+const DEFAULT_ROLES = ['owner', 'hr_admin', 'hr_officer', 'manager', 'employee'] as const;
+
+/**
+ * The company's role list, asked for only when one of these codes is a role the company made itself.
+ * Null while loading, for a reader who may not see the roles, or when no list is needed.
+ */
+export function useRoleNamesFor(codes: ReadonlyArray<string | null | undefined>): readonly RoleView[] | null {
+  const client = useApiClient();
+  const needed = codes.some((code) => !!code && !DEFAULT_ROLES.some((known) => known === code));
+  const { state } = useApiLoad<{ roles: readonly RoleView[] }>(
+    () => (needed ? approvalsApi.listRoles(client) : Promise.resolve({ data: { roles: [] }, response: new Response() })),
+    [client, needed],
+  );
+  return state.status === 'ready' ? state.data.roles : null;
+}
+
+/** A role by its name: the company's own name for it, else the name of a default role. Never the code (T-0184). */
+export function useRoleName(roles?: readonly RoleView[] | null) {
+  const { t } = useApprovalsTranslation();
+  const pick = usePick();
+  return (code: string | null | undefined): string => {
+    const role = roles?.find((candidate) => candidate.code === code);
+    if (role) return pick(role.name_ar, role.name_en);
+    const known = DEFAULT_ROLES.find((candidate) => candidate === code);
+    return t(`detail.role.${known ?? 'other'}`);
+  };
+}
+
 /** "Direct manager", "Role: HR admin", "User #1A2B3C4D"… for a chain step. */
 export function useStepActorLabel(roles?: readonly RoleView[] | null) {
   const { t } = useApprovalsTranslation();
   const member = useMemberLabel();
-  const pick = usePick();
+  const roleName = useRoleName(roles);
   return (step: StepSpec): string => {
     switch (step.actor) {
       case 'PERSON':
         return member(step.membership_id);
-      case 'ROLE': {
-        const role = roles?.find((r) => r.code === step.role_code);
-        return t('actor.roleNamed', { role: role ? pick(role.name_ar, role.name_en) : (step.role_code ?? '') });
-      }
+      case 'ROLE':
+        return t('actor.roleNamed', { role: roleName(step.role_code) });
       case 'DIRECT_MANAGER':
         return (step.manager_level ?? 1) >= 3
           ? t('actor.DIRECT_MANAGER_3')
@@ -140,6 +170,15 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
         return t('actor.DEPARTMENT_HEAD');
     }
   };
+}
+
+/** The name the server gives to the path every request type starts with. */
+const SEEDED_PATH_NAME = 'Default';
+
+/** A path's name as the company reads it: the seeded English name is said in the active language. */
+export function useChainName() {
+  const { t } = useApprovalsTranslation();
+  return (name: string): string => (name === SEEDED_PATH_NAME ? t('chains.defaultName') : name);
 }
 
 /** "—" for a missing value, read out as "Not set". */
@@ -190,6 +229,7 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   submitVariant = 'default',
+  dismissLabel,
   wide = false,
   stickyActions = false,
   children,
@@ -204,6 +244,8 @@ export function FormDialog({
   onSubmit: () => Promise<boolean> | boolean;
   submitLabel?: string;
   submitVariant?: 'default' | 'destructive';
+  /** Names the first button where "Cancel" would read like the action itself. */
+  dismissLabel?: string;
   wide?: boolean;
   /** A long form: full height on a phone, with Save / Cancel always in view. */
   stickyActions?: boolean;
@@ -224,7 +266,14 @@ export function FormDialog({
     event.preventDefault();
     const invalid = await onSubmit();
     if (invalid) {
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      // The frame lets the errors render first. Someone already in another field by then stays there:
+      // a field loses its error as it is typed in, so "the first invalid one" may be the next field (T-0184).
+      const from = document.activeElement;
+      requestAnimationFrame(() => {
+        const form = formRef.current;
+        const moved = document.activeElement !== from && form?.contains(document.activeElement);
+        if (!moved) form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
     }
   }
 
@@ -234,6 +283,11 @@ export function FormDialog({
         closeLabel={t('common.close')}
         className={cn(wide && 'max-w-3xl', stickyActions && 'max-sm:min-h-full')}
         onCloseAutoFocus={restoreFocus}
+        // Escape in a field with an open list of suggestions closes the list, not the form.
+        onEscapeKeyDown={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLElement && field.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
+        }}
       >
         <DialogTitle>{title}</DialogTitle>
         {description ? <DialogDescription>{description}</DialogDescription> : null}
@@ -249,7 +303,7 @@ export function FormDialog({
           <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-                {t('common.cancel')}
+                {dismissLabel ?? t('common.cancel')}
               </Button>
               <Button type="submit" variant={submitVariant} disabled={saving}>
                 {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}

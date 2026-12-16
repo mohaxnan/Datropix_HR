@@ -1,8 +1,9 @@
-import { ArrowRightIcon, CircleAlertIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ArrowRightIcon, CircleAlertIcon, FileTextIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { mayListRoute } from '@/app/routePermissions';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, DeniedState, ErrorState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, DeniedState, EmptyState, ErrorState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -22,13 +23,15 @@ import {
   toAnswers,
 } from './designer/formModel';
 import { RequestFormFields } from './designer/RequestFormFields';
-import { APPROVALS_PATHS, parseSubject } from './paths';
+import { startOf, startScreen } from './ownScreen';
+import { APPROVALS_PATHS, parseRequestRoute, parseSubject } from './paths';
 import { useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /**
  * `/requests/new/<code>` (spec 10 §6) — the form of one type, then one review screen (answers + who will
  * decide, from a dry run) before sending. A type the user may not submit (draft, audience) is "not available".
+ * A built-in type has no form here: it starts from its module's screen (T-0188).
  */
 export function RequestFormPage({ code }: { code: string }) {
   const { t } = useApprovalsTranslation();
@@ -57,6 +60,7 @@ export function RequestFormPage({ code }: { code: string }) {
       </>
     );
   }
+  if (type.module) return <StartsInModule type={type} subject={subject} />;
   return <RequestForm key={`${type.id}:${type.form_version ?? 0}`} type={type} subject={subject} onLimit={types.reload} />;
 }
 
@@ -67,6 +71,41 @@ function BackToPicker({ subject }: { subject: string | null }) {
       <ArrowRightIcon className="size-4 ltr:rotate-180" aria-hidden="true" />
       {t('rd.form.back_to_types')}
     </Link>
+  );
+}
+
+/**
+ * A direct link to a built-in type: on to its own screen, with an employee chosen to the staff screen of
+ * that employee. Without such a screen, or without the right to file for him, it says where it starts.
+ */
+function StartsInModule({ type, subject }: { type: AvailableType; subject: string | null }) {
+  const { t } = useApprovalsTranslation();
+  const pick = usePick();
+  const permissions = usePermissions();
+  const screen = startScreen(type, subject, permissions.can);
+  useEffect(() => {
+    // Only from this address: once it has changed, `subject` is gone and `screen` would be the user's own page.
+    if (screen && parseRequestRoute(window.location.pathname)?.kind === 'form') navigate(screen, { replace: true });
+  }, [screen]);
+  if (screen) return <LoadingState lines={6} />;
+  const start = startOf(type, subject);
+  return (
+    <>
+      <BackToPicker subject={subject} />
+      <PageHeader title={pick(type.name_ar, type.name_en)} />
+      <EmptyState
+        icon={FileTextIcon}
+        title={t('rd.starts_in.title')}
+        description={t(`rd.starts_in.${start.text}`)}
+        action={
+          start.href && mayListRoute(start.href, permissions.can) ? (
+            <Button asChild>
+              <Link href={start.href}>{t('rd.starts_in.open')}</Link>
+            </Button>
+          ) : null
+        }
+      />
+    </>
   );
 }
 
@@ -139,6 +178,10 @@ function RequestForm({ type, subject, onLimit }: { type: AvailableType; subject:
     const codes = outcome.failure.details.map((detail) => detail.code);
     if (outcome.failure.kind === 'denied' || codes.includes('NOT_ELIGIBLE')) {
       setRefusal(t('rd.audience.not_eligible'));
+      return;
+    }
+    if (codes.includes('STARTS_IN_MODULE')) {
+      setRefusal(t('rd.starts_in.refused'));
       return;
     }
     if (codes.includes('LIMIT_REACHED')) {

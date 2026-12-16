@@ -227,7 +227,7 @@ fn sheets(report: &HeadcountReport) -> Vec<Sheet> {
     ]);
     let mut groups = Vec::new();
     for (label, list) in [
-        ("الكيان القانوني", &report.by_legal_entity),
+        (crate::ENTITY_LABEL, &report.by_legal_entity),
         ("القسم", &report.by_org_unit),
         ("المسمى الوظيفي", &report.by_position),
         ("الجنسية", &report.by_nationality_group),

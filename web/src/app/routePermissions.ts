@@ -28,7 +28,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/time/sheet': [PERMISSION.timeAttendanceRead],
   // Payroll
   '/payroll/runs': [PERMISSION.payrollRunRead],
-  '/loans/manage': [PERMISSION.loansManage],
+  '/loans/manage': [PERMISSION.loansManage, PERMISSION.loansDisburse, PERMISSION.loansRequestOnBehalf],
   '/eos/settlements': [PERMISSION.eosRead],
   // Reports: any one report
   '/reports': [

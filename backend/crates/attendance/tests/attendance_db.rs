@@ -699,3 +699,98 @@ async fn punches_become_days_and_a_correction_runs_through_approvals() {
     assert!(theirs.items.is_empty());
     w.db.drop_database().await;
 }
+
+/// T-0194: HR sends a correction for an employee. His approver (inbox and detail), the sender (own
+/// requests) and the employee himself read his name on the request, although neither the approver
+/// nor the employee may open the employee record. A colleague and another company get nothing. A
+/// second correction of the waiting day is refused, whoever sends it.
+#[tokio::test]
+async fn a_request_sent_for_an_employee_names_him_to_those_who_may_read_it() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let mut input = CorrectionInput {
+        employee_id: Some(w.staff_employee),
+        work_date: date(2026, 11, 4),
+        check_in_at: None,
+        check_out_at: Some(at(11, 4, 17, 0)),
+        reason: "Forgot to check out".into(),
+    };
+    let correction = attendance::corrections::submit(&w.module, &caller(&w.hr), &meta, &input)
+        .await
+        .unwrap();
+    let approval = correction.approval_request_id.unwrap();
+    let engine = &w.module.approvals;
+    let page = PageRequest::new(Some(10), None).unwrap();
+    let names_him = |request: &approvals::requests::ApprovalRequest| {
+        assert_eq!(request.id, approval);
+        assert_eq!(request.requester_membership_id, w.hr.membership_id);
+        let subject = request.subject.as_ref().unwrap();
+        assert_eq!(subject.id, w.staff_employee);
+        assert_eq!(subject.employee_code, "STAFF");
+        assert_eq!(subject.full_name_ar, "موظف تجريبي");
+    };
+
+    let waiting = approvals::requests::inbox(engine, &caller(&w.manager), &page)
+        .await
+        .unwrap();
+    assert_eq!(waiting.items.len(), 1);
+    names_him(&waiting.items[0]);
+    let sent = approvals::requests::list_mine(engine, &caller(&w.hr), &page)
+        .await
+        .unwrap();
+    assert_eq!(sent.items.len(), 1);
+    names_him(&sent.items[0]);
+    for reader in [&w.manager, &w.staff] {
+        let who = caller(reader);
+        let detail = approvals::requests::get(engine, &who, approval)
+            .await
+            .unwrap();
+        names_him(&detail.request);
+        let ctx = people::Ctx {
+            database: w.db.app_user(),
+            keyring: None,
+            caller: &who,
+        };
+        let refused = people::employees::get(&ctx, w.staff_employee)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+
+    // A colleague, and the owner of another company.
+    let colleague = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.hr.tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let foreign =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    for (reader, code) in [
+        (&colleague, ErrorCode::Forbidden),
+        (&foreign, ErrorCode::NotFound),
+    ] {
+        let refused = approvals::requests::get(engine, &caller(reader), approval)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, code);
+        for list in [
+            approvals::requests::inbox(engine, &caller(reader), &page).await,
+            approvals::requests::list_mine(engine, &caller(reader), &page).await,
+        ] {
+            assert!(list.unwrap().items.is_empty());
+        }
+    }
+
+    for (sender, employee) in [(&w.hr, Some(w.staff_employee)), (&w.staff, None)] {
+        input.employee_id = employee;
+        let refused = attendance::corrections::submit(&w.module, &caller(sender), &meta, &input)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Conflict);
+        assert_eq!(refused.details[0].code, "PENDING_EXISTS");
+    }
+    w.db.drop_database().await;
+}

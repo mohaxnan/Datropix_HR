@@ -64,7 +64,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
     line.quantity === null || line.unit === null
       ? null
       : line.unit === 'DAYS'
-        ? t('payslip.days', { n: line.quantity })
+        ? t('payslip.days', { count: line.quantity })
         : t('payslip.hours', { h: formatHours(line.quantity) });
 
   const section = (title: string, lines: PayLine[], total: number | null) => (
@@ -90,7 +90,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             lines.map((line, index) => (
               <tr key={`${line.code}-${index}`} className="border-b border-border">
                 <th scope="row" className="py-1.5 text-start font-normal">
-                  {lineLabel(line.code)}
+                  {lineLabel(line)}
                   {line.rate_bp !== null ? (
                     <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
                   ) : null}

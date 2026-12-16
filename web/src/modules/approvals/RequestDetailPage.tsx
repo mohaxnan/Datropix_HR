@@ -10,11 +10,11 @@ import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
-import { formatScalar, shortRef } from './approvalsForms';
+import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
+import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
 import {
-  Ltr,
   Notice,
   NotSet,
   OverdueBadge,
@@ -22,22 +22,23 @@ import {
   isOverdue,
   useMemberLabel,
   useMyMembershipId,
+  usePersonLabel,
   usePick,
+  useRoleName,
+  useRoleNamesFor,
   useStepActorLabel,
 } from './approvalsUi';
+import { roleOfStep } from './historyPeople';
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
+import { isBuiltInType, isSentFromRecord } from './requestFacts';
+import { factsSource, hasSomethingToEdit } from './resubmitFacts';
+import { RequestFactsList } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /** Why a step has no approver of its own (`HistoryEntry.reason`): one sentence each for «passed over» and «handed on». */
 const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor'] as const;
-
-/** The two roles a step without an approver goes to, by name; another code is shown as it is. */
-function useRoleName() {
-  const { t } = useApprovalsTranslation();
-  return (code: string | null | undefined): string => (code === 'hr_admin' || code === 'owner' ? t(`detail.role.${code}`) : (code ?? ''));
-}
 
 type Dialog = { kind: 'decide'; decision: Decision } | { kind: 'cancel' } | { kind: 'resubmit' } | null;
 
@@ -59,6 +60,7 @@ export function RequestDetailPage({ id }: { id: string }) {
   const client = useApiClient();
   const pick = usePick();
   const me = useMyMembershipId();
+  const person = usePersonLabel();
   const { state, reload } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
   const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -76,7 +78,7 @@ export function RequestDetailPage({ id }: { id: string }) {
   const { request } = state.data;
   const number = shortRef(request.id);
   const type = types.state.status === 'ready' ? types.state.data.items.find((c) => c.id === request.request_type_id) : undefined;
-  const typeName = type ? pick(type.name_ar, type.name_en) : request.request_type_code;
+  const typeName = type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   const mine = !!me && request.requester_membership_id === me;
   const total = state.data.steps.length;
 
@@ -103,18 +105,29 @@ export function RequestDetailPage({ id }: { id: string }) {
       />
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
-      {isCorrectionApproval(request) && request.entity_ref ? <CorrectionApprovalDetails correctionId={request.entity_ref} /> : null}
+      {isCorrectionApproval(request) && request.entity_ref ? (
+        <CorrectionApprovalDetails
+          correctionId={request.entity_ref}
+          employeeName={request.subject ? person(request.subject) : t('fact.noName')}
+        />
+      ) : null}
+      {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
         version={state.data.form_version}
       />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <DetailsSection request={request} typeName={typeName} showFacts={state.data.form_fields.length === 0} />
+        <DetailsSection
+          request={request}
+          typeName={typeName}
+          // A form's answers are shown above and its facts are copies of them; the payroll run has its own card.
+          showFacts={!isPayrollApproval(request) && (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)}
+        />
         <PathSection detail={state.data} />
       </div>
-      <HistorySection history={state.data.history} className="mt-6" />
-      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} onDialog={setDialog} />
+      <HistorySection detail={state.data} className="mt-6" />
+      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -130,7 +143,9 @@ export function RequestDetailPage({ id }: { id: string }) {
       {dialog?.kind === 'resubmit' ? (
         <ResubmitDialog
           request={request}
-          withFacts={state.data.form_fields.length === 0}
+          facts={factsSource(type, state.data.form_fields.length > 0, types.state.status === 'loading')}
+          mayCancel={type?.requester_can_cancel !== false}
+          onRetryType={types.reload}
           formFields={state.data.form_fields}
           answers={state.data.answers as Record<string, unknown> | null}
           onClose={() => setDialog(null)}
@@ -145,7 +160,6 @@ function DetailsSection({ request, typeName, showFacts }: { request: ApprovalReq
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
-  const facts = Object.entries((request.facts ?? {}) as Record<string, unknown>);
   const items = [
     { label: t('detail.type'), value: typeName },
     { label: t('detail.requester'), value: member(request.requester_membership_id, request.requester) },
@@ -166,22 +180,12 @@ function DetailsSection({ request, typeName, showFacts }: { request: ApprovalReq
           </div>
         ))}
       </dl>
-      {/* A request with a form shows its answers above; its facts are copies of them. */}
-      {!showFacts ? null : <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>}
-      {!showFacts ? null : facts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>
-      ) : (
-        <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
-          {facts.map(([name, value]) => (
-            <div key={name} className="flex flex-col gap-0.5">
-              <dt className="text-xs text-muted-foreground">
-                <Ltr>{name}</Ltr>
-              </dt>
-              <dd className="text-sm">{formatScalar(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {showFacts ? (
+        <>
+          <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
+          <RequestFactsList request={request} />
+        </>
+      ) : null}
     </Section>
   );
 }
@@ -190,9 +194,10 @@ function PathSection({ detail }: { detail: RequestDetail }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
-  const actor = useStepActorLabel();
-  const roleName = useRoleName();
   const { request, steps } = detail;
+  const roles = useRoleNamesFor([request.assignee_role_code, ...steps.map((step) => step.role_code)]);
+  const actor = useStepActorLabel(roles);
+  const roleName = useRoleName(roles);
   // Passed over in this round: nobody decided the step, so it must not look approved.
   const skipped = new Set(detail.history.filter((entry) => entry.event === 'SKIP' && entry.round === request.round).map((entry) => entry.step));
   const stateOf = (n: number): 'done' | 'skipped' | 'current' | 'upcoming' | 'none' => {
@@ -232,7 +237,7 @@ function PathSection({ detail }: { detail: RequestDetail }) {
                   ) : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {step.sla_days > 0 ? t('detail.stepSla', { days: step.sla_days }) : t('detail.stepNoSla')}
+                  {step.sla_days > 0 ? t('detail.stepSla', { count: step.sla_days }) : t('detail.stepNoSla')}
                 </p>
                 {s === 'current' ? (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -250,11 +255,19 @@ function PathSection({ detail }: { detail: RequestDetail }) {
   );
 }
 
-function HistorySection({ history, className }: { history: readonly HistoryEntry[]; className?: string }) {
+function HistorySection({ detail, className }: { detail: RequestDetail; className?: string }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
-  const roleName = useRoleName();
+  const { history, request } = detail;
+  const roleName = useRoleName(useRoleNamesFor(history.flatMap((entry) => [entry.to_role_code, roleOfStep(detail, entry)])));
+  // Who acted, when the server has no name for him (an account without an employee record): never his id (T-0189).
+  const unnamed = (entry: HistoryEntry): string => {
+    if (entry.actor_membership_id === request.requester_membership_id) return t('history.unnamed.requester');
+    if (entry.event !== 'APPROVE' && entry.event !== 'REJECT' && entry.event !== 'RETURN') return t('history.unnamed.user');
+    const role = roleOfStep(detail, entry);
+    return role ? t('history.unnamed.approverRole', { role: roleName(role) }) : t('history.unnamed.approver');
+  };
   const eventLabel = (entry: HistoryEntry) => {
     const reason = NO_APPROVER_REASONS.find((known) => known === entry.reason);
     return reason && (entry.event === 'SKIP' || entry.event === 'ESCALATE') ? t(`history.noApprover.${entry.event}.${reason}`) : t(`history.${entry.event}`);
@@ -273,13 +286,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
               <p>
                 <span className="font-medium">{eventLabel(entry)}</span>
                 {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
-                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor) })}</>
+                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor, unnamed(entry)) })}</>
                 ) : null}
                 {entry.on_behalf_of_membership_id ? (
-                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of) })})</>
+                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : roleName(entry.to_role_code) })}</>
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to, t('history.unnamed.approver')) : roleName(entry.to_role_code) })}</>
                 ) : null}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -299,12 +312,15 @@ function Actions({
   request,
   mine,
   canCancel,
+  canEdit,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
   /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
   canCancel: boolean;
+  /** Something can be changed before sending again (T-0186). */
+  canEdit: boolean;
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -327,9 +343,9 @@ function Actions({
           </Button>
         </div>
       ) : null}
-      {mine && request.status === 'RETURNED' ? (
+      {mine && request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
         <Button type="button" onClick={() => onDialog({ kind: 'resubmit' })}>
-          {t('requests.resubmit')}
+          {t(canEdit ? 'requests.resubmit' : 'resubmit.action')}
         </Button>
       ) : null}
       {mine && canCancel ? (

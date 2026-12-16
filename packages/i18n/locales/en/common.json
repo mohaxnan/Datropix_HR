@@ -138,5 +138,9 @@
       "asOf": "Data as of {{time}}",
       "refresh": "Refresh"
     }
+  },
+  "chosenEmployee": {
+    "notAllowed": "You don't have permission to submit this request on behalf of an employee.",
+    "failed": "The chosen employee's name couldn't be loaded, so the request was not opened."
   }
 }

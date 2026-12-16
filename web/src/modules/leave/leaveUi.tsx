@@ -2,7 +2,7 @@ import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, ClockIcon, type LucideIc
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
-import { formatDaysX100 } from './leaveModel';
+import { dayWords, formatDaysX100 } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveBalance, LeaveStatus, LeaveType } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -46,7 +46,7 @@ export function useLeaveTypes() {
 export function Days({ x100, value }: { x100?: number; value?: number }) {
   const { t } = useLeaveTranslation();
   const shown = x100 !== undefined ? formatDaysX100(x100) : String(value ?? 0);
-  return <>{t('common.days', { n: shown })}</>;
+  return <>{t('common.days', { ...dayWords(shown) })}</>;
 }
 
 /** One card per balance: available big, then entitled / adjustments / used / pending. */

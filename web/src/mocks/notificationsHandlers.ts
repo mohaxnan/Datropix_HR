@@ -1,4 +1,5 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import { MOCK_LEGAL_ENTITIES } from './peopleData';
 import type { AlertSettings, Notification, NotificationPage } from '@/modules/notifications/notificationsApi';
 
 /**
@@ -50,6 +51,8 @@ function make(n: number, kind: Notification['kind'], entity: Notification['entit
   };
 }
 
+const LEGAL_ENTITY = { id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: MOCK_LEGAL_ENTITIES[0]!.name_ar, name_en: MOCK_LEGAL_ENTITIES[0]!.name_en };
+
 /** A varied sample: every entity type, scan thresholds, read and unread. */
 export function sampleNotifications(): Notification[] {
   return [
@@ -60,6 +63,12 @@ export function sampleNotifications(): Notification[] {
     make(5, 'LETTER_READY', 'HR_LETTER', { letter_type: 'SALARY_CERTIFICATE' }, true),
     make(6, 'CUSTODY_UNACKNOWLEDGED', 'CUSTODY_ASSIGNMENT', { due_date: '2026-12-08', pending_days: 3 }, true),
     make(7, 'VIOLATION_DECIDED', 'VIOLATION', { decision: 'APPROVED' }, true),
+    // T-0191: a payroll run names its month and legal entity, no employee.
+    {
+      ...make(8, 'REQUEST_APPROVED', 'APPROVAL_REQUEST', { request_type_code: 'payroll_run', period: '2026-11', legal_entity_id: LEGAL_ENTITY.id }, true),
+      employee: null,
+      legal_entity: LEGAL_ENTITY,
+    },
   ];
 }
 

@@ -1,0 +1,53 @@
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { loansApi } from './loansApi';
+import { useMonthLabel } from './loansUi';
+import type { LoanTimelineEntry } from './loanTypes';
+import { useLoansTranslation } from './useLoansTranslation';
+
+/** One event in words, from the values the server gives. */
+function useSentence() {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  return (entry: LoanTimelineEntry): string =>
+    t(`timeline.${entry.kind}`, {
+      month: entry.month ? monthLabel(entry.month) : '—',
+      to: entry.to_month ? monthLabel(entry.to_month) : '—',
+      amount: entry.amount === null ? '—' : formatSar(entry.amount),
+      count: entry.count ?? 0,
+    });
+}
+
+/** What happened to the loan, oldest first. `revision` grows with every change made on the page. */
+export function LoanTimeline({ id, revision }: { id: string; revision: number }) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const sentence = useSentence();
+  const { state, reload } = useApiLoad(() => loansApi.timeline(client, id), [client, id, revision]);
+  return (
+    <section aria-labelledby="loan-timeline">
+      <h2 id="loan-timeline" className="mb-2 text-base font-semibold">
+        {t('timeline.title')}
+      </h2>
+      {state.status === 'loading' ? (
+        <LoadingState lines={4} />
+      ) : state.status === 'failed' ? (
+        <ApiFailureState failure={state.failure} onRetry={reload} />
+      ) : (
+        <ol aria-labelledby="loan-timeline" className="flex flex-col gap-3 border-s border-border ps-4 text-sm">
+          {state.data.items.map((entry, index) => (
+            <li key={index}>
+              <p>{sentence(entry)}</p>
+              {entry.reason ? <p className="text-muted-foreground">{t('change.because', { reason: entry.reason })}</p> : null}
+              <p className="text-xs text-muted-foreground">{dates.instant(entry.at)}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Book, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, info_sheet,
-    invalid, roster,
+    Book, ENTITY_LABEL, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports,
+    count, info_sheet, invalid, roster, unit_row,
 };
 
 pub const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -42,8 +42,8 @@ pub struct PayrollAmounts {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ComponentTotal {
     pub code: String,
-    /// The printed name of the code: system line, company component (newest name), entry type, else the
-    /// code made readable. Always sent. Two codes may carry the same name.
+    /// The printed name of the code: free name of an entry, system line, company component (newest
+    /// name), entry type, else the code made readable. Always sent. Two codes may carry the same name.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub name_ar: String,
     /// As `name_ar`, in English. Always sent.
@@ -147,16 +147,12 @@ async fn about(
             Cell::text(month_name(&report.month, PayslipLanguage::Ar)),
         ],
         vec![
-            Cell::text("الكيان القانوني"),
+            Cell::text(ENTITY_LABEL),
             Cell::text(&report.legal_entity_name_ar),
         ],
     ];
     if let Some(unit) = filter.org_unit_id {
-        let name = people::reporting::org_unit_name(&mut opened.tx, unit).await?;
-        rows.push(vec![
-            Cell::text("القسم والأقسام التابعة له"),
-            Cell::opt_text(name.as_ref().map(|(ar, _)| ar.as_str())),
-        ]);
+        rows.push(unit_row(opened, unit).await?);
     }
     Ok(rows)
 }
@@ -195,7 +191,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
     let codes: BTreeSet<&str> = by_component.iter().map(|c| c.code.as_str()).collect();
     let codes: Vec<String> = codes.into_iter().map(str::to_owned).collect();
     let labels = payroll::reporting::component_labels(&mut opened.tx, &codes).await?;
-    for component in &mut by_component {
+    // A free name is already there: the one frozen on the payslips (T-0180).
+    for component in by_component.iter_mut().filter(|c| c.name_ar.is_empty()) {
         if let Some(label) = labels.get(&component.code) {
             component.name_ar.clone_from(&label.name_ar);
             component.name_en.clone_from(&label.name_en);
@@ -253,9 +250,29 @@ pub(crate) fn amounts<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> Payrol
     }
 }
 
+/// One line code while it is summed, with the free name its lines carry.
+struct ComponentSum {
+    kind: LineKind,
+    name_ar: String,
+    name_en: Option<String>,
+    amount: i64,
+    employees: BTreeSet<Uuid>,
+}
+
+impl ComponentSum {
+    fn new(line: &PayLine) -> Self {
+        ComponentSum {
+            kind: line.kind,
+            name_ar: line.name_ar.clone().unwrap_or_default(),
+            name_en: line.name_en.clone(),
+            amount: 0,
+            employees: BTreeSet::new(),
+        }
+    }
+}
+
 pub(crate) fn components<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> Vec<ComponentTotal> {
-    let mut map: BTreeMap<(String, &'static str), (LineKind, i64, BTreeSet<Uuid>)> =
-        BTreeMap::new();
+    let mut map: BTreeMap<(String, &'static str), ComponentSum> = BTreeMap::new();
     for payslip in payslips {
         for line in &payslip.lines {
             let kind_key = match line.kind {
@@ -263,23 +280,23 @@ pub(crate) fn components<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> Vec
                 LineKind::Deduction => "DEDUCTION",
                 LineKind::Employer => "EMPLOYER",
             };
-            let entry =
-                map.entry((line.code.clone(), kind_key))
-                    .or_insert((line.kind, 0, BTreeSet::new()));
-            entry.1 += line.amount;
-            entry.2.insert(payslip.employee_id);
+            let sum = map
+                .entry((line.code.clone(), kind_key))
+                .or_insert_with(|| ComponentSum::new(line));
+            sum.amount += line.amount;
+            sum.employees.insert(payslip.employee_id);
         }
     }
     let mut out: Vec<ComponentTotal> = map
         .into_iter()
-        .map(|((code, _), (kind, amount, employees))| ComponentTotal {
+        .map(|((code, _), sum)| ComponentTotal {
             code,
-            // Named by the caller (`build`): the names are read from the database.
-            name_ar: String::new(),
-            name_en: String::new(),
-            kind,
-            amount: Money::from_halalas(amount),
-            employee_count: count(employees.len()),
+            // Empty without a free name: the caller (`build`) reads the name from the database.
+            name_en: sum.name_en.unwrap_or_else(|| sum.name_ar.clone()),
+            name_ar: sum.name_ar,
+            kind: sum.kind,
+            amount: Money::from_halalas(sum.amount),
+            employee_count: count(sum.employees.len()),
         })
         .collect();
     out.sort_by(|a, b| {
@@ -342,8 +359,12 @@ fn amount_cells(a: &PayrollAmounts) -> [Cell; 6] {
 }
 
 /// The Arabic name of a component row. Two codes with the same name stay two rows, told apart by
-/// the code in brackets.
+/// the code in brackets. The code of a free name says nothing to a reader: its row keeps the bare
+/// name, and the kind or the other row's code tells them apart (free names are unique per kind).
 fn component_label(component: &ComponentTotal, all: &[ComponentTotal]) -> String {
+    if payroll::entry_names::is_remembered(&component.code) {
+        return component.name_ar.clone();
+    }
     let shared = all
         .iter()
         .any(|other| other.code != component.code && other.name_ar == component.name_ar);
@@ -365,7 +386,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             column("التأمينات (حصة المنشأة)", 14.0),
         ]
     };
-    let mut summary_columns = vec![column("الشهر", 10.0), column("الكيان القانوني", 25.0)];
+    let mut summary_columns = vec![column("الشهر", 10.0), column(ENTITY_LABEL, 25.0)];
     summary_columns.extend(amount_columns());
     let mut summary_row = vec![
         Cell::text(&report.month),
@@ -466,6 +487,8 @@ mod tests {
             quantity: None,
             unit: None,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         }
     }
 
@@ -529,6 +552,71 @@ mod tests {
                 "بدل الهاتف (PHONE_2)",
                 "مكافأة",
                 "مكافأة"
+            ]
+        );
+    }
+
+    /// T-0180: free names come from the payslip lines, stay apart, and no row shows their code.
+    #[test]
+    fn free_names_are_rows_of_their_own() {
+        let named = |code: &str, ar: &str, en: Option<&str>, kind, amount| PayLine {
+            name_ar: Some(ar.to_owned()),
+            name_en: en.map(str::to_owned),
+            ..line(code, kind, amount)
+        };
+        let slips = [
+            payslip(
+                1,
+                1_000,
+                vec![
+                    line("PHONE", LineKind::Earning, 1_000),
+                    named(
+                        "NAME_A",
+                        "عجز الصندوق",
+                        Some("Till shortage"),
+                        LineKind::Deduction,
+                        30,
+                    ),
+                    named("NAME_B", "كسر زجاج", None, LineKind::Deduction, 20),
+                ],
+            ),
+            payslip(
+                2,
+                500,
+                vec![
+                    named("NAME_C", "بدل الهاتف", None, LineKind::Earning, 500),
+                    named(
+                        "NAME_A",
+                        "عجز الصندوق",
+                        Some("Till shortage"),
+                        LineKind::Deduction,
+                        5,
+                    ),
+                ],
+            ),
+        ];
+        let mut all = components(slips.iter());
+        let row = |code: &str| all.iter().find(|c| c.code == code).unwrap();
+        assert_eq!(row("NAME_A").amount.halalas(), 35);
+        assert_eq!(row("NAME_A").employee_count, 2);
+        assert_eq!(row("NAME_A").name_en, "Till shortage");
+        assert_eq!(row("NAME_B").amount.halalas(), 20);
+        assert_eq!(row("NAME_B").name_en, "كسر زجاج");
+        assert_eq!(row("PHONE").name_ar, "", "named from the database");
+        for component in &mut all {
+            if component.code == "PHONE" {
+                component.name_ar = "بدل الهاتف".into();
+            }
+        }
+        let mut labels: Vec<String> = all.iter().map(|c| component_label(c, &all)).collect();
+        labels.sort();
+        assert_eq!(
+            labels,
+            [
+                "بدل الهاتف",
+                "بدل الهاتف (PHONE)",
+                "عجز الصندوق",
+                "كسر زجاج"
             ]
         );
     }

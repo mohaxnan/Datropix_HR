@@ -61,7 +61,7 @@ async function openDialog(api: Setup, name = 'Add deduction') {
 type User = Awaited<ReturnType<typeof openDialog>>['user'];
 
 async function fill(user: User, dialog: HTMLElement) {
-  await user.selectOptions(within(dialog).getByLabelText(/^Type/), 'TRAFFIC_FINE');
+  await user.type(within(dialog).getByLabelText(/^Type/), 'Traffic fine');
   await user.type(within(dialog).getByLabelText(/Amount in SAR/), '150');
 }
 
@@ -174,7 +174,7 @@ describe('add a deduction from the employee file: the month before saving (M1–
     api.run.status = 'REVIEWED';
     await save(user, dialog);
     expect(await within(dialog).findByText(/The run's status changed before saving/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/^Type/)).toHaveValue('TRAFFIC_FINE');
+    expect(within(dialog).getByLabelText(/^Type/)).toHaveValue('Traffic fine');
     expect(within(dialog).getByLabelText(/Amount in SAR/)).toHaveValue('150');
     expect(within(dialog).getByLabelText(/Note/)).toHaveValue('plate 1');
     // The only month left is not taken silently.
@@ -242,7 +242,7 @@ describe('the employee file', () => {
     await api.calculate();
     const { user, dialog } = await openDialog(api, 'Add amount');
     expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
-    await user.selectOptions(within(dialog).getByLabelText(/^Type/), 'BONUS');
+    await user.type(within(dialog).getByLabelText(/^Type/), 'Bonus');
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '200');
     await user.click(within(dialog).getByRole('button', { name: 'Save addition' }));
     expect(await screen.findByText("Item saved, but it isn't in the net yet.")).toBeInTheDocument();
@@ -350,12 +350,24 @@ describe('the same guard on the run page', () => {
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
     await user.click(send);
-    const refused = await screen.findByText(/changed after it was calculated/);
-    expect(refused.closest('[role="alert"]')).not.toBeNull();
+    const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
+    // Said under the button that was pressed, with the focus on it (T-0184).
+    const refused = (await screen.findByText('The run was not sent for approval.')).closest('[role="alert"]');
+    expect(refused).toHaveTextContent('Press “Recalculate”');
+    await waitFor(() => expect(refused).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/changed after it was calculated/)).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
+    // Known to be refused now: no question first, the same words again.
+    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByText('The run was not sent for approval.').closest('[role="alert"]')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Recalculate the run now' }));
     await waitFor(() => expect(screen.queryByText(/changed after it was calculated/)).toBeNull());
+    expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
   });
 

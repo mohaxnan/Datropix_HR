@@ -36,7 +36,8 @@ export function EmployeeEntryDialog({
 }: {
   employee: PayEmployee;
   initialKind: EntryKind;
-  onClose: () => void;
+  /** `unsure`: a save got no answer, so the entries must be read again. */
+  onClose: (unsure: boolean) => void;
   onSaved: (entry: RunEntry, run: PayrollRun) => void;
 }) {
   const { t } = usePayrollTranslation();

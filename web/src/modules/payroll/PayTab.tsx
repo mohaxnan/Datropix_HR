@@ -14,6 +14,7 @@ import { callDelete, payrollApi } from './payrollApi';
 import { type ComponentErrors, type ComponentValues, serverErrors, validateComponent } from './payrollModel';
 import type { EmployeePay, PayComponent } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
+import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
@@ -115,7 +116,6 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
               <thead className="bg-muted text-muted-foreground">
                 <tr>
                   <th scope="col" className={thClasses}>{t('pay.component')}</th>
-                  <th scope="col" className={thClasses}>{t('col.code')}</th>
                   <th scope="col" className={moneyClasses}>{t('pay.monthlySar')}</th>
                   <th scope="col" className={thClasses}>{t('pay.from')}</th>
                   <th scope="col" className={thClasses}>{t('pay.to')}</th>
@@ -126,7 +126,6 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
                 {data.components.map((component) => (
                   <tr key={component.id} className="border-t border-border">
                     <th scope="row" className={thClasses}>{pick(component.name_ar, component.name_en)}</th>
-                    <td className={tdClasses}><bdi dir="ltr" className="font-mono">{component.code}</bdi></td>
                     <td className={moneyClasses}><Sar halalas={component.amount} /></td>
                     <td className={tdClasses}>{dates.civil(component.effective_from)}</td>
                     <td className={tdClasses}>{component.effective_to ? dates.civil(component.effective_to) : t('pay.open')}</td>
@@ -203,6 +202,7 @@ function ComponentDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const set = (key: keyof ComponentValues, value: string) => setValues((prev) => ({ ...prev, [key]: value }));
+  useClearedErrors(values, setErrors);
   const error = (key: keyof ComponentValues) => (errors[key] ? t(errors[key]!) : undefined);
 
   async function submit() {

@@ -117,12 +117,14 @@
     "status": "Status",
     "statusLine": "In approval (step {{current}} of {{total}})",
     "noFacts": "No details were entered.",
+    "otherType": "Request",
     "stepWaiting": "Waiting for a decision",
     "stepDone": "Done",
     "stepUpcoming": "Not started yet",
     "stepLabel": "Step {{n}}",
     "stepDue": "Due {{date}}",
-    "stepSla": "Time limit {{days}} days",
+    "stepSla_one": "Time limit: 1 day",
+    "stepSla_other": "Time limit: {{count}} days",
     "stepNoSla": "No time limit",
     "overdue": "Past the time limit",
     "assignedTo": "Now with: {{actor}}",
@@ -142,8 +144,13 @@
     "stepSkipped": "Skipped, not approved",
     "role": {
       "hr_admin": "HR admin",
-      "owner": "Company owner"
-    }
+      "owner": "Company owner",
+      "hr_officer": "HR officer",
+      "manager": "Manager",
+      "employee": "Employee",
+      "other": "A company role"
+    },
+    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page."
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -160,6 +167,12 @@
     "to": "to {{actor}}",
     "step": "Step {{n}}",
     "round": "Round {{n}}",
+    "unnamed": {
+      "requester": "the requester",
+      "approver": "an approver",
+      "approverRole": "an approver ({{role}})",
+      "user": "a user without an employee record"
+    },
     "noApprover": {
       "SKIP": {
         "no_actor": "Step skipped: nobody can approve it",
@@ -180,6 +193,7 @@
     "approveRow": "Approve request {{number}}",
     "rejectRow": "Reject request {{number}}",
     "returnRow": "Return request {{number}} for changes",
+    "rowFor": "{{action}}, for {{name}}",
     "approveTitle": "Approve this request?",
     "rejectTitle": "Reject this request?",
     "returnTitle": "Return this request for changes?",
@@ -413,7 +427,8 @@
       "uncovered": "{{n}} of them are covered by nobody: the “If no approver is found” rule applies.",
       "open": "Show them on the organization chart",
       "openNewTab": "Show them on the organization chart (new tab)"
-    }
+    },
+    "defaultName": "Default path"
   },
   "rd": {
     "new_type": "New request type",
@@ -833,6 +848,144 @@
     },
     "detail": {
       "answers": "Request answers"
+    },
+    "starts_in": {
+      "title": "This request doesn't start here",
+      "open": "Open the page",
+      "refused": "The request was not sent. This type starts from its own page, not from this form.",
+      "payroll_run": "A payroll run is sent for approval from its own page, after it is calculated.",
+      "eos_settlement": "An end of service settlement is sent for approval from its own page.",
+      "discipline_penalty": "Approval of a penalty starts when the violation is recorded on the violations page.",
+      "loan_change": "A change request starts on the page of the loan itself: open your loan from My loans, then choose Ask for a change.",
+      "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR.",
+      "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
+      "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page."
     }
+  },
+  "fact": {
+    "label": {
+      "month": "Month",
+      "employee_count": "Employees",
+      "net_total": "Net",
+      "letter_type": "Letter type",
+      "language": "Letter language",
+      "leave_type_code": "Leave type",
+      "days": "Days",
+      "work_date": "Day to correct",
+      "loan_kind": "Loan type",
+      "principal": "Loan amount",
+      "installment_count": "Installments",
+      "first_month": "First month to deduct",
+      "installment_share_bp": "Largest installment, share of the monthly wage",
+      "warnings": "To review before approval",
+      "loan_change_kind": "Requested change",
+      "violation_code": "Violation",
+      "occurrence": "Occurrence",
+      "penalty_kind": "Penalty",
+      "deduction_amount": "Deduction",
+      "termination_type": "Reason for leaving",
+      "service_days": "Service in days",
+      "net_amount": "Net due",
+      "extra": "Additional information",
+      "legal_entity": "Legal entity",
+      "gross_total": "Total earnings",
+      "deduction_total": "Total deductions"
+    },
+    "record": {
+      "note": "Note with the request",
+      "purpose": "Purpose of the letter",
+      "addressee": "Addressed to",
+      "failed": "The rest of the request's details couldn't be loaded. They may matter for the decision."
+    },
+    "value": {
+      "letterType": {
+        "SALARY_CERTIFICATE": "Salary certificate",
+        "EXPERIENCE": "Experience letter",
+        "NOC": "No-objection letter",
+        "EMBASSY": "Embassy letter",
+        "SALARY_TRANSFER": "Salary transfer letter"
+      },
+      "letterLanguage": {
+        "AR": "Arabic",
+        "EN": "English"
+      },
+      "loanKind": {
+        "LOAN": "Loan",
+        "ADVANCE": "Salary advance"
+      },
+      "loanChange": {
+        "POSTPONE": "Postpone installments",
+        "RESCHEDULE": "Reschedule the installments",
+        "SETTLE": "Early settlement"
+      },
+      "loanWarning": {
+        "SERVICE_MONTHS": "Service is shorter than required",
+        "ONE_ACTIVE": "Already has an open loan",
+        "MIN_AMOUNT": "Amount is below the minimum",
+        "MAX_AMOUNT": "Amount is above the maximum",
+        "MAX_WAGE_MULTIPLE": "Amount is above the allowed multiple of the wage",
+        "MAX_INSTALLMENTS": "More installments than allowed",
+        "INSTALLMENT_SHARE": "Installment is above the allowed share of the wage",
+        "EXIT_DATE": "Repayment runs past the end of service",
+        "PROBATION": "The employee is on probation",
+        "ADVANCE_DISABLED": "Salary advances are turned off",
+        "WAGE_UNKNOWN": "The employee has no wage on record"
+      },
+      "penaltyKind": {
+        "WRITTEN_WARNING": "Written warning",
+        "DEDUCTION": "Wage deduction",
+        "SUSPENSION": "Suspension without pay",
+        "DISMISSAL_WITH_AWARD": "Dismissal with award",
+        "DISMISSAL_WITHOUT_AWARD": "Dismissal without award",
+        "WITHHOLD_RAISE": "Withhold raise",
+        "DEFER_PROMOTION": "Defer promotion"
+      },
+      "occurrence": {
+        "1": "1st time",
+        "2": "2nd time",
+        "3": "3rd time",
+        "4": "4th time or more"
+      },
+      "terminationType": {
+        "EMPLOYER_TERMINATION": "Terminated by the employer",
+        "CONTRACT_END": "Contract term ended",
+        "RESIGNATION": "Resignation",
+        "ART_81_EMPLOYEE_EXIT": "Employee left under Article 81",
+        "FORCE_MAJEURE": "Force majeure",
+        "RETIREMENT": "Retirement",
+        "DEATH": "Death",
+        "ART_80_DISMISSAL": "Dismissal under Article 80"
+      }
+    },
+    "sar": "SAR",
+    "open": {
+      "LOAN": "Open the loan",
+      "EOS": "Open the end-of-service settlement",
+      "VIOLATION": "Open the violation case"
+    },
+    "more_one": "The request has 1 more detail that can't be shown here. Ask the requester about it before you decide.",
+    "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
+    "separator": ", ",
+    "loading": "Loading…",
+    "noName": "The name can't be shown here. Ask the requester."
+  },
+  "resubmit": {
+    "title": "Resubmit request",
+    "action": "Resubmit",
+    "actionRow": "Resubmit request {{number}}",
+    "fromRecord": "These details come from the record itself and can't be changed here. If they are right, resubmit the request and answer the approver's note in the comment.",
+    "cancelFirst": "If something is wrong, cancel this request from its page.",
+    "askToCancel": "If something is wrong, ask HR to cancel this request; the requester can't cancel this type.",
+    "after": {
+      "leave": "After that, submit a new leave request with the right details.",
+      "attendance_correction": "After that, submit a new correction for the same day from the attendance record page.",
+      "letter": "After that, request a new letter with the right details.",
+      "loan": "After that, submit a new loan request with the right amount and installments.",
+      "loan_change": "After that, ask for the change again from the loan's page.",
+      "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
+      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request."
+    },
+    "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
+    "retry": "Try again"
   }
 }

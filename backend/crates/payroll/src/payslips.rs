@@ -2,7 +2,7 @@
 //! self-describing lines (code, kind, amount, quantity + unit, rate) and the facts it was calculated
 //! from; it never contains names or identity numbers (the employee is referenced by id + code).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -135,8 +135,8 @@ pub struct Payslip {
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
     /// pay, T-0182).
     pub warnings: Vec<String>,
-    /// The company's names of the line codes that are this employee's own pay components (the names the
-    /// PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+    /// The company's names of the line codes that are this employee's own pay components or free names
+    /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
     pub component_names: Vec<PayComponentName>,
 }
 
@@ -161,7 +161,28 @@ async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(),
             name_en,
         })
         .collect();
+    let free = free_names(std::slice::from_ref(payslip));
+    payslip.component_names.extend(free.into_values());
     Ok(())
+}
+
+/// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
+/// English one.
+pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
+    for line in payslips.iter().flat_map(|p| &p.lines) {
+        let Some(name_ar) = &line.name_ar else {
+            continue;
+        };
+        names
+            .entry(line.code.clone())
+            .or_insert_with(|| PayComponentName {
+                code: line.code.clone(),
+                name_ar: name_ar.clone(),
+                name_en: line.name_en.as_ref().unwrap_or(name_ar).clone(),
+            });
+    }
+    names
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -592,6 +613,9 @@ pub struct RunComparison {
     pub net_difference: Money,
     /// Every employee of either run, changed ones first (largest absolute difference), then by code.
     pub items: Vec<ComparisonItem>,
+    /// The printed name of every code in `changed_codes`, by code. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub names: Vec<PayComponentName>,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run.
@@ -623,14 +647,19 @@ pub async fn comparison(
         Some(id) => payslips_of(&mut tx, id, None).await?,
         None => Vec::new(),
     };
+    let mut result = compare(&run, previous_id, previous_start, &previous, &current);
+    let codes: BTreeSet<String> = result
+        .items
+        .iter()
+        .flat_map(|i| i.changed_codes.iter().cloned())
+        .collect();
+    let codes: Vec<String> = codes.into_iter().collect();
+    // A name that differs between the two months is shown as this month's payslips have it.
+    let mut free = free_names(&previous);
+    free.extend(free_names(&current));
+    result.names = crate::reporting::printed_names(&mut tx, &codes, &free).await?;
     tx.commit().await?;
-    Ok(compare(
-        &run,
-        previous_id,
-        previous_start,
-        &previous,
-        &current,
-    ))
+    Ok(result)
 }
 
 fn previous_month(start: NaiveDate) -> NaiveDate {
@@ -699,15 +728,16 @@ pub fn compare(
         current_net_total: Money::from_halalas(current_total),
         net_difference: Money::from_halalas(current_total - previous_total),
         items,
+        // Filled by the caller: the names are read from the database.
+        names: Vec::new(),
     }
 }
 
 fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
-    let sums = |p: Option<&Payslip>| -> HashMap<(String, bool), i64> {
+    let sums = |p: Option<&Payslip>| -> HashMap<(String, LineKind), i64> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
-            *map.entry((line.code.clone(), line.kind == LineKind::Employer))
-                .or_default() += line.amount;
+            *map.entry((line.code.clone(), line.kind)).or_default() += line.amount;
         }
         map
     };
@@ -760,6 +790,8 @@ mod tests {
             quantity: None,
             unit: None,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -769,6 +801,8 @@ mod tests {
                 quantity: None,
                 unit: None,
                 rate_bp: None,
+                name_ar: None,
+                name_en: None,
             });
         }
         Payslip {

@@ -375,20 +375,21 @@ impl Reports {
     /// Renders `sheets` (after an information sheet), audits the export and commits.
     pub(crate) async fn export(
         &self,
-        opened: Opened,
+        mut opened: Opened,
         caller: &Caller<'_>,
         meta: &RequestMeta,
         report: ReportCode,
         filter: &ReportFilter,
         sheets: Vec<Sheet>,
     ) -> Result<ReportFile, AppError> {
-        let info = info_sheet(report, filter, id_rows(filter), opened.today);
+        let about = filter_rows(&mut opened, filter).await?;
+        let info = info_sheet(report, filter, about, opened.today);
         self.export_book(opened, caller, meta, report, filter, Book { info, sheets })
             .await
     }
 
-    /// [`Self::export`] with the report's own information sheet (the payroll report names the
-    /// month, the entity and the department instead of printing their ids, T-0168).
+    /// [`Self::export`] with the report's own information sheet (the payroll report also names the
+    /// month of its run, T-0168).
     pub(crate) async fn export_book(
         &self,
         opened: Opened,
@@ -463,16 +464,45 @@ pub async fn catalog(reports: &Reports, caller: &Caller<'_>) -> Result<ReportCat
     Ok(ReportCatalog { items })
 }
 
-/// The ids of the filter, for a report that does not read their names.
-fn id_rows(filter: &ReportFilter) -> Vec<Vec<Cell>> {
-    [
-        ("الكيان القانوني (المعرف)", filter.legal_entity_id),
-        ("القسم (المعرف)", filter.org_unit_id),
-        ("المسير (المعرف)", filter.run_id),
-    ]
-    .into_iter()
-    .filter_map(|(label, id)| Some(vec![Cell::text(label), Cell::text(id?.to_string())]))
-    .collect()
+/// The label of a legal entity in every workbook (specs/ux/README.md, glossary).
+pub(crate) const ENTITY_LABEL: &str = "الكيان النظامي";
+
+/// The legal entity and the department of the filter by name, never by id (T-0191). The value is
+/// empty, the same for each, when the id is unknown, is another company's, or names something the
+/// reader reaches nobody in.
+async fn filter_rows(
+    opened: &mut Opened,
+    filter: &ReportFilter,
+) -> Result<Vec<Vec<Cell>>, AppError> {
+    let entity = if let Some(id) = filter.legal_entity_id {
+        if people::reporting::reaches_entity(&mut opened.tx, &opened.scope, id).await? {
+            let names = tenancy::legal_entities::names(&mut opened.tx).await?;
+            let name = names.into_iter().find(|(entity, _, _)| *entity == id);
+            Cell::opt_text(name.as_ref().map(|(_, ar, _)| ar.as_str()))
+        } else {
+            Cell::Empty
+        }
+    } else {
+        Cell::text("جميع الكيانات ضمن صلاحيتك")
+    };
+    let mut rows = vec![vec![Cell::text(ENTITY_LABEL), entity]];
+    if let Some(unit) = filter.org_unit_id {
+        rows.push(unit_row(opened, unit).await?);
+    }
+    Ok(rows)
+}
+
+/// The department of the filter by name; empty as in [`filter_rows`].
+pub(crate) async fn unit_row(opened: &mut Opened, unit: Uuid) -> Result<Vec<Cell>, AppError> {
+    let name = if people::reporting::reaches_unit(&mut opened.tx, &opened.scope, unit).await? {
+        people::reporting::org_unit_name(&mut opened.tx, unit).await?
+    } else {
+        None
+    };
+    Ok(vec![
+        Cell::text("القسم والأقسام التابعة له"),
+        Cell::opt_text(name.as_ref().map(|(ar, _)| ar.as_str())),
+    ])
 }
 
 /// The first sheet of every workbook: what the report is and how it was filtered. `about` names the

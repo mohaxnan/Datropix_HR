@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { Field, Input } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useTodayCivilDate } from '@/lib/date';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { Choice, InstallmentPicker, ReasonField, Refused } from './ChangeFields';
+import { loansApi } from './loansApi';
+import { REASON_MAX, type RequestField, type SettleValues, freeInstallments, validateSettle } from './loansModel';
+import type { Loan, LoanChangeInput, LoanChangeKind } from './loanTypes';
+import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
+import { BalanceLines } from './SettleDialog';
+import { SettleFields } from './SettleFields';
+import { useLoanSave } from './useLoanSave';
+import { useLoansTranslation } from './useLoansTranslation';
+
+const KINDS: readonly LoanChangeKind[] = ['POSTPONE', 'RESCHEDULE', 'SETTLE'];
+
+type Checked = { errors: Partial<Record<RequestField, string>>; body?: Omit<LoanChangeInput, 'kind'> };
+
+/** The employee asks for a change to their own loan. Nothing changes until the request is approved. */
+export function ChangeRequestDialog({
+  loan,
+  onClose,
+  onSent,
+  onRefused,
+}: {
+  loan: Loan;
+  onClose: () => void;
+  onSent: () => void;
+  onRefused: () => void;
+}) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const plan = usePlan(loan);
+  const [kind, setKind] = useState<LoanChangeKind>('POSTPONE');
+  const [picked, setPicked] = useState<number[]>([]);
+  const [amounts, setAmounts] = useState<SettleValues>({ part: 'all', amount: '', effect: 'FEWER_INSTALLMENTS' });
+  const [intendedOn, setIntendedOn] = useState('');
+  const [reason, setReason] = useState('');
+  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<RequestField>({
+    fields: ['installment_seqs', 'installment_count', 'monthly_amount', 'from_month', 'amount', 'intended_on', 'reason'],
+    onRefused,
+  });
+  const free = freeInstallments(loan).map((item) => item.seq);
+  const seqs = picked.filter((seq) => free.includes(seq));
+  // A new plan is sent only after the server showed it.
+  const ready = kind !== 'RESCHEDULE' || plan.preview?.ok === true;
+
+  function check(): Checked {
+    if (kind === 'RESCHEDULE') return plan.check();
+    if (kind === 'POSTPONE') return seqs.length === 0 ? { errors: { installment_seqs: 'postpone.pickOne' } } : { errors: {}, body: { installment_seqs: seqs } };
+    const what = validateSettle(amounts);
+    const late = intendedOn && intendedOn < today ? { intended_on: 'error.DAY_PAST' } : {};
+    if (!what.body || late.intended_on) return { errors: { ...what.errors, ...late } };
+    return { errors: {}, body: { ...what.body, intended_on: intendedOn || null } };
+  }
+
+  function submit() {
+    const { errors: wrong, body } = check();
+    const tooLong = [...reason.trim()].length > REASON_MAX;
+    if (!body || tooLong) {
+      setErrors({ ...wrong, ...(tooLong ? { reason: 'form.tooLong' } : {}) });
+      return true;
+    }
+    const planned = plan.check().body;
+    if (!ready && planned) return save(() => loansApi.previewReschedule(client, loan.id, planned), plan.show);
+    return save(() => loansApi.requestChange(client, loan.id, { kind, ...body, reason: reason.trim() || null }), onSent);
+  }
+
+  return (
+    <FormDialog
+      title={t('change.title')}
+      description={t('change.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={ready ? t('change.send') : t('plan.show')}
+      wide={kind === 'RESCHEDULE'}
+    >
+      <Choice
+        label={t('change.kindLabel')}
+        name="change_kind"
+        options={KINDS.map((key) => ({ key, label: t(`change.kind.${key}`) }))}
+        value={kind}
+        onChange={(next) => {
+          setKind(next);
+          setErrors({});
+        }}
+      />
+      {kind === 'POSTPONE' ? (
+        <>
+          <p className="text-sm text-muted-foreground">{t('change.postponeHint')}</p>
+          <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
+        </>
+      ) : null}
+      {kind === 'RESCHEDULE' ? (
+        <>
+          <PlanFields plan={plan} errors={errors} />
+          {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
+        </>
+      ) : null}
+      {kind === 'SETTLE' ? (
+        <>
+          <BalanceLines loan={loan} />
+          <SettleFields values={amounts} error={errors.amount} onChange={(change) => setAmounts((current) => ({ ...current, ...change }))} />
+          <Field label={t('change.intendedOn')} hint={t('change.intendedHint')} error={errors.intended_on ? t(errors.intended_on) : undefined}>
+            {(control) => <Input {...control} type="date" name="intended_on" min={today} value={intendedOn} onChange={(event) => setIntendedOn(event.target.value)} />}
+          </Field>
+        </>
+      ) : null}
+      {ready ? <ReasonField value={reason} error={errors.reason} required={false} onChange={setReason} /> : null}
+      <Refused text={refused} />
+    </FormDialog>
+  );
+}

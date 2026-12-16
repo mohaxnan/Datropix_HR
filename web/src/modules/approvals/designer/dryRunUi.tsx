@@ -1,5 +1,5 @@
 import type { DryRunStep, RoleView } from '../approvalsTypes';
-import { usePersonLabel, usePick, useStepActorLabel } from '../approvalsUi';
+import { usePersonLabel, useRoleName, useStepActorLabel } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 
 const FALLBACKS = ['no_department_head', 'self_actor', 'skipped'] as const;
@@ -14,13 +14,12 @@ export function fallbackKey(step: DryRunStep): (typeof FALLBACKS)[number] | 'ski
 export function useDryRunStepLabel(roles?: readonly RoleView[] | null) {
   const actor = useStepActorLabel(roles);
   const person = usePersonLabel();
-  const pick = usePick();
+  const roleName = useRoleName(roles);
   const { t } = useApprovalsTranslation();
   return (step: DryRunStep): string => {
     if (step.assignee) return person(step.assignee);
     if (step.assignee_role_code) {
-      const role = roles?.find((candidate) => candidate.code === step.assignee_role_code);
-      return t('actor.roleNamed', { role: role ? pick(role.name_ar, role.name_en) : step.assignee_role_code });
+      return t('actor.roleNamed', { role: roleName(step.assignee_role_code) });
     }
     return actor({
       actor: step.actor,

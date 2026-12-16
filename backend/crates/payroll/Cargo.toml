@@ -41,6 +41,8 @@ tenancy = { workspace = true }
 # The PDF compile runs on a blocking thread.
 tokio = { workspace = true }
 tracing = { workspace = true }
+# Spelling variants of a free entry name (T-0180): Unicode decomposition, MIT OR Apache-2.0.
+unicode-normalization = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
 

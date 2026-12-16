@@ -39,6 +39,13 @@ export function formatDaysX100(x100: number): string {
   return `${sign}${whole}.${decimals}`;
 }
 
+/** `n` as written and the `count` that picks its plural form («يومان», "1 day"). A minus must stay readable: "-2", never «يومان». */
+export function dayWords(n: string | number): { n: string | number; count: number } {
+  const value = Number(n);
+  // 100 takes the general form in both languages.
+  return { n, count: value < 0 ? 100 : value };
+}
+
 /** "2.5", "-1", "٣" → hundredths of a day; null when not a number with at most two decimals. */
 export function parseDaysX100(text: string): number | null {
   const value = toLatinDigits(text.trim()).replace(/[٫,]/, '.');
