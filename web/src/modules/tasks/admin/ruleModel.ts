@@ -332,7 +332,7 @@ function conditionErrors(line: LineDraft, at: string, asks: readonly FormField[]
     const answer = row.field.startsWith('result.') ? asks.find((field) => `result.${field.key}` === row.field) : undefined;
     if (!row.field) errors[`${path}.field`] = 'REQUIRED';
     else if (row.field.startsWith('result.') && !answer) errors[`${path}.field`] = 'UNKNOWN_FIELD';
-    // The server does not refuse a name the request does not carry: the step would just never open.
+    // The server refuses such a name too, but names only the step; here the row itself is marked.
     else if (!answer && request && !request.has(row.field) && !(sameScope && JSON.stringify(line.stored?.condition ?? null).includes(`"${row.field}"`))) {
       errors[`${path}.field`] = 'NOT_IN_REQUEST';
     }

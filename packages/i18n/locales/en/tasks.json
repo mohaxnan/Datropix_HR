@@ -736,7 +736,7 @@
       "INVALID_VALUE": "The system did not accept this value.",
       "amount": "Write an amount above zero, such as 5000.",
       "NOT_ABOVE": "The task must come after one that is above it in the list.",
-      "UNKNOWN_FIELD": "This question is no longer in the task before. Choose another or remove the condition.",
+      "UNKNOWN_FIELD": "This is not in the request or in the task before. Choose another or remove the condition.",
       "NOT_ALLOWED": "This is not allowed here.",
       "RESULT_NOT_ALLOWED": "A condition on an answer needs a task before. Choose after which task it opens.",
       "TOO_LARGE": "The rule is too large. Shorten the texts or split it into two rules.",
