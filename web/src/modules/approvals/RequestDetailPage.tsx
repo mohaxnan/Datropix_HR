@@ -22,6 +22,7 @@ import {
   isOverdue,
   useMemberLabel,
   useMyMembershipId,
+  usePersonLabel,
   usePick,
   useRoleName,
   useRoleNamesFor,
@@ -59,6 +60,7 @@ export function RequestDetailPage({ id }: { id: string }) {
   const client = useApiClient();
   const pick = usePick();
   const me = useMyMembershipId();
+  const person = usePersonLabel();
   const { state, reload } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
   const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -103,7 +105,12 @@ export function RequestDetailPage({ id }: { id: string }) {
       />
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
-      {isCorrectionApproval(request) && request.entity_ref ? <CorrectionApprovalDetails correctionId={request.entity_ref} /> : null}
+      {isCorrectionApproval(request) && request.entity_ref ? (
+        <CorrectionApprovalDetails
+          correctionId={request.entity_ref}
+          employeeName={request.subject ? person(request.subject) : t('fact.noName')}
+        />
+      ) : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}

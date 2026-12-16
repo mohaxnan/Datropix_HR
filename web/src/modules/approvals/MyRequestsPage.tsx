@@ -12,6 +12,7 @@ import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, OPEN_STATUSES } from './approvalsTypes';
 import { FilterTabs, LoadMore, Ltr, StatusBadge, TableRegion, tdClasses, thClasses, usePick } from './approvalsUi';
+import { SentForLine } from './forWhom';
 import { APPROVALS_PATHS } from './paths';
 import { usePaged } from './usePaged';
 import { isSentFromRecord } from './requestFacts';
@@ -107,6 +108,7 @@ export function MyRequestsPage() {
                           >
                             {typeName(request)}
                           </Link>
+                          <SentForLine request={request} />
                         </th>
                         <td className={tdClasses}>
                           <Ltr>{number}</Ltr>

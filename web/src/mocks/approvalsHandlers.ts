@@ -411,6 +411,40 @@ export function submitMockRequest(db: ApprovalsDb, requester: string, input: Sub
   return submit(db, requester, input, at);
 }
 
+interface SeedLoan {
+  id: string;
+  kind: string;
+  principal: number;
+  installment_count: number;
+  first_month: string;
+}
+
+/**
+ * Requests HR sent for the colleague, waiting for me (T-0194): a loan, the same loan as requests before T-0194
+ * stored it (no `first_month` in its facts), and a letter.
+ */
+export function seedOnBehalf(db: ApprovalsDb, { loan, letter }: { loan: SeedLoan; letter: { id: string; letter_type: string; language: string } }) {
+  const addType = (n: number, code: string, module: RequestType['module'], name_ar: string, name_en: string) => {
+    const type: RequestType = { ...db.types[0]!, id: uuid('1d000000', n), code, module, name_ar, name_en };
+    db.types.push(type);
+    db.chains.push({ ...db.chains.find((chain) => chain.condition === null)!, id: uuid('2d000000', n), request_type_id: type.id });
+  };
+  addType(1, 'loan', 'loans', 'طلب سلفة', 'Loan request');
+  addType(2, 'letter', 'letters', 'طلب خطاب', 'Letter request');
+  const send = (code: string, entity_ref: string, facts: Record<string, unknown>, at: string) => {
+    const request = submit(db, MOCK_HR, { request_type_code: code, subject_ref: mockPersonOf(MOCK_COLLEAGUE)!.id, entity_ref, facts: asApiObject(facts) }, at);
+    assignMock(request, MOCK_ME);
+    return request;
+  };
+  const { id, first_month, ...terms } = loan;
+  const facts = { kind: terms.kind, principal: terms.principal, installment_count: terms.installment_count };
+  return {
+    loan: send('loan', id, { ...facts, first_month }, '2026-12-10T09:00:00Z'),
+    oldLoan: send('loan', id, facts, '2026-12-09T09:00:00Z'),
+    letter: send('letter', letter.id, { letter_type: letter.letter_type, language: letter.language }, '2026-12-10T10:00:00Z'),
+  };
+}
+
 function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   const type = db.types.find((candidate) => candidate.code === input.request_type_code);
   if (!type || !type.enabled || type.lifecycle !== 'PUBLISHED') {

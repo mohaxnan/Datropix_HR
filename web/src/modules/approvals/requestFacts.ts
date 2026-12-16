@@ -99,6 +99,7 @@ export const FACT_LABELS = [
   'loan_kind',
   'principal',
   'installment_count',
+  'first_month',
   'installment_share_bp',
   'warnings',
   'loan_change_kind',
@@ -162,6 +163,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'kind', label: 'loan_kind', read: names('loanKind') },
     { key: 'principal', label: 'principal', read: money, line: true },
     { key: 'installment_count', label: 'installment_count', read: count, line: true, lineLabel: true },
+    // Only in requests sent since T-0194; for an older one the page reads it from the loan.
+    { key: 'first_month', label: 'first_month', read: month },
     { key: 'installment_share_bp', label: 'installment_share_bp', read: share },
     { key: 'warnings', label: 'warnings', read: names('loanWarning') },
   ],
