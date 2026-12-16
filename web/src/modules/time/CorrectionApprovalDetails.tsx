@@ -5,8 +5,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { NotSet, usePick } from '@/modules/approvals/approvalsUi';
-import { peopleApi } from '@/modules/people/peopleApi';
+import { NotSet } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from './paths';
 import { timeApi } from './timeApi';
 import { CORRECTION_APPROVAL_TYPE_CODE } from './timeTypes';
@@ -34,14 +33,6 @@ export function CorrectionFactsLine({ facts }: { facts: unknown }) {
   );
 }
 
-function EmployeeName({ id }: { id: string }) {
-  const client = useApiClient();
-  const pick = usePick();
-  const { state } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
-  if (state.status !== 'ready') return <NotSet />;
-  return <>{pick(state.data.full_name_ar, state.data.full_name_en)}</>;
-}
-
 /** What the day looks like now (before the correction is applied), so the approver can compare. */
 function RecordedDay({ employeeId, date }: { employeeId: string; date: string }) {
   const { t } = useTimeTranslation();
@@ -64,8 +55,9 @@ function RecordedDay({ employeeId, date }: { employeeId: string; date: string })
 /**
  * Request detail: the correction behind an approvals request — employee, day, the recorded day,
  * the requested check-in / check-out (Saudi time), the reason. Shown to requester, approvers, HR.
+ * `employeeName` comes from the request: approver and employee may not read the employee record (T-0194).
  */
-export function CorrectionApprovalDetails({ correctionId }: { correctionId: string }) {
+export function CorrectionApprovalDetails({ correctionId, employeeName }: { correctionId: string; employeeName: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -78,7 +70,7 @@ export function CorrectionApprovalDetails({ correctionId }: { correctionId: stri
   else {
     const correction = state.data;
     const items: Array<{ label: string; value: ReactNode }> = [
-      { label: t('col.employee'), value: <EmployeeName id={correction.employee_id} /> },
+      { label: t('col.employee'), value: employeeName },
       { label: t('correction.field.work_date'), value: dates.civil(correction.work_date) },
       { label: t('approval.recorded'), value: <RecordedDay employeeId={correction.employee_id} date={correction.work_date} /> },
       { label: t('approval.requestedIn'), value: correction.check_in_at ? <Clock instant={correction.check_in_at} /> : null },

@@ -523,12 +523,16 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
         const id = uuid('83000000', db.seq);
         let approvalId: string | null = null;
         if (db.approvals) {
-          approvalId = submitMockRequest(
+          const approval = submitMockRequest(
             db.approvals,
             MOCK_ME,
             { request_type_code: CORRECTION_APPROVAL_TYPE_CODE, subject_ref: person.id, entity_ref: id, facts: asApiObject({ work_date: body.work_date }) },
             `${db.today}T08:00:00Z`,
-          ).id;
+          );
+          // The server names the employee to everyone who reads the request (T-0194). Employee 0 is the signed-in user.
+          const { id: personId, employee_code, full_name_ar, full_name_en } = person;
+          approval.subject = person.id === employeeId(0) ? approval.requester : { id: personId, employee_code, full_name_ar, full_name_en };
+          approvalId = approval.id;
         }
         const created: AttendanceCorrection = {
           id,

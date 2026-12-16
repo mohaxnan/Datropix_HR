@@ -24,10 +24,12 @@
 -- Not compared, because the record does not keep them: a loan's installment_share_bp and warnings (the values of the
 -- request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
+-- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
 -- A new built-in type must be added to `record` (test: permission_matrix.rs).
 WITH record AS (
     SELECT 'loan' AS type_code, id, approval_request_id,
-           jsonb_build_object('kind', kind, 'principal', principal, 'installment_count', installment_count) AS facts
+           jsonb_build_object('kind', kind, 'principal', principal, 'installment_count', installment_count,
+                              'first_month', to_char(first_month, 'YYYY-MM')) AS facts
     FROM loans
     UNION ALL
     SELECT 'loan_change', id, approval_request_id, jsonb_build_object('kind', kind, 'loan_id', loan_id)
@@ -81,6 +83,7 @@ CROSS JOIN LATERAL (
         FROM jsonb_object_keys(q.facts || coalesce(own.facts, named.facts)) AS k (fact_key)
         WHERE (q.facts -> k.fact_key) IS DISTINCT FROM (coalesce(own.facts, named.facts) -> k.fact_key)
           AND k.fact_key !~ '^f[0-9]+$'
+          AND NOT (q.type_code = 'loan' AND k.fact_key = 'first_month' AND NOT q.facts ? 'first_month')
           AND (q.type_code, k.fact_key) NOT IN (SELECT n.type_code, n.fact_key FROM not_compared n)
         ORDER BY k.fact_key
     ) AS fact_keys

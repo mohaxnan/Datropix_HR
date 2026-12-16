@@ -18,6 +18,7 @@ import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, type Decision, type FormField, asApiObject } from './approvalsTypes';
 import { FormDialog } from './approvalsUi';
 import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
+import { SentForLine } from './forWhom';
 import { RequestFactsLine } from './requestFactsUi';
 import { type FactsSource, RecordFacts, UnknownFacts } from './resubmitFacts';
 import { RequestFormFields } from './designer/RequestFormFields';
@@ -175,6 +176,7 @@ export function DecisionDialog({
           {t('detail.conflict')}
         </InlineMessage>
       ) : null}
+      <SentForLine request={request} className="text-sm font-medium" />
       <RequestFactsLine request={request} className="text-sm font-medium" />
       <CommentField
         label={required ? t('decide.commentRequired') : t('decide.commentOptional')}

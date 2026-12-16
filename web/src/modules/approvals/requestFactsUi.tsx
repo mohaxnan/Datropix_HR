@@ -1,13 +1,16 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { disciplineApi } from '@/modules/discipline/disciplineApi';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { EOS_PATHS } from '@/modules/eos/paths';
+import { lettersApi } from '@/modules/letters/lettersApi';
+import { loansApi } from '@/modules/loans/loansApi';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -87,6 +90,39 @@ function useRecordLink(request: ApprovalRequest): { href: string; label: string 
   }
 }
 
+/** What the approver needs from the record itself: the facts hold no free text, everyone who reads a request reads them. */
+interface RecordDetails {
+  first_month?: string;
+  note?: string | null;
+  purpose?: string | null;
+  addressee?: string | null;
+}
+
+const RECORD_TEXTS = ['note', 'purpose', 'addressee'] as const;
+
+/**
+ * Details of the loan or letter behind the request (T-0194), for who holds the right to read such records. The
+ * server decides again for this one: refused or not found adds nothing and is no error (`details` stays null).
+ */
+function useRecordDetails(request: ApprovalRequest) {
+  const client = useApiClient();
+  const { can } = usePermissions();
+  const type = request.request_type_code;
+  const mayRead = (type === 'loan' && can(PERMISSION.loansRead)) || (type === 'letter' && can(PERMISSION.lettersRead));
+  const id = mayRead ? request.entity_ref : null;
+  const { state, reload } = useApiLoad<RecordDetails | null>((): Promise<ClientResult<RecordDetails | null>> => {
+    if (!id) return Promise.resolve({ data: null, response: new Response() });
+    return type === 'loan' ? loansApi.get(client, id) : lettersApi.get(client, id);
+  }, [client, type, id]);
+  const refused = state.status === 'failed' && (state.failure.kind === 'denied' || state.failure.code === 'NOT_FOUND');
+  return {
+    details: id && state.status === 'ready' ? state.data : null,
+    loading: !!id && state.status === 'loading',
+    failed: !!id && state.status === 'failed' && !refused,
+    retry: reload,
+  };
+}
+
 /**
  * The request's facts with their names and units. A fact without a name here is counted in a
  * sentence, never printed (T-0184): "28228851" next to `net_total` was read as 28 million.
@@ -94,13 +130,20 @@ function useRecordLink(request: ApprovalRequest): { href: string; label: string 
 export function RequestFactsList({ request }: { request: ApprovalRequest }) {
   const { t } = useApprovalsTranslation();
   const link = useRecordLink(request);
+  const monthLabel = useMonthLabel();
+  const { details, loading, failed, retry } = useRecordDetails(request);
   const { rows, texts, hidden } = readFacts(request.request_type_code, request.facts);
-  if (rows.length === 0 && texts.length === 0 && hidden === 0) {
+  const month = rows.some((row) => row.key === 'first_month') ? null : details?.first_month;
+  const written = RECORD_TEXTS.flatMap((key) => {
+    const text = details?.[key]?.trim();
+    return text ? [{ key, text }] : [];
+  });
+  if (rows.length + texts.length + written.length + hidden === 0 && !month && !loading && !failed) {
     return <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>;
   }
   return (
     <div className="flex flex-col gap-3">
-      {rows.length + texts.length > 0 ? (
+      {rows.length + texts.length + written.length > 0 || month ? (
         <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
           {rows.map((row) => (
             <div key={row.key} className="flex flex-col gap-0.5">
@@ -110,6 +153,18 @@ export function RequestFactsList({ request }: { request: ApprovalRequest }) {
               </dd>
             </div>
           ))}
+          {month ? (
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{t('fact.label.first_month')}</dt>
+              <dd className="text-sm">{monthLabel(month)}</dd>
+            </div>
+          ) : null}
+          {written.map(({ key, text }) => (
+            <div key={key} className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{t(`fact.record.${key}`)}</dt>
+              <dd className="text-sm break-words whitespace-pre-line">{text}</dd>
+            </div>
+          ))}
           {texts.map((text, index) => (
             <div key={index} className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">{t('fact.label.extra')}</dt>
@@ -117,6 +172,15 @@ export function RequestFactsList({ request }: { request: ApprovalRequest }) {
             </div>
           ))}
         </dl>
+      ) : null}
+      {loading ? <p className="text-sm text-muted-foreground">{t('fact.loading')}</p> : null}
+      {failed ? (
+        <InlineMessage tone="warning" role="status">
+          <p>{t('fact.record.failed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={retry}>
+            {t('resubmit.retry')}
+          </Button>
+        </InlineMessage>
       ) : null}
       {hidden > 0 ? <InlineMessage tone="info">{t('fact.more', { count: hidden })}</InlineMessage> : null}
       {link ? (
