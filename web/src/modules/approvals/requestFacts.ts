@@ -53,6 +53,8 @@ export type FactValue =
   | { kind: 'percent'; percent: number }
   | { kind: 'month'; month: string }
   | { kind: 'date'; date: string }
+  /** A name in both languages (the company's legal entity). */
+  | { kind: 'name'; ar: string; en: string }
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
   | { kind: 'names'; keys: FactCodes[] }
   /** The violation is named by its own record, not by the request. */
@@ -84,7 +86,10 @@ const names =
 
 export const FACT_LABELS = [
   'month',
+  'legal_entity',
   'employee_count',
+  'gross_total',
+  'deduction_total',
   'net_total',
   'letter_type',
   'language',
@@ -111,7 +116,7 @@ interface FactSpec {
   key: string;
   label: FactLabel;
   /** Null when the value is not what the server documents for this fact. */
-  read: (value: unknown) => FactValue | null;
+  read: (value: unknown, all: Record<string, unknown>) => FactValue | null;
   /** Also in the one-line summary of the inbox row and the decision dialog. */
   line?: true;
   /** The line names the number itself ("Net 1,200.00"); a month or a choice needs no label there. */
@@ -119,13 +124,32 @@ interface FactSpec {
 }
 
 /** Facts the request's own card already shows (leave, attendance correction) or that only make a link. */
-const ELSEWHERE: Record<string, readonly string[]> = { leave: ['leave_type_code'], loan_change: ['loan_id'] };
+const ELSEWHERE: Record<string, readonly string[]> = {
+  leave: ['leave_type_code'],
+  loan_change: ['loan_id'],
+  // Read together with the Arabic name.
+  payroll_run: ['legal_entity_name_en'],
+};
+
+const entityName: FactSpec['read'] = (ar, all) => {
+  const en = all.legal_entity_name_en;
+  return typeof ar === 'string' && ar.trim() ? { kind: 'name', ar, en: typeof en === 'string' && en.trim() ? en : ar } : null;
+};
+
+/** The server refuses to resubmit these: the record is corrected and sent as a new request (T-0185). */
+export function isSentFromRecord(typeCode: string): boolean {
+  return typeCode === 'payroll_run';
+}
 
 /** In reading order. Keys: `submit_in` calls of the payroll, loans, discipline, eos, letters, leave and attendance services. */
 const SPECS: Record<string, readonly FactSpec[]> = {
   payroll_run: [
+    // Entity, gross and deductions: only in requests sent since T-0185.
+    { key: 'legal_entity_name_ar', label: 'legal_entity', read: entityName, line: true },
     { key: 'month', label: 'month', read: month, line: true },
     { key: 'employee_count', label: 'employee_count', read: count },
+    { key: 'gross_total', label: 'gross_total', read: money },
+    { key: 'deduction_total', label: 'deduction_total', read: money },
     { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
   ],
   letter: [
@@ -198,7 +222,7 @@ export function readFacts(typeCode: string, facts: unknown): ReadFacts {
     const raw = all[spec.key];
     // "No warnings", "no deduction": nothing to say, and nothing is kept back.
     if (raw === null || raw === '') continue;
-    const value = spec.read(raw);
+    const value = spec.read(raw, all);
     if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: !!spec.line, lineLabel: !!spec.lineLabel });
     else result.hidden += 1;
   }

@@ -1,0 +1,254 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import type { HistoryEntry } from '@/modules/approvals/approvalsTypes';
+import { InboxPage } from '@/modules/approvals/InboxPage';
+import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
+import { ResubmitDialog } from '@/modules/approvals/RequestDialogs';
+import { MyRequestsPage } from '@/modules/approvals/MyRequestsPage';
+import { SessionProvider } from '@/modules/auth/session';
+import { testSession } from '@/test/apiStub';
+import { renderScreen } from '@/test/fakeApi';
+import { payrollApi } from './payrollApi';
+import { PayrollRunPage } from './PayrollRunPage';
+import { returnOf } from './ReturnedRun';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
+const NOTE = 'راجع بدل النقل للموظف الثاني';
+const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+const TITLE = 'أعاد المعتمِد المسير للتعديل.';
+
+/** This month's run, calculated and sent by `sender`; `close` is the approver's decision through the API mock. */
+async function setup({ sender = MOCK_ME, extra = [] as RequestHandler[] } = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const payroll = createPayrollDb({ people });
+  const approvals = createApprovalsDb({ withRequests: false });
+  linkPayrollApprovals(payroll, approvals);
+  const session = http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_id: MOCK_ME })));
+  const client = createMockApiClient([
+    ...extra,
+    session,
+    ...createPeopleHandlers(people),
+    ...createPayrollHandlers(payroll),
+    ...createApprovalsHandlers(approvals),
+  ]);
+  const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
+  await payrollApi.calculate(client, run.id);
+  sendRun(payroll, run, sender);
+  const request = approvals.requests.at(-1)!;
+  /** Another member decides, not the requester. */
+  async function close(decision: 'APPROVE' | 'REJECT' | 'RETURN', comment: string | null = NOTE) {
+    approvals.me = sender === MOCK_ME ? MOCK_COLLEAGUE : MOCK_ME;
+    await client.POST('/v1/approvals/requests/{request_id}/decision', {
+      params: { path: { request_id: request.id } },
+      body: { decision, comment, activation: request.activation },
+    });
+    approvals.me = MOCK_ME;
+  }
+  return { client, payroll, approvals, run, request, close };
+}
+
+const denied = http.get('*/v1/approvals/requests/:id', () =>
+  HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+);
+
+describe('a returned run on its own page (T-0185)', () => {
+  it('shows the note and the next steps; corrected, calculated and sent again it is a new request', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    expect(api.run.status).toBe('CALCULATED');
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    const notice = within((await screen.findByText(TITLE)).closest('[role="status"]') as HTMLElement);
+    expect(notice.getByText(NOTE)).toBeInTheDocument();
+    expect(notice.getByText(/يُرسل بطلب جديد/)).toBeInTheDocument();
+    expect(notice.getByRole('link', { name: 'افتح الطلب المُعاد' })).toHaveAttribute('href', `/requests/${api.request.id}`);
+
+    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+    expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(api.run.approval_request_id).not.toBe(api.request.id);
+    expect(api.request.status).toBe('RETURNED');
+  });
+
+  it('a run that stayed "waiting" after the return is opened by calculating', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    api.run.status = 'REVIEWED';
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    expect(await screen.findByText(/اضغط «أعد الحساب» أولًا ليُفتح المسير/)).toBeInTheDocument();
+    expect(screen.queryByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    expect(await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeInTheDocument();
+    expect(api.run.status).toBe('CALCULATED');
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+  });
+
+  it('a run still waiting for a decision offers nothing to calculate', async () => {
+    const api = await setup();
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    expect(await screen.findByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+  });
+
+  it('who may not read the request gets no note and no invented reason', async () => {
+    const api = await setup({ extra: [denied] });
+    await api.close('RETURN');
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    expect(await screen.findByText(/أُرسل هذا المسير للاعتماد من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'افتح الطلب المُعاد' })).toBeNull();
+  });
+
+  it('a request that could not be loaded says so and can be tried again', async () => {
+    let broken = true;
+    const api = await setup({
+      extra: [http.get('*/v1/approvals/requests/:id', () => (broken ? HttpResponse.error() : undefined))],
+    });
+    await api.close('RETURN');
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    const retry = await screen.findByRole('button', { name: 'حاول مرة أخرى' });
+    broken = false;
+    await user.click(retry);
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+  });
+
+  it('a rejected run is not called returned; a returned request cancelled afterwards still is', async () => {
+    const entry = (event: HistoryEntry['event']) => ({ event }) as HistoryEntry;
+    expect(returnOf([entry('SUBMIT'), entry('RETURN')])?.event).toBe('RETURN');
+    expect(returnOf([entry('SUBMIT'), entry('RETURN'), entry('CANCEL')])?.event).toBe('RETURN');
+    expect(returnOf([entry('SUBMIT'), entry('RETURN'), entry('RESUBMIT'), entry('REJECT')])).toBeNull();
+    expect(returnOf([entry('SUBMIT'), entry('CANCEL')])).toBeNull();
+    expect(returnOf([])).toBeNull();
+  });
+});
+
+describe('the returned request (T-0185)', () => {
+  const inSession = (ui: ReactNode) => <SessionProvider>{ui}</SessionProvider>;
+
+  it('leads to the run instead of a resubmit, on the page and in my requests', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    const page = renderScreen(inSession(<RequestDetailPage id={api.request.id} />), { client: api.client, permissions: HR });
+    expect(await screen.findByText(/لا يُعاد إرسال هذا الطلب/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'افتح المسير' })).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
+    // Signed in as the requester: he may still cancel it.
+    expect(await screen.findByRole('button', { name: 'إلغاء الطلب' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تعديل وإعادة إرسال' })).toBeNull();
+    page.unmount();
+
+    renderScreen(inSession(<MyRequestsPage />), { client: api.client });
+    expect(await screen.findByText('مُعاد للتعديل')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /تعديل وإعادة إرسال/ })).toBeNull();
+  });
+
+  it('says in plain words why the server refuses a resubmit', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    const { user } = renderScreen(
+      <ResubmitDialog request={api.request} withFacts={false} onClose={() => undefined} onResubmitted={() => undefined} />,
+      { client: api.client },
+    );
+    await user.click(await screen.findByRole('button', { name: 'إرسال الطلب' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('افتح المسير وصحّحه وأعد حسابه');
+    expect(api.request.status).toBe('RETURNED');
+  });
+});
+
+describe('what the request itself says since T-0185', () => {
+  it('an approver without the right to the run sees entity, gross and deductions', async () => {
+    const api = await setup({ sender: MOCK_COLLEAGUE });
+    Object.assign(api.request, {
+      facts: asApiObject({ ...api.request.facts, gross_total: 30_000_000, deduction_total: 1_771_149, net_total: 28_228_851 }),
+    });
+    const nobody = grantedPermissions([]);
+    const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: nobody });
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    expect(card.getByText('شركة المثال للتجارة')).toBeInTheDocument();
+    expect(card.getByText('300,000.00')).toBeInTheDocument();
+    expect(card.getByText('17,711.49')).toBeInTheDocument();
+    expect(card.getByText('282,288.51')).toBeInTheDocument();
+    expect(card.queryByText(/لا تملك صلاحية/)).toBeNull();
+    page.unmount();
+
+    const inbox = renderScreen(<InboxPage />, { client: api.client, permissions: nobody, locale: 'en' });
+    await waitFor(() => expect(screen.getByText(/Example Trading Co\. ·/)).toHaveTextContent('Net 282,288.51 SAR'));
+    inbox.unmount();
+  });
+
+  it('an older request has only month, employees and net: the run fills in the rest', async () => {
+    const api = await setup({ sender: MOCK_COLLEAGUE });
+    const { month, employee_count, net_total } = api.request.facts as Record<string, unknown>;
+    Object.assign(api.request, { facts: asApiObject({ month, employee_count, net_total }) });
+    const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    expect(await card.findByText('إجمالي الاستحقاقات')).toBeInTheDocument();
+    expect(await card.findByText('شركة المثال للتجارة')).toBeInTheDocument();
+    page.unmount();
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: grantedPermissions([]) });
+    card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    expect(card.getByText(/لا تملك صلاحية فتح المسير/)).toBeInTheDocument();
+    expect(card.queryByText('إجمالي الاستحقاقات')).toBeNull();
+  });
+
+  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+  /** An earning and an equal deduction added after the return: other totals, the same net. */
+  const recalculate = (run: { gross_total: number; deduction_total: number }) =>
+    Object.assign(run, { gross_total: run.gross_total + 12_345, deduction_total: run.deduction_total + 12_345 });
+
+  it('a returned run calculated again with the same net: the request keeps its own figures and says the run changed', async () => {
+    const api = await setup();
+    const sent = { gross: api.run.gross_total, deductions: api.run.deduction_total };
+    await api.close('RETURN');
+    recalculate(api.run);
+    expect(api.run).toMatchObject({ approval_request_id: api.request.id, net_total: sent.gross - sent.deductions });
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
+    expect(shown.getByText(riyals(sent.gross))).toBeInTheDocument();
+    expect(shown.getByText(riyals(sent.deductions))).toBeInTheDocument();
+    expect(shown.queryByText(riyals(api.run.gross_total))).toBeNull();
+    expect(shown.queryByText(riyals(api.run.deduction_total))).toBeNull();
+  });
+
+  it('only the employee count differs: that is a changed run too', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    const sent = api.run.employee_count;
+    api.run.employee_count += 1;
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
+    expect(shown.getByText('عدد الموظفين', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent));
+  });
+
+  it('an older request whose run was opened again: no figure of the run is shown as sent', async () => {
+    const api = await setup();
+    const { month, employee_count, net_total } = api.request.facts as Record<string, unknown>;
+    Object.assign(api.request, { facts: asApiObject({ month, employee_count, net_total }) });
+    await api.close('RETURN');
+    recalculate(api.run);
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/لا يظهر هنا ما لم يُحفظ في الطلب نفسه/)).toBeInTheDocument();
+    expect(shown.getByText(riyals(api.run.net_total))).toBeInTheDocument();
+    expect(shown.queryByText('إجمالي الاستحقاقات')).toBeNull();
+    expect(shown.queryByText('إجمالي الحسميات')).toBeNull();
+    expect(shown.queryByText(/تغيّر المسير بعد هذا الطلب/)).toBeNull();
+    expect(shown.getByRole('link', { name: 'افتح المسير' })).toBeInTheDocument();
+  });
+});

@@ -594,7 +594,16 @@
 - Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
 - Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
 
-## 32. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, stacked on #415 and #412)
+## 32. 2026-12-16 — T-0185 web: a payroll run returned for changes (IN REVIEW, branch `task/T-0185-web`, on top of T-0184)
+- `payroll/ReturnedRun.tsx`: `useRunReturn(run)` reads the run's request only while the run is CALCULATED or REVIEWED; `returnOf(history)` =
+  the last event that is not CANCEL is RETURN. `unreadable` (403/404) is not "returned": the web cannot know, so it does not say so.
+- Rule (QA blocker on #421): a request shows its OWN figures; its record may have moved on while it still carries the request id. Use the
+  record only when its state proves it is unchanged (`isAsSent` in `PayrollApprovalDetails`), and never compare one total alone.
+- `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
+- Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
+- Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
+
+## 33. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, stacked on #415 and #412)
 - `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
   `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
 - `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.

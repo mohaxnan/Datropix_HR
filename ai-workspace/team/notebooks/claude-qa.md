@@ -1081,3 +1081,10 @@
   "facts" screens grep every `submit_in(` call with -A22 to compare keys/types; when main moved during review, read its
   schema/contract diff — #418 had added facts the new web code does not read yet (follow-up, not a blocker); a role's Arabic
   name can collide with an actor label («المدير المباشر»).
+- 2026-12-16: fast lane #421 (T-0185 web, returned payroll run) → CHANGES REQUESTED, one blocker: the request page took
+  gross/deductions from the run before the request's own facts and `same` compared net only; the run keeps
+  `approval_request_id` after a return until a new send, so a recalculation with equal net showed new figures as the old
+  request's. q421-1..2. Lesson: when a record keeps a link to a closed request, every figure the request carries wins over
+  the record's current one, and "changed" compares all of them.
+- 2026-12-16: #421 second look @0ce9b87a → APPROVE, merged locally (noreply). Facts first; run fills a gap only while
+  REVIEWED/APPROVED/LOCKED and still this request (only a send leaves CALCULATED). q421-3. Card T-0185 done, BOARD ✅.

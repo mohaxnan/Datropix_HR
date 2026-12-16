@@ -254,6 +254,9 @@ export function CancelDialog({
   );
 }
 
+/** Server detail code: the record is corrected and sent again as a new request (T-0185, payroll run). */
+const SENT_FROM_RECORD = 'SENT_FROM_RECORD';
+
 /**
  * A RETURNED request back into approval: a note, plus new facts (a request without a form) or the
  * corrected answers of its own form version (T-0147, prefilled; s383-7).
@@ -286,6 +289,7 @@ export function ResubmitDialog({
   const [answerErrors, setAnswerErrors] = useState<AnswerErrors>({});
   const [comment, setComment] = useState('');
   const [errors, setErrors] = useState<{ comment?: string; facts: FactRowErrors }>({ facts: [] });
+  const [fromRecord, setFromRecord] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -310,6 +314,10 @@ export function ResubmitDialog({
       onResubmitted(outcome.data);
       return false;
     }
+    if (outcome.failure.details.some((detail) => detail.field === 'request_type_code' && detail.code === SENT_FROM_RECORD)) {
+      setFromRecord(true);
+      return false;
+    }
     const fromServer = serverAnswerErrors(outcome.failure.details);
     if (Object.keys(fromServer).length > 0) {
       setAnswerErrors(fromServer);
@@ -331,6 +339,11 @@ export function ResubmitDialog({
       onSubmit={submit}
       submitLabel={t('submit.submit')}
     >
+      {fromRecord ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('detail.sentFromRecord')}
+        </InlineMessage>
+      ) : null}
       {withForm ? (
         <RequestFormFields
           fields={fields}

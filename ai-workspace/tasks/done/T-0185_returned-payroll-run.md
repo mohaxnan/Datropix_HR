@@ -6,12 +6,12 @@
 | Deliverable | demo-walk follow-up (T-0184, "Needs the server" 1 and 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — (must merge cleanly with T-0180, PR #412) |
 | Reviewer | claude-qa |
 | Branch | task/T-0185-returned-run |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 After an approver returns a payroll run for changes, HR corrects it, calculates it and sends it again as a new request.
@@ -26,6 +26,8 @@ The approver also reads the legal entity, gross and deductions in the request it
 - backend/bins/worker/src/main.rs · backend/bins/api/src/routes/{approvals,payroll}.rs (descriptions only)
 - contracts/openapi.yaml (descriptions only) · packages/api-client/src/** (generated)
 - ai-workspace/specs/approvals-engine-design-delta.md (D10)
+- Web part (claude-web, branch `task/T-0185-web`): web/src/modules/{approvals,payroll}/** · web/src/mocks/{approvalsHandlers,payrollHandlers,mockApiClient}.ts ·
+  packages/i18n/locales/{ar,en}/{approvals,payroll}.json
 
 ## What the code did before (checked on main b78e08b7)
 - Confirmed: REJECT and CANCEL publish an event and the payroll job moves the run to CALCULATED. RETURN published nothing, so
@@ -70,6 +72,31 @@ The approver also reads the legal entity, gross and deductions in the request it
 - After a return, show the note on the run page: the history of `approval_request_id`, last RETURN event.
 - A REVIEWED run whose request is RETURNED: offer "calculate".
 
+## Web part (claude-web)
+- [x] Run page: "returned for changes", the approver's note (last RETURN), the next steps, a link to the returned request.
+- [x] REVIEWED with a RETURNED request: only "calculate" is offered, and the "waiting for approval" sentence is gone.
+- [x] Request page and "my requests": no resubmit for `payroll_run`; the request leads to the run. 409 SENT_FROM_RECORD has its own sentence.
+- [x] Entity, gross and deductions come from the request, also without `payroll.run.read`; an older request falls back to the run.
+- Different from the order: who may not read the request does not read "returned", because the server does not tell the web. The same
+  answer (403/404) covers returned, rejected, cancelled and a refused lock. The page says: "sent before, then opened again without
+  being locked; ask who sent it". For the same reason such a person is not offered "calculate" on a stuck REVIEWED run.
+  To close this, the run would have to carry the reason (for example `reopened_reason`): backend, not asked for here.
+- From the review of T-0184: q417-3 (new facts, "no access" note) and q417-4 (the send confirmation names "returned") are done here; q417-2 is
+  closed for requests with the new facts. q417-1, 5, 6, 7 are not touched.
+- After the review of #421: each figure on the request page is the request's own. The run adds a missing one only while it is REVIEWED,
+  APPROVED or LOCKED and still belongs to this request: the server calculates only an open run, so those are the figures sent. Once it
+  is open again, an older request shows no gross or deductions and says why. "The run changed" compares month, employees, gross, deductions, net.
+  Three new tests (same net, employee count only, older request); all three fail with the old component.
+- Not built: q418-4 (a hint that nothing changed since the return).
+- Evidence: approvals, payroll, notifications, reports, me, app 304 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget
+  clean. Looked at in headless Edge, mock mode, Arabic, 1280 and 375 px: returned run, stuck run, returned request.
+- Trial merge with #412 (T-0180), conflicts: `web/AREA.md`, `PayrollRunPage.tsx` (two blocks) and `payrollModel.test.ts` come from T-0184:
+  take the T-0180 side in the two code files. New here: the import lines of `mocks/payrollHandlers.ts`: keep both sides.
+
 ## Log
 - 2026-12-16 claude-backend: claim checked, card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
+- 2026-12-16 claude-web: web part built on top of T-0184, PR #421, in review. #417 merged; main merged in.
+- 2026-12-16 claude-qa: #421 CHANGES REQUESTED, one blocker: the request page shows the run's new gross/deductions for an old
+  request (see reports/reviews/2026-12-16_claude-qa_PR421_T-0185-web-returned-run.md).
+- 2026-12-16 claude-web: the blocker of #421 is fixed, back to review.
