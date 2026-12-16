@@ -2879,6 +2879,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/table/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollRunTable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/wps-file": {
         parameters: {
             query?: never;
@@ -11172,6 +11188,35 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        RunTableColumn: {
+            /** @description Only with ITEM: the line code. */
+            code?: string | null;
+            column: components["schemas"]["RunTableColumnName"];
+            kind?: components["schemas"]["LineKind"] | null;
+        };
+        /**
+         * @description A column of the salary table. The employee (number and name) always comes first and is not named.
+         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
+         *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
+         *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+         * @enum {string}
+         */
+        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM";
+        /**
+         * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
+         *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
+         *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
+         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+         */
+        RunTableInput: {
+            /** @description `calculated_at` of the run whose payslips the table shows. */
+            calculated_at: components["schemas"]["Timestamp"];
+            /** @description At most 200, in their order; may be empty. */
+            columns: components["schemas"]["RunTableColumn"][];
+            /** @description 1–2,000 employees of the run, in the order of the rows. */
+            employee_ids: string[];
+            language?: components["schemas"]["PayslipLanguage"] | null;
+        };
         /** @description One person's resolved schedule of one date. */
         ScheduleDay: {
             /**
@@ -20173,6 +20218,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollRunTable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunTableInput"];
+            };
+        };
+        responses: {
+            /** @description The salary table as an Excel workbook (attachment, not cached): the people and columns named, in their order, and the total of those people. Every amount is read from the stored payslips and written as a number, every name as text. Needs payroll.run.read. All or nothing. 404 unknown run; 409 `status` NOT_CALCULATED; else see RunTableInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

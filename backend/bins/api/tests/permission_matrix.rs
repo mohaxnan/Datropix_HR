@@ -1397,6 +1397,15 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
         ),
+        // T-0201: the salary table as Excel, with the right of the table itself. 409: the calculation it names
+        // is an old one, which is asked after the right.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/xlsx",
+            format!("/v1/payroll/runs/{calculated}/table/xlsx"),
+            Some(json!({"calculated_at": "2020-01-01T00:00:00Z", "employee_ids": [employee], "columns": []})),
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",

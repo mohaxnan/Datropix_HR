@@ -15,6 +15,7 @@
 mod common;
 pub mod contact;
 pub mod contracts;
+pub mod countries;
 mod crypto;
 pub mod demo;
 pub mod dependants;
