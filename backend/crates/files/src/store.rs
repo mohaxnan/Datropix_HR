@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::model::{FileRecord, FileStatus};
+use crate::owner::UNSENT;
 use crate::{SCAN_JOB, SWEEP_JOB, query_failed};
 
 pub(crate) const REGISTER: Action = Action::new("files.file.register");
@@ -17,6 +18,8 @@ pub(crate) const UPLOAD: Action = Action::new("files.file.upload");
 pub(crate) const SCAN: Action = Action::new("files.file.scan");
 pub(crate) const CHECK_AGAIN: Action = Action::new("files.file.check_again");
 pub(crate) const OPEN: Action = Action::new("files.file.open");
+/// A file sent before its record now belongs to it.
+pub(crate) const ATTACH: Action = Action::new("files.file.attach");
 pub(crate) const REMOVE: Action = Action::new("files.file.remove");
 pub(crate) const RETAIN: Action = Action::new("files.file.retain");
 pub(crate) const PURGE: Action = Action::new("files.file.purge");
@@ -63,6 +66,11 @@ impl FileRow {
     /// A value this version does not know is treated as closed.
     pub fn status(&self) -> FileStatus {
         FileStatus::from_db(&self.status).unwrap_or(FileStatus::ScanFailed)
+    }
+
+    /// Sent before its record exists, and the record has not taken it yet.
+    pub fn is_unsent(&self) -> bool {
+        self.owner_type == UNSENT
     }
 
     /// The file as `viewer` (a membership) sees it.

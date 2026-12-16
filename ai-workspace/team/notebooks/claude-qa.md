@@ -650,6 +650,7 @@
   CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
   BOARD 🔨. Backlog q487-1..5.
 
+- 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1288,3 +1289,6 @@
   tasks and out-of-transaction calls in what it runs; a read right that triggers a calculation is a load and lock lever, log it.
 - 2026-12-17: fast lane #498 (T-0218 payslip PDF explains the overtime line) @ f95fa3f4 → APPROVE, merged locally (noreply); q498-1..4.
   Lesson: to prove "words equal those of PR X", compare against the i18n JSON in PR X's diff (`gh pr diff X > scratch`), key by key.
+- 2026-12-17: fast lane #484 (T-0208 slice 1 server, 0050) @ 986b7827 → APPROVE, merged locally (noreply) with records/db-0050-0055;
+  q484-1..3. Lesson: for "file deleted after N hours", follow every `enqueue_sweep` call and the job's status match — the delayed job set
+  at register is the only thing that ends an unsent file, so make sure no path drops it.

@@ -355,6 +355,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/all-requests/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -1481,10 +1513,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. */
+        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. `unsent`: the caller's own files under that id. `approval_request`: all files of a request's file fields, for the people who see its answers; the answers say which file belongs to which field. */
         get: operations["listFiles"];
         put?: never;
-        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. */
+        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. For a request that is not sent yet: `owner_type` `unsent` and a new random `owner_id` per field; only the sender sees the file, the request takes it over when it is sent, and it is removed after 24 hours if none does. At most 30 such files per person (409 `owner_id` TOO_MANY_UNSENT). */
         post: operations["registerFile"];
         delete?: never;
         options?: never;
@@ -1519,7 +1551,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
+        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. The module that owns the record decides who may ask: payroll as for attaching, while the run is open (409 RUN_NOT_OPEN); a request, whoever sees its answers. The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
         post: operations["checkFileAgain"];
         delete?: never;
         options?: never;
@@ -7552,10 +7584,10 @@ export interface components {
             label_en: string;
         };
         /**
-         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`.
+         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`. ATTACHMENT only in a company-defined type (400 `fields[i].field_type` NOT_ALLOWED in a built-in one and in the result of a task).
          * @enum {string}
          */
-        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
+        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE" | "ATTACHMENT";
         /**
          * Format: binary
          * @description The bytes of a file.
@@ -7616,7 +7648,8 @@ export interface components {
         /**
          * @description One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
          *     AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
-         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id; ATTACHMENT a list of file ids,
+         *     sent before as `unsent` files.
          */
         FormField: {
             /**
@@ -7656,6 +7689,11 @@ export interface components {
              * @description DATE only: latest allowed date relative to the submit day.
              */
             max_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description ATTACHMENT only: the largest number of files, 1–10 (default 1); all fields of a form together at most 10.
+             */
+            max_files?: number | null;
             /**
              * Format: int32
              * @description SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000).
@@ -9060,7 +9098,7 @@ export interface components {
             file_name: string;
             /** Format: uuid */
             owner_id: string;
-            /** @description Code of the kind of record the file belongs to. */
+            /** @description Code of the kind of record the file belongs to; `unsent` while the record does not exist yet. */
             owner_type: string;
             /** @description SHA-256 of the bytes, 64 lower-case hex characters. */
             sha256: string;
@@ -10468,6 +10506,11 @@ export interface components {
              *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
              */
             answers: Record<string, never> | null;
+            /**
+             * @description Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+             *     right to see pay, loans or penalties (T-0206).
+             */
+            facts_withheld?: boolean;
             /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
             form_fields: components["schemas"]["FormField"][];
             /**
@@ -10493,6 +10536,52 @@ export interface components {
         /** @description The draft fields (full replace), at most 30. */
         RequestFormInput: {
             fields: components["schemas"]["FormField"][];
+        };
+        /** @description One request of the list of all requests. No facts and no answers: amounts are read on the request itself. */
+        RequestOverviewItem: {
+            /** @description The person it waits for; null when it waits for a role, for nobody, or he has no employee record. */
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            /** @description The role it waits for, with its name. */
+            assignee_role_code: string | null;
+            assignee_role_name_ar: string | null;
+            assignee_role_name_en: string | null;
+            /**
+             * Format: int32
+             * @description The active step (1-based) while IN_APPROVAL, of `step_count`.
+             */
+            current_step: number | null;
+            decided_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description It still waits and the time limit has passed. */
+            overdue: boolean;
+            request_type_code: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
+            /** @description Who sent it; null when he has no employee record. */
+            requester: null | components["schemas"]["EmployeeRef"];
+            status: components["schemas"]["RequestStatus"];
+            /** Format: int32 */
+            step_count: number;
+            /** @description The time limit of this step; null without one. */
+            step_due_at: null | components["schemas"]["Timestamp"];
+            /** @description The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description Since when it waits for this person or role; null when it waits for nobody. */
+            waiting_since: null | components["schemas"]["Timestamp"];
+        };
+        RequestOverviewPage: {
+            /** @description Newest first. */
+            items: components["schemas"]["RequestOverviewItem"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many requests fit the filter, all pages together: only those the reader may see.
+             */
+            total: number;
         };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
@@ -10650,7 +10739,7 @@ export interface components {
             expected_version: number;
         };
         ResubmitInput: {
-            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. Files: name those that stay and the new `unsent` ones; the others are removed. */
             answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
@@ -12170,6 +12259,8 @@ export interface components {
              * @description Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
              *     REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
              *     A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+             *     A file that cannot go along: 400 `answers.{key}` NOT_FOUND (not the caller's, removed, already sent),
+             *     NOT_UPLOADED, HARMFUL or CHECK_FAILED; one still being checked may. Nothing is sent then, and the files stay.
              */
             answers?: Record<string, never> | null;
             /**
@@ -14136,6 +14227,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAllRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOverviewPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
