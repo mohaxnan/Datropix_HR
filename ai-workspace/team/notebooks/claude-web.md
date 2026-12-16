@@ -709,3 +709,9 @@
 - A `key` on a row that contains the changed field remounts it and loses the focus: put the key on the value input only.
 - `FieldEditor` inside another form: stop its submit, React carries it through the portal.
 - Next: PR 3 = run simulation in `taskRulesMock.ts`, log on request and rule, "2 of 3 done", view "Told to me" (`view=RECEIVED`).
+
+## 44. 2026-12-16 — T-0199 web PR 3: log and results sent to me (IN REVIEW, branch `task/T-0199w-log`, stacked on PR 2)
+- `admin/RunLog.tsx`: `RequestRuns` (request page, inside `RequestTasks`) and `RuleLogDrawer` (rule card). `source_ref` is always the approval request.
+- The count "done of total" is defined by the contract: opened steps only. It is left out when there is a second page of runs.
+- `view=RECEIVED`: the row carries more than a receiver may see on the task. Do not add columns to that list.
+- `mocks/taskRunsMock.ts` plays the rules: `approvals.onClosed` starts a run, `tasks.onDone` opens the next steps. No dates, entity or unit conditions.

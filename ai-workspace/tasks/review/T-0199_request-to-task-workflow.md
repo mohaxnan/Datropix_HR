@@ -300,7 +300,7 @@ Open with the server:
 
 Checked: types, lint, the two test files of the rules (16 tests), i18n, the approvals tests. One approvals test ("builds an approval path")
 ran over its 5 seconds in the full file on a PC short of memory and passed alone. Looked at with mock data: Arabic, desktop and phone.
-Not checked: the real server, English screens, screen reader, dark theme. In the mock a later step does not open yet (PR 3).
+Not checked: the real server, English screens, screen reader, dark theme.
 
 Open with the server:
 - T0199-W2: `GET /v1/task-rules?request_type_code=` leaves out `LEAVE_APPROVED` rules without named types, although they fire. The web
@@ -308,9 +308,28 @@ Open with the server:
 - T0199-W3: a rule line with an unknown `request.*` name is saved and is then never true. The web checks it, other clients do not.
 - T0199-W4: the data a request type carries (`request.days` and so on) is a list in the web (`FACTS`). The server should name it.
 
+**PR 3 of 3: points 4 and 5** (branch `task/T-0199w-log`, stacked on PR 2).
+
+| What | Where, and the test in `web/src/modules/tasks/admin/log.test.tsx` |
+|------|------|
+| On the request, for `tasks.rule.manage` only: "Tasks done: 1 of 2", each step with its task, or why it did not open | `RunLog.tsx` `RequestRuns` · tests 1, 2 |
+| On each rule, button "Log": every request it looked at, with the reason in words | `RuleLogDrawer` · test 3 |
+| List "Results sent to me": done tasks to read, without board, filters or bulk actions | `TasksPage.tsx` · test 4 |
+| Mock: an approval starts the rules, closing a task opens what comes after it | `web/src/mocks/taskRunsMock.ts` |
+
+Checked: types, lint, web tests of tasks (59, one file at a time), i18n (32). Looked at with mock data, Arabic:
+request page (desktop, phone), rule log and list (desktop).
+Not checked: the real server, English screens, screen reader, dark theme.
+
+Open with the server:
+- T0199-W5: `GET /v1/tasks?view=RECEIVED` gives the whole row (assignee, employee, priority, due date, checklist count), although the
+  task itself hides these from a receiver. The web does not show them, but the answer carries them.
+- T0199-W6: the summary has no count for this list, so its tab shows none.
+
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
 - 2026-12-16 claude-web: web PR 1 (answer form, result, earlier answers) to review. Next: the tab "After approval".
 - 2026-12-16 claude-web: web PR 2 (steps after the approval) to review. Next: log and "Told to me".
+- 2026-12-16 claude-web: web PR 3 (log, results sent to me) to review. The web part of slice 1 is complete.
