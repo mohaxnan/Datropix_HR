@@ -799,3 +799,10 @@
 - `EmployeePayPanel` reads the payslip and the entries the table already has: no call of its own, so it follows a save by itself.
 - `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
 - `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".
+
+## 50. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
+- `AttachmentQueue.checkAgain`: only from `check_failed`, `busy` stops the second press; a lost answer is safe to repeat (the server changes nothing the second time).
+- `hasFiles(entry)` (EntryFiles) = usable or not; use it instead of `file_count > 0`. Both counts travel with an edited or new entry.
+- Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
+- Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
+- A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
