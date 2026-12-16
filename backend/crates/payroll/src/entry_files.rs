@@ -6,8 +6,6 @@
 //! The files go with their entry ([`crate::runs::delete_entry`], same transaction). `files` owns its
 //! tables; nothing here reads them directly.
 
-use std::collections::HashMap;
-
 use access::Caller;
 use db::TenantTx;
 use files::{FileAction, FileOwner, OwnerFuture};
@@ -82,7 +80,7 @@ async fn run_of(tx: &mut TenantTx, entry_id: Uuid) -> Result<Uuid, AppError> {
     run_id.ok_or_else(AppError::not_found)
 }
 
-/// Fills [`RunEntry::file_count`].
+/// Fills [`RunEntry::file_count`] and [`RunEntry::unusable_file_count`].
 pub(crate) async fn count_files(
     tx: &mut TenantTx,
     entries: &mut [RunEntry],
@@ -91,10 +89,11 @@ pub(crate) async fn count_files(
         return Ok(());
     }
     let ids: Vec<Uuid> = entries.iter().map(|entry| entry.id).collect();
-    let counts: HashMap<Uuid, i64> =
-        files::lifecycle::count_of_records(tx, ENTRY_OWNER_TYPE, &ids).await?;
+    let counts = files::lifecycle::count_of_records(tx, ENTRY_OWNER_TYPE, &ids).await?;
     for entry in entries {
-        entry.file_count = counts.get(&entry.id).copied().unwrap_or(0);
+        let count = counts.get(&entry.id).copied().unwrap_or_default();
+        entry.file_count = count.usable;
+        entry.unusable_file_count = count.unusable;
     }
     Ok(())
 }

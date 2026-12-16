@@ -229,6 +229,10 @@ pub struct RunEntry {
     /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
     /// `payroll_run_entry`).
     pub file_count: i64,
+    /// Files of this entry that nobody can open: refused as harmful, or the check could not be done
+    /// (T-0222). They are not in `file_count`; the list of the files says which is which.
+    #[serde(default)]
+    pub unusable_file_count: i64,
     pub created_at: Timestamp,
     /// Grows by one on every change; sent back as `expected_version`.
     #[serde(default)]
@@ -1155,6 +1159,7 @@ pub async fn update_entry(
     let mut entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
     // Its files stay with it; the run's lock holds them still.
     entry.file_count = stored.file_count;
+    entry.unusable_file_count = stored.unusable_file_count;
     // The note is for HR only: it changes no payslip.
     if !same_pay {
         mark_stale(&mut tx, &run).await?;
@@ -1366,6 +1371,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         version: row.try_get("version")?,
         // Not a column: filled by `count_files` where an entry is shown.
         file_count: 0,
+        unusable_file_count: 0,
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -2376,6 +2382,7 @@ mod tests {
             days: None,
             note: None,
             file_count: 0,
+            unusable_file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
             version: 1,
         };

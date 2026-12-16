@@ -223,6 +223,7 @@ async fn without_storage_only_the_file_endpoints_are_unavailable() {
         common::get(&format!("/v1/files/{id}")),
         request(Method::DELETE, &format!("/v1/files/{id}"), None),
         content(&id.to_string(), SAMPLE_PDF.to_vec()),
+        request(Method::POST, &format!("/v1/files/{id}/check"), None),
         request(Method::POST, &format!("/v1/files/{id}/links"), None),
         common::get("/v1/files/links/synthetic-token"),
     ] {

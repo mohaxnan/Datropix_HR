@@ -15,6 +15,7 @@ use crate::{SCAN_JOB, SWEEP_JOB, query_failed};
 pub(crate) const REGISTER: Action = Action::new("files.file.register");
 pub(crate) const UPLOAD: Action = Action::new("files.file.upload");
 pub(crate) const SCAN: Action = Action::new("files.file.scan");
+pub(crate) const CHECK_AGAIN: Action = Action::new("files.file.check_again");
 pub(crate) const OPEN: Action = Action::new("files.file.open");
 pub(crate) const REMOVE: Action = Action::new("files.file.remove");
 pub(crate) const RETAIN: Action = Action::new("files.file.retain");

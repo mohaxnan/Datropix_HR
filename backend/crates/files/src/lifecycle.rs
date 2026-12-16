@@ -14,17 +14,27 @@ use crate::model::FileStatus;
 use crate::store::{self, FileRow};
 use crate::{query_failed, refused};
 
-/// How many files of each record can be opened or are still being checked. One that failed the check is
-/// never usable, so it is not counted; the list of the record shows it. A record without one is not in the map.
+/// The files of one record whose bytes arrived and that were not removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileCount {
+    /// Can be opened, or still being checked.
+    pub usable: i64,
+    /// Nobody can open it: harmful, or the check could not be done.
+    pub unusable: i64,
+}
+
+/// How many files each record has. A record without one is not in the map.
 pub async fn count_of_records(
     tx: &mut TenantTx,
     owner_type: &str,
     owner_ids: &[Uuid],
-) -> Result<HashMap<Uuid, i64>, AppError> {
+) -> Result<HashMap<Uuid, FileCount>, AppError> {
     let tenant = store::tenant_of(tx);
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT owner_id, count(*) FROM files WHERE tenant_id = $1 AND owner_type = $2 \
-         AND owner_id = ANY($3) AND status IN ('QUARANTINED', 'CLEAN') GROUP BY owner_id",
+    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT owner_id, count(*) FILTER (WHERE status IN ('QUARANTINED', 'CLEAN')), \
+         count(*) FILTER (WHERE status IN ('INFECTED', 'SCAN_FAILED')) \
+         FROM files WHERE tenant_id = $1 AND owner_type = $2 AND owner_id = ANY($3) \
+         AND status IN ('QUARANTINED', 'CLEAN', 'INFECTED', 'SCAN_FAILED') GROUP BY owner_id",
     )
     .bind(tenant)
     .bind(owner_type)
@@ -32,7 +42,10 @@ pub async fn count_of_records(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("count files of records"))?;
-    Ok(rows.into_iter().collect())
+    Ok(rows
+        .into_iter()
+        .map(|(owner_id, usable, unusable)| (owner_id, FileCount { usable, unusable }))
+        .collect())
 }
 
 /// The record is being deleted: its files go with it. Bytes under retention or a legal hold stay

@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
+  payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
+  SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
+  LESSONS: a test file that builds its own worker must subscribe every event the real worker does (`bins/worker/src/main.rs`), or an event is
+  silently not handled (T-0221, `workflow_db.rs`); a new answer field that stays out of `required` (`#[serde(default)]`) breaks no web mock.
 - 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
   LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
   only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):

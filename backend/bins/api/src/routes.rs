@@ -428,6 +428,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(files::list_files, files::register_file))
         .routes(routes!(files::get_file, files::remove_file))
         .routes(routes!(files::upload_file_content))
+        .routes(routes!(files::check_file_again))
         .routes(routes!(files::create_file_link))
         .routes(routes!(files::open_file_link))
         .routes(routes!(

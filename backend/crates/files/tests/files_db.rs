@@ -254,6 +254,20 @@ impl World {
         .unwrap()
     }
 
+    /// Times somebody asked for another check of this file.
+    async fn scans_asked(&self, file_id: Uuid) -> i64 {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND entity_id = $2 \
+             AND action = 'files.file.check_again'",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(file_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    }
+
     async fn stored(&self, file_id: Uuid) -> bool {
         match self.storage.get(self.tenant.tenant_id, file_id).await {
             Ok(_) => true,
@@ -372,6 +386,10 @@ async fn another_company_and_a_person_without_the_right_find_nothing() {
             w.files.create_link(&who, file.id).await.unwrap_err(),
             w.files.begin_upload(&who, file.id).await.unwrap_err(),
             w.files.remove(&who, &meta(), file.id).await.unwrap_err(),
+            w.files
+                .check_again(&who, &meta(), file.id)
+                .await
+                .unwrap_err(),
             w.files.open_link(&who, &meta(), &token).await.unwrap_err(),
         ] {
             assert_eq!(error, AppError::not_found());
@@ -555,6 +573,80 @@ async fn a_harmful_file_never_opens_and_an_unknown_one_stays_closed() {
     }
     assert!(!w.stored(harmful.id).await);
     assert!(w.stored(unknown.id).await);
+}
+
+/// T-0222: the storage or the scanner was down, the last try gave up, and later the same file is
+/// checked again. It stays closed until the scanner says it is clean.
+#[tokio::test]
+async fn a_file_that_could_not_be_checked_is_checked_again() {
+    let w = world().await;
+    let (editor, reader) = (caller(&w.editor), caller(&w.reader));
+    let file = w.upload(Uuid::now_v7(), SAMPLE_PDF).await;
+    w.enqueue_once(files::SCAN_JOB, file.id).await;
+    w.run_jobs(&storage_down()).await;
+    assert_eq!(w.status(file.id).await.0, "SCAN_FAILED");
+
+    // Who may only open it does not start a check.
+    let error = w
+        .files
+        .check_again(&reader, &meta(), file.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // Two presses at once and a third one: one check, and the file stays closed meanwhile.
+    let before = w.scans_asked(file.id).await;
+    let again = meta();
+    let (first, second) = tokio::join!(
+        w.files.check_again(&editor, &again, file.id),
+        w.files.check_again(&editor, &again, file.id)
+    );
+    let third = w.files.check_again(&editor, &again, file.id).await;
+    for answer in [first, second, third] {
+        assert_eq!(answer.unwrap().status, FileStatus::Quarantined);
+    }
+    assert_eq!(w.scans_asked(file.id).await, before + 1);
+    let error = w.files.create_link(&editor, file.id).await.unwrap_err();
+    assert_eq!(reason(&error), (ErrorCode::Conflict, "BEING_CHECKED"));
+
+    w.run_jobs(&w.storage).await;
+    assert_eq!(w.status(file.id).await.0, "CLEAN");
+    assert!(w.files.create_link(&editor, file.id).await.is_ok());
+    // Pressed once more: it passed, nothing starts.
+    let passed = w.files.check_again(&editor, &again, file.id).await.unwrap();
+    assert_eq!(passed.status, FileStatus::Clean);
+    assert_eq!(w.scans_asked(file.id).await, before + 1);
+}
+
+#[tokio::test]
+async fn a_harmful_a_missing_and_a_removed_file_are_never_checked_again() {
+    let w = world().await;
+    let editor = caller(&w.editor);
+    let mut harmful = SAMPLE_PDF.to_vec();
+    harmful.extend(harmless_test_marker().bytes());
+    let harmful = w.upload(Uuid::now_v7(), &harmful).await;
+    w.run_jobs(&w.storage).await;
+    let missing = w
+        .files
+        .register(&editor, &meta(), &declaration(Uuid::now_v7(), SAMPLE_PDF))
+        .await
+        .unwrap();
+    for (file, why) in [(harmful.id, "HARMFUL"), (missing.id, "NOT_UPLOADED")] {
+        let error = w
+            .files
+            .check_again(&editor, &meta(), file)
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&error), (ErrorCode::Conflict, why));
+    }
+    assert_eq!(w.status(harmful.id).await.0, "INFECTED");
+    w.files.remove(&editor, &meta(), harmful.id).await.unwrap();
+    let error = w
+        .files
+        .check_again(&editor, &meta(), harmful.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error, AppError::not_found());
 }
 
 #[tokio::test]
