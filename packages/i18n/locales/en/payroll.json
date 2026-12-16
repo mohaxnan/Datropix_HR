@@ -624,8 +624,8 @@
     "month": "{{month}} salary",
     "payslip": "Payslip",
     "notCalculated": "The run isn't calculated yet, so there is no salary here. This is what was entered for the employee; after the calculation every item is here with its source.",
-    "pending": "Items of this employee were added, changed or deleted after the last calculation. The net here doesn't have them until you recalculate from the bar under the table.",
-    "runChanged": "The run changed after the last calculation, and the change may be about this employee. Recalculate from the bar under the table.",
+    "pending": "Items of this employee were added, changed or deleted after the last calculation. The net here doesn't have them until you close this panel and press “Recalculate”.",
+    "runChanged": "The run changed after the last calculation, and the change may be about this employee. Close this panel and press “Recalculate”.",
     "entered": "Entered this month",
     "nothingEntered": "Nothing was entered for this employee this month.",
     "source": {

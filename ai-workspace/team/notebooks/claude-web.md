@@ -734,3 +734,8 @@
   compared (net before and after). `lateNow` drops it when the run moved on. The differences come from the payslips read right before and after the calculation.
 - After a reload only `needs_recalculation` is left: the reasons exist in the refusal only. So the general texts no longer say "items changed".
 - The mock compares like the server (`inputsChanged`): a test that changes pay data after the calculation must calculate again before it sends.
+
+## 45. 2026-12-16 — T-0197 PR 4: the employee's panel (IN REVIEW, branch `task/T-0197-employee-panel`)
+- `EmployeePayPanel` reads the payslip and the entries the table already has: no call of its own, so it follows a save by itself.
+- `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
+- `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".

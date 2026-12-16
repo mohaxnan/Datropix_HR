@@ -66,6 +66,7 @@ describe("the employee's panel", () => {
     expect(earnings.getByRole('row', { name: /الراتب الأساسي من العقد/ })).toBeInTheDocument();
     expect(earnings.getByRole('row', { name: /بند ثابت للموظف/ })).toBeInTheDocument();
     expect(earnings.getByRole('row', { name: /أُدخل هذا الشهر · 2:00 ساعة.* ملاحظة: جرد/ })).toBeInTheDocument();
+    expect(panel.getByText(/قيمة ساعة العمل الإضافي: أجر الساعة كاملًا/)).toBeInTheDocument();
     const deductions = within(panel.getByRole('table', { name: 'الحسميات' }));
     expect(deductions.getByRole('row', { name: /أُدخل هذا الشهر ملاحظة: فاتورة نوفمبر 50\.00/ })).toBeInTheDocument();
     expect(panel.getByText('صافي الراتب').parentElement).toHaveTextContent((api.slip().net_amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }));

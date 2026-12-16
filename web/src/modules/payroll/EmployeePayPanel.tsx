@@ -103,6 +103,7 @@ export function EmployeePayPanel({
           ) : null}
           <Section title={t('panel.entered')}>
             {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
+            {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
             <EntryList {...list} items={items} entries={mine} kinds onEmptied={() => bodyRef.current?.focus()} />
             {onAdd ? (
               <div className="mt-2 flex flex-wrap gap-2">
