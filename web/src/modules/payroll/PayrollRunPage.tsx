@@ -456,8 +456,8 @@ function RunActions({
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
-          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
+          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join(t('common.comma')) || '—' })}</p> : null}
+          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join(t('common.comma')) || '—' })}</p> : null}
           {mayManage ? (
             <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={onCalculate}>
               <CalculatorIcon aria-hidden="true" />

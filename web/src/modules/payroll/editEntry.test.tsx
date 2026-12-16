@@ -169,8 +169,7 @@ describe('work days', () => {
     await user.type(form.getByLabelText(/^ملاحظة/), 'انصرف مبكرًا مرتين');
     await user.click(form.getByRole('button', { name: 'احفظ الحسم' }));
     expect(await screen.findByRole('button', { name: /^-?\+2 يوم لم يُحسب بعد/ })).toBeInTheDocument();
-    const { idempotency_key: _key, ...body } = sent[0]!;
-    expect(body).toEqual({ employee_id: api.person.id, kind: 'DEDUCTION', days: 2, note: 'انصرف مبكرًا مرتين' });
+    expect(sent[0]).toEqual({ idempotency_key: expect.any(String), employee_id: api.person.id, kind: 'DEDUCTION', days: 2, note: 'انصرف مبكرًا مرتين' });
 
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     expect(await screen.findByRole('button', { name: /^2 يوم أُدخل هذا الشهر/ })).toBeInTheDocument();

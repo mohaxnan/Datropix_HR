@@ -1,6 +1,7 @@
 {
   "common": {
     "sar": "ر.س",
+    "comma": "، ",
     "unknownEmployee": "موظف غير معروف",
     "close": "إغلاق"
   },

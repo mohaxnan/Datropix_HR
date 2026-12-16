@@ -60,6 +60,7 @@ type PrintProblem = { text: string; names?: string } | { failure: ApiFailure };
 export function usePayslipPrint(run: PayrollRun) {
   const client = useApiClient();
   const language = usePdfLanguage();
+  const { t } = usePayrollTranslation();
   const [scope, setScope] = useState<PrintScope>('all');
   const [busy, setBusy] = useState(false);
   const [parts, setParts] = useState<string[][]>([]);
@@ -94,7 +95,7 @@ export function usePayslipPrint(run: PayrollRun) {
     const outside = peopleAt(details, ids ?? []);
     if (has('BUSY')) setProblem({ text: 'print.busy' });
     else if (has('TOO_MANY')) setProblem({ text: 'print.tooMany' });
-    else if (outside.length > 0) setProblem({ text: 'print.notInRun', names: outside.map(nameOf).join('، ') });
+    else if (outside.length > 0) setProblem({ text: 'print.notInRun', names: outside.map(nameOf).join(t('common.comma')) });
     else if (details.some((detail) => detail.code === 'NOT_CALCULATED')) setProblem({ text: 'print.notCalculated' });
     else setProblem({ failure: outcome.failure });
   }

@@ -101,10 +101,11 @@ export interface RunEntryUpdate extends Omit<RunEntryInput, 'employee_id' | 'kin
   expected_version: number;
 }
 
-/** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2, PR #441). */
-export interface RunEntriesInput extends Omit<RunEntryInput, 'employee_id'> {
-  employee_ids: string[];
-}
+/** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2). */
+export type RunEntriesInput = Schemas['RunEntriesInput'] & {
+  /** As in `RunEntryInput` (PR #447). */
+  days?: number | null;
+};
 
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
 export type EntryName = Schemas['EntryName'];
@@ -192,15 +193,7 @@ export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
 /** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
-export interface PayslipEmployee {
-  employee_id: string;
-  employee_code: string;
-  org_unit_name_ar: string | null;
-  org_unit_name_en: string | null;
-  job_title_ar: string | null;
-  job_title_en: string | null;
-  payment_method: 'BANK_TRANSFER' | 'NO_BANK_ACCOUNT';
-}
+export type PayslipEmployee = Schemas['PayslipEmployee'];
 
 export interface PayslipPage {
   items: Payslip[];

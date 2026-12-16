@@ -1,6 +1,7 @@
 {
   "common": {
     "sar": "SAR",
+    "comma": ", ",
     "unknownEmployee": "Unknown employee",
     "close": "Close"
   },

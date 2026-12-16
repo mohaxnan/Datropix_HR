@@ -294,7 +294,8 @@ export function EntryDialog({
     setFailure(null);
     setRefusal(null);
     setOutside([]);
-    const { employee_id: _first, ...same } = item;
+    const same: Omit<RunEntryInput, 'employee_id'> & { employee_id?: string } = { ...item };
+    delete same.employee_id;
     const body = { ...same, employee_ids: group, idempotency_key: entryKey };
     const outcome = await callApi(() => payrollApi.addEntries(client, target.id, body));
     if (outcome.ok) {
@@ -419,7 +420,7 @@ export function EntryDialog({
       lineLabel,
     ) !== null;
   const twice = !preview ? [] : people ? group.filter(sameFor) : sameFor(values.employee_id) ? [values.employee_id] : [];
-  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join('، ');
+  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
   return (
     <FormDialog
@@ -474,7 +475,7 @@ export function EntryDialog({
           ) : null}
           {editing && meanwhile ? (
             <InlineMessage tone="warning" role="alert">
-              {meanwhile === 'gone' ? t('edit.gone') : t('edit.changed', { item: `${lineLabel(editing)}، ${entryText(editing, t)}${editing.note ? `، ${editing.note}` : ''}` })}
+              {meanwhile === 'gone' ? t('edit.gone') : t('edit.changed', { item: [lineLabel(editing), entryText(editing, t), editing.note].filter(Boolean).join(t('common.comma')) })}
             </InlineMessage>
           ) : null}
           {refusal?.reason === 'closed' ? (

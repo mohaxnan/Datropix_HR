@@ -2277,6 +2277,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/entries/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/lock": {
         parameters: {
             query?: never;
@@ -7999,6 +8015,11 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /**
+         * @description How a person can be paid, as far as the system knows it (T-0198).
+         * @enum {string}
+         */
+        PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
         /** @enum {string} */
         PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
         PayrollAmounts: {
@@ -8142,6 +8163,24 @@ export interface components {
              */
             warnings: string[];
         };
+        /**
+         * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+         *     by `employee_id`.
+         */
+        PayslipEmployee: {
+            /** @description The employee number today. */
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The job title; null when none is set. */
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            /** @description The department (org unit); null when none is set. */
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            /** @description Never with a bank number. */
+            payment_method: components["schemas"]["PaymentMethod"];
+        };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
             /**
@@ -8195,6 +8234,8 @@ export interface components {
          */
         PayslipLanguage: "AR" | "EN";
         PayslipPage: {
+            /** @description The people of `items`, by employee code: what the payroll table shows next to the amounts. */
+            employees?: components["schemas"]["PayslipEmployee"][];
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
@@ -9044,6 +9085,37 @@ export interface components {
             previous_run_id: string | null;
             /** Format: uuid */
             run_id: string;
+        };
+        /** @description The same entry for several employees of the run. */
+        RunEntriesInput: {
+            amount?: components["schemas"]["Money"] | null;
+            /** @description As in RunEntryInput. */
+            code?: string | null;
+            /**
+             * @description 1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+             *     empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+             */
+            employee_ids: string[];
+            /**
+             * Format: uuid
+             * @description One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+             *     once, and a repeat answers with them (also when the run has closed since). The key with other
+             *     content or other employees, for another run, or when one of the entries was deleted since: 409
+             *     `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key?: string | null;
+            kind: components["schemas"]["EntryKind"];
+            /** @description As in RunEntryInput. */
+            name_ar?: string | null;
+            /** @description As in RunEntryInput. */
+            name_en?: string | null;
+            /** @description As in RunEntryInput; stored with each entry. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: 1–20000 minutes for each employee.
+             */
+            overtime_minutes?: number | null;
         };
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
@@ -16565,6 +16637,41 @@ export interface operations {
             };
         };
     };
+    createPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntriesInput"];
+            };
+        };
+        responses: {
+            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     lockPayrollRun: {
         parameters: {
             query?: never;
@@ -16714,7 +16821,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited. */
+            /** @description The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -9,6 +9,20 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): merge train on main 4c76450c in worktree qa-train-1216: #451 (redone), #442 (T-0198 item 5, row facts,
+  server) and #452 (T-0197 part 2, web) fast lane APPROVE + merged, ONE push of main. Then #419 (T-0111 F3) as a second push after
+  main's release run. Backlog q442-1..4, q452-1..6. Review `reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md`.
+  Lesson: for a bulk save, follow the key across every retry path (lost answer, changed content, dropped people) and check that a
+  path which changes the body is one where nothing was stored.
+- 2026-12-16: #451 T-0197 small PR (cell mark opens that employee's entries with delete; q444-1..3) fast lane **APPROVE @
+  65327b8c + MERGED 9c2e8fa2** (first local merge 38f5b0d7 predated #441 on main → redone on main 4c76450c in worktree qa-train-1216).
+  Backlog q451-1..5. Review `reports/reviews/2026-12-16_claude-qa_PR-451_T-0197.md`. Reading + CI only. Card stays in review.
+  Lesson: `git worktree add <abs path>` + `git -C <abs path>` work in one Bash call; `cd X && git` does not.
+- 2026-12-16: #441 T-0198 item 2 (one entry for 1–500 employees, `POST …/entries/bulk`) + q440-1..4 (payslip file places,
+  ids before amounts) fast lane **APPROVE @ f8b91b43 + MERGED 5faa0e43** (local --no-ff, noreply, fresh worktree qa-441-merge; #415
+  landed on main meanwhile with shared files → main merged into the branch as eef8d4a2, CI green, then merged). Push held until release run 49742062925 finished (HOLD RULE). Card stays active
+  (items 3, 5). Backlog q441-1..6. Review `reports/reviews/PR-441_T-0198-bulk-entry_review.md`. Reading + CI only (no cargo here).
+  Lesson: bulk idempotency = first key + derived keys + a count of all stored under the key; check fewer/more/other people each.
 - 2026-12-16 (newest): #444 T-0197 PR 1 of 3 (run table: + إضافة / + ساعات / + حسم, uncalculated marks, bar) fast lane **APPROVE @
   953fc3e5 + MERGED** (local --no-ff, noreply, fresh worktree qa-merge-444, clean merge; main had only #440 api-client types).
   Card stays in review (PR 2, 3). Backlog q444-1..8. Review `reports/reviews/2026-12-16_claude-qa_PR-444_T-0197.md`. Reading + CI only,
