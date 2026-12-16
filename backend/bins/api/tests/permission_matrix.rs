@@ -3336,3 +3336,251 @@ async fn callers_without_a_usable_membership_are_refused_everywhere() {
     }
     db.drop_database().await;
 }
+
+/// T-0188: the operator's read-only check `ops/builtin_request_facts.sql`.
+const FACT_CHECK: &str = include_str!("../ops/builtin_request_facts.sql");
+
+/// (type code, finding, fact names) per listed request of the company, run as the file's header says.
+async fn fact_check(
+    db: &TestDb,
+    tenant: TenantContext,
+) -> std::collections::BTreeMap<Uuid, (String, String, Vec<String>)> {
+    use sqlx::Row;
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(FACT_CHECK)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row.get("request_id"),
+                (
+                    row.get("type_code"),
+                    row.get("finding"),
+                    row.get("fact_keys"),
+                ),
+            )
+        })
+        .collect()
+}
+
+/// The check lists nothing for requests their modules wrote, and every built-in type when a fact of
+/// the request or its record is not what the module sent.
+#[tokio::test]
+async fn the_builtin_request_fact_check_lists_only_what_differs() {
+    use std::collections::BTreeMap;
+    let db = TestDb::create().await;
+    let (tenant, fixture) = make_fixture(&db).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    static ACCESS: access::RoleAccess = access::RoleAccess;
+    let as_owner = access::Caller {
+        principal: owner,
+        access: &ACCESS,
+    };
+    let engine = approvals::Approvals::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(approvals::MembershipDirectory),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
+    let send = |code: &'static str, record: Uuid, facts: serde_json::Value| {
+        let (db, engine, as_owner) = (&db, &engine, &as_owner);
+        async move {
+            let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+            for builtin in [
+                loans::approval_type(),
+                loans::change_approval_type(),
+                eos::approval_type(),
+                letters::approval_type(),
+            ] {
+                approvals::config::ensure_builtin_type(&mut tx, &builtin)
+                    .await
+                    .unwrap();
+            }
+            let request = approvals::requests::submit_in(
+                engine,
+                &mut tx,
+                as_owner,
+                &audit::RequestMeta::default(),
+                &approvals::requests::SubmitInput {
+                    request_type_code: code.into(),
+                    subject_ref: None,
+                    entity_ref: Some(record),
+                    facts: Some(facts),
+                },
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            request.id
+        }
+    };
+    // The fixture's modules wrote payroll, leave, attendance and discipline; the other four here,
+    // with the values that are not compared (request day, extra field).
+    let (loan, change, letter) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let loan_request = send(
+        "loan",
+        loan,
+        json!({"kind": "LOAN", "principal": 90_000, "installment_count": 3,
+            "installment_share_bp": 600, "warnings": "MAX_AMOUNT"}),
+    )
+    .await;
+    let change_request = send(
+        "loan_change",
+        change,
+        json!({"kind": "SETTLE", "loan_id": fixture.eos.loan}),
+    )
+    .await;
+    let letter_request = send(
+        "letter",
+        letter,
+        json!({"letter_type": "EXPERIENCE", "language": "EN", "f1": "extra"}),
+    )
+    .await;
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    let settlement: serde_json::Value = sqlx::query_scalar(
+        "SELECT jsonb_build_object('termination_type', termination_type, 'service_days', service_days, \
+           'net_amount', net_amount) FROM eos_settlements WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(fixture.eos.draft)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let eos_request = send("eos_settlement", fixture.eos.draft, settlement).await;
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO loans (id, tenant_id, employee_id, kind, principal, installment_count, first_month, approval_request_id) \
+         VALUES ($1, $2, $3, 'LOAN', 90000, 3, DATE '2027-01-01', $4)",
+    )
+    .bind(loan)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(loan_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_change_requests (id, tenant_id, loan_id, employee_id, kind, requested_by_membership_id, \
+           approval_request_id) VALUES ($1, $2, $3, $4, 'SETTLE', $5, $6)",
+    )
+    .bind(change)
+    .bind(t)
+    .bind(fixture.eos.loan)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(change_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO hr_letters (id, tenant_id, employee_id, letter_type, language, approval_request_id) \
+         VALUES ($1, $2, $3, 'EXPERIENCE', 'EN', $4)",
+    )
+    .bind(letter)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(letter_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL', approval_request_id = $3, submitted_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(fixture.eos.draft)
+    .bind(eos_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let requests: BTreeMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
+        "SELECT t.code, r.id FROM approval_requests r JOIN approval_request_types t ON t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND t.module IS NOT NULL",
+    )
+    .bind(t)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap()
+    .into_iter()
+    .collect();
+    tx.commit().await.unwrap();
+    // One request of every built-in type (a new type must be added here and to the query).
+    let mut every_type: Vec<&str> = approvals::money::MONEY_TYPES
+        .iter()
+        .chain(approvals::money::OTHER_BUILTIN_TYPES)
+        .copied()
+        .collect();
+    every_type.sort_unstable();
+    assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
+    assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());
+
+    // One fact of each request changed; a fact the module never sends on one of them.
+    let changes = [
+        ("attendance_correction", json!({"work_date": "2020-01-01"})),
+        ("discipline_penalty", json!({"deduction_amount": 1})),
+        ("eos_settlement", json!({"service_days": -1})),
+        ("leave", json!({"amount": 1, "days": 300})),
+        ("letter", json!({"letter_type": "NOC"})),
+        ("loan", json!({"principal": 1})),
+        ("loan_change", json!({"kind": "POSTPONE"})),
+        ("payroll_run", json!({"net_total": -1})),
+    ];
+    let mut expected = BTreeMap::new();
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for (code, change) in &changes {
+        sqlx::query(
+            "UPDATE approval_requests SET facts = facts || $3::jsonb WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(t)
+        .bind(requests[*code])
+        .bind(change)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let keys = change.as_object().unwrap().keys().cloned().collect();
+        expected.insert(
+            requests[*code],
+            ((*code).to_owned(), "DIFFERENT_FACTS".to_owned(), keys),
+        );
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(fact_check(&db, tenant).await, expected);
+
+    // No record at all, and a record that belongs to another request.
+    let alone = send("letter", Uuid::now_v7(), json!({"language": "AR"})).await;
+    let second = send(
+        "loan",
+        loan,
+        json!({"kind": "LOAN", "principal": 90_000, "installment_count": 4}),
+    )
+    .await;
+    expected.insert(alone, ("letter".into(), "NO_RECORD".into(), Vec::new()));
+    expected.insert(
+        second,
+        (
+            "loan".into(),
+            "OTHER_REQUEST".into(),
+            vec!["installment_count".into()],
+        ),
+    );
+    assert_eq!(fact_check(&db, tenant).await, expected);
+    // Another company's data is never in the answer.
+    let (other_tenant, _) = make_fixture(&db).await;
+    assert_eq!(fact_check(&db, other_tenant).await, BTreeMap::new());
+    db.drop_database().await;
+}

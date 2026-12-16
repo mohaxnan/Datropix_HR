@@ -493,7 +493,8 @@ pub(crate) async fn finish(
         RequestStatus::Approved => Some(crate::REQUEST_APPROVED),
         RequestStatus::Rejected => Some(crate::REQUEST_REJECTED),
         RequestStatus::Cancelled => Some(crate::REQUEST_CANCELLED),
-        RequestStatus::Returned | RequestStatus::InApproval => None,
+        RequestStatus::Returned => Some(crate::REQUEST_RETURNED),
+        RequestStatus::InApproval => None,
     };
     if let Some(event) = event {
         jobs::publish(

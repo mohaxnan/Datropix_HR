@@ -25,7 +25,7 @@ import { approvalsApi } from './approvalsApi';
 import { type Chain, type FormField, STEP_ACTORS, type StepActor, type OnTimeout, timeoutChoices } from './approvalsTypes';
 import { ConditionFieldPicker, ConditionValueInput, allowedOps } from './designer/conditionInputs';
 import { DepartmentHeadNotice } from './designer/DepartmentHeadNotice';
-import { CheckboxField, FormDialog } from './approvalsUi';
+import { CheckboxField, FormDialog, useChainName } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -108,13 +108,14 @@ export function ChainDialog({
     return chainHasErrors(next);
   }
 
+  const chainName = useChainName();
   const condition = values.condition;
   const setRows = (rows: ConditionRow[]) => update({ condition: { kind: 'simple', join: condition.kind === 'simple' ? condition.join : 'all', rows } });
 
   return (
     <FormDialog
       wide
-      title={chain ? t('chains.formTitleEdit', { name: chain.name }) : t('chains.formTitleNew')}
+      title={chain ? t('chains.formTitleEdit', { name: chainName(chain.name) }) : t('chains.formTitleNew')}
       description={t('chains.appliesNew')}
       saving={saving}
       failure={failure}
@@ -125,7 +126,7 @@ export function ChainDialog({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={t('chains.field.name')} required error={errors.name ? t(errors.name) : undefined}>
           {(control) => (
-            <Input {...control} name="name" maxLength={NAME_MAX} value={values.name} onChange={(e) => update({ name: e.target.value })} />
+            <Input {...control} name="name" maxLength={NAME_MAX} value={values.name === chain?.name ? chainName(values.name) : values.name} onChange={(e) => update({ name: e.target.value })} />
           )}
         </Field>
         <Field label={t('chains.field.priority')} hint={t('chains.hint.priority')} required error={errors.priority ? t(errors.priority) : undefined}>

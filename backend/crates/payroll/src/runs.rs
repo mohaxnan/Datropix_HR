@@ -2,7 +2,7 @@
 //! DRAFT → CALCULATED (re-calculate as often as needed) → REVIEWED (= sent to the approvals engine,
 //! request type `payroll_run`, in the same transaction) → APPROVED (the approver's decision, applied
 //! by [`crate::decision`]) → LOCKED (a manual click by someone holding `payroll.run.lock`).
-//! A rejected or cancelled approval brings the run back to CALCULATED. The database enforces the
+//! A rejected, returned or cancelled approval brings the run back to CALCULATED. The database enforces the
 //! state machine and freezes the payslips and entries of a reviewed run (migration 0020 triggers).
 //!
 //! One-off entries (additions, deductions, overtime minutes) belong to the run and change only
@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 use access::Caller;
-use approvals::requests::SubmitInput;
+use approvals::requests::{RequestStatus, SubmitInput};
 use attendance::compute::AttendanceTotals;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -41,7 +41,7 @@ pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
 pub const RUN_REVIEWED: Action = Action::new("payroll.run.review");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
-/// T-0140: a lock refused because penalties changed sends the run back to CALCULATED.
+/// The run went back to CALCULATED: a refused lock (T-0140) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
@@ -879,7 +879,8 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
 // --- calculate ----------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN. Replaces every payslip of the run
-/// and its totals; DRAFT becomes CALCULATED. Audited (totals only).
+/// and its totals; DRAFT becomes CALCULATED, and so does a REVIEWED run whose approval was returned
+/// ([`reopen_returned`]). Audited (totals only).
 pub async fn calculate_run(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -891,6 +892,7 @@ pub async fn calculate_run(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    reopen_returned(&mut tx, caller, meta, run_id).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
     audit::record(
         &mut tx,
@@ -912,6 +914,48 @@ pub async fn calculate_run(
     .await?;
     tx.commit().await?;
     Ok(run)
+}
+
+/// T-0185: a run still REVIEWED although its approval was RETURNED goes back to CALCULATED. The
+/// worker does this on `request.returned`; this is the way out for a run returned before that event
+/// existed (or while the worker is down). Safe under the run's row lock: a returned payroll request
+/// can only be cancelled, never approved. Any other run is left alone. Audited.
+async fn reopen_returned(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<(), AppError> {
+    let run = lock_status(tx, run_id).await?;
+    let (RunStatus::Reviewed, Some(approval)) = (run.status, run.approval_request_id) else {
+        return Ok(());
+    };
+    if approvals::requests::status_of(tx, approval).await? != Some(RequestStatus::Returned) {
+        return Ok(());
+    }
+    sqlx::query("UPDATE payroll_runs SET status = 'CALCULATED' WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("reopen returned run"))?;
+    audit::record(
+        tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_REOPENED,
+            entity_type: "payroll_run",
+            entity_id: Some(run_id),
+            before: Some(json!({ "status": run.status })),
+            after: Some(json!({
+                "status": RunStatus::Calculated, "reason": "APPROVAL_RETURNED",
+                "approval_request_id": approval,
+            })),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// The calculation itself in the caller's transaction, WITHOUT permission check or audit (the API
@@ -1283,6 +1327,12 @@ pub async fn review(
         return Err(entries_changed());
     }
     ensure_setup(&mut tx).await?;
+    // What the approver reads (T-0185): the company's legal entity, never a person's name.
+    let (_, entity_name_ar, entity_name_en) = tenancy::legal_entities::names(&mut tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .ok_or_else(AppError::internal)?;
     let approval = approvals::requests::submit_in(
         &module.attendance.approvals,
         &mut tx,
@@ -1294,7 +1344,11 @@ pub async fn review(
             entity_ref: Some(run_id),
             facts: Some(json!({
                 "month": run.month,
+                "legal_entity_name_ar": entity_name_ar,
+                "legal_entity_name_en": entity_name_en,
                 "employee_count": run.employee_count,
+                "gross_total": run.gross_total.halalas(),
+                "deduction_total": run.deduction_total.halalas(),
                 "net_total": run.net_total.halalas(),
             })),
         },

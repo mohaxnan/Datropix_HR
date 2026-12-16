@@ -24,6 +24,7 @@ import {
 import { ENTRY_KINDS, type EntryKind, type EntryName, type PayrollRun, type RunEntry, type RunEntryInput } from './payrollTypes';
 import { useEntryNames } from './useEntryNames';
 import { useLineLabel } from './payrollUi';
+import { useClearedErrors } from './useClearedErrors';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** A save whose answer never came: the item may be stored although the form says it failed. */
@@ -95,6 +96,8 @@ export function EntryDialog({
   /** One key per new item: every retry sends it again, so the server stores the item once. */
   const [entryKey, setEntryKey] = useState(newEntryKey);
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
+  // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
+  useClearedErrors(values, setErrors, { kind: ['code', 'name', 'amount', 'hours', 'note'], code: ['note'] });
   // "Not paid in this month" is about one month only: choosing another month clears it.
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
 

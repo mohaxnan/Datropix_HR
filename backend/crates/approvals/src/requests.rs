@@ -29,6 +29,16 @@ pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit"
 const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
+/// Built-in types whose module corrects its own record after a return and sends it as a NEW request
+/// (T-0185, payroll run): the returned request stays as history and is never resubmitted, so an old
+/// approval never waits next to a changed record.
+const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run"];
+
+/// Is a RETURNED request of this type closed for good (see [`SENT_AGAIN_AS_NEW`])?
+pub(crate) fn return_is_final(request_type_code: &str) -> bool {
+    SENT_AGAIN_AS_NEW.contains(&request_type_code)
+}
+
 /// The rule of [`inbox`] on `approval_requests r`: `$1` tenant, `$2` membership, `$3` today
 /// (Saudi civil date, for delegation windows).
 macro_rules! waiting_for_membership {
@@ -213,7 +223,8 @@ pub struct CancelInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ResubmitInput {
-    /// New facts; omit to keep the current ones.
+    /// New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in
+    /// type: its facts come from the record (T-0186).
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub facts: Option<Value>,
     /// Up to 2000 characters.
@@ -342,6 +353,9 @@ pub struct HistoryPage {
 /// Submit for yourself (`approvals.request.submit`) or for another person in your scope
 /// (`approvals.request.submit_on_behalf`). Checks the audience, the submit limit and the answers of
 /// the published form (T-0147); selects the chain, snapshots its steps, activates step 1.
+///
+/// Company-defined types only (T-0188): a built-in request starts from its module, which writes its
+/// record with it ([`submit_in`]); here it answers 400 `request_type_code` STARTS_IN_MODULE.
 pub async fn submit(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -353,7 +367,7 @@ pub async fn submit(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let mut created = submit_core(engine, &mut tx, caller, meta, &input).await?;
+    let mut created = submit_core(engine, &mut tx, caller, meta, &input, StartedBy::Person).await?;
     crate::names::fill(engine, &mut tx, std::slice::from_mut(&mut created), &mut []).await?;
     tx.commit().await?;
     Ok(created)
@@ -368,7 +382,25 @@ pub async fn submit_in(
     meta: &RequestMeta,
     input: &SubmitInput,
 ) -> Result<ApprovalRequest, AppError> {
-    submit_core(engine, tx, caller, meta, &SubmitRequest::from(input)).await
+    submit_in_with_answers(engine, tx, caller, meta, &SubmitRequest::from(input)).await
+}
+
+/// [`submit_in`] for a module that also passes on the answers to the extra form fields of its type.
+pub async fn submit_in_with_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitRequest,
+) -> Result<ApprovalRequest, AppError> {
+    submit_core(engine, tx, caller, meta, input, StartedBy::Module).await
+}
+
+/// Who starts a request: a person through the API, or the module that owns the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartedBy {
+    Person,
+    Module,
 }
 
 async fn submit_core(
@@ -377,6 +409,7 @@ async fn submit_core(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &SubmitRequest,
+    started_by: StartedBy,
 ) -> Result<ApprovalRequest, AppError> {
     let me = caller.principal.membership_id;
     crate::require_module_access(tx, caller).await?;
@@ -406,6 +439,14 @@ async fn submit_core(
             .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?
     };
     let request_type = submittable_type(tx, &input.request_type_code, on_behalf).await?;
+    if started_by == StartedBy::Person
+        && facts_come_from_record(&request_type.code, request_type.module.as_deref())
+    {
+        return Err(AppError::validation(vec![field_error(
+            "request_type_code",
+            "STARTS_IN_MODULE",
+        )]));
+    }
     let now = engine.now();
     let today = saudi_date(now);
     // Who may submit (T-0147): enforced here for self and on-behalf submits alike.
@@ -610,6 +651,27 @@ pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, A
     .map_err(|error| AppError::from(db::DbError::from(error)))
 }
 
+/// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by
+/// owning module or by code. The module writes them with its record, which does not change while the
+/// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
+/// facts are what the requester says. For the same reason only the module starts one (T-0188).
+fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
+    module.is_some() || crate::money::is_classified_builtin(code)
+}
+
+/// The status of request `id` (in the caller's transaction, no permission check), for the module that
+/// owns its record. `None` for an unknown request.
+pub async fn status_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<RequestStatus>, AppError> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM approval_requests WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("read request status"))?;
+    Ok(status.as_deref().map(RequestStatus::from_db))
+}
+
 /// APPROVE / REJECT / RETURN the active step. Only the step's assignee, a member of its role pool
 /// (with a scope covering the subject) or an active delegate of the assigned person may decide;
 /// the requester and the subject never can (spec §6).
@@ -776,7 +838,9 @@ pub async fn cancel(
 }
 
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
-/// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12).
+/// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12). 409
+/// `request_type_code: SENT_FROM_RECORD` for a type whose module sends a new request (payroll run).
+/// A built-in type keeps the facts of its record: `input.facts` is ignored (T-0186).
 pub async fn resubmit(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -799,6 +863,13 @@ pub async fn resubmit(
     if request.status != RequestStatus::Returned {
         return Err(conflict("Only a returned request can be resubmitted."));
     }
+    if return_is_final(&request.type_code) {
+        let mut refused = conflict(
+            "This request was returned for good: correct the record itself and send it for approval again.",
+        );
+        refused.details = vec![field_error("request_type_code", "SENT_FROM_RECORD")];
+        return Err(refused);
+    }
     let request_type = crate::config::find_type(&mut tx, request.request_type_id)
         .await?
         .filter(|request_type| request_type.enabled)
@@ -813,8 +884,9 @@ pub async fn resubmit(
             "NOT_ALLOWED",
         )]));
     }
+    let from_record = facts_come_from_record(&request.type_code, request_type.module.as_deref());
     let mut facts = match &input.facts {
-        Some(facts) if request.form_version.is_none() || given(Some(facts)) => {
+        Some(facts) if !from_record && (request.form_version.is_none() || given(Some(facts))) => {
             facts_of(Some(facts))?
         }
         _ => request.facts.clone(),

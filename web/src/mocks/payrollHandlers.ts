@@ -21,7 +21,9 @@ import type {
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
-import { type PeopleDb, createPeopleDb } from './peopleData';
+import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
+import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
  * MSW handlers for the T-0121 payroll API (paths and shapes of `backend/bins/api/src/routes/payroll.rs`):
@@ -52,6 +54,8 @@ export interface PayrollDb {
   carried: Map<string, CarriedLine[]>;
   today: string;
   seq: number;
+  /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
+  approvals?: ApprovalsDb;
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
@@ -274,10 +278,65 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     deduction_total: slips.reduce((sum, slip) => sum + slip.deduction_amount, 0),
     net_total: slips.reduce((sum, slip) => sum + slip.net_amount, 0),
     employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
-    warning_count: slips.reduce((sum, slip) => sum + slip.warnings.length, 0),
+    // The people with a warning, not the warnings (contract: "Payslips with at least one warning").
+    warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
     calculated_at: new Date().toISOString(),
     needs_recalculation: false,
   } satisfies Partial<PayrollRun>);
+}
+
+const RUN_TYPE = 'payroll_run';
+
+/**
+ * Connects both mocks like the server (T-0185): sending a run creates a `payroll_run` request with its
+ * facts, and the decision moves the run: approved → APPROVED; rejected, returned or cancelled → CALCULATED.
+ * Only a REVIEWED run that still belongs to that request moves.
+ */
+export function linkPayrollApprovals(db: PayrollDb, approvals: ApprovalsDb): void {
+  db.approvals = approvals;
+  const type = { ...approvals.types[0]!, id: uuid('95000000', 1), code: RUN_TYPE, name_ar: 'اعتماد مسير الرواتب', name_en: 'Payroll run approval', module: 'payroll' };
+  approvals.types.push(type);
+  approvals.chains.push({
+    ...approvals.chains[0]!,
+    id: uuid('95000000', 2),
+    request_type_id: type.id,
+    name: 'Default',
+    condition: null,
+    steps: [{ actor: 'ROLE', role_code: 'owner', sla_days: 2, on_timeout: 'ESCALATE' }],
+  });
+  approvals.onClosed = (request) => {
+    const run = request.request_type_code === RUN_TYPE ? db.runs.find((candidate) => candidate.id === request.entity_ref) : undefined;
+    if (!run || run.status !== 'REVIEWED' || run.approval_request_id !== request.id) return;
+    if (request.status === 'APPROVED') approveRun(db, run.id);
+    else run.status = 'CALCULATED';
+  };
+}
+
+/** Sends a run; the requester is `me` unless the caller says otherwise (a run someone else sent waits for me). */
+export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): void {
+  const approvals = db.approvals;
+  const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
+  const request = approvals
+    ? submitMockRequest(
+        approvals,
+        requester ?? approvals.me,
+        {
+          request_type_code: RUN_TYPE,
+          entity_ref: run.id,
+          facts: asApiObject({
+            month: run.month,
+            legal_entity_name_ar: entity.name_ar,
+            legal_entity_name_en: entity.name_en,
+            employee_count: run.employee_count,
+            gross_total: run.gross_total,
+            deduction_total: run.deduction_total,
+            net_total: run.net_total,
+          }),
+        },
+        approvals.now().toISOString(),
+      )
+    : null;
+  Object.assign(run, { status: 'REVIEWED', reviewed_at: new Date().toISOString(), approval_request_id: request?.id ?? uuid('92000000', ++db.seq) });
 }
 
 /** Test helper: the approvals engine's decision (the worker applies it on the real server). */
@@ -513,7 +572,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      if (!editable(run)) return notOpen();
+      // T-0185: a run still REVIEWED although its request was returned opens again by calculating.
+      const request = db.approvals?.requests.find((candidate) => candidate.id === run.approval_request_id);
+      if (!editable(run) && !(run.status === 'REVIEWED' && request?.status === 'RETURNED')) return notOpen();
       calculate(db, run);
       return HttpResponse.json(run);
     }),
@@ -522,7 +583,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
-      Object.assign(run, { status: 'REVIEWED', reviewed_at: new Date().toISOString(), approval_request_id: uuid('92000000', ++db.seq) });
+      sendRun(db, run);
       return HttpResponse.json(run);
     }),
     http.post('*/v1/payroll/runs/:runId/lock', ({ params }) => {

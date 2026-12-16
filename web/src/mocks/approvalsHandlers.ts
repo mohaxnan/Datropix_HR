@@ -121,6 +121,8 @@ export interface ApprovalsDb {
   now: () => Date;
   /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
+  /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
+  onClosed?: (request: MockRequest) => void;
 }
 
 function member(id: string, roles: string[]): Member {
@@ -401,6 +403,9 @@ class MockError extends Error {
   }
 }
 
+/** Built-in types the server never resubmits (T-0185). */
+const SENT_AGAIN_AS_NEW: readonly string[] = ['payroll_run'];
+
 /** Submits a request into the mock engine (also used by the leave mock, like the real leave → approvals call). */
 export function submitMockRequest(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   return submit(db, requester, input, at);
@@ -474,6 +479,7 @@ function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor
   assignMock(request, null);
   request.assignee_role_code = null;
   request.step_due_at = null;
+  db.onClosed?.(request);
   return request;
 }
 
@@ -969,7 +975,13 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
     }),
     http.post('*/v1/approvals/requests', async ({ request }) =>
       guard(async () => {
-        const created = submit(db, db.me, (await request.json()) as SubmitInput, at());
+        const input = (await request.json()) as SubmitInput;
+        // T-0188: a built-in type starts from its module (`submitMockRequest`), never from here.
+        const type = db.types.find((candidate) => candidate.code === input.request_type_code);
+        if (type?.module && type.enabled && type.lifecycle === 'PUBLISHED') {
+          throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'STARTS_IN_MODULE' }]);
+        }
+        const created = submit(db, db.me, input, at());
         return HttpResponse.json(summary(created), { status: 201 });
       }),
     ),
@@ -1004,6 +1016,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           step_due_at: null,
           activation: target.activation + 1,
         });
+        db.onClosed?.(target);
         return HttpResponse.json(summary(target));
       }),
     ),
@@ -1011,21 +1024,32 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(async () => {
         const target = find(params.id);
         if (target.status !== 'RETURNED') throw new MockError(409, 'CONFLICT');
+        if (SENT_AGAIN_AS_NEW.includes(target.request_type_code)) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'request_type_code', code: 'SENT_FROM_RECORD' }]);
+        }
         const body = (await request.json()) as {
           comment?: string | null;
           facts?: Record<string, unknown> | null;
           answers?: Record<string, unknown> | null;
         };
+        // T-0186: the facts of a built-in type (one with a module) are its record's; `facts` is ignored.
+        const fromRecord = !!db.types.find((type) => type.id === target.request_type_id)?.module;
+        const hasForm = (target.form_fields?.length ?? 0) > 0;
+        const newFacts = body.facts && Object.keys(body.facts).length > 0 ? body.facts : null;
+        if (hasForm && !fromRecord && newFacts) {
+          throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'facts', code: 'NOT_ALLOWED' }]);
+        }
         if (body.answers && target.form_fields) {
           const day = at().slice(0, 10);
           const errors = answerErrors(target.form_fields, body.answers, day);
           if (errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', errors);
           target.answers = body.answers;
-          target.facts = asApiObject(factsFromAnswers(target.form_fields, body.answers, day));
+          const kept = fromRecord ? Object.entries(target.facts as Record<string, unknown>).filter(([key]) => !/^f\d+$/.test(key)) : [];
+          target.facts = asApiObject({ ...Object.fromEntries(kept), ...factsFromAnswers(target.form_fields, body.answers, day) });
         }
         target.round += 1;
         target.status = 'IN_APPROVAL';
-        if (body.facts) target.facts = asApiObject(body.facts);
+        if (body.facts && !fromRecord && !hasForm) target.facts = asApiObject(body.facts);
         target.current_step = null;
         addHistory(db, target, 'RESUBMIT', db.me, at(), { comment: body.comment ?? null });
         activate(db, target, 1, at());

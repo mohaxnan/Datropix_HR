@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0183** (row T-0168 arrives with its own branch)
+Next free ID: **T-0193**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -141,7 +141,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
 | T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
 | T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
-| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | — | ⬜ | P0 | T-0109, T-0110; last part T-0180 |
+| T-0111 | Files module: storage per company; first user = the file beside a payroll entry | claude-devops + claude-backend + claude-web | claude-backend + claude-web | 🔵 F0–F2 on main (#404, #408, #414, #416); F3 approved, waits for T-0180 (#419) | P0 | T-0109, T-0110; last part T-0180 |
 | T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
 | T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
 | T-0114 | Security: external penetration test — readiness pack + findings loop | claude-security | — | ⬜ | P1 | Phase 1 gate, T-0093, T-0099 |
@@ -206,17 +206,24 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0165 | Clear messages when payroll and loan changes collide | claude-web | claude-web | ✅ (#396) | P1 | T-0164 |
 | T-0166 | An approved loan change always ends in a visible state | claude-backend | claude-backend | ✅ (#397) | P1 | T-0164 |
 | T-0167 | A payroll deduction or addition can be saved, has an Arabic name, and shows that name everywhere | claude-web | claude-web | ✅ (#398) | P0 | T-0121 |
-| T-0168 | Payroll slice 1: deduction from the employee's file, handover sheet, previous salaries, names in Excel (spec 14); backend in review, web on task/T-0168-web | claude-backend + claude-web | claude-backend + claude-web | 🟣 | P0 | T-0167 |
+| T-0168 | Payroll slice 1: deduction from the employee's file, handover sheet, previous salaries, names in Excel (spec 14) | claude-backend + claude-web | claude-backend + claude-web | 🟣 on main (#403, #406); waits for claude-ux and the Owner's try | P0 | T-0167 |
 | T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
-| T-0171 | Department head really approves (small early fix; server part in review, web part next) | claude-db + claude-backend + claude-web | claude-backend | 🔵 | P0 | — |
-| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169 |
+| T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#401) | P0 | — |
+| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | 🟣 approved (#412); merge waits for the Owner's try of T-0168 | P0 | T-0168, T-0169 |
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
-| T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ⬜ | P0 | T-0168 |
-| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0144; last part after T-0150 |
+| T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
+| T-0189 | Remaining faults of the demo walks: a rejected run says why, names instead of codes (web) | claude-web | claude-web | ✅ (#427) | P1 | T-0187 |
+| T-0188 | Built-in requests start from their module | claude-backend + claude-web | claude-backend | ✅ (#423, #424) | P1 | T-0186 |
+| T-0187 | Reports keep the chosen legal entity; inbox on a phone; warning count | claude-web | claude-web | ✅ (#425) | P1 | — |
+| T-0186 | Request facts come from the record on resubmit | claude-backend + claude-web | claude-backend | ✅ (#420, #424) | P1 | T-0185 |
+| T-0185 | A payroll run returned for changes is editable again | claude-backend + claude-web | claude-backend | ✅ (#418, #421) | P1 | — |
+| T-0184 | Display faults of the payroll demo walk (web) | claude-web | — | ✅ (#417) | P1 | — |
+| T-0183 | Regression tests: a team-limited role cannot make itself department head | claude-backend | claude-backend | ✅ (#411) | P1 | T-0171 |
+| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a on main (#407, #410, #413); 2b + confirm screen approved, wait for T-0180 (#415, #422); part 3 waits for the Owner | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
 | T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
 | T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |

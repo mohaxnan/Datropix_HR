@@ -212,6 +212,38 @@
         "label": "دقائق السماح الشهرية",
         "desc": "دقائق تأخير يُتجاوز عنها كل شهر قبل أي خصم (0–600)."
       },
+      "payroll_attendance_source": {
+        "label": "من أين يأخذ المسير أرقام الحضور؟",
+        "desc": "لا تطبقه الرواتب بعد: المسير يأخذ الحضور كما هو وقت الحساب إلى أن يتاح تأكيد كشف الحضور الشهري."
+      },
+      "payroll_early_leave_deduction": {
+        "label": "حسم الخروج المبكر",
+        "desc": "«لم تُحدد» لا تحسم شيئًا وتُبقي التنبيه في كشف الحضور. لا تطبقه الرواتب بعد."
+      },
+      "payroll_short_hours_deduction": {
+        "label": "حسم نقص الساعات",
+        "desc": "«لم تُحدد» لا تحسم شيئًا وتُبقي التنبيه في كشف الحضور. لا تطبقه الرواتب بعد."
+      },
+      "payroll_missing_punch_deduction": {
+        "label": "حسم البصمة الناقصة",
+        "desc": "اليوم الذي تنقصه بصمة يُحسب حضورًا ولا يُحسم عنه شيء. اختيار «بلا حسم» ينهي التنبيه."
+      },
+      "payroll_attendance_difference_recovery": {
+        "label": "هل يُسترد فرق الحضور من راتب لاحق؟",
+        "desc": "للفروق على الموظف بعد تأكيد الكشف. لا تطبقه الرواتب بعد."
+      },
+      "time_sheet_open_exceptions": {
+        "label": "عند بقاء استثناءات دون قرار",
+        "desc": "ما يحدث عند تأكيد الكشف وفيه استثناءات لم تُقرر. يسري عند إتاحة التأكيد."
+      },
+      "time_sheet_close_day": {
+        "label": "يوم إقفال الكشف",
+        "desc": "آخر يوم يُحسب في كشف الشهر. الأيام بعده تُراجع في الكشف التالي."
+      },
+      "time_late_rounding_minutes": {
+        "label": "تقريب دقائق التأخير إلى الأقل",
+        "desc": "تُقرَّب دقائق تأخير كل يوم إلى الأقل فقط. يغيّر دقائق التأخير المعروضة، وحسم التأخير إن كان مفعّلًا."
+      },
       "alerts_lead_days": {
         "label": "أيام التنبيه قبل الانتهاء",
         "desc": "يُنبَّه فريق الموارد البشرية والمدير قبل انتهاء وثيقة أو عقد أو فترة تجربة بهذه الأيام."
@@ -292,6 +324,42 @@
       "none": "لا شيء",
       "true": "مفعّل",
       "false": "غير مفعّل",
+      "attendance_source": {
+        "CONFIRMED_SHEET": "الكشف المؤكد فقط",
+        "LIVE": "الحضور وقت الحساب",
+        "NONE": "الحضور لا يؤثر على الراتب"
+      },
+      "deduction": {
+        "UNSET": "لم تُحدد",
+        "NONE": "بلا حسم",
+        "MINUTE_RATE": "أجر الدقائق"
+      },
+      "difference_recovery": {
+        "ONE_BY_ONE": "نعم، بقرار لكل فرق على حدة",
+        "OFF": "لا، الفرق على الموظف لا يُحسم"
+      },
+      "open_exceptions": {
+        "WARN": "تنبيه",
+        "STOP": "منع التأكيد"
+      },
+      "close_day": {
+        "MONTH_END": "آخر الشهر",
+        "20": "يوم 20",
+        "21": "يوم 21",
+        "22": "يوم 22",
+        "23": "يوم 23",
+        "24": "يوم 24",
+        "25": "يوم 25",
+        "26": "يوم 26",
+        "27": "يوم 27",
+        "28": "يوم 28"
+      },
+      "late_rounding": {
+        "0": "بلا تقريب",
+        "5": "5 دقائق",
+        "10": "10 دقائق",
+        "15": "15 دقيقة"
+      },
       "late": {
         "NONE": "بلا خصم",
         "MINUTE_RATE": "خصم بأجر الدقيقة"
@@ -347,6 +415,7 @@
     "no_keys": "لا توجد إعدادات خاصة بهذا القسم بعد. استخدم القوائم المرتبطة أدناه.",
     "not_found": "صفحة الإعدادات هذه غير موجودة.",
     "review": {
+      "deduction": "تختار حسمًا من الأجر. تحقق من السند النظامي في المصدر الرسمي قبل التفعيل.",
       "title": "مراجعة التغييرات",
       "intro": "ستُحفظ هذه التغييرات وتُسجَّل في سجل التدقيق.",
       "line": "{{label}}: {{before}} ← {{after}}",
@@ -601,6 +670,14 @@
       "work_weekly_hours": "ساعات العمل، working hours, hours per week",
       "payroll_late_deduction": "التأخير، الخصم على التأخير، late, deduction",
       "payroll_late_allowance_minutes": "السماحية، دقائق السماح، grace, late minutes",
+      "payroll_attendance_source": "كشف الحضور، مصدر الحضور، attendance source",
+      "payroll_early_leave_deduction": "الخروج المبكر، خصم، early leave",
+      "payroll_short_hours_deduction": "نقص الساعات، خصم، short hours",
+      "payroll_missing_punch_deduction": "بصمة ناقصة، نسي البصمة، missing punch",
+      "payroll_attendance_difference_recovery": "فروقات الحضور، استرداد، difference",
+      "time_sheet_open_exceptions": "كشف الحضور، استثناءات، exceptions",
+      "time_sheet_close_day": "إقفال الشهر، تاريخ الإقفال، close day, cut-off",
+      "time_late_rounding_minutes": "تقريب التأخير، rounding, late",
       "leave_annual_carry_over_max_days": "الترحيل، رصيد الإجازة، carry over, balance",
       "security_session_idle_minutes": "الجلسة، تسجيل الخروج التلقائي، المهلة، session, timeout, auto sign out",
       "security_session_absolute_minutes": "الجلسة، المهلة، session, timeout",
@@ -636,6 +713,9 @@
       "platform_role_manage": "إدارة الأدوار"
     },
     "affects": {
+      "sheet": "كشف الحضور الشهري",
+      "sheet_payroll": "حساب الرواتب من كشف الحضور الشهري",
+      "late_rounding": "دقائق التأخير في الحضور · حسم التأخير",
       "weekend_days": "احتساب أيام الإجازة · الدوام الافتراضي · لوحة اليوم",
       "week_start": "عرض الأسابيع في جدول الدوام والتقارير",
       "weekly_hours": "احتساب العمل الإضافي وأجر الساعة",

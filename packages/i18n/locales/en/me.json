@@ -15,7 +15,8 @@
     "title": "Leave balance",
     "caption": "My available balance by leave type",
     "empty": "You have no leave types with a balance right now.",
-    "days": "{{n}} days",
+    "days_one": "1 day",
+    "days_other": "{{n}} days",
     "request": "Request leave"
   },
   "attendance": {

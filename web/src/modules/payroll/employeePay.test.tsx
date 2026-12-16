@@ -350,12 +350,24 @@ describe('the same guard on the run page', () => {
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
     await user.click(send);
-    const refused = await screen.findByText(/changed after it was calculated/);
-    expect(refused.closest('[role="alert"]')).not.toBeNull();
+    const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
+    // Said under the button that was pressed, with the focus on it (T-0184).
+    const refused = (await screen.findByText('The run was not sent for approval.')).closest('[role="alert"]');
+    expect(refused).toHaveTextContent('Press “Recalculate”');
+    await waitFor(() => expect(refused).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/changed after it was calculated/)).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
+    // Known to be refused now: no question first, the same words again.
+    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByText('The run was not sent for approval.').closest('[role="alert"]')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Recalculate the run now' }));
     await waitFor(() => expect(screen.queryByText(/changed after it was calculated/)).toBeNull());
+    expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
   });
 

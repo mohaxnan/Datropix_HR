@@ -4432,6 +4432,11 @@ export interface components {
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             entity_ref: string | null;
+            /**
+             * @description Flat facts by request type (codes, whole numbers, money in halalas). `payroll_run`: month, legal_entity_name_ar,
+             *     legal_entity_name_en, employee_count, gross_total, deduction_total, net_total; requests sent before T-0185 have no
+             *     legal entity, gross or deductions.
+             */
             facts: Record<string, never>;
             /**
              * Format: int32
@@ -8368,7 +8373,7 @@ export interface components {
             answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
-            /** @description New facts; omit to keep the current ones. */
+            /** @description New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in type: its facts come from the record. */
             facts?: Record<string, never> | null;
         };
         /** @description Record the return of an assignment. */
@@ -12126,7 +12131,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The submitted request, waiting at step 1. */
+            /** @description The submitted request, waiting at step 1. Company-defined types only: 400 `request_type_code` STARTS_IN_MODULE for a built-in type (one with a `module`), which starts from its own module. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -12262,7 +12267,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request in its new round, waiting at step 1. */
+            /** @description The request in its new round, waiting at step 1. 409 `request_type_code` SENT_FROM_RECORD for a `payroll_run`: correct the run and send it for approval again (a new request). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15822,7 +15827,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, CALCULATED, with fresh payslips and totals. */
+            /** @description The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN. */
             200: {
                 headers: {
                     [name: string]: unknown;

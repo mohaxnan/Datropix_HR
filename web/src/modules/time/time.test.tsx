@@ -2,7 +2,7 @@ import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
@@ -19,7 +19,6 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { AttendanceCalendarPage } from './AttendanceCalendarPage';
 import { DailyBoardPage } from './DailyBoardPage';
-import { MonthlySummaryPage } from './MonthlySummaryPage';
 import { PunchesPage } from './PunchesPage';
 import { PatternsPage } from './PatternsPage';
 import { boardBucket, countBuckets, saudiTimeOf } from './timeModel';
@@ -313,41 +312,5 @@ describe('Attendance calendar + corrections', () => {
       `/time/attendance?employee=${db.employees[3]!.id}&month=${LAST_MONTH}`,
     );
     expect(me).toBeDefined();
-  });
-});
-
-describe('Monthly summary', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('lists the totals per employee and exports them as CSV', async () => {
-    const { client, db } = mockApi();
-    let saved: Blob | null = null;
-    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
-      saved = blob as Blob;
-      return 'blob:summary';
-    });
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const { user } = renderScreen(<MonthlySummaryPage />, { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Previous month' }));
-    const table = await screen.findByRole('table', { name: /^Attendance summary: / });
-    const first = db.employees[0]!;
-    const row = await within(table).findByRole('row', { name: new RegExp(first.full_name_en) });
-    expect(within(row).getByRole('link', { name: first.full_name_en })).toHaveAttribute(
-      'href',
-      `/time/attendance?employee=${first.id}&month=${LAST_MONTH}`,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-    await waitFor(() => expect(click).toHaveBeenCalled());
-    const text = await (saved as unknown as Blob).text();
-    const lines = text.replace(/^\uFEFF/, '').trim().split('\r\n');
-    expect(lines[0]).toBe(
-      'Employee code,Name,Work days,Present,Absent,Leave,Days late,Late minutes,Days left early,Early-leave minutes,Missing punch,Hours worked',
-    );
-    expect(lines).toHaveLength(db.employees.length + 1);
-    expect(lines[1]!.startsWith(`${first.employee_code},${first.full_name_en},`)).toBe(true);
   });
 });

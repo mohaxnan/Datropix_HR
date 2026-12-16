@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-15 (loans and payroll protections on main; new modules wait for the full inventory) by claude-orch
+**Last updated:** 2026-12-16 06:10 (payroll screens ready for the Owner's try; month confirmation and files approved and waiting) by claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -61,13 +61,20 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~32~~ | DECIDED 2026-12-11 (Owner) SIGNED OFF — PROTOCOL §7 sign-offs: #180 T-0092 (audit), #191 T-0041 part 1 (RLS test suite), #196 T-0094 (permissions); all merged. Also #222 T-0107 (audit of denied role changes), signed off 2026-12-11, merged | — | PRs #180, #191, #196 |
 | ~~35~~ | DECIDED 2026-12-15 (Owner) — the reference knowledge is collected and is the basis of the plan; the agents build the full work through ai-workspace. The build freeze of 2026-12-13 ends. One slice at a time: the Owner tries a slice before the next one of the same area starts | — | private repo |
 | 33 | External penetration test before the first external customer: choose vendor + sign the test authorization (T-0114 prepares scope, accounts, rules) | first external customer | tasks T-0114 |
+| 36 | Is the attendance month closed at month end and paid after it? (recommended: yes) | T-0149 part 3 | spec of T-0149 |
+| 37 | May HR recover a difference found after payment from a later salary? (recommended: yes, one by one, after telling the employee and a legal check) | T-0149 part 3 | spec of T-0149 |
+| 38 | Who approves payroll; may an HR officer change a salary; one approval for several paydays; who may be paid in cash | T-0181 B2, T-0150 | phases/ROADMAP_CORE_HR.md |
+| 39 | May the employee see the file attached to his own deduction? (today no; recommended: no) | T-0111 F3 text | card T-0111 |
 | ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
 ## Ready to start now (no blockers)
 
 _None._ T-0162…T-0166 are done (#393–#397). Small findings wait in T-0116 and go with the next screens work.
 
-Building follows `phases/ROADMAP_CORE_HR.md`, slice by slice. Payroll comes first: T-0168 (deduction from the employee file, handover sheet, salary history), T-0169 (sick pay tiers in payroll).
+Building follows `phases/ROADMAP_CORE_HR.md`, slice by slice. **Next step is the Owner's:** try the payroll slice (T-0168) on the local demo (main 8c4727da).
+
+Approved and waiting, merge strictly in this order: #412 (T-0180, migration 0041) after the Owner's try → #419 (files on an entry) and #415 (month confirmation, migration 0042) → #422 (its screen). `rust` stays red on #415 and #422 until 0041 is on main. #412 must take main first (conflicts).
+T-0149 part 3 (payroll reads the sheet) is not started: it waits for the Owner's answers #36 and #37, and for b415-1 (T-0116).
 
 ## Active work
 
@@ -84,6 +91,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-16 — Night run. Merged: T-0168 (#403, #406), T-0169 (#399), T-0171 (#401), T-0182 (#405), T-0183 (#411), T-0184 (#417), T-0185 (#418, #421), T-0186 backend (#420), T-0187 (#425), T-0188 backend (#423), T-0111 F0–F2 (#404, #408, #414, #416), T-0149 parts 1, 2a, 4a (#407, #410, #413). Demo updated twice and walked three times in a real browser (reports/reviews/2026-12-16_claude-qa_demo-walk*.md). Approve + lock and the handover sheet passed in the first walk but were not walked again after the update. Never tested: bank file, printing on paper, a real phone.
 - 2026-12-15 — Roadmap for core HR written (`phases/ROADMAP_CORE_HR.md`) with 15 new cards: payroll first, every slice ends in something the Owner can use. T-0168 and T-0169 in build.
 - 2026-12-15 — T-0164, T-0165, T-0166 merged (#395, #396, #397): payroll never locks with changed loan deductions, clear messages for it, an approved loan change always ends in a visible state. Known gap: b166-1 (T-0116).
 - 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 ACCEPTED by the Owner 2026-12-10 with CONSTRAINTS §4 v1.7, #183 merged); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.

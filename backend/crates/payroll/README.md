@@ -7,8 +7,14 @@ worker job `payroll.run.decided`; demo bin `demo-seed-payroll`.
 ## Flow
 `DRAFT` → calculate → `CALCULATED` (re-calculate freely; entries editable) → review → `REVIEWED` (approvals request
 `payroll_run`, default chain: OWNER, never the requester) → decision job → `APPROVED` (or back to `CALCULATED` when
-rejected / cancelled) → lock (manual, `payroll.run.lock`) → `LOCKED`. The database enforces the state machine and
+rejected / returned / cancelled) → lock (manual, `payroll.run.lock`) → `LOCKED`. The database enforces the state machine and
 freezes payslips / entries / totals once reviewed (triggers in 0020).
+
+**Returned for changes (T-0185).** The job reopens the run on `request.returned`; a run that is still `REVIEWED` with a
+RETURNED request (returned before T-0185, worker down) is reopened by `POST …/calculate`, audited `payroll.run.reopen`.
+The returned request keeps its history and the approver's note (`GET /v1/approvals/requests/{approval_request_id}`) and is
+never resubmitted: the corrected run is sent as a new request. Request facts: `month`, `legal_entity_name_ar` / `_en`,
+`employee_count`, `gross_total`, `deduction_total`, `net_total` (halalas); requests before T-0185 lack the added ones.
 
 **Entries after the calculation (T-0168, migration 0037).** Adding or deleting an entry of a `CALCULATED` run raises
 `needs_recalculation` under the run's row lock; so does a refused lock. Only a calculation clears it. While it is raised,

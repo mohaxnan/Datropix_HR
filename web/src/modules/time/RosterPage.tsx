@@ -26,7 +26,7 @@ import { FilterTabs, LoadMore, Notice, usePick } from '@/modules/approvals/appro
 import { peopleApi } from '@/modules/people/peopleApi';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { AssignDialog, type AssignTarget } from './AssignDialog';
-import { TIME_PATHS } from './paths';
+import { TIME_PATHS, readRosterLink } from './paths';
 import { PublishDialog } from './PublishDialog';
 import { type RosterFilters, scheduleApi } from './scheduleApi';
 import {
@@ -87,14 +87,17 @@ export function RosterPage() {
   const canManagePatterns = permissions.can(PERMISSION.timeShiftManage);
 
   const [view, setView] = useState<RosterView>('week');
-  const [anchor, setAnchor] = useState(today);
+  const [link] = useState(() => readRosterLink(search));
+  const [anchor, setAnchor] = useState(link.date ?? today);
   const [filters, setFilters] = useState(() => {
-    const saved = readSavedFilters(safeLocalStorage());
+    const stored = readSavedFilters(safeLocalStorage());
+    // A link to one person must find him whatever was filtered last time.
+    const saved = link.q ? { ...stored, legal_entity_id: '', org_unit_id: '', shift_id: '' } : stored;
     const fromLink = new URLSearchParams(search).get('pattern');
     return { ...saved, shift_id: fromLink && /^[0-9a-f-]{36}$/i.test(fromLink) ? fromLink : saved.shift_id };
   });
-  const [query, setQuery] = useState('');
-  const [typed, setTyped] = useState('');
+  const [query, setQuery] = useState(link.q);
+  const [typed, setTyped] = useState(link.q);
   const [showDraft, setShowDraft] = useState(canAssign);
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
