@@ -84,7 +84,8 @@ import {
   EntryValue,
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
-import { hasDayChanges, paidDays } from './WorkDays';
+import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
 import { SortButton, TableTools, ariaSort, useTableView } from './RunTableView';
@@ -538,7 +539,10 @@ function RunActions({
             ))}
           </dl>
           {run.warning_count > 0 ? (
-            <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
+            <>
+              <InDoubt run={run} />
+              <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
+            </>
           ) : null}
         </FormDialog>
       ) : null}
@@ -562,6 +566,34 @@ function RunActions({
         </FormDialog>
       ) : null}
     </section>
+  );
+}
+
+/** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
+function InDoubt({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const directory = useEmployeeDirectory();
+  const { state } = useAllPayslips(run.id, run.calculated_at);
+  if (state.status === 'loading') return <p role="status" className="text-sm text-muted-foreground">{t('money.checking')}</p>;
+  if (state.status === 'failed') return <InlineMessage tone="warning" role="alert">{t('money.unknown')}</InlineMessage>;
+  const people = state.data.payslips.filter((payslip) => moneyWarnings(payslip).length > 0);
+  if (people.length === 0) return null;
+  return (
+    <InlineMessage tone="danger" role="alert">
+      <p className="font-semibold">{t('money.beforeSend')}</p>
+      <ul className="max-h-48 list-disc overflow-y-auto ps-5">
+        {people.map((payslip) => {
+          const person = directory.byId.get(payslip.employee_id);
+          return (
+            <li key={payslip.employee_id}>
+              {person ? pick(person.full_name_ar, person.full_name_en) : <bdi dir="ltr">{payslip.employee_code}</bdi>}:{' '}
+              {moneyWarnings(payslip).map((code) => t(`money.short.${code}`)).join(t('common.comma'))}
+            </li>
+          );
+        })}
+      </ul>
+    </InlineMessage>
   );
 }
 
@@ -1008,6 +1040,7 @@ function EmployeesTable({
   const [query, setQuery] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
   const [warningsOnly, setWarningsOnly] = useState(false);
+  const [moneyOnly, setMoneyOnly] = useState(false);
   const [wanted, setWanted] = useState<Filters>({});
   const { view, change: setView } = useTableView();
   const print = usePayslipPrint(run);
@@ -1029,8 +1062,8 @@ function EmployeesTable({
   };
   const people = payslips.state.data.people;
   const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
-  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: paidDays(days), of: days.days_in_month }) : null);
-  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: paidDays(days), of: days.days_in_month }) : null);
+  const dayCount = ({ work_days: days }: Payslip) => (days ? paidDaysText(t, days, true) : null);
+  const daysOf = ({ work_days: days }: Payslip) => (days ? paidDaysText(t, days) : null);
   // A server without the facts: no empty columns and nothing to choose.
   const offered = ROW_FACTS.filter((fact) => (fact === 'workDays' ? all.some((payslip) => payslip.work_days) : people.size > 0));
   const options = people.size > 0
@@ -1048,12 +1081,15 @@ function EmployeesTable({
       ) as Record<FilterFact, FilterOption[]>)
     : null;
   const filters = options ? validFilters(wanted, options) : {};
+  /** People whose amount may be wrong, not only incomplete. */
+  const inDoubt = all.filter((payslip) => moneyWarnings(payslip).length > 0).length;
   const needle = query.trim().toLowerCase();
   const matching = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
     .filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && payslip.warnings.length === 0) return false;
+      if (moneyOnly && moneyWarnings(payslip).length === 0) return false;
       if (!passes(people.get(payslip.employee_id), filters)) return false;
       const texts = [name, payslip.employee_code, factOf(payslip.employee_id, 'department'), factOf(payslip.employee_id, 'jobTitle')];
       if (needle && !texts.some((text) => text?.toLowerCase().includes(needle))) return false;
@@ -1185,6 +1221,9 @@ function EmployeesTable({
         </Field>
         <CheckboxField name="changed" label={t('table.changedOnly')} checked={changedOnly} onChange={setChangedOnly} />
         <CheckboxField name="warnings" label={t('table.warningsOnly')} checked={warningsOnly} onChange={setWarningsOnly} />
+        {moneyOnly || inDoubt > 0 ? (
+          <CheckboxField name="money" label={t('money.only', { n: inDoubt })} checked={moneyOnly} onChange={setMoneyOnly} />
+        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -1318,13 +1357,14 @@ function EmployeesTable({
                         <PersonButton name={name} onOpen={() => setPanel({ id: payslip.employee_id, name })} />
                         <span className="block text-xs font-normal text-muted-foreground">
                           <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
-                          {payslip.warnings.length > 0 ? (
+                          {generalWarnings(payslip).length > 0 ? (
                             <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
                               <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-                              {t('table.hasWarnings', { count: payslip.warnings.length })}
+                              {t('table.hasWarnings', { count: generalWarnings(payslip).length })}
                             </span>
                           ) : null}
                         </span>
+                        <MoneyWarnings payslip={payslip} />
                         {under ? <span className="block text-xs font-normal text-muted-foreground">{under}</span> : null}
                         {payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? (
                           <span className="block text-xs font-normal text-muted-foreground">{daysOf(payslip)}</span>

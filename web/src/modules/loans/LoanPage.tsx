@@ -19,6 +19,7 @@ import { ChangeRequests } from './ChangeRequests';
 import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
 import { loansApi } from './loansApi';
+import { LoanPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
 import { freeInstallments, loanActions, recordActions } from './loansModel';
@@ -175,6 +176,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       {known || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
+      {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}
       <Schedule loan={loan} />
       {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
         <ChangeRequests

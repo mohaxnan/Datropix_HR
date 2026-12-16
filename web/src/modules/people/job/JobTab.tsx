@@ -27,11 +27,14 @@ export function managersOf(changes: readonly EmploymentChange[]): Array<string |
 export function JobTab({
   employee,
   mayWrite,
+  mayChangePapers,
   state,
   reload,
 }: {
   employee: Employee;
   mayWrite: boolean;
+  /** Not in his own file. */
+  mayChangePapers: boolean;
   state: LoadState<EmploymentChangeList>;
   reload: () => void;
 }) {
@@ -43,6 +46,7 @@ export function JobTab({
         <JobParts
           employee={employee}
           mayWrite={mayWrite}
+          papers={{ mayChange: mayChangePapers, onClosed: reload }}
           data={data}
           notice={notice}
           onDone={(message) => {
@@ -58,12 +62,14 @@ export function JobTab({
 function JobParts({
   employee,
   mayWrite,
+  papers,
   data,
   notice,
   onDone,
 }: {
   employee: Employee;
   mayWrite: boolean;
+  papers: { mayChange: boolean; onClosed: () => void };
   data: EmploymentChangeList;
   notice: string | null;
   onDone: (message: string) => void;
@@ -131,6 +137,7 @@ function JobParts({
                 key={change.id}
                 change={change}
                 name={names.name}
+                papers={papers}
                 onCancel={mayWrite ? () => setCancelling(change) : undefined}
               />
             ))}
@@ -143,7 +150,7 @@ function JobParts({
         ) : (
           <ul className="flex flex-col gap-3">
             {earlier.map((change) => (
-              <ChangeCard key={change.id} change={change} name={names.name} />
+              <ChangeCard key={change.id} change={change} name={names.name} papers={papers} />
             ))}
           </ul>
         )}

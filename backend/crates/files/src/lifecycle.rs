@@ -21,6 +21,8 @@ use crate::{query_failed, refused};
 pub struct FileCount {
     /// Can be opened, or still being checked.
     pub usable: i64,
+    /// Of the usable ones: still being checked, so nobody can open them yet.
+    pub being_checked: i64,
     /// Nobody can open it: harmful, or the check could not be done.
     pub unusable: i64,
 }
@@ -32,8 +34,9 @@ pub async fn count_of_records(
     owner_ids: &[Uuid],
 ) -> Result<HashMap<Uuid, FileCount>, AppError> {
     let tenant = store::tenant_of(tx);
-    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
         "SELECT owner_id, count(*) FILTER (WHERE status IN ('QUARANTINED', 'CLEAN')), \
+         count(*) FILTER (WHERE status = 'QUARANTINED'), \
          count(*) FILTER (WHERE status IN ('INFECTED', 'SCAN_FAILED')) \
          FROM files WHERE tenant_id = $1 AND owner_type = $2 AND owner_id = ANY($3) \
          AND status IN ('QUARANTINED', 'CLEAN', 'INFECTED', 'SCAN_FAILED') GROUP BY owner_id",
@@ -46,7 +49,14 @@ pub async fn count_of_records(
     .map_err(query_failed("count files of records"))?;
     Ok(rows
         .into_iter()
-        .map(|(owner_id, usable, unusable)| (owner_id, FileCount { usable, unusable }))
+        .map(|(owner_id, usable, being_checked, unusable)| {
+            let count = FileCount {
+                usable,
+                being_checked,
+                unusable,
+            };
+            (owner_id, count)
+        })
         .collect())
 }
 

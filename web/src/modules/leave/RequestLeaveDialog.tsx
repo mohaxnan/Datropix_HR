@@ -1,4 +1,7 @@
+import { PaperclipIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsentIds } from '@/components/attachments';
+import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -11,9 +14,13 @@ import {
   type LeaveFormField,
   type LeaveFormValues,
   NOTE_MAX,
+  PAPER_FILES_MAX,
   convertTyped,
   formRange,
   formatDaysX100,
+  paperError,
+  paperRefusal,
+  paperRequired,
   serverFieldErrors,
   toCivil,
   toLeaveRequestInput,
@@ -65,6 +72,10 @@ export function RequestLeaveDialog({
   const [saving, setSaving] = useState(false);
   const [count, setCount] = useState<Count>({ status: 'idle' });
   const [personError, setPersonError] = useState<string | null>(null);
+  // Sent while the form is still open; the request takes them over (T-0208).
+  const [paper, setPaper] = useState<UnsentFiles>(noUnsentFiles);
+  const [paperAsked, setPaperAsked] = useState(false);
+  const [paperProblem, setPaperProblem] = useState<string | null>(null);
 
   const range = formRange(values);
   const code = values.leave_type_code;
@@ -107,11 +118,13 @@ export function RequestLeaveDialog({
   async function submit(): Promise<boolean> {
     const found = validateLeaveForm(values);
     setErrors(found);
+    const paperFound = paperError(paper.files, needsPaper);
+    setPaperProblem(paperFound);
     setFailure(null);
     setPersonError(null);
-    if (Object.keys(found).length > 0) return true;
+    if (Object.keys(found).length > 0 || paperFound) return true;
     setSaving(true);
-    const outcome = await callApi(() => leaveApi.submitRequest(client, toLeaveRequestInput(values, employeeId)));
+    const outcome = await callApi(() => leaveApi.submitRequest(client, toLeaveRequestInput(values, employeeId, unsentIds(paper.files))));
     setSaving(false);
     if (outcome.ok) {
       onSubmitted(outcome.data);
@@ -122,8 +135,10 @@ export function RequestLeaveDialog({
     setErrors(fieldErrors);
     // "Your user is not linked to an employee" / "inactive" belong to no field: shown instead of the generic failure.
     setPersonError(employeeError ?? null);
+    const refusedPaper = paperRefusal(outcome.failure.details);
+    setPaperProblem(refusedPaper);
     setFailure(employeeError ? null : outcome.failure);
-    return Object.keys(fieldErrors).length > 0;
+    return Object.keys(fieldErrors).length > 0 || refusedPaper !== null;
   }
 
   const error = (field: LeaveFormField) => (errors[field] ? t(errors[field]!) : undefined);
@@ -131,6 +146,11 @@ export function RequestLeaveDialog({
   const selected = types.find((type) => type.code === code);
   const balance = balances.find((item) => item.leave_type_code === code && item.balance_rule === 'ACCRUAL');
   const counted = count.status === 'ready' ? count.data.days : null;
+  const paperRule = selected?.paper_after_days;
+  const needsPaper = count.status === 'ready' && count.data.paper_required !== undefined ? count.data.paper_required : paperRequired(paperRule, counted);
+  // Always in sight where a paper is usual or was chosen already; elsewhere one press away.
+  const showPaper =
+    !!selected && (paperAsked || needsPaper || typeof paperRule === 'number' || selected.balance_rule === 'SICK_TIERS' || paper.files.length > 0 || paperProblem !== null);
   const short = balance && counted !== null && counted * 100 > balance.available_x100;
 
   const dateField = (field: 'start_date' | 'end_date') => {
@@ -165,7 +185,8 @@ export function RequestLeaveDialog({
       description={t('request.description')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.values(errors).some(Boolean)}
+      hasErrors={Object.values(errors).some(Boolean) || paperProblem !== null}
+      stickyActions
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('request.submit')}
@@ -192,6 +213,7 @@ export function RequestLeaveDialog({
           {t(`dayCount.${selected.day_count}`)}
           {selected.max_days ? ` · ${t('request.maxDays', { n: selected.max_days })}` : ''}
           {balance ? ` · ${t('request.available', { n: formatDaysX100(balance.available_x100) })}` : ''}
+          {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: paperRule })}` : ''}
         </p>
       ) : null}
       <fieldset className="flex flex-col gap-2">
@@ -237,6 +259,27 @@ export function RequestLeaveDialog({
           </InlineMessage>
         ) : null}
       </div>
+      {showPaper ? (
+        <Attachments
+          ownerType={UNSENT_OWNER_TYPE}
+          ownerId={paper.owner}
+          title={t('paper.field')}
+          help={`${t(needsPaper ? 'paper.needed' : 'paper.optional')} ${employeeId ? t('paper.audienceOf', { name: employeeName }) : t('paper.audienceMine')}`}
+          required={needsPaper}
+          error={paperProblem ? t(paperProblem) : undefined}
+          max={PAPER_FILES_MAX}
+          onFilesChange={(files) => {
+            if (JSON.stringify(files) === JSON.stringify(paper.files)) return;
+            setPaper((prev) => ({ ...prev, files }));
+            setPaperProblem(null);
+          }}
+        />
+      ) : selected ? (
+        <Button type="button" variant="outline" className="self-start max-sm:h-11" onClick={() => setPaperAsked(true)}>
+          <PaperclipIcon aria-hidden="true" />
+          {t('paper.addOptional')}
+        </Button>
+      ) : null}
       <Field label={t('request.field.note')} hint={t('request.noteHint', { max: NOTE_MAX })} error={error('note')}>
         {(control) => (
           <textarea

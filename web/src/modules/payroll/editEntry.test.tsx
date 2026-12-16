@@ -215,7 +215,7 @@ describe('work days', () => {
     await api.add({ code: undefined, kind: 'ADDITION', amount: undefined, days: 1, note: 'سبب' });
     await api.calculate();
     const of = api.db.payslips.get(api.run.id)!.find((one) => one.employee_id === api.person.id)!.work_days!.days_in_month;
-    const text = `الأيام المدفوعة: \u2066${of} + 1\u2069 من ${of}`;
+    const text = `الأيام المدفوعة: ${of} من ${of}، وأيام مضافة: 1`;
     const slip = renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client });
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText('أيام الخدمة في الشهر')).toBeInTheDocument();
@@ -256,6 +256,32 @@ describe('work days', () => {
     api.show();
     await screen.findByRole('button', { name });
     expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it('days that may be deducted twice stand apart from the general warnings, in the row and before sending (walk 8)', async () => {
+    const api = setup();
+    api.db.attendanceRecorded = false;
+    api.db.unpaid.set(api.person.id, [{ reason: 'UNPAID_LEAVE', days: 1, unpaid_bp: 10_000, amount: 40_000 }]);
+    await api.add({ code: undefined, amount: undefined, days: 1, note: 'سبب' });
+    await api.calculate();
+    const { user } = api.show();
+    const row = within(await screen.findByRole('row', { name: new RegExp(api.name) }));
+    expect(row.getByText('قد يُحسم اليوم نفسه مرتين')).toBeInTheDocument();
+    // Everybody has the general one: it is only counted.
+    expect(row.getByText('تنبيه واحد')).toBeInTheDocument();
+    expect(screen.getAllByText('قد يُحسم اليوم نفسه مرتين')).toHaveLength(1);
+
+    const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;
+    const before = rows();
+    await user.click(screen.getByRole('checkbox', { name: 'مَن قد يكون راتبه خطأ فقط (1)' }));
+    expect(before).toBeGreaterThan(3);
+    // The head, him, the total.
+    expect(rows()).toBe(3);
+
+    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    const doubt = await within(await screen.findByRole('dialog')).findByRole('alert');
+    expect(doubt).toHaveTextContent('راجع هؤلاء قبل الإرسال');
+    await waitFor(() => expect(within(doubt).getByRole('listitem')).toHaveTextContent(`${api.name}: قد يُحسم اليوم نفسه مرتين`));
   });
 
   it('an entry in days can become one with an amount and a name', async () => {

@@ -6263,6 +6263,11 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
+             */
+            history_event_id?: string | null;
             housing_allowance: components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -6654,6 +6659,8 @@ export interface components {
              */
             days: number;
             leave_type_code: string;
+            /** @description A request for these days is not taken without a paper. */
+            paper_required?: boolean;
             /** Format: int64 */
             working_days: number;
         };
@@ -7243,12 +7250,22 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
             failure_code: null | components["schemas"]["EmploymentChangeFailure"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED).
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             reason: string;
             /** @description Who entered it; null when that user has no employee record. */
             requested_by: null | components["schemas"]["EmployeeRef"];
             status: components["schemas"]["EmploymentChangeStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /**
          * @description Why a waiting change could not be done on its date.
@@ -7283,11 +7300,26 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: uuid
+             * @description The dated employment change the line comes from. Left out when there is none.
+             */
+            employment_change_id?: string | null;
             event_type: components["schemas"]["EmploymentEventType"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change.
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             /** @description Why, when the line comes from a dated employment change; null otherwise. */
             reason?: string | null;
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's history, newest first. */
         EmploymentEventList: {
@@ -8205,6 +8237,11 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /**
+         * @description ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked.
+         * @enum {string}
+         */
+        LeavePaper: "ATTACHED" | "BEING_CHECKED" | "UNUSABLE";
         /** @description A pay run with a day of the leave. */
         LeavePayRun: {
             /** Format: uuid */
@@ -8257,6 +8294,13 @@ export interface components {
              */
             leave_type_id: string;
             note: string | null;
+            /**
+             * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
+             *     `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
+             *     with him in scope; 403 for others who see the request. More papers can be added there while the request is
+             *     PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
+             */
+            paper?: null | components["schemas"]["LeavePaper"];
             /** @description How the days are paid (sick tiers; one entry for other types). */
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
@@ -8276,6 +8320,12 @@ export interface components {
             leave_type_code: string;
             /** @description Up to 500 characters. */
             note?: string | null;
+            /**
+             * @description The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
+             *     REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
+             *     NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
+             */
+            paper_file_ids?: string[];
             start_date: components["schemas"]["CivilDate"];
         };
         LeaveRequestPage: {
@@ -8349,6 +8399,11 @@ export interface components {
             once_per_employment: boolean;
             /**
              * Format: int32
+             * @description A paper must come with a request of more counted days than this (0 = always). Left out = never.
+             */
+            paper_after_days?: number | null;
+            /**
+             * Format: int32
              * @description Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
              */
             pay_bp: number;
@@ -8392,6 +8447,11 @@ export interface components {
             name_ar: string;
             name_en: string;
             once_per_employment: boolean;
+            /**
+             * Format: int32
+             * @description 0–366: a paper must come with a request of more counted days than this (0 = always). Omit = never, also when the version before had a rule.
+             */
+            paper_after_days?: number | null;
             /** Format: int32 */
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
@@ -8601,6 +8661,11 @@ export interface components {
             employee_id: string;
             /** @description An open installment falls after the employee's end-of-service month. */
             ends_after_exit: boolean;
+            /**
+             * Format: int64
+             * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
+             */
+            file_count?: number;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
             /** Format: uuid */
@@ -8625,6 +8690,11 @@ export interface components {
             schedule_version: number;
             stage: components["schemas"]["LoanStage"];
             status: components["schemas"]["LoanStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
         LoanChangeInput: {
@@ -15908,7 +15978,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The OPEN assignment; the asset is now ASSIGNED. */
+            /** @description The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -16216,7 +16286,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited. */
+            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

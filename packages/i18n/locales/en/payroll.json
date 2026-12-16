@@ -17,7 +17,7 @@
     "subtitle": "One run per legal entity and month: calculate it, review it, send it for approval, then lock it and download the WPS file.",
     "new": "New run",
     "newTitle": "New payroll run",
-    "newHint": "Choose the legal entity and month. The run starts as a draft; then calculate it.",
+    "newHint": "Choose the legal entity and month, and check them: a run can't be deleted once it is created. It starts as a draft; then calculate it.",
     "create": "Create run",
     "entity": "Legal entity",
     "allEntities": "All legal entities",
@@ -322,7 +322,7 @@
     "addHint": "Paid every month from the effective date, like a transport or phone allowance.",
     "nameAr": "Name in Arabic",
     "nameEn": "Name in English",
-    "codeHint": "An English code, like TRANSPORT.",
+    "nameEnHint": "Shown on the English payslip.",
     "amountLabel": "Monthly amount in SAR",
     "remove": "Delete",
     "removeTitle": "Delete “{{name}}”?",
@@ -333,7 +333,6 @@
     "added": "The allowance was added.",
     "removed": "The allowance was deleted.",
     "error": {
-      "reserved": "This code is reserved by the system. Choose another one.",
       "toBeforeFrom": "The end date is before the start date."
     }
   },
@@ -577,7 +576,7 @@
     "title": "{{month}} items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
     "step1": "Download the template and fill it in",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the minutes), and leave the other rows as they are. For a second item, copy the employee's row.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in minutes: two and a half hours = 150), and leave the other rows as they are. For a second item, copy the employee's row.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "step2": "Choose the filled-in file",
@@ -667,7 +666,7 @@
         "REQUIRED": "Enter the overtime minutes.",
         "OUT_OF_RANGE": "Overtime minutes are from 1 to 20000.",
         "NOT_ALLOWED": "Minutes are for overtime only. Leave the cell empty.",
-        "other": "Enter the overtime minutes as a whole number, like 90."
+        "other": "Enter the time in minutes as a whole number: 2:30 is 150."
       },
       "note": {
         "REQUIRED": "An “Other” item needs a note that explains it.",
@@ -847,9 +846,25 @@
       "entered": "Entered this month"
     }
   },
+  "money": {
+    "only": "Only those whose pay may be wrong ({{n}})",
+    "checking": "Checking the warnings that may mean wrong pay…",
+    "unknown": "The warnings that may mean wrong pay couldn't be checked. Look at the run's table before sending.",
+    "beforeSend": "Check these people before sending. Their pay may be wrong:",
+    "short": {
+      "NET_NEGATIVE": "Net below zero",
+      "NO_CONTRACT": "No contract in force",
+      "DEDUCTED_DAYS_MAY_REPEAT": "The same day may be deducted twice",
+      "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
+      "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand exceed half the wage"
+    }
+  },
   "workDays": {
     "title": "Work days",
     "paid": "Days paid: {{paid}} of {{of}}",
+    "paidAdded": "Days paid: {{paid}} of {{of}}, plus days added: {{added}}",
+    "count": "{{paid}} of {{of}} days",
+    "countAdded": "{{paid}} of {{of}} days, plus days added: {{added}}",
     "why": "Reason",
     "days": "Days",
     "amount": "Effect (SAR)",

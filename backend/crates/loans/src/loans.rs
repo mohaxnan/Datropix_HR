@@ -425,6 +425,13 @@ pub struct Loan {
     pub ends_after_exit: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub consent_at: Option<Timestamp>,
+    /// Signed papers that can be opened or are still being checked (T-0208): `/v1/files`, owner type
+    /// `loan_paper`, for the employee and HR.
+    #[serde(default)]
+    pub file_count: i64,
+    /// Papers nobody can open: harmful, or the check could not be done.
+    #[serde(default)]
+    pub unusable_file_count: i64,
     /// Pre-0036 loans need no payment record (internal).
     #[serde(skip)]
     pub payout_required: bool,
@@ -881,6 +888,7 @@ pub async fn list(
         PageInfo::last()
     };
     show_corrections(&mut tx, &mut items).await?;
+    crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(LoanPage { items, page })
@@ -1055,6 +1063,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Loan>, Ap
     let mut loan = to_loan(&row, schedules.remove(&id).unwrap_or_default())
         .map_err(query_failed("decode loan"))?;
     show_corrections(tx, std::slice::from_mut(&mut loan)).await?;
+    crate::paper::count_files(tx, std::slice::from_mut(&mut loan)).await?;
     Ok(Some(loan))
 }
 
@@ -1182,6 +1191,7 @@ fn state_of(row: &InstallmentRow, stage: LoanStage, current_month: NaiveDate) ->
     }
 }
 
+/// Without corrections and papers: [`load`] and [`list`] fill them.
 fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loan, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let status: String = row.try_get("status")?;
@@ -1286,6 +1296,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         next_installment,
         ends_after_exit: false,
         consent_at: at("consent_at")?,
+        file_count: 0,
+        unusable_file_count: 0,
         payout_required,
     })
 }

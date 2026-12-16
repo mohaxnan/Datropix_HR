@@ -12,6 +12,8 @@ export type LeaveRequestInput = Schemas['LeaveRequestInput'];
 export type LeaveCancellationPreview = Schemas['LeaveCancellationPreview'];
 export type LeaveCancellation = Schemas['LeaveCancellation'];
 export type LeavePayRun = Schemas['LeavePayRun'];
+/** What everyone who sees a request is told about its paper (T-0208). */
+export type LeavePaper = Schemas['LeavePaper'];
 export type LeaveStatus = Schemas['LeaveStatus'];
 export type Holiday = Schemas['Holiday'];
 export type HolidayInput = Schemas['HolidayInput'];

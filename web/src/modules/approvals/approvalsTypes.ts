@@ -63,6 +63,7 @@ export const FIELD_TYPES: readonly FieldType[] = [
   'MULTI_CHOICE',
   'YES_NO',
   'EMPLOYEE',
+  'ATTACHMENT',
 ];
 export const CATEGORIES: readonly RequestCategory[] = ['PEOPLE', 'TIME', 'FINANCE', 'SERVICES', 'OTHER'];
 export const TEMPLATES: readonly RequestTemplate[] = ['GENERAL_HR', 'EXPENSE_CLAIM', 'SHIFT_CHANGE', 'TRAINING'];

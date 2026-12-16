@@ -721,6 +721,9 @@
       "display_radio": "Option buttons",
       "min_picks": "Fewest picks",
       "max_picks": "Most picks",
+      "max_files": "Files at most",
+      "max_files_hint": "From 1 to 10. All file fields of the form together: 10 at most.",
+      "files_seen_by": "Everyone who sees the answers can open the file: the sender, the approvers and HR. Do not ask for a medical paper here; it belongs in the leave request.",
       "default_yes": "Preset value",
       "default_none": "None",
       "employee_scope": "Who can be chosen",
@@ -739,6 +742,7 @@
         "number": "Enter a valid number.",
         "max_below_min": "Must not be lower than the minimum.",
         "max_days": "Enter a number from 1 to 366.",
+        "max_files": "Enter a number from 1 to 10, with no more than 10 files in the whole form.",
         "options_max": "Up to 30 options.",
         "picks_over_options": "More than the number of options.",
         "show_if": "Choose the field and the value."
@@ -784,7 +788,18 @@
       "dateRange": "The date is outside the allowed range.",
       "endBeforeStart": "The end date is before the start date.",
       "tooManyDays": "The period is longer than allowed.",
-      "picks": "The number of picks isn’t allowed."
+      "picks": "The number of picks isn’t allowed.",
+      "files_required": "Attach a file.",
+      "files_uploading": "Wait until the file is uploaded, then continue.",
+      "files_not_uploaded": "A file was not fully uploaded. Upload it again or remove it, then continue.",
+      "files_unusable": "A file in the list is harmful or could not be checked. Remove it or check it again, then continue.",
+      "files_gone": "One of the files is no longer there. Attach it again.",
+      "files_over_limit": "There are more files than allowed. Remove one.",
+      "files_sent": "{{name}}: files sent before",
+      "files_new": "{{name}}: new files",
+      "files_checking": "being checked",
+      "files_count": "Files: {{n}}",
+      "files_sample": "Here the sender chooses a file or takes a photo."
     },
     "audience": {
       "label": "Who can submit",
