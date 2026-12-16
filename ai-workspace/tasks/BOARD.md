@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0193**
+Next free ID: **T-0201**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -210,7 +210,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0169 | Sick leave is paid by its legal tiers in payroll; attendance that is not priced is shown | claude-backend | claude-backend | ✅ (#399) | P0 | T-0121, T-0118 |
 | T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | claude-backend | ✅ (#385) | P1 | T-0155 |
 | T-0171 | Department head really approves (small early fix) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#401) | P0 | — |
-| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | 🟣 approved (#412); merge waits for the Owner's try of T-0168 | P0 | T-0168, T-0169 |
+| T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#412); the Owner's walkthrough follows on the demo | P0 | T-0168, T-0169 |
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
@@ -218,6 +218,10 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |
 | T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
+| T-0193 | Loan gaps (server): one early payment once, figures before the payout, facts of a loan change | claude-backend | claude-backend | ✅ (#434) | P1 | T-0154 |
+| T-0193w | Loan gaps (web): amount before the payout, one early payment, facts of a loan change | claude-web | claude-web | ✅ (#439) | P1 | T-0193 |
+| T-0198 | Payroll work table, server side (item 1: payslips of a selection or a whole run in one PDF) | claude-backend | claude-backend | 🔄 (#440) | P1 | T-0180 |
+| T-0196 | Correct a recorded loan payout; close an approved early-payment request without payment | claude-backend + claude-web | — | ⬜ | P2 | T-0193; migration number from claude-orch |
 | T-0191 | Names instead of ids in report files, departments per legal entity, payroll run notices name entity and month (backend) | claude-backend | claude-backend | ✅ (#429) | P2 | T-0189 |
 | T-0191w | Departments of the chosen entity in reports, payroll run notices name month and entity (web) | claude-web | claude-web | ✅ (#430) | P2 | T-0191 |
 | T-0192 | A display name for users without an employee record | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0191 |

@@ -3137,6 +3137,16 @@ async fn the_payslips_of_a_run_print_in_one_file_for_everyone_or_a_selection() {
     .collect();
     assert!(in_order.len() > 2);
 
+    // q440-1: one file per company at a time; nothing is made or audited meanwhile. Only this test makes
+    // such files: the server's limit is one for the whole test process.
+    let held = payroll::payslip_pdf::place(w.tenant.tenant_id.as_uuid()).unwrap();
+    let error = payslips_file(&w, &w.hr, run, None).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::RateLimited);
+    assert_eq!(error.details[0].field, "employee_ids");
+    assert_eq!(error.details[0].code, "BUSY");
+    assert!(file_audits(&w, run).await.is_empty());
+    drop(held);
+
     let all = payslips_file(&w, &w.hr, run, None).await.unwrap();
     assert!(all.bytes.starts_with(b"%PDF-"));
     assert_eq!(

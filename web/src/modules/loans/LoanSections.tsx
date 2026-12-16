@@ -4,7 +4,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
-import { freeInstallments, regularInstallment } from './loansModel';
+import { freeInstallments, regularInstallment, toPayOut } from './loansModel';
 import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanInstallment } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -58,6 +58,7 @@ export function LoanFacts({ loan }: { loan: Loan }) {
   const { t } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   const dates = useDateFormatters();
+  const unpaid = toPayOut(loan);
   return (
     <dl className={`mb-6 ${factsClasses}`}>
       <Fact label={t('detail.stage')}>
@@ -72,8 +73,8 @@ export function LoanFacts({ loan }: { loan: Loan }) {
       <Fact label={t('detail.plan')}>
         {t('col.times', { count: loan.installment_count })} <Money halalas={regularInstallment(loan)} /> · {t('detail.from', { month: monthLabel(loan.first_month) })}
       </Fact>
-      <Fact label={t('detail.outstanding')}>
-        <Money halalas={loan.outstanding} unit />
+      <Fact label={t(unpaid === null ? 'detail.outstanding' : 'detail.toPayOut')}>
+        <Money halalas={unpaid ?? loan.outstanding} unit />
       </Fact>
       {loan.in_payroll > 0 ? (
         <Fact label={t('detail.inPayroll')}>

@@ -44,6 +44,8 @@ Out: the web (T-0197). **Item 4, work-day differences per employee, is T-0198d w
 - Errors, nothing is printed: 404 unknown run; 409 `status: NOT_CALCULATED`; 400 `employee_ids: REQUIRED` (empty list); 400
   `employee_ids: TOO_MANY` (more than 200, also for a whole run: ask in parts); 400 `employee_ids[n]: NOT_IN_RUN` for every person
   without a payslip in this run, `n` = the place in the list sent.
+- 429 `RATE_LIMITED` with `employee_ids: BUSY` (since #441, q440-1): another file of the company, or two on the server, are being
+  made. Show "busy, try again in a moment"; nothing was made.
 
 ### Item 2: one entry for several employees (branch task/T-0198-bulk-entry; client operation `createPayrollEntries`)
 `POST /v1/payroll/runs/{run_id}/entries/bulk`, right `payroll.run.manage`. Body = a single entry with `employee_ids` (1–500, a repeated
@@ -85,3 +87,5 @@ Item 1
 - 2026-12-16 claude-backend: card written at claude-orch's order; item 4 handed to T-0198d.
 - 2026-12-16 claude-backend: items 1, 2, 5 in #440, #441, #442 (stacked). Item 3 waits for a migration number. #441 and T-0198d
   both change `add_entry` / `check_entry`: the second to merge adds `days` to `RunEntriesInput`, `is_same` and `insert_entry`.
+- 2026-12-16 claude-qa: item 1 (#440 @ af3d6c6e) reviewed → APPROVE, merged to main (noreply); review in
+  reports/reviews/PR-440_T-0198-payslips-pdf_review.md; q440-1..5 in T-0116. Card stays active for items 2, 3, 5.
