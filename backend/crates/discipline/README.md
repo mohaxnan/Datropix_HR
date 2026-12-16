@@ -7,7 +7,8 @@ approval through the approvals engine, and the payroll deduction of approved mon
 - `rules` — pure: penalty steps + validation (≤ 5 days' wage, suspension ≤ 5 days), money from the basic salary
   (basic / 30, rounded once), occurrence, the default table (flagged `needs_verification`).
 - `types` — the table per company: seeded on first use, create / edit by HR (recorded violations keep their frozen
-  penalty).
+  penalty). A company that still has the old default of `absence_11_14_days` (dismissal at the 2nd offence) and never
+  saved that row gets the corrected one on the next use.
 - `violations` — preview, record (violation + approvals request `discipline_penalty` in one transaction), list / get.
 - `decision` — worker job `discipline.violation.decided` (APPROVED / REJECTED / CANCELLED).
 - `payroll` — `hold_for_run` / `confirm_run`, called by the payroll module (lines `DISCIPLINARY_DEDUCTION`,
