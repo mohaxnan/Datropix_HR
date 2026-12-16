@@ -700,3 +700,10 @@
 - `employees[]` of the payslip list is optional in our type until #442 is deployed. `PayslipEmployee` and `RunEntriesInput` are hand-written:
   replace them with the generated types after #441 and #442 are on main.
 - `useIsWide()` decides between columns and facts under the name.
+
+## 43. 2026-12-16 — T-0197 PR 3: edit, work days, files in the cell's list (IN REVIEW, branch `task/T-0197-run-table-3`)
+- `EntryDialog` with `editing` sends PATCH with `expected_version` and only the changed fields; `CellEntriesDialog` holds the buttons.
+- `ChangedEntry.edited` lives in the page's memory only; `uncalculatedChanges` returns added, edited and removed.
+- An entry is worth `{value, days}`: days have no amount before the calculation, so never add them to riyals.
+- `RunEntryUpdate`, `WorkDays` and `days` are hand-written until #447 and #450 are on main. Join names with `t('common.comma')`.
+- A space at the edge inside a `span` is lost in the accessible name: put `{' '}` between the spans.
