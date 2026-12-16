@@ -154,7 +154,7 @@ function RuleCard({
                   <span className="font-medium">{text.title(line)}</span>
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                     <span>{t('rule.for', { who: text.assignee(line) })}</span>
-                    <span>{t('rule.due_in', { count: Math.max(0, line.due.days) })}</span>
+                    <span>{line.due.days > 0 ? t('rule.due_in', { count: line.due.days }) : t('rule.due_same_day')}</span>
                     {line.priority ? <PriorityText priority={line.priority} /> : null}
                   </span>
                   {isSkippedLine(line) ? <span className="text-muted-foreground">{t('rule.step_skipped')}</span> : null}

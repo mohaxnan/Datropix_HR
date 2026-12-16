@@ -187,7 +187,37 @@ this section.
 - Still open (listed): G2 record number in list rows, G4 "closed since" filter, G6 close-on-record catalogue / reach check,
   G7 CSV export, G8 codes as contract enums, employee home card «مهامي».
 
+### W2 evidence, part 1 (claude-web, 2026-12-16, branch `task/T-0148-w2-rules`, PR #449)
+Order of orch 2026-12-16: 1 task rules in the settings, 2 tasks after the approval (request type and request page), 3 templates and the
+joining plan, 4 the report. This part = 1 + 2.
+- `/tasks/rules` «المهام التلقائية» (`tasks.rule.manage`): each rule reads when / if / open; add, edit, switch on and off; only available
+  events can be chosen, the others are listed as «لم تتوفر بعد» and their rules cannot be switched on.
+- Request type › «بعد الاعتماد: المهام والإشعارات»: the rules the server would apply to this type (its own, shared, for all types), add one
+  bound to the type, edit, switch. Saved at once, apart from the type's draft.
+- Request page: «المهام التي فتحها الطلب» on an approved request: title, for whom, state, due date, link to the task.
+- Ways in: settings hub card and search words, button on the Tasks page, menu entry of the request types list, link on the request page.
+- For T-0199: a step is one block (`admin/LineFields.tsx`: what, for whom, by when); «opens after», condition and result fields go there.
+  Fields of a line that the form does not know are sent back as they were (`ruleModel.ts`, `stored`).
+- Checked claims: rules, templates, tasks after an approval and the report exist on the server. The joining plan does not work today
+  (event `EMPLOYEE_HIRED` is not raised).
+- What the server lacks (nothing worked around):
+  - W2-1 Only `REQUEST_APPROVED` and `LEAVE_APPROVED` are raised, 2 of 13 events. Loan, letter, custody, hiring, leaving, payroll,
+    document and violation rules cannot run (part A3).
+  - W2-2 Due kind `EVENT_DATE` is counted from the day of the approval, as `AFTER_EVENT` (`engine.rs`, `create_lines`). The form does not offer it.
+  - W2-3 `{record_number}` and `{date}` are always empty in an automatic title. The form names `{employee}` only.
+  - W2-4 A rule gives ids without names for a person and a role. `GET /v1/tasks/assignees` lists at most 50 people, so a person beyond them
+    shows as «شخص لا يظهر اسمه لك». Its `roles` are empty for a rule manager without `tasks.task.create_any` or `tasks.task.manage`.
+  - W2-5 `TaskListItem` has no rule, so the request page cannot say which rule opened a task.
+  - W2-6 A requester or approver without `tasks.task.read` cannot see the tasks of his own request, only those assigned to him. The page says so.
+  - W2-7 `SettingsSection` has no value for task rules: the web adds the card itself, by permission.
+  - W2-8 Steps with `termination_reasons` or `contract_types` are skipped (A3); the list says so.
+  - W2-9 A rule cannot be deleted, only switched off.
+  - W2-10 The engine takes text, checklist and priority from a template, not its assignee and due days. The form copies those two when the template is picked.
+  - W2-11 No check whether the assignee may read the record (`tasks.rule.warn_access`, see G6).
+- Tests: see the daily report of this part.
+
 ## Log
+- 2026-12-16 claude-web: W2 part 1 (task rules, tasks after an approval) built; evidence above; PR #449.
 - 2026-12-14 claude-security: PR #389 (A1 + A2 + W1, incl. #390) fast-lane review APPROVE, no blocker; merged locally
   to main (noreply, --no-ff). A1 DONE, A2 DONE, W1 DONE — ci-gate green on 3f4fbfa4. Card stays open for A3 and W2.
   Hardening + open gaps G2/G4/G6/G7/G8 + employee home card → T-0116 s389-1..12.

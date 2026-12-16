@@ -608,6 +608,7 @@
     "names_missing_many": "{{count}} عنصرًا لم تعد في القائمة",
     "names_missing_other": "{{count}} عنصر لم تعد في القائمة",
     "for": "المكلَّف: {{who}}",
+    "due_same_day": "تستحق في اليوم نفسه",
     "due_in_zero": "تستحق في اليوم نفسه",
     "due_in_one": "تستحق خلال يوم واحد",
     "due_in_two": "تستحق خلال يومين",

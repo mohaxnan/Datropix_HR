@@ -680,3 +680,9 @@
   before T-0193: remove them once that is deployed.
 - Facts of a loan change are in `requestFacts.ts`; a new kind of value `months` reads `2027-03,2027-04`.
 - Mock: `APPROVED_REQUEST_OPEN` and `PAID_MEANWHILE` follow the server; the last row of the loans report is not paid out.
+
+## 40. 2026-12-16 — T-0148 W2 part 1: task rules (IN REVIEW, branch `task/T-0148-w2-rules`, PR #449)
+- `tasks/admin/`: `ruleModel.ts` (draft, check, server field paths), `useRuleAdmin` (list, dialog, switch) is shared by `RulesPage` and `TypeRules`.
+- The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
+- Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
+- `timeout` in this Git Bash gives no output and no work: use a background run and a log.

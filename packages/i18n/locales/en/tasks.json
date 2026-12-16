@@ -596,7 +596,7 @@
     "names_missing_one": "{{count}} item is no longer in the list",
     "names_missing_other": "{{count}} items are no longer in the list",
     "for": "For: {{who}}",
-    "due_in_zero": "Due the same day",
+    "due_same_day": "Due the same day",
     "due_in_one": "Due in {{count}} day",
     "due_in_other": "Due in {{count}} days",
     "step_template": "A task from a template",

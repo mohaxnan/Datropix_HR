@@ -586,7 +586,7 @@
       "PAYROLL": "Payroll rules, with links to GOSI rates and end of service.",
       "PAY_COMPONENTS": "GOSI contribution rates by regime and date.",
       "EOS": "End-of-service award rules (Art. 84, 85) by version.",
-      "REQUEST_TYPES": "Which requests exist and who approves each one.",
+      "REQUEST_TYPES": "The requests available, who approves each one, and what opens after the approval.",
       "DISCIPLINE": "Statement windows and the violations table.",
       "LETTERS": "Templates of the HR letters employees request.",
       "CUSTODY": "Company assets handed to employees.",
