@@ -226,7 +226,7 @@ screen exists, nobody should add result fields on the demo.
    a list of steps with state and reason in words, and above it "2 of 3 tasks done" (`OPENED` steps whose `task_state` is `DONE`,
    of all `OPENED` steps). The requester and the approvers read the same two numbers from `GET /v1/task-progress?request_id=` (D8); show nothing when
    `total` is 0.
-5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
+5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.  Rows carry `result_only: true`; with this view the filters on hidden facts are refused (`NOT_ALLOWED`), `q` finds title and number only.
 6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
    error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `RESULT_NOT_ALLOWED` (a condition asks about a result without
    `after`), `TOO_LARGE`, `TOO_MANY`.
@@ -267,7 +267,7 @@ red until 0042, 0043 and 0044 are on main and stops the tests after it. Nothing 
 | 9 | jobs `contract` and `node` |
 
 Not tested: a browser (there is no screen) · the running demo · the speed with many runs · a task that a second person closes at
-the same moment as the rule job runs (the row lock and the unique keys are there, no test races them).
+the same moment as the rule job runs (the row lock and the unique keys are there; the races of two closings are tested, see the follow-up below).
 
 ## Server follow-up (branch `task/T-0199-progress`, stacked on #438, merged in the same push)
 | What | Proof in `workflow_db.rs` |
@@ -278,6 +278,8 @@ the same moment as the rule job runs (the row lock and the unique keys are there
 | T0199-W1: `result_only` on the task and on the rows | the same test |
 | T0199-W2: the rules of a type include those of its module's own event | `the_rules_of_a_request_type_include_those_of_its_own_event` |
 | T0199-W3: a `request.*` name that no chosen type carries is refused when the rule is saved (`lines[i].condition` UNKNOWN_FIELD). A company type without a form takes free names, so there nothing can be refused | `a_plan_that_cannot_work_is_refused_with_the_place_of_the_mistake`; the list of names is held against real requests in `permission_matrix.rs` |
+
+Full CI with main and #454, migration numbered 0044 there: [run 49856248553](https://github.com/mohaxnan/Datropix_HR/actions/runs/49856248553), all jobs green.
 
 No export of tasks exists; comments, timeline, actions and checklist answer 404 to a receiver.
 Not built, for later: **T0199-W4** the server names the data a request type carries (the list now exists in
