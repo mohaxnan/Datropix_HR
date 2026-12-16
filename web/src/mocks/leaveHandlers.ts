@@ -6,6 +6,8 @@ import type {
   Holiday,
   HolidayInput,
   LeaveBalance,
+  LeaveCancellationPreview,
+  LeavePayRun,
   LeaveRequest,
   LeaveRequestInput,
   LeaveType,
@@ -37,6 +39,12 @@ export interface LeaveDb {
   requests: LeaveRequest[];
   adjustments: Array<{ employee_id: string; leave_type_code: string; days_x100: number }>;
   approvals?: ApprovalsDb;
+  /** T-0221: the pay runs of the company (a leave names those with a day of it). */
+  payRuns: LeavePayRun[];
+  /** Payroll processes a run right now: the cancelling answers 409 PAYROLL_BUSY. */
+  payrollBusy: boolean;
+  /** Imported requests whose days are not in the used days. */
+  uncounted: Set<string>;
   today: string;
   seq: number;
 }
@@ -113,6 +121,9 @@ export function createLeaveDb({
     requests: [],
     adjustments: [],
     approvals,
+    payRuns: [],
+    payrollBusy: false,
+    uncounted: new Set(),
     today,
     seq: 0,
   };
@@ -263,6 +274,24 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
     });
   }
   return items;
+}
+
+/** T-0221: an approved leave the caller may take back, or the server's refusal. */
+function toTakeBack(db: LeaveDb, id: unknown): LeaveRequest {
+  const found = db.requests.find((r) => r.id === id);
+  if (!found) throw new MockError(404, 'NOT_FOUND');
+  syncStatus(db, found);
+  if (found.employee_id === db.me) throw invalid('leave_request_id', 'OWN_LEAVE');
+  return found;
+}
+
+const conflict = (field: string, code: string) => new MockError(409, 'CONFLICT', [{ field, code }]);
+
+const runsWith = (db: LeaveDb, request: LeaveRequest) =>
+  db.payRuns.filter((run) => run.period_start <= request.end_date && run.period_end >= request.start_date);
+
+function mustBeCounted(db: LeaveDb, request: LeaveRequest) {
+  if (findType(db, request.leave_type_code).balance_rule === 'ACCRUAL' && db.uncounted.has(request.id)) throw conflict('balance', 'DAYS_NOT_COUNTED');
 }
 
 function create(db: LeaveDb, employee: string, input: LeaveRequestInput, requester: string, check = true): LeaveRequest {
@@ -424,6 +453,47 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
       syncStatus(db, found);
       return HttpResponse.json(found);
     }),
+    http.get('*/v1/leave/requests/:id/cancellation', ({ params }) =>
+      guard(() => {
+        const found = toTakeBack(db, params.id);
+        if (found.status !== 'APPROVED') throw conflict('status', 'NOT_APPROVED');
+        mustBeCounted(db, found);
+        const available = () => balancesOf(db, employee(found.employee_id)).find((b) => b.leave_type_code === found.leave_type_code)?.available_x100;
+        const before = available();
+        found.status = 'CANCELLED';
+        const after = available();
+        found.status = 'APPROVED';
+        const runs = runsWith(db, found);
+        const preview: LeaveCancellationPreview = {
+          leave_request_id: found.id,
+          employee_id: found.employee_id,
+          leave_type_code: found.leave_type_code,
+          start_date: found.start_date,
+          end_date: found.end_date,
+          days: found.days,
+          balance: before === undefined || after === undefined ? null : { as_of: db.today, available_before_x100: before, available_after_x100: after },
+          pay_runs: runs,
+          refusal: runs.some((run) => run.status === 'LOCKED') ? 'PAYROLL_LOCKED' : null,
+        };
+        return HttpResponse.json(preview);
+      }),
+    ),
+    http.post('*/v1/leave/requests/:id/cancellation', ({ params, request }) =>
+      guard(async () => {
+        const reason = ((await request.json()) as { reason: string }).reason.trim();
+        const length = [...reason].length;
+        if (length < 10 || length > 300) throw invalid('reason', 'LENGTH');
+        const found = toTakeBack(db, params.id);
+        if (found.cancellation) return HttpResponse.json(found);
+        if (found.status !== 'APPROVED') throw conflict('status', 'NOT_APPROVED');
+        if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
+        if (runsWith(db, found).some((run) => run.status === 'LOCKED')) throw conflict('pay_run', 'PAYROLL_LOCKED');
+        mustBeCounted(db, found);
+        found.status = 'CANCELLED';
+        found.cancellation = { cancelled_at: `${db.today}T09:30:00Z`, cancelled_by_membership_id: MOCK_ME, reason };
+        return HttpResponse.json(found);
+      }),
+    ),
     http.post('*/v1/leave/requests', ({ request }) =>
       guard(async () => {
         const body = (await request.json()) as LeaveRequestInput;
