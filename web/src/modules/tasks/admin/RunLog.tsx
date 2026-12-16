@@ -19,14 +19,14 @@ import { useTitleText } from './useRuleLookups';
 const LIMIT = 50;
 
 /** Done tasks of those that opened, as the contract defines it; null when nothing opened. */
-export function runProgress(runs: readonly TaskRuleRun[]): { done: number; total: number } | null {
-  const opened = runs.flatMap((run) => run.steps).filter((step) => step.outcome === 'OPENED');
+function runProgress(run: TaskRuleRun): { done: number; total: number } | null {
+  const opened = run.steps.filter((step) => step.outcome === 'OPENED');
   return opened.length > 0 ? { done: opened.filter((step) => step.task_state === 'DONE').length, total: opened.length } : null;
 }
 
-function Progress({ runs }: { runs: readonly TaskRuleRun[] }) {
+function Progress({ run }: { run: TaskRuleRun }) {
   const { t } = useTasksTranslation();
-  const progress = runProgress(runs);
+  const progress = runProgress(run);
   return progress ? <p className="text-sm font-medium">{t('log.progress', progress)}</p> : null;
 }
 
@@ -77,6 +77,16 @@ function RunItem({ heading, children }: { heading: ReactNode; children: ReactNod
   return <li className="flex flex-col gap-2 rounded-input border border-border p-3">{heading}{children}</li>;
 }
 
+/** On a request: how many of the tasks it opened are done, counted by the server; nothing for whoever may not know it. */
+export function RequestProgress({ requestId, refresh }: { requestId: string; refresh: number }) {
+  const { t } = useTasksTranslation();
+  const client = useApiClient();
+  const { state } = useApiLoad(() => tasksApi.progress(client, requestId), [client, requestId, refresh]);
+  if (state.status === 'failed' && state.failure.kind !== 'denied') return <p className="mb-3 text-sm text-muted-foreground">{t('opened.progress_failed')}</p>;
+  if (state.status !== 'ready' || state.data.total === 0) return null;
+  return <p className="mb-3 text-sm font-medium">{t('log.progress', { done: state.data.done, total: state.data.total })}</p>;
+}
+
 /** On a request, for whoever manages the rules: what each rule did with it. */
 export function RequestRuns({ requestId, refresh }: { requestId: string; refresh: number }) {
   const { t } = useTasksTranslation();
@@ -95,8 +105,6 @@ export function RequestRuns({ requestId, refresh }: { requestId: string; refresh
           <p className="text-sm text-muted-foreground">{t('log.request_empty')}</p>
         ) : (
           <>
-            {/* Over a part of the runs the count would be wrong. */}
-            {state.data.page.has_more ? null : <Progress runs={state.data.items} />}
             <ul className="flex flex-col gap-3">
               {state.data.items.map((run) => (
                 <RunItem key={run.id} heading={<h4 className="text-sm font-medium">{pick(run.rule.name_ar, run.rule.name_en)}</h4>}>
@@ -145,7 +153,7 @@ export function RuleLogDrawer({ rule, onClose }: { rule: TaskRule; onClose: () =
                   </div>
                 }
               >
-                <Progress runs={[run]} />
+                <Progress run={run} />
                 <RunBody run={run} />
               </RunItem>
             ))}

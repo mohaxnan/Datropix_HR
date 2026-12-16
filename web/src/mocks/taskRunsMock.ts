@@ -152,11 +152,18 @@ function shown(run: MockRun): Run {
   return { id, rule, event_code, source_ref, outcome: 'MATCHED', mismatch: null, steps, created_at };
 }
 
-export function createTaskRunsHandler(db: TaskRulesDb): RequestHandler {
-  return http.get('*/v1/task-rule-runs', ({ request }) => {
-    const q = new URL(request.url).searchParams;
-    const [rule, source] = [q.get('rule_id'), q.get('source_ref')];
-    const items = db.runs.filter((run) => (!rule || run.rule.id === rule) && (!source || run.source_ref === source)).map(shown);
-    return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } } satisfies Schemas['TaskRuleRunPage']);
-  });
+export function createTaskRunsHandlers(db: TaskRulesDb): RequestHandler[] {
+  return [
+    http.get('*/v1/task-rule-runs', ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      const [rule, source] = [q.get('rule_id'), q.get('source_ref')];
+      const items = db.runs.filter((run) => (!rule || run.rule.id === rule) && (!source || run.source_ref === source)).map(shown);
+      return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } } satisfies Schemas['TaskRuleRunPage']);
+    }),
+    http.get('*/v1/task-progress', ({ request }) => {
+      const source = new URL(request.url).searchParams.get('request_id');
+      const opened = db.runs.filter((run) => run.source_ref === source).flatMap((run) => [...run.decided.values()].flatMap((step) => step.task ?? []));
+      return HttpResponse.json({ done: opened.filter((task) => task.state === 'DONE').length, total: opened.length } satisfies Schemas['TaskProgress']);
+    }),
+  ];
 }

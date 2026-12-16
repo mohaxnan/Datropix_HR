@@ -32,25 +32,11 @@ export const RESULT_TO_MAX = 10;
 
 export const ASSIGNEE_KINDS: readonly TaskAssigneeKind[] = ['ROLE', 'PERSON', 'SUBJECT_MANAGER', 'SUBJECT', 'REQUESTER', 'LAST_APPROVER'];
 
-/** The event a module's own request raises beside REQUEST_APPROVED, and the record its tasks link to. */
-const MODULE_EVENTS: Readonly<Record<string, { event: string; record: TaskRecordType }>> = {
-  leave: { event: 'LEAVE_APPROVED', record: 'LEAVE_REQUEST' },
-  loans: { event: 'LOAN_APPROVED', record: 'LOAN' },
-  letters: { event: 'LETTER_APPROVED', record: 'LETTER' },
-};
+/** The record a module's own request is about: what its tasks link to beside the request itself. */
+const MODULE_RECORDS: Readonly<Record<string, TaskRecordType>> = { leave: 'LEAVE_REQUEST', loans: 'LOAN', letters: 'LETTER' };
 
 export function moduleRecordType(module: string | null | undefined): TaskRecordType | null {
-  return module ? (MODULE_EVENTS[module]?.record ?? null) : null;
-}
-
-/** The rules the server would apply when a request of `type` is approved (engine `matches`, types only). */
-export function rulesForType(rules: readonly TaskRule[], type: { code: string; module: string | null }): TaskRule[] {
-  const own = type.module ? MODULE_EVENTS[type.module]?.event : undefined;
-  return rules.filter((rule) => {
-    if (rule.event_code !== REQUEST_APPROVED && rule.event_code !== own) return false;
-    const codes = rule.condition?.request_type_codes ?? [];
-    return codes.length === 0 || codes.includes(type.code);
-  });
+  return module ? (MODULE_RECORDS[module] ?? null) : null;
 }
 
 /** True when the server raises the rule's event today. */

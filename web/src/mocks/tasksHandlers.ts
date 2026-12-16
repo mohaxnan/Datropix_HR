@@ -23,6 +23,8 @@ export interface TasksDb {
   seq: number;
   /** Tasks whose result goes to the mock caller (`view=RECEIVED`, once they are done). */
   toldMe: Set<string>;
+  /** The mock caller may read every task; without it he sees a task of `toldMe` cut to its result. */
+  readsAll: boolean;
   /** Runs after a task is done: the rules open what comes after it. */
   onDone?: (task: Task) => void;
   /** `GET /v1/tasks/assignees` (D6 list of the mock caller). */
@@ -156,6 +158,7 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
     events: new Map(),
     today: day,
     toldMe: new Set(),
+    readsAll: true,
     hiddenRecords: new Set(),
     seq: 100,
     assignees: { people: [], roles: [] },
@@ -318,6 +321,26 @@ function listItem(task: Task): Schemas['TaskListItem'] {
   return { ...row, asks_result: (task.result_fields?.length ?? 0) > 0 };
 }
 
+/** What the server leaves of a task for a receiver of its result. */
+const CUT = {
+  priority: 'NORMAL', source: 'MANUAL', proof_mode: 'SELF', record: null, subject: null, assignee: null, pool_role: null, in_pool: false,
+  due_on: null, due_at: null, overdue_days: null, due_soon: false, proof_state: null, closed_as: null, waiting_reason: null,
+  checklist_total: 0, checklist_done: 0, series_id: null, result_only: true,
+} as const satisfies Partial<Schemas['TaskListItem']>;
+
+function onlyResult(task: Task): Task {
+  return {
+    ...task, ...CUT,
+    details: null, record_summary: null, requester: null, creator: null, rule: null, template_id: null, series: null, close_reason: null,
+    reassign_allowed: false, last_reminded_at: null, checklist: [], previous_results: [],
+    actions: Object.fromEntries(Object.keys(task.actions).map((key) => [key, false])) as unknown as Task['actions'],
+    result: task.state === 'DONE' ? task.result : null,
+  };
+}
+
+/** `view=RECEIVED` takes only `state`, `q` and the page. */
+const RECEIVED_PARAMS = ['view', 'include_closed', 'state', 'q', 'limit', 'cursor'];
+
 function event(db: TasksDb, task: Task, kind: Schemas['TaskEventKind'], extra: Partial<TaskEvent> = {}) {
   db.seq += 1;
   const list = db.events.get(task.id) ?? [];
@@ -376,6 +399,8 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
     http.get('*/v1/tasks', ({ request }) => {
       const q = new URL(request.url).searchParams;
       const view = q.get('view') ?? 'MINE';
+      const refused = view === 'RECEIVED' ? [...q.keys()].filter((key) => !RECEIVED_PARAMS.includes(key)) : [];
+      if (refused.length > 0) return invalid(refused.map((field) => ({ field, code: 'NOT_ALLOWED' })));
       const state = q.get('state');
       const text = (q.get('q') ?? '').toLowerCase();
       let rows = db.tasks.map((t) => refresh(db, t)).filter((t) => visible(view, t));
@@ -399,7 +424,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       const page = rows.slice(start, start + limit);
       const more = start + limit < rows.length;
       return HttpResponse.json({
-        items: page.map(listItem),
+        items: page.map((task) => (view === 'RECEIVED' ? { ...listItem(task), ...CUT } : listItem(task))),
         page: { has_more: more, next_cursor: more ? String(start + limit) : null },
       } satisfies Schemas['TaskPage']);
     }),
@@ -625,7 +650,9 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
     }),
     http.get('*/v1/tasks/:id', ({ params }) => {
       const task = find(params.id);
-      return task ? HttpResponse.json(refresh(db, task)) : notFound();
+      if (!task) return notFound();
+      const cut = !db.readsAll && db.toldMe.has(task.id) && !visible('MINE', task) && !visible('GIVEN', task);
+      return HttpResponse.json(cut ? onlyResult(refresh(db, task)) : refresh(db, task));
     }),
     http.patch('*/v1/tasks/:id', async ({ params, request }) => {
       const task = find(params.id);

@@ -1,6 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { type MockRun, createTaskRunsHandler } from './taskRunsMock';
+import { type MockRun, createTaskRunsHandlers } from './taskRunsMock';
 import { FINANCE_ROLE_ID } from './tasksHandlers';
 
 type TaskRule = Schemas['TaskRule'];
@@ -110,6 +110,13 @@ export function createTaskRulesDb(rules?: TaskRule[]): TaskRulesDb {
   };
 }
 
+/** The server asks the type for its module; here the code of a built-in type says it. */
+function actsOn(rule: TaskRule, code: string): boolean {
+  const own = ({ leave: 'LEAVE_APPROVED', loan: 'LOAN_APPROVED', letter: 'LETTER_APPROVED' } as Record<string, string>)[code.split('.')[0]!];
+  const codes = rule.condition?.request_type_codes ?? [];
+  return (rule.event_code === 'REQUEST_APPROVED' || rule.event_code === own) && (codes.length === 0 || codes.includes(code));
+}
+
 function stored(input: TaskRuleInput): Partial<TaskRule> {
   return {
     event_code: input.event_code,
@@ -126,9 +133,13 @@ function stored(input: TaskRuleInput): Partial<TaskRule> {
 
 export function createTaskRulesHandlers(db: TaskRulesDb): RequestHandler[] {
   return [
-    createTaskRunsHandler(db),
+    ...createTaskRunsHandlers(db),
     http.get('*/v1/task-templates', () => HttpResponse.json({ items: db.templates } satisfies Schemas['TaskTemplateList'])),
-    http.get('*/v1/task-rules', () => HttpResponse.json({ items: db.rules, events: MOCK_EVENTS } satisfies Schemas['TaskRuleList'])),
+    http.get('*/v1/task-rules', ({ request }) => {
+      const code = new URL(request.url).searchParams.get('request_type_code');
+      const items = code ? db.rules.filter((rule) => actsOn(rule, code)) : db.rules;
+      return HttpResponse.json({ items, events: MOCK_EVENTS } satisfies Schemas['TaskRuleList']);
+    }),
     http.post('*/v1/task-rules', async ({ request }) => {
       const rule = mockRule(100 + db.rules.length, stored((await request.json()) as TaskRuleInput));
       db.rules.push(rule);

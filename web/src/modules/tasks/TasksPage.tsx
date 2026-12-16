@@ -462,7 +462,7 @@ export function TasksPage() {
                   <th className={thClasses} scope="col">{t('col.title')}</th>
                   {told ? null : <th className={thClasses} scope="col">{t('col.subject')}</th>}
                   {filters.tab !== 'MINE' && !told ? <th className={thClasses} scope="col">{t('col.assignee')}</th> : null}
-                  <th className={thClasses} scope="col">{t('col.source')}</th>
+                  {told ? null : <th className={thClasses} scope="col">{t('col.source')}</th>}
                   {told ? null : <th className={thClasses} scope="col">{t('col.due')}</th>}
                   <th className={thClasses} scope="col">{t('col.state')}</th>
                 </tr>
@@ -488,7 +488,7 @@ export function TasksPage() {
                     </td>
                     {told ? null : <td className={tdClasses}>{employeeText(item.subject) ?? <span className="text-muted-foreground">{t('people.none')}</span>}</td>}
                     {filters.tab !== 'MINE' && !told ? <td className={tdClasses}>{assigneeText(item)}</td> : null}
-                    <td className={tdClasses}>{t(`source.${item.source}`)}</td>
+                    {told ? null : <td className={tdClasses}>{t(`source.${item.source}`)}</td>}
                     {told ? null : (
                       <td className={tdClasses}>
                         <div className="flex flex-col gap-1">

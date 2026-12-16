@@ -118,17 +118,22 @@ describe('A task that gives a result back (T-0199)', () => {
   });
 
   it('shows somebody who is only told the result nothing but the result', async () => {
-    openTask(COVER_TASK, undefined, [
-      http.get('*/v1/tasks/:id', async () => {
-        const { task } = mockApi();
-        const none = Object.fromEntries(Object.keys(task(COVER_TASK).actions).map((key) => [key, false]));
-        return HttpResponse.json({ ...task(COVER_TASK), assignee: null, rule: null, subject: null, actions: none });
-      }),
-    ]);
+    openTask(COVER_TASK, (db) => {
+      db.readsAll = false;
+    });
     expect(within(await screen.findByRole('region', { name: 'نتيجة المهمة' })).getByText('خالد من فريق الدعم')).toBeInTheDocument();
     expect(screen.getByText('تظهر لك هذه المهمة لأن نتيجتها تُرسل إليك.')).toBeInTheDocument();
     for (const name of ['الأشخاص', 'كيف تُنجز هذه المهمة']) expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/تعليق جديد/)).not.toBeInTheDocument();
+    // The server sends constants in place of these; none of them is a fact about this task.
+    expect(screen.queryByText(/أولوية|عادية|بلا موعد|يدوية/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /نسخ الرابط|^إجراءات/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the whole task for a receiver who may read it', async () => {
+    openTask(COVER_TASK);
+    expect(await screen.findByRole('region', { name: 'كيف تُنجز هذه المهمة' })).toBeInTheDocument();
+    expect(screen.queryByText('تظهر لك هذه المهمة لأن نتيجتها تُرسل إليك.')).not.toBeInTheDocument();
   });
 });
 

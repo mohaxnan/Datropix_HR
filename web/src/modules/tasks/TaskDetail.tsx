@@ -116,8 +116,7 @@ export function TaskDetail({
 
   const actions = task.actions;
   const open = isOpenState(task.state);
-  // Somebody who is only told the result gets no people from the server: a task always has an assignee or a role.
-  const toldOnly = !task.assignee && !task.pool_role;
+  const toldOnly = task.result_only === true;
   const asks = (task.result_fields?.length ?? 0) > 0;
   // The server takes the answers only when every item is ticked.
   const mayFinish = actions.done && !(asks && task.checklist_done < task.checklist_total);

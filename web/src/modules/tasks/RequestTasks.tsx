@@ -10,7 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
-import { RequestRuns } from './admin/RunLog';
+import { RequestProgress, RequestRuns } from './admin/RunLog';
 import { moduleRecordType } from './admin/ruleModel';
 import { tasksApi } from './tasksApi';
 import { taskHref } from './tasksModel';
@@ -85,6 +85,7 @@ export function RequestTasks({ request, module }: { request: ApprovalRequest; mo
           {t('opened.refresh')}
         </Button>
       </div>
+      <RequestProgress requestId={request.id} refresh={refresh} />
       {state.status === 'loading' ? <LoadingState lines={2} label={t('page.loading')} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={load.reload} headingLevel={3} /> : null}
       {state.status === 'ready' ? (

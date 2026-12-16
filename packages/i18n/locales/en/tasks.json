@@ -811,6 +811,7 @@
     "refresh": "Refresh",
     "none": "There are no tasks you can see for this request. If its type has tasks after the approval, they open within moments of it.",
     "none_mine": "No task from this request is assigned to you. Other people's tasks are not shown to you.",
+    "progress_failed": "The number of tasks done could not be loaded. Press Refresh to try again.",
     "mine_only": "You see only the tasks assigned to you or to your role.",
     "more_one": "Only the first task is shown.",
     "more_other": "Only the first {{count}} tasks are shown.",

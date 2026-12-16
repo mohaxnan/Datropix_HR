@@ -65,8 +65,8 @@ describe('What the rules did with a request (T-0199)', () => {
     const { client, tasks, request } = setup();
     const { user } = renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: ADMIN });
     const log = await screen.findByRole('region', { name: 'What the rules did with this request' });
-    expect(await within(log).findByText('Tasks done: 0 of 1')).toBeInTheDocument();
-    const steps = within(within(log).getByText('Rule 1').closest('li')!).getAllByRole('listitem');
+    expect(await screen.findByText('Tasks done: 0 of 1')).toBeInTheDocument();
+    const steps = within((await within(log).findByText('Rule 1')).closest('li')!).getAllByRole('listitem');
     expect(steps[0]).toHaveTextContent(/TSK-.*New/);
     expect(steps[1]).toHaveTextContent('Waiting for task 1 to be done.');
     expect(steps[2]).toHaveTextContent('Not opened: its condition was not true.');
@@ -75,16 +75,36 @@ describe('What the rules did with a request (T-0199)', () => {
     first.state = 'DONE';
     tasks.onDone!(first);
     await user.click(screen.getByRole('button', { name: /Refresh/ }));
-    expect(await within(log).findByText('Tasks done: 1 of 2')).toBeInTheDocument();
-    expect(within(log).queryByText(/Waiting for/)).toBeNull();
+    expect(await screen.findByText('Tasks done: 1 of 2')).toBeInTheDocument();
+    await waitFor(() => expect(within(log).queryByText(/Waiting for/)).toBeNull());
   });
 
-  it('is neither asked for nor shown without the right to manage rules', async () => {
+  it('gives its requester the two numbers only: the log is neither asked for nor shown', async () => {
     const { client, request, asked } = setup();
-    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions(['tasks.task.read']) });
-    expect(await screen.findByRole('link', { name: 'Name the cover person' })).toBeInTheDocument();
+    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions([]) });
+    expect(await screen.findByText('Tasks done: 0 of 1')).toBeInTheDocument();
+    expect(asked.find((url) => url.pathname.endsWith('/v1/task-progress'))!.searchParams.get('request_id')).toBe(request.id);
     expect(screen.queryByRole('region', { name: 'What the rules did with this request' })).toBeNull();
     expect(runsAsked(asked)).toHaveLength(0);
+  });
+
+  it.each([
+    ['no task opened', 200, { done: 0, total: 0 }],
+    ['the server does not tell this person', 403, { error: { code: 'PERMISSION_DENIED', message: 'x', request_id: null, details: [] } }],
+  ])('says nothing about progress when %s', async (_why, status, body) => {
+    const { client, request, asked } = setup([http.get('*/v1/task-progress', () => HttpResponse.json(body, { status }))]);
+    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions(['tasks.task.read']) });
+    expect(await screen.findByRole('link', { name: 'Name the cover person' })).toBeInTheDocument();
+    await waitFor(() => expect(asked.some((url) => url.pathname.endsWith('/v1/task-progress'))).toBe(true));
+    expect(screen.queryByText(/Tasks done|could not be loaded/)).toBeNull();
+  });
+
+  it('says so when the number could not be loaded', async () => {
+    const { client, request } = setup([
+      http.get('*/v1/task-progress', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 })),
+    ]);
+    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: ADMIN });
+    expect(await screen.findByText(/number of tasks done could not be loaded/)).toBeInTheDocument();
   });
 });
 
@@ -150,6 +170,8 @@ describe('Results sent to me', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Board' })).toBeNull();
     expect(screen.queryByLabelText('State')).toBeNull();
+    // A row is cut to number, title, state and times: the constants beside them are not shown.
+    expect(screen.queryByText(/^Manual$|Normal|No due date/)).toBeNull();
     const query = asked.filter((url) => url.pathname.endsWith('/v1/tasks')).at(-1)!.searchParams;
     expect([query.get('view'), query.get('include_closed'), query.get('state')]).toEqual(['RECEIVED', 'true', null]);
     await waitFor(() => expect(window.location.search).toContain('tab=told'));
