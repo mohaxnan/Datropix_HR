@@ -1920,7 +1920,7 @@ pub(crate) async fn calculate_up_to(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
-    .bind(i32::try_from(employees.len()).unwrap_or(i32::MAX))
+    .bind(i32::try_from(ids.len()).unwrap_or(i32::MAX))
     .bind(gross)
     .bind(deductions)
     .bind(net)

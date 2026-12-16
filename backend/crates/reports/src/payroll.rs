@@ -296,6 +296,7 @@ struct ComponentSum {
 
 impl ComponentSum {
     fn new(line: &PayLine) -> Self {
+        let own = |name: &Option<String>| name.clone().filter(|_| line.correction.is_none());
         ComponentSum {
             kind: line.kind,
             // A correction line is named after its month (T-0203), the sum over all of them is not.
