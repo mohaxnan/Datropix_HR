@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use db::TenantTx;
@@ -29,6 +30,7 @@ use crate::common::{
 };
 use crate::employees::ensure_exists;
 use crate::events::{self, EmploymentEventType, FieldChange, change};
+use crate::papers::CHANGE_PAPER;
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const CHANGE_CREATE: Action = Action::new("people.employment_change.create");
@@ -241,6 +243,13 @@ pub struct EmploymentChange {
     pub cancelled_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub failure_code: Option<EmploymentChangeFailure>,
+    /// Papers of the decision that can be opened or are still being checked (T-0208): `/v1/files`,
+    /// owner type `employment_change_paper`.
+    #[serde(default)]
+    pub file_count: i64,
+    /// Papers nobody can open: harmful, or the check could not be done.
+    #[serde(default)]
+    pub unusable_file_count: i64,
 }
 
 /// An employee's present placement and his changes, latest date first (at most 200).
@@ -352,7 +361,7 @@ pub async fn create(
         lock_reporting_lines(&mut tx).await?;
     }
     let state = lock_state(&mut tx, employee_id).await?;
-    refuse_own_record(&mut tx, ctx, employee_id).await?;
+    refuse_own_record(&mut tx, ctx.caller, employee_id).await?;
     if !state.active {
         return Err(conflict(
             "status",
@@ -433,7 +442,7 @@ pub async fn cancel(
 ) -> Result<EmploymentChange, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     lock_state(&mut tx, employee_id).await?;
-    refuse_own_record(&mut tx, ctx, employee_id).await?;
+    refuse_own_record(&mut tx, ctx.caller, employee_id).await?;
     let before = find(&mut tx, employee_id, id, false).await?;
     let cancelled = sqlx::query(
         "UPDATE employment_changes SET status = 'CANCELLED', cancelled_at = now(), \
@@ -614,13 +623,12 @@ fn field_path(changes: &[EmploymentFieldRequest], field: EmploymentField) -> Str
 }
 
 /// An HR person does not change his own unit or manager: it decides who approves his requests.
-async fn refuse_own_record(
+pub(crate) async fn refuse_own_record(
     tx: &mut TenantTx,
-    ctx: &Ctx<'_>,
+    caller: &Caller<'_>,
     employee_id: Uuid,
 ) -> Result<(), AppError> {
-    let own =
-        crate::directory::employee_of_membership(tx, ctx.caller.principal.membership_id).await?;
+    let own = crate::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     if own == Some(employee_id) {
         return Err(conflict(
             "employee_id",
@@ -1129,11 +1137,19 @@ async fn present(
     refs.dedup();
     let people = crate::insights::refs_by_employee_or_membership(tx, &refs).await?;
     let names = value_names(tx, values, &people).await?;
-    rows.iter()
+    let mut items = rows
+        .iter()
         .zip(changes)
         .map(|(row, changes)| to_change(row, changes, &people, &names))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode employment change"))
+        .map_err(query_failed("decode employment change"))?;
+    let ids: Vec<Uuid> = items.iter().map(|change| change.id).collect();
+    let papers = crate::papers::counts(tx, CHANGE_PAPER, &ids).await?;
+    for change in &mut items {
+        (change.file_count, change.unusable_file_count) =
+            papers.get(&change.id).copied().unwrap_or_default();
+    }
+    Ok(items)
 }
 
 /// The names of `values` by id; managers come from `people`. A deleted record has none.
@@ -1203,6 +1219,7 @@ fn field_ids(row: &sqlx::postgres::PgRow) -> Result<Vec<FieldIds>, sqlx::Error> 
         .collect())
 }
 
+/// Without its papers: [`present`] fills them.
 fn to_change(
     row: &sqlx::postgres::PgRow,
     changes: Vec<FieldIds>,
@@ -1246,6 +1263,8 @@ fn to_change(
             .as_deref()
             .map(EmploymentChangeFailure::from_db)
             .transpose()?,
+        file_count: 0,
+        unusable_file_count: 0,
     })
 }
 
