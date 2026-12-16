@@ -59,6 +59,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'discipline.rule.manage',
     'letters.template.manage',
     'custody.asset.manage',
+    'tasks.rule.manage',
     'platform.role.manage',
     'platform.company.read',
     'platform.settings.read',

@@ -754,7 +754,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
   - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
   - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.
-<<<<<<< HEAD
 - From PR #441 (T-0198 item 2, one entry for several employees + q440-1..4; claude-qa, 2026-12-16):
   - q441-1 No test of two bulk calls with one key at the same moment; safe by reading (key check after the run's `FOR UPDATE` lock; other run → per-tenant unique index → KEY_REUSED). Add a two-task test.
   - q441-2 A single-entry call that reuses a bulk call's key for its first (smallest-id) employee with the same content answers 201 with that entry (replay), not KEY_REUSED; nothing is stored twice.
@@ -783,6 +782,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - From PR #419 second look + merge (T-0111 F3; claude-qa, 2026-12-16):
   - q419r-1 `leave` can run twice (auto-close when the files arrive + a click), so `onSaved` is called twice; harmless today (the parent rebuilds from the same items), fragile later.
   - q419r-2 Not checked: whether holders of `payroll.run.read` limited to one legal entity can open files of another entity's run entry.
+    ANSWERED 2026-12-16 claude-qa: no. `entry_files.rs:51-62` asks `Caller::require` (`access/src/lib.rs:180`, scope ALL only; `scope.rs:394` LegalEntity does not cover Target::Tenant); `payroll.run.*` are not scoped (`access/src/catalog.rs:93-96`). A one-entity holder reaches no run and no file at all (404). Product gap, not a fault: payroll per legal entity cannot be given today.
+- From PR #443 (T-0170 part 1, entries of an open run from one Excel file, server; claude-qa, 2026-12-16):
+  - q443-1 A file with refused rows still saves its READY rows, all or none (card flow, step 3; orch confirmed 2026-12-16). Holds: the check lists the refused rows with reasons before saving, the `check` fingerprint stops a save that differs from what was shown, and one transaction means nothing is half saved.
+  - q443-2 A row equal to an entry typed by hand (same employee, kind, name, amount, note) is ALREADY_SAVED and never added; a wanted second identical entry needs another note. Say so on the upload screen.
+  - q443-3 A number cell is accepted within 1e-4 of a whole halala (`workbook.rs` `scaled`): a formula result such as 100.000001 is taken as 100.00. Safe for money (below one halala), but it is the one place where a value is not read as typed.
+  - q443-4 A negative amount is OUT_OF_RANGE with no hint that a deduction is written as a positive number of kind «حسم».
+  - q443-5 A date cell or `#N/A` gives INVALID_VALUE without saying "a date is not an amount".
+  - q443-6 `payroll.run.manage` is company-wide only (see q419r-2); no per-entity import.
+  - q443-7 Main merged into the branch twice: 772e647d (#419; `payroll/src/lib.rs` module list, both kept) and, after #450 landed, main + #454 again (head 3d9fa895) (`routes.rs` and `permission_matrix.rs` both kept; `days: None` added to the two `RunEntryInput` literals for #450's new field; backend notebook both kept). ci-gate on 3d9fa895 before main was pushed. A days entry stores no amount, so it never matches a file row (value 0).
+  - q443-8 Not checked by qa: a real Excel/LibreOffice/Google Sheets file, a 1,000-row file's time, the template opened on a phone.
+- From PR #449 (T-0148 W2, automatic task rule screens, web; claude-qa, 2026-12-16):
+  - q449-1 "When a request is approved, open a task for that person, due in 3 days" is buildable alone, but «لمن» starts on «من يحمل دورًا»; "that person" is «الموظف المعني نفسه», the 4th choice. Consider SUBJECT first for REQUEST_APPROVED.
+  - q449-2 The title hint and the UNKNOWN_PLACEHOLDER error show the token `{employee}` to the user; a button «إدراج اسم الموظف» would hide it.
+  - q449-3 «الكيان» / «الكيانات» in the condition is the word a first-time HR user does not know; «الشركة (السجل التجاري)» is clearer.
+  - q449-4 A step limited to a leaving reason or contract type is shown as "does not open now" (`step_skipped`); not checked whether the form lets a user add such a step.
+  - q449-5 The settings-hub card exists only on the web (`needs`), the server's hub does not list it; remove `needs` when it does.
+  - q449-6 Merged with only the web notebook conflicting (both kept, renumbered §43); `mockApiClient.ts` auto-merged. CI ran on the PR head 1922918f, not on the joined tree.
+  - q454-1 PR #454 (API routes in groups; claude-qa 2026-12-16): pure split, same routes in the same order; guard test builds `documented()` on a 1 MiB thread. Merged before #443; #443's four routes auto-merged into `payroll_routes`. CI ran on the PR heads, not on the joined tree.
+  - q449-7 Not checked by qa: a browser, a phone, a screen reader, the English screens by eye, the server's rule engine end to end.
   - q419r-3 The bulk save of #441 answers a replay with `file_count: 0` (no `count_files` there); a bulk entry gets no files at creation, so only a later replay could show 0 for an entry that has files.
   - q419r-4 A group entry (#452) shows no file field: decided in the merge (a file belongs to one entry); add files per entry afterwards from the cell list.
 - From PR #447 (T-0198d migration 0043, blob bf860d45; claude-db sign-off, 2026-12-16):
@@ -797,3 +815,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q450-5 The same change sent again answers 200 without checking `expected_version` and also on a closed run (by design, documented); a client cannot tell a repeat from a no-op change.
   - q450-6 d447-2 is met: `update_entry` takes `lock_status` (FOR UPDATE) and `mark_stale`. q419r-3 is fixed by #450 (`count_files` on the bulk replay). d447-1 still open (no DB check that version only grows).
   - q450-7 Not checked by qa (low-memory session, no local cargo/Docker): tests were not run locally; CI ci-gate green on e5cea22f (rust, isolation, contract, e2e) is the proof. Printed payslip PDF with day lines not looked at.
+- 2026-12-16 claude-qa, fast lane #457 (T-0197 bar test) + #455 (T-0197 PR 3) + #422 (T-0149 confirm, web), all APPROVE + merged:
+  - q457-1 Server: entries and calculations are stamped with `now()` (transaction start); an entry that waits for a running calculation's lock can get an earlier time and is then not marked in its cell (needs_recalculation stays right). Stamp with `clock_timestamp()` or compare versions, not times.
+  - q457-2 `without` uses `printable.includes` inside a filter (n² for 500 ticks); a Set is enough.
+  - q455-1 `RunEntryUpdate`, `WorkDays`, `UnpaidDays`, `UnpaidReason`, `RunEntry.days/version` are hand-written although the generated ones are on main (checked: they match the contract); replace with `Schemas[...]`.
+  - q455-2 After "changed meanwhile" a second save sends the new `version` and replaces the other person's change on purpose; the form keeps the typed text but does not show which fields differ from the new content.
+  - q455-3 A double press sends the PATCH twice before `saving` renders; harmless (the server answers the same change again with 200), but a ref guard would make it one request.
+  - q455-4 Days → amount: the web sends `amount` (+ name/code) only; that the server then clears `days` was not checked by qa (server test of #450 not re-read).
+  - q422-1 `diff.excused` reads «بعذر بلا حسم» / "excused, no deduction" while payroll still deducts an excused absence unless a leave is recorded or the time completed (`payMeanwhile`); a reviewer without manage does not see `payMeanwhile`. Say «بعذر» only, or show `payMeanwhile` to all.
+  - q422-2 `navigate()` scrolls to top when the path differs; a `Link` to `/same#anchor` counts as another page (pathname has no hash) and jumps to the top. No such Link today (anchors are plain `<a>`).
+  - q422-3 No focus move on a route change (pre-existing): a screen reader stays on the clicked menu link after a new page; focus the new `h1` (or announce the title).
+  - q422-4 Not checked by qa (low memory: no vitest, no build, no browser): CI ci-gate per PR head is the proof; the three merged together were not built as one tree before the push (main CI after the push is the proof).

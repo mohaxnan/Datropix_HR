@@ -38,10 +38,15 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 11] = [
+const SELF_LINKED: [(&str, &str); 12] = [
     // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
     // linked employee in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/change-requests"),
+    // T-0196: withdrawing one's OWN approved early payment (403 for anyone else's); same test file.
+    (
+        "POST",
+        "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw",
+    ),
     // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
     // crates/attendance tests/roster_db.rs.
     ("GET", "/v1/me/schedule"),
@@ -85,7 +90,7 @@ const SHEET_ONCE: [(&str, &str); 4] = [
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
 /// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
-const TASK_OWNED: [(&str, &str); 23] = [
+const TASK_OWNED: [(&str, &str); 24] = [
     ("POST", "/v1/tasks"),
     ("GET", "/v1/tasks/{task_id}"),
     ("PATCH", "/v1/tasks/{task_id}"),
@@ -109,6 +114,8 @@ const TASK_OWNED: [(&str, &str); 23] = [
     ("PUT", "/v1/task-templates/{template_id}"),
     ("POST", "/v1/task-templates/{template_id}/archive"),
     ("PUT", "/v1/task-rules/{rule_id}"),
+    // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
+    ("GET", "/v1/task-progress"),
 ];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
@@ -122,6 +129,14 @@ const FILE_OWNED: [(&str, &str); 7] = [
     ("PUT", "/v1/files/{file_id}/content"),
     ("POST", "/v1/files/{file_id}/links"),
     ("GET", "/v1/files/links/{token}"),
+];
+
+/// T-0170: the three calls that carry an Excel file (raw bytes, not JSON): every default role, another
+/// company and a member without a role are in tests/payroll_entry_file_api.rs.
+const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/check"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
@@ -178,6 +193,13 @@ fn tasks_cases() -> Vec<Case> {
             ADMINS,
         ),
         case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
+        case(
+            "GET",
+            "/v1/task-rule-runs",
+            "/v1/task-rule-runs?limit=10",
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/task-rules",
@@ -413,7 +435,9 @@ struct EosIds {
     /// ACTIVE and paid out (T-0154: repaying), two installments from 2027-01 (nothing held by a
     /// run): read, postpone, reschedule, settle.
     loan: Uuid,
-    /// T-0154: ACTIVE, payment not recorded: disburse.
+    /// T-0196: an APPROVED early-payment request of `loan` nobody paid: close.
+    unpaid_request: Uuid,
+    /// T-0154: ACTIVE, payment not recorded: disburse, then correct.
     awaiting_payout: Uuid,
     /// T-0154: ACTIVE, payment not recorded: cancel.
     loan_to_cancel: Uuid,
@@ -435,6 +459,8 @@ struct PayrollIds {
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
+    /// T-0170: the hex digits of the line code of the entry's free name.
+    entry_name: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1182,6 +1208,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         calculated,
         approved,
         component,
+        entry_name,
     } = fixture.payroll;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -1283,6 +1310,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries-excel/template",
+            format!("/v1/payroll/runs/{draft}/entries-excel/template"),
+            None,
+            ADMINS,
+        ),
+        case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
             format!("/v1/payroll/runs/{draft}/entries/{entry}"),
@@ -1332,6 +1366,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/runs/{calculated}/payslips/pdf"),
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/company-entry-names",
+            "/v1/payroll/company-entry-names".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/company-entry-names/{code}",
+            format!("/v1/payroll/company-entry-names/NAME_{entry_name:016X}"),
+            Some(json!({"stopped": true})),
+            ADMINS,
         ),
         case(
             "GET",
@@ -1416,8 +1464,8 @@ async fn payroll_ids(
             days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
-            code: Some("BONUS".into()),
-            name_ar: None,
+            code: None,
+            name_ar: Some("اسم تجريبي".into()),
             name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
@@ -1470,6 +1518,7 @@ async fn payroll_ids(
         calculated: runs[0],
         approved,
         component: component.id,
+        entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
     }
 }
 
@@ -1483,6 +1532,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let EosIds {
         loan,
+        unpaid_request,
         awaiting_payout,
         loan_to_cancel,
         draft,
@@ -1545,6 +1595,17 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"paid_on": today.to_string(), "method": "CASH"})),
             ADMINS,
         ),
+        // T-0196: the payment just recorded.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/disbursement/corrections",
+            format!("/v1/loans/{awaiting_payout}/disbursement/corrections"),
+            Some(json!({
+                "paid_on": today.to_string(), "method": "CHEQUE", "reference": "SYN-1",
+                "reason": "Synthetic correction reason", "corrections_seen": 0
+            })),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/loans/{loan_id}/cancel",
@@ -1598,6 +1659,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/loans/{loan}/statement/pdf"),
             None,
             HR,
+        ),
+        // T-0196: closed first, or the settlement below would have to name it.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/change-requests/{request_id}/close",
+            format!("/v1/loans/{loan}/change-requests/{unpaid_request}/close"),
+            Some(json!({"reason": "Synthetic closing reason"})),
+            ADMINS,
         ),
         case(
             "POST",
@@ -1827,6 +1896,24 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     .execute(&mut *tx)
     .await
     .unwrap();
+    // T-0196: an approved early payment of it that HR did not record.
+    let unpaid_request: Uuid = sqlx::query_scalar(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+         SELECT $1, $2, $3, 'SETTLE', id FROM user_memberships WHERE tenant_id = $1 LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(loan)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE loan_change_requests SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(unpaid_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     // T-0154: two approved loans whose payment is not recorded (disburse, cancel).
     let mut awaiting = Vec::new();
     for _ in 0..2 {
@@ -1873,6 +1960,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     tx.commit().await.unwrap();
     EosIds {
         loan,
+        unpaid_request,
         awaiting_payout: awaiting[0],
         loan_to_cancel: awaiting[1],
         draft: drafts[0],
@@ -3471,9 +3559,11 @@ fn the_matrix_lists_every_documented_operation() {
             calculated: Uuid::nil(),
             approved: Uuid::nil(),
             component: Uuid::nil(),
+            entry_name: 0,
         },
         eos: EosIds {
             loan: Uuid::nil(),
+            unpaid_request: Uuid::nil(),
             awaiting_payout: Uuid::nil(),
             loan_to_cancel: Uuid::nil(),
             draft: Uuid::nil(),
@@ -3504,6 +3594,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(FILE_OWNED.iter())
+        .chain(ENTRY_FILE_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -3839,6 +3930,29 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     every_type.sort_unstable();
     assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
     assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());
+    // Each fact a module sends has a name a task rule may ask about (T-0199 W3).
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for (code, id) in &requests {
+        let facts: BTreeMap<String, serde_json::Value> = serde_json::from_value(
+            sqlx::query_scalar(
+                "SELECT facts FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(t)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let known = approvals::request_names::builtin_facts(code).unwrap();
+        for name in facts.keys() {
+            let of_form = approvals::form::is_field_key(name);
+            assert!(of_form || known.contains(&name.as_str()), "{code}: {name}");
+        }
+    }
+    tx.commit().await.unwrap();
 
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [

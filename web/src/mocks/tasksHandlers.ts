@@ -231,6 +231,30 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
   return db;
 }
 
+/** A task an approval opened (demo + tests of the request page). */
+export function addOpenedTask(
+  db: TasksDb,
+  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef'] },
+): Task {
+  db.seq += 1;
+  const task = blankTask(db, db.seq, {
+    title: opened.title,
+    source: 'REQUEST',
+    record: { type: 'REQUEST', id: opened.requestId },
+    subject: opened.subject,
+    creator: null,
+    rule: opened.rule,
+    assignee: opened.byRole ? null : member(MOCK_ME),
+    pool_role: opened.byRole ? ROLE_FINANCE : null,
+    in_pool: opened.byRole,
+    due_on: addDays(db.today, opened.dueDays),
+  });
+  db.tasks.unshift(task);
+  db.events.set(task.id, []);
+  db.comments.set(task.id, []);
+  return task;
+}
+
 function notFound() {
   return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
 }
@@ -321,6 +345,8 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       if (due === 'NONE') rows = rows.filter((t) => !t.due_on);
       const subject = q.get('subject_employee_id');
       if (subject) rows = rows.filter((t) => t.subject?.id === subject);
+      const record = q.get('record_id');
+      if (record) rows = rows.filter((t) => t.record?.id === record && t.record.type === q.get('record_type'));
       if (text) rows = rows.filter((t) => t.title.toLowerCase().includes(text) || t.number.toLowerCase().includes(text));
       const limit = Number(q.get('limit') ?? 50);
       const start = Number(q.get('cursor') ?? 0);

@@ -140,6 +140,33 @@ describe('payslips of a selection', () => {
     await waitFor(() => expect(bar.getByRole('alert')).toHaveTextContent('الملف الواحد يتسع لـ 200 قسيمة'));
   });
 
+  it('says who of the ticked has no payslip, before the print (q452-3)', async () => {
+    const sent: unknown[] = [];
+    const page = await setup(
+      [
+        http.post(PDF, async ({ request }) => {
+          sent.push(await request.json());
+          return pdf();
+        }),
+      ],
+      { calculated: false },
+    );
+    await page.tick(0);
+    await page.tick(1);
+    expect(within(page.bar()!).queryByText(/بلا قسيمة/)).toBeNull();
+    // He leaves between the ticks and the calculation.
+    page.paid[1]!.status = 'INACTIVE';
+    await page.user.click(screen.getByRole('button', { name: 'احسب المسير' }));
+    expect(await screen.findByText(`موظف واحد من المحددين بلا قسيمة في هذا المسير ولا تشمله الطباعة: ${page.name(1)}.`)).toBeInTheDocument();
+    await page.user.click(within(page.bar()!).getByRole('button', { name: 'طباعة القسائم المحددة' }));
+    expect(await screen.findByText('نُزّل ملف فيه قسيمة واحدة. افتحه واطبعه.')).toBeInTheDocument();
+    expect(sent).toEqual([expect.objectContaining({ employee_ids: [page.paid[0]!.id] })]);
+    // Only he is left ticked: there is nothing to print.
+    await page.tick(0);
+    expect(within(page.bar()!).queryByRole('button', { name: 'طباعة القسائم المحددة' })).toBeNull();
+    expect(within(page.bar()!).getByText(/بلا قسيمة/)).toBeInTheDocument();
+  });
+
   it('a run of more than 200 is printed in parts, each with its own people', async () => {
     const sent: Array<{ employee_ids?: string[] }> = [];
     const many = http.get('*/v1/payroll/runs/:runId/payslips', () => {
@@ -356,11 +383,11 @@ describe('facts in the row', () => {
     expect(screen.getAllByText('لا حساب بنكي مسجل').length).toBeGreaterThan(0);
   });
 
-  it('a server without the facts: no columns to choose, and the table works', async () => {
+  it('a server without the facts and the days: no columns to choose, and the table works', async () => {
     const page = await setup();
     page.unmount();
     const bare = http.get('*/v1/payroll/runs/:runId/payslips', () =>
-      HttpResponse.json({ items: page.slips, page: { has_more: false, next_cursor: null } }),
+      HttpResponse.json({ items: page.slips.map((slip) => ({ ...slip, work_days: undefined })), page: { has_more: false, next_cursor: null } }),
     );
     renderScreen(<PayrollRunPage runId={page.run.id} />, {
       client: createMockApiClient([bare, ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),

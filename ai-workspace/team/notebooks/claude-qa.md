@@ -9,7 +9,20 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 (newest): #450 T-0198 item 3 (PATCH an entry, version check) + T-0198d (work days, migration 0043, blob bf860d45 =
+- 2026-12-16 (newest): train 3 in worktree qa-train3-1216 (branch qa/train3-merge): #457 (T-0197 bar test: real cause = same
+  millisecond in the mock, reproduced with a frozen Date, not a timeout), #455 (T-0197 PR 3) and #422 (T-0149 confirm web) fast lane
+  APPROVE + merged (local --no-ff, noreply), one push after main's release run. T-0197 → done; T-0149 stays active. q457-1..2,
+  q455-1..4, q422-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-457-455-422.md`. Reading + CI only.
+  Lesson: a flaky "order" test — check the fix reproduces the tie (frozen clock) instead of waiting longer; then ask if the server has
+  the same tie (`now()` = transaction start).
+- 2026-12-16 (newest): worktree qa-merge-1216b. q419r-2 answered NO (payroll rights are company-wide only, `require` = scope ALL).
+  #454 (routes in groups) APPROVE @ a1d0a287, merged first. #443 T-0170 part 1 (Excel entries, server) APPROVE @ 406a320c; main moved
+  twice (#419, then #450) → main + #454 merged into the branch (3d9fa895; Rust: routes/permission matrix both kept, `days: None` added
+  for #450's new field), ci-gate on that head, then merged. #449 T-0148 W2 rule screens APPROVE @ 1922918f, merged. One push of main.
+  Backlog q443-1..8, q449-1..7, q454-1. Review `reports/reviews/2026-12-16_claude-qa_PR-443-449_T-0170-T-0148.md`.
+  Lessons: for an entity-scope question, start at `Caller::require` vs `require_for` and the catalog's `scoped` flag. When main moves
+  while waiting, a clean text merge can still break the build: grep struct literals of types the other PR changed (`RunEntryInput`).
+- 2026-12-16: #450 T-0198 item 3 (PATCH an entry, version check) + T-0198d (work days, migration 0043, blob bf860d45 =
   claude-db sign-off) fast lane **APPROVE @ e5cea22f + MERGED** (local --no-ff, noreply) with records/claude-db-pr447-signoff;
   q450-1..7; T-0198 and T-0198d done; #447 closed as replaced. Low-memory session: review by reading, CI is the proof.
 - 2026-12-16 (newest): merge train on main 4c76450c in worktree qa-train-1216: #451 (redone), #442 (T-0198 item 5, row facts,

@@ -16,12 +16,14 @@ use tasks::Tasks;
 use tasks::model::{
     NewTaskInput, Task, TaskActionInput, TaskAssigneeOptions, TaskBulkInput, TaskBulkResult,
     TaskChecklistInput, TaskChecklistTickInput, TaskComment, TaskCommentInput, TaskCommentPage,
-    TaskCommentUpdateInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority, TaskProofMode,
-    TaskReassignInput, TaskRecordFact, TaskRecordLink, TaskRecordSummary, TaskRecordType,
-    TaskReport, TaskRule, TaskRuleInput, TaskRuleList, TaskSeries, TaskSource, TaskState,
-    TaskSummary, TaskTemplate, TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
+    TaskCommentUpdateInput, TaskDoneInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority,
+    TaskProgress, TaskProofMode, TaskReassignInput, TaskRecordFact, TaskRecordLink,
+    TaskRecordSummary, TaskRecordType, TaskReport, TaskRule, TaskRuleInput, TaskRuleList,
+    TaskRuleRunPage, TaskSeries, TaskSource, TaskState, TaskSummary, TaskTemplate,
+    TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
 };
 use tasks::records::{RecordFuture, RecordReader};
+use tasks::runs::RunFilter;
 use tasks::tasks::TaskFilter;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -341,6 +343,37 @@ pub struct TemplateQuery {
     pub include_archived: Option<bool>,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RuleQuery {
+    /// Only the rules that act on an approved request of this type (rules for every type, and of its
+    /// module's own event such as LEAVE_APPROVED, included).
+    pub request_type_code: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RuleRunQuery {
+    pub rule_id: Option<Uuid>,
+    /// The request the event was about.
+    pub source_ref: Option<Uuid>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct TaskProgressQuery {
+    /// The approval request.
+    pub request_id: Uuid,
+}
+
 // --- tasks --------------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -616,7 +649,7 @@ pub async fn wait_task(
     tag = "tasks",
     operation_id = "completeTask",
     params(TaskPath),
-    request_body = TaskActionInput,
+    request_body = TaskDoneInput,
     responses(
         (status = 200, description = "The task, DONE (closed_as SELF); the creator is notified (TASK_DONE).", body = Task),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -626,7 +659,7 @@ pub async fn complete_task(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<TaskPath>,
-    ApiJson(input): ApiJson<TaskActionInput>,
+    ApiJson(input): ApiJson<TaskDoneInput>,
 ) -> Result<ApiJson<Task>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
@@ -1057,6 +1090,7 @@ pub async fn archive_task_template(
     path = "/v1/task-rules",
     tag = "tasks",
     operation_id = "listTaskRules",
+    params(RuleQuery),
     responses(
         (status = 200, description = "The rules and the event catalog.", body = TaskRuleList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1065,9 +1099,61 @@ pub async fn archive_task_template(
 pub async fn list_task_rules(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<RuleQuery>,
 ) -> Result<ApiJson<TaskRuleList>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(tasks::rules::list(&module(&state), &caller).await?))
+    Ok(ApiJson(
+        tasks::rules::list(&module(&state), &caller, query.request_type_code.as_deref()).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/task-rule-runs",
+    tag = "tasks",
+    operation_id = "listTaskRuleRuns",
+    params(RuleRunQuery),
+    responses(
+        (status = 200, description = "One page of runs, newest first.", body = TaskRuleRunPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_task_rule_runs(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<RuleRunQuery>,
+) -> Result<ApiJson<TaskRuleRunPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    let filter = RunFilter {
+        rule_id: query.rule_id,
+        source_ref: query.source_ref,
+    };
+    Ok(ApiJson(
+        tasks::runs::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/task-progress",
+    tag = "tasks",
+    operation_id = "getTaskProgress",
+    params(TaskProgressQuery),
+    responses(
+        (status = 200, description = "The two numbers.", body = TaskProgress),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_task_progress(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<TaskProgressQuery>,
+) -> Result<ApiJson<TaskProgress>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        tasks::runs::progress(&module(&state), &caller, query.request_id).await?,
+    ))
 }
 
 #[utoipa::path(

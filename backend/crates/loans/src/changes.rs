@@ -8,6 +8,9 @@
 //! for HR to record the payment (APPROVED → APPLIED by `settle` with `change_request_id`), unless an
 //! early payment was recorded since the request was sent (NOT_APPLIED `PAID_MEANWHILE`, T-0193).
 //! The employee is told (LOAN_CHANGE_DECIDED) and `loan.change.decided` is published.
+//!
+//! An approved SETTLE nobody paid ends without a payment (T-0196): HR closes it with a reason
+//! ([`close`], NOT_APPLIED `NOT_PAID`) or the employee withdraws it ([`withdraw`], `WITHDRAWN`).
 
 use access::Caller;
 use alerts::{NotificationKind, NotificationParams};
@@ -23,15 +26,20 @@ use uuid::Uuid;
 
 use crate::lifecycle::{
     ChangeBy, Event, MAX_POSTPONE, ReschedulePlanInput, SettleEffect, apply_postpone,
-    apply_reschedule, lock_with_schedule, plan_reschedule, record_event,
+    apply_reschedule, check_reason, lock_with_schedule, plan_reschedule, record_event,
 };
-use crate::loans::{InstallmentStatus, Loan, format_month, load, parse_month, require_repaying};
+use crate::loans::{
+    InstallmentStatus, Loan, format_month, load, lock, parse_month, require_manage,
+    require_repaying,
+};
 use crate::{
-    CHANGE_APPROVAL_TYPE_CODE, LOAN_CHANGE_DECIDED_EVENT, LOAN_READ, LOAN_REQUEST, Loans,
-    PayrollMonths, conflict, ensure_setup, invalid, notices, query_failed, require_on_employee,
+    CHANGE_APPROVAL_TYPE_CODE, LOAN_CHANGE_DECIDED_EVENT, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST,
+    Loans, PayrollMonths, conflict, ensure_setup, invalid, notices, query_failed,
+    require_on_employee,
 };
 
 pub const LOAN_CHANGE_REQUESTED: Action = Action::new("loans.loan.change_request");
+pub const LOAN_CHANGE_CLOSED: Action = Action::new("loans.loan.change_close");
 const MAX_REASON: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +128,24 @@ pub struct LoanChangeInput {
     pub reason: Option<String>,
 }
 
+/// HR closes an approved early-payment request that was not paid.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CloseLoanChangeInput {
+    /// 10–300 characters; the employee sees it on his loan. Never logged.
+    pub reason: String,
+}
+
+/// The employee withdraws his approved early-payment request before it is paid.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawLoanChangeInput {
+    /// Up to 300 characters.
+    pub reason: Option<String>,
+}
+
 /// An employee's request to change his loan, with its approval and outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -150,6 +176,13 @@ pub struct LoanChangeRequest {
     pub created_at: Timestamp,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
+    /// When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or
+    /// WITHDRAWN). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<Timestamp>,
+    /// Why it ended without a payment, if a reason was given. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -177,6 +210,14 @@ struct Payload {
     facts: Option<Map<String, Value>>,
 }
 
+fn optional_reason(reason: Option<&str>) -> Result<Option<&str>, AppError> {
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+    if reason.is_some_and(|r| r.chars().count() > MAX_REASON) {
+        return Err(invalid("reason", "TOO_LONG"));
+    }
+    Ok(reason)
+}
+
 /// The employee asks to change his OWN repaying loan (`loans.loan.request`). 404 unknown / out of
 /// read scope; 403 someone else's loan; 409 NOT_REPAYING / PENDING_REQUEST; field errors as for
 /// the HR actions. Audited (no reason text).
@@ -188,27 +229,14 @@ pub async fn create(
     input: &LoanChangeInput,
 ) -> Result<LoanChangeRequest, AppError> {
     let kind = input.kind;
-    let reason = input
-        .reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|r| !r.is_empty());
-    if reason.is_some_and(|r| r.chars().count() > MAX_REASON) {
-        return Err(invalid("reason", "TOO_LONG"));
-    }
+    let reason = optional_reason(input.reason.as_deref())?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, LOAN_REQUEST).await?;
     let loan = lock_with_schedule(&mut tx, loan_id).await?;
-    let own =
-        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
-    if own != Some(loan.employee_id) {
-        // Readers learn it exists (403), others get the read check's answer.
-        require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
-        return Err(access::AccessDenied.into());
-    }
+    require_own(&mut tx, caller, &loan).await?;
     if require_repaying(&loan).is_err() {
         return Err(conflict(
             "Only a loan being repaid can be changed.",
@@ -310,6 +338,16 @@ pub async fn create(
     let created = get_one(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// His own loan only: readers learn it exists (403), others get the read check's answer.
+async fn require_own(tx: &mut TenantTx, caller: &Caller<'_>, loan: &Loan) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(loan.employee_id) {
+        return Ok(());
+    }
+    require_on_employee(tx, caller, LOAN_READ, loan.employee_id).await?;
+    Err(access::AccessDenied.into())
 }
 
 /// The request's own checks (the same rules the HR action applies when it is approved), and the
@@ -435,7 +473,8 @@ async fn check_request(
 
 macro_rules! change_columns {
     () => {
-        "id, loan_id, kind, status, outcome_code, payload, reason, approval_request_id, created_at, decided_at"
+        "id, loan_id, kind, status, outcome_code, payload, reason, approval_request_id, created_at, decided_at, \
+         closed_at, close_reason"
     };
 }
 
@@ -498,6 +537,7 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LoanChangeRequest, sqlx::Er
         serde_json::from_value(payload).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let decided: Option<DateTime<Utc>> = row.try_get("decided_at")?;
+    let closed: Option<DateTime<Utc>> = row.try_get("closed_at")?;
     Ok(LoanChangeRequest {
         id: row.try_get("id")?,
         loan_id: row.try_get("loan_id")?,
@@ -517,6 +557,8 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LoanChangeRequest, sqlx::Er
         approval_request_id: row.try_get("approval_request_id")?,
         created_at: Timestamp::from_datetime(created),
         decided_at: decided.map(Timestamp::from_datetime),
+        closed_at: closed.map(Timestamp::from_datetime),
+        close_reason: row.try_get("close_reason")?,
     })
 }
 
@@ -588,6 +630,148 @@ pub(crate) async fn mark_settle_applied(
         ));
     }
     Ok(())
+}
+
+/// `outcome_code` of an approved early payment HR closed because it was not paid (T-0196).
+pub const NOT_PAID: &str = "NOT_PAID";
+/// `outcome_code` of an approved early payment the employee withdrew before it was paid (T-0196).
+pub const WITHDRAWN: &str = "WITHDRAWN";
+
+/// HR closes an approved early-payment request nobody paid (T-0196). Needs `loans.loan.manage` on
+/// the employee, never on one's own loan. 404 unknown or of another loan; 409 NOT_OPEN unless it is
+/// an approved SETTLE. Afterwards the employee may send a new request and a payment may be recorded
+/// without one. Audited (no reason text); notice LOAN_CHANGE_DECIDED.
+pub async fn close(
+    module: &Loans,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    request_id: Uuid,
+    input: &CloseLoanChangeInput,
+) -> Result<LoanChangeRequest, AppError> {
+    let reason = check_reason(&input.reason)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LOAN_MANAGE).await?;
+    let loan = lock(&mut tx, loan_id).await?;
+    require_manage(&mut tx, caller, &loan).await?;
+    let reason = Some(reason.as_str());
+    let closed = end_unpaid(&mut tx, caller, meta, loan_id, request_id, NOT_PAID, reason).await?;
+    notices::to_employee(
+        &mut tx,
+        NotificationKind::LoanChangeDecided,
+        loan_id,
+        loan.employee_id,
+        NotificationParams {
+            decision: Some(closed.status.db_value().to_owned()),
+            ..NotificationParams::default()
+        },
+        // Not the key of the approval's notice, or this one would be dropped as a repeat.
+        Some(format!("{}-closed", request_id.simple())),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(closed)
+}
+
+/// The employee withdraws his OWN approved early-payment request before it is paid (T-0196;
+/// `loans.loan.request`; a PENDING one is withdrawn through its approval). 403 someone else's; the
+/// other refusals as for [`close`]. Audited (no reason text); nobody is notified.
+pub async fn withdraw(
+    module: &Loans,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    request_id: Uuid,
+    input: &WithdrawLoanChangeInput,
+) -> Result<LoanChangeRequest, AppError> {
+    let reason = optional_reason(input.reason.as_deref())?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LOAN_REQUEST).await?;
+    let loan = lock(&mut tx, loan_id).await?;
+    require_own(&mut tx, caller, &loan).await?;
+    let closed = end_unpaid(
+        &mut tx, caller, meta, loan_id, request_id, WITHDRAWN, reason,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(closed)
+}
+
+/// APPROVED SETTLE → NOT_APPLIED with `outcome`. The caller holds the lock of the loan, as `settle`
+/// does: of a payment and a closing at the same moment exactly one gets through. The request itself
+/// is not locked first: [`apply_decision`] locks it before the loan, so waiting for it here could
+/// deadlock.
+async fn end_unpaid(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    request_id: Uuid,
+    outcome: &'static str,
+    reason: Option<&str>,
+) -> Result<LoanChangeRequest, AppError> {
+    get_one(tx, request_id)
+        .await?
+        .filter(|request| request.loan_id == loan_id)
+        .ok_or_else(AppError::not_found)?;
+    let updated = sqlx::query(
+        "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = $4, closed_at = now(), \
+         closed_by_membership_id = $5, close_reason = $6 \
+         WHERE tenant_id = $1 AND id = $2 AND loan_id = $3 AND kind = 'SETTLE' AND status = 'APPROVED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .bind(loan_id)
+    .bind(outcome)
+    .bind(caller.principal.membership_id)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("close change request"))?;
+    if updated.rows_affected() != 1 {
+        return Err(conflict(
+            "Only an approved early payment that is not recorded yet can be closed.",
+            "status",
+            "NOT_OPEN",
+        ));
+    }
+    record_event(
+        tx,
+        loan_id,
+        Event {
+            kind: "CHANGE_CLOSED",
+            reason,
+            change_request_id: Some(request_id),
+            actor: Some(caller.principal.membership_id),
+            ..Event::default()
+        },
+    )
+    .await?;
+    audit::record(
+        tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: LOAN_CHANGE_CLOSED,
+            entity_type: "loan_change_request",
+            entity_id: Some(request_id),
+            before: Some(json!({ "status": LoanChangeStatus::Approved })),
+            after: Some(json!({
+                "loan_id": loan_id, "status": LoanChangeStatus::NotApplied, "outcome_code": outcome,
+                "has_reason": reason.is_some(),
+            })),
+        },
+    )
+    .await?;
+    get_one(tx, request_id)
+        .await?
+        .ok_or_else(AppError::internal)
 }
 
 /// `outcome_code` of an approved change whose job ran out of attempts on an unexpected (server)

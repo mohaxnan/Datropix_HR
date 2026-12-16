@@ -214,7 +214,7 @@
       },
       "payroll_attendance_source": {
         "label": "Where does payroll take attendance from?",
-        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time until the monthly attendance sheet can be confirmed."
+        "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time, even when the monthly attendance sheet is confirmed."
       },
       "payroll_early_leave_deduction": {
         "label": "Early leave deduction",
@@ -230,11 +230,11 @@
       },
       "payroll_attendance_difference_recovery": {
         "label": "Is an attendance difference recovered from a later salary?",
-        "desc": "For differences against the employee after a sheet is confirmed. Payroll does not apply this yet."
+        "desc": "For differences against the employee after a sheet is confirmed. When it is off, such a difference cannot be recorded for a later salary. Payroll does not read recorded differences yet."
       },
       "time_sheet_open_exceptions": {
         "label": "When exceptions are left undecided",
-        "desc": "What happens when a sheet is confirmed with undecided exceptions. It applies once confirming is available."
+        "desc": "What happens when a sheet is confirmed with undecided exceptions."
       },
       "time_sheet_close_day": {
         "label": "Closing day of the sheet",
@@ -571,7 +571,8 @@
       "ROLES": "Roles and permissions",
       "SECURITY": "Sign-in and security",
       "ALERTS": "Alerts",
-      "AUDIT": "Audit log"
+      "AUDIT": "Audit log",
+      "TASK_RULES": "Automatic tasks"
     },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
@@ -585,7 +586,7 @@
       "PAYROLL": "Payroll rules, with links to GOSI rates and end of service.",
       "PAY_COMPONENTS": "GOSI contribution rates by regime and date.",
       "EOS": "End-of-service award rules (Art. 84, 85) by version.",
-      "REQUEST_TYPES": "Which requests exist and who approves each one.",
+      "REQUEST_TYPES": "The requests available, who approves each one, and what opens after the approval.",
       "DISCIPLINE": "Statement windows and the violations table.",
       "LETTERS": "Templates of the HR letters employees request.",
       "CUSTODY": "Company assets handed to employees.",
@@ -593,7 +594,8 @@
       "ROLES": "What each role may see and do.",
       "SECURITY": "Session length, two-step verification and passwords.",
       "ALERTS": "When reminders go out and what the Today board shows.",
-      "AUDIT": "Every important change: who, when and what."
+      "AUDIT": "Every important change: who, when and what.",
+      "TASK_RULES": "Which tasks open by themselves, when, and for whom."
     },
     "link": {
       "legal_entities": "Legal entities",
@@ -644,7 +646,8 @@
       "role_compare": "compare roles, مقارنة الأدوار",
       "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
       "work_locations": "branches, sites, offices, الفروع، المواقع، مقر العمل",
-      "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة"
+      "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -692,7 +695,8 @@
       "discipline_rule_manage": "Manage the violations table",
       "letters_template_manage": "Manage letter templates",
       "custody_asset_manage": "Manage custody assets",
-      "platform_role_manage": "Manage roles"
+      "platform_role_manage": "Manage roles",
+      "tasks_rule_manage": "Manage automatic tasks"
     },
     "affects": {
       "sheet": "The monthly attendance sheet",

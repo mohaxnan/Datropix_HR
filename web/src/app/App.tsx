@@ -159,6 +159,7 @@ const UserAccessRoutePage = lazy(() =>
 );
 const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
 const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
+const RulesPage = lazy(() => import('@/modules/tasks/admin/RulesPage').then((module) => ({ default: module.RulesPage })));
 const TaskRoutePage = lazy(() =>
   import('@/modules/tasks/TaskRoutePage').then((module) => ({ default: module.TaskRoutePage })),
 );
@@ -254,6 +255,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/roles': RolesPage,
   '/me/access': MyAccessPage,
   '/tasks': TasksPage,
+  '/tasks/rules': RulesPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

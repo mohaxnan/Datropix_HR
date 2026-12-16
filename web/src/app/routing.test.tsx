@@ -41,6 +41,16 @@ beforeAll(async () => {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('routing', () => {
+  it('starts another page at its top and keeps the place for a filter of the same page', () => {
+    const root = document.documentElement;
+    window.history.replaceState(null, '', '/tasks');
+    root.scrollTop = 900;
+    navigate('/tasks?tab=mine');
+    expect(root.scrollTop).toBe(900);
+    navigate('/time/sheet');
+    expect(root.scrollTop).toBe(0);
+  });
+
   it('opens the company page at /admin/company and marks «الإعدادات» current (T-0146: admin pages sit under it)', async () => {
     renderAt('/admin/company');
     expect(await screen.findByRole('heading', { level: 1, name: 'بيانات الشركة' })).toBeInTheDocument();

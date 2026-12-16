@@ -4,6 +4,8 @@ import type { SettingGroup } from './settingsModel';
 
 /** A hub card (contract `SettingsSection`, spec 08 §2.1). */
 export type SettingsSection = Schemas['SettingsSection'];
+/** A card of the hub: a server section, or one the server's list does not know yet (`needs`). */
+export type HubCard = SettingsSection | 'TASK_RULES';
 export type HubSection = Schemas['HubSection'];
 export type SetupStepStatus = Schemas['SetupStepStatus'];
 
@@ -18,7 +20,7 @@ export interface SectionLink {
 }
 
 export interface SectionDef {
-  readonly section: SettingsSection;
+  readonly section: HubCard;
   /** URL slug under `/admin/settings/<slug>` (an alias that opens `href`). */
   readonly slug: string;
   readonly cluster: Cluster;
@@ -31,6 +33,8 @@ export interface SectionDef {
   /** The permissions that open it (menu entry of the hub, routePermissions). */
   readonly readCodes: readonly string[];
   readonly links: readonly SectionLink[];
+  /** Not in `GET /v1/settings/hub` (T-0148 W2): shown to the holder of this permission. */
+  readonly needs?: string;
 }
 
 const S = '/admin/settings';
@@ -172,6 +176,17 @@ export const SECTIONS: readonly SectionDef[] = [
     links: [{ id: 'approval_chains', href: '/admin/request-types' }],
   },
   {
+    section: 'TASK_RULES',
+    slug: 'task-rules',
+    cluster: 'processes',
+    href: '/tasks/rules',
+    groups: [],
+    changeCode: 'tasks.rule.manage',
+    readCodes: ['tasks.rule.manage'],
+    links: [],
+    needs: 'tasks.rule.manage',
+  },
+  {
     section: 'DISCIPLINE',
     slug: 'discipline',
     cluster: 'processes',
@@ -263,16 +278,16 @@ export const POPULAR_SECTIONS: readonly SettingsSection[] = [
 /** Up to `count` of the caller's visible sections, popular ones first, then the rest in display order. */
 export function popularSections(visible: readonly SectionDef[], count: number): SectionDef[] {
   const rank = (def: SectionDef) => {
-    const index = POPULAR_SECTIONS.indexOf(def.section);
+    const index = POPULAR_SECTIONS.findIndex((section) => section === def.section);
     return index === -1 ? POPULAR_SECTIONS.length : index;
   };
   return [...visible].sort((a, b) => rank(a) - rank(b)).slice(0, count);
 }
 
-const BY_SECTION = new Map(SECTIONS.map((def) => [def.section, def]));
+const BY_SECTION = new Map<HubCard, SectionDef>(SECTIONS.map((def) => [def.section, def]));
 const BY_SLUG = new Map(SECTIONS.map((def) => [def.slug, def]));
 
-export function sectionDef(section: SettingsSection): SectionDef | undefined {
+export function sectionDef(section: HubCard): SectionDef | undefined {
   return BY_SECTION.get(section);
 }
 
@@ -348,17 +363,17 @@ export const AFFECTS: Readonly<Record<string, string>> = {
 const RECENT_KEY = 'datropix.settings.recent';
 const RECENT_MAX = 5;
 
-export function readRecent(): SettingsSection[] {
+export function readRecent(): HubCard[] {
   try {
     const raw = window.localStorage.getItem(RECENT_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((item): item is SettingsSection => BY_SECTION.has(item)) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is HubCard => BY_SECTION.has(item)) : [];
   } catch {
     return [];
   }
 }
 
-export function rememberRecent(section: SettingsSection): void {
+export function rememberRecent(section: HubCard): void {
   try {
     const next = [section, ...readRecent().filter((item) => item !== section)].slice(0, RECENT_MAX);
     window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));

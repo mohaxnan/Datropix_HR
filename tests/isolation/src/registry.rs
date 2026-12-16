@@ -51,6 +51,15 @@ macro_rules! task_cte {
     };
 }
 
+/// T-0199: `r` = a new (disabled) task rule of `p.tenant_id` (`tenant_id, id`).
+macro_rules! rule_cte {
+    () => {
+        ", r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                SELECT tenant_id, 'REQUEST_APPROVED', 'قاعدة', marker, \
+                jsonb_build_array(jsonb_build_object('title', marker)), false FROM p RETURNING tenant_id, id)"
+    };
+}
+
 /// T-0148: the start of a probe INSERT of a SELF manual task of tenant `$2` by membership `$3`; the
 /// probe appends `, <probed column>) VALUES (…, $2, <number>, 'probe', 'MANUAL', $3, $3, 'SELF', <value>)`.
 macro_rules! task_probe {
@@ -674,6 +683,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_disbursement_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+             corrected_by_membership_id) \
+             SELECT n.tenant_id, n.id, 1, DATE '2027-01-15', 'CASH', 'Synthetic ' || p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_events",
         insert: with_params!(
             employee_cte!(),
@@ -819,6 +839,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             " INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
              SELECT tenant_id, 'REQUEST_APPROVED', 'قاعدة', marker, \
              jsonb_build_array(jsonb_build_object('title', marker)), false FROM p"
+        ),
+    },
+    // T-0199: a run of a rule created in the same statement, and a step of such a run.
+    TenantTable {
+        name: "public.task_rule_runs",
+        insert: with_params!(
+            rule_cte!(),
+            " INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+             SELECT r.tenant_id, r.id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', \
+             jsonb_build_object('marker', p.marker) FROM r, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_rule_steps",
+        insert: with_params!(
+            rule_cte!(),
+            ", u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    SELECT r.tenant_id, r.id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', \
+                    jsonb_build_object('marker', p.marker) FROM r, p RETURNING tenant_id, id) \
+             INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+             SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u"
         ),
     },
     TenantTable {
@@ -1040,6 +1081,7 @@ pub enum FkTarget {
     TaskTemplate,
     TaskRule,
     TaskSeries,
+    TaskRuleRun,
     Task,
     /// T-0154: a loan change request and a loan payment of B.
     LoanChangeRequest,
@@ -1856,6 +1898,30 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
                     SELECT $2, n.id, n.employee_id, 'POSTPONE', $1::uuid FROM n",
     },
+    // T-0196 (0047): only an APPROVED early-payment request can be closed (the fixture has one).
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'WITHDRAWN', \
+                    closed_at = now(), closed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loan_change_requests WHERE tenant_id = $2 AND kind = 'SETTLE' \
+                    AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) VALUES ($2, $1::uuid, 1, DATE '2027-01-15', 'CASH', \
+                    'Synthetic reason', $3)",
+    },
+    // seq 100: the loan picked may already have a correction 1.
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) SELECT $2, id, 100, DATE '2027-01-15', 'CASH', 'Synthetic reason', \
+                    $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
     FkProbe {
         constraint: "public.loan_events.loan_events_loan_fk",
         target: FkTarget::Loan,
@@ -2090,6 +2156,29 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, created_by_membership_id) \
                     VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid)",
+    },
+    // T-0199: the runs and steps of a rule.
+    FkProbe {
+        constraint: "public.task_rule_runs.task_rule_runs_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    VALUES ($2, $1::uuid, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}')",
+    },
+    FkProbe {
+        constraint: "public.task_rule_steps.task_rule_steps_run_fk",
+        target: FkTarget::TaskRuleRun,
+        statement: "INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+                    VALUES ($2, $1::uuid, 1, 'CONDITION_FALSE')",
+    },
+    FkProbe {
+        constraint: "public.task_rule_steps.task_rule_steps_task_fk",
+        target: FkTarget::Task,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', false) RETURNING id), \
+                    u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    SELECT $2, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}' FROM r RETURNING id) \
+                    INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
+                    SELECT $2, id, 1, 'OPENED', $1::uuid FROM u",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",

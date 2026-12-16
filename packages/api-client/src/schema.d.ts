@@ -1657,6 +1657,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/disburse": {
         parameters: {
             query?: never;
@@ -1667,6 +1699,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["disburseLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/disbursement/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctLoanDisbursement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2085,6 +2133,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/company-entry-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The company's own addition and deduction names: every name HR typed so far, the stopped ones too. The
+         *     listed types every company has are in `/v1/payroll/entry-names`. Needs `payroll.run.manage`.
+         */
+        get: operations["listCompanyEntryNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/company-entry-names/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+         *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
+         *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
+         *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
+         *     has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+         */
+        patch: operations["updateCompanyEntryName"];
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/pay": {
         parameters: {
             query?: never;
@@ -2255,6 +2346,100 @@ export interface paths {
         get: operations["listPayrollEntries"];
         put?: never;
         post: operations["createPayrollEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
+         *     rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
+         *     them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
+         *     answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
+         *     `checkPayrollEntryFile` does.
+         */
+        post: operations["savePayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
+         *     file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
+         *     header, in any order; formulas are never calculated (the value saved in the file counts).
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
+         *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
+         *     REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
+         */
+        post: operations["checkPayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/refused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
+         *     the last column. Corrected, it is checked and saved like any other file. Send the file before or after
+         *     saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        post: operations["downloadRefusedPayrollEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
+         *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
+         *     row may be copied for a second entry of the same employee.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        get: operations["downloadPayrollEntryTemplate"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3251,6 +3436,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/task-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer. */
+        get: operations["getTaskProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-rule-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. What each rule did for each event and why, newest first (T-0199): the plan as it was that day, each step with its outcome and task number. No answers and no names: those are read on the task. */
+        get: operations["listTaskRuleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-rules": {
         parameters: {
             query?: never;
@@ -3362,7 +3581,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than `state` is refused (422 NOT_ALLOWED). */
         get: operations["listTasks"];
         put?: never;
         /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
@@ -3380,7 +3599,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told the result of a done task reads that alone (`result_only`). */
         get: operations["getTask"];
         put?: never;
         post?: never;
@@ -3503,7 +3722,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). */
+        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). A task with `result_fields` (T-0199) needs its answers in `result` (422 `result.f1` REQUIRED / INVALID_VALUE / …; nothing changes) and every checklist item ticked first (409 NEEDS_CHECKLIST); the close then opens the next steps of its rule. */
         post: operations["completeTask"];
         delete?: never;
         options?: never;
@@ -5451,6 +5670,42 @@ export interface components {
             /** @description Sum of the book values of the outstanding items (items without a value count 0). */
             outstanding_value: components["schemas"]["Money"];
         };
+        /** @description HR closes an approved early-payment request that was not paid. */
+        CloseLoanChangeInput: {
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+        };
+        /** @description A name HR typed once and the company remembers. */
+        CompanyEntryName: {
+            /** @description Its line code: never changes, also when the name does. */
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Entries in all runs that carry it.
+             */
+            entry_count: number;
+            kind: components["schemas"]["EntryKind"];
+            /** @description The newest payroll month with such an entry (`YYYY-MM`). Null: none. */
+            last_month: string | null;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+        };
+        CompanyEntryNameList: {
+            /** @description Additions, then deductions, by Arabic name; the stopped ones too. */
+            items: components["schemas"]["CompanyEntryName"][];
+        };
+        /** @description What changes; a field that is not sent stays as it is. */
+        CompanyEntryNamePatch: {
+            /** @description The new name, with the limits of `name_ar` of a new entry. */
+            name_ar?: string | null;
+            /** @description The new English name; an empty text removes it. */
+            name_en?: string | null;
+            /** @description true: stop using it; false: use it again. */
+            stopped?: boolean | null;
+        };
         /** @description The company's display names. A name is null until it is first set. */
         CompanyProfile: {
             display_name_ar: string | null;
@@ -5594,6 +5849,21 @@ export interface components {
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
+        /** @description The payout record as it should have been (the amount is the loan's and cannot be corrected). */
+        CorrectDisbursementInput: {
+            /**
+             * Format: int32
+             * @description How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise).
+             */
+            corrections_seen: number;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Not in the future, not before the approval date. */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+            /** @description Up to 60 characters; required for a bank transfer. */
+            reference?: string | null;
+        };
         /** @description A new correction. */
         CorrectionInput: {
             check_in_at?: components["schemas"]["Timestamp"] | null;
@@ -6191,6 +6461,18 @@ export interface components {
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
         };
+        /** @description The employment inside the month and the full wage, as the calculation used them. */
+        Employment: {
+            /** @description First day of the month inside the employment. */
+            first_day: components["schemas"]["CivilDate"];
+            /** @description Last day of the month inside the employment. */
+            last_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Every fixed component of a full month, in halalas; 0 without a contract.
+             */
+            monthly_wage: number;
+        };
         /** @description A change of an employee's placement with its date, reason and state. */
         EmploymentChange: {
             applied_at: null | components["schemas"]["Timestamp"];
@@ -6234,18 +6516,6 @@ export interface components {
         };
         /** @enum {string} */
         EmploymentChangeStatus: "SCHEDULED" | "APPLIED" | "CANCELLED" | "FAILED";
-        /** @description The employment inside the month and the full wage, as the calculation used them. */
-        Employment: {
-            /** @description First day of the month inside the employment. */
-            first_day: components["schemas"]["CivilDate"];
-            /** @description Last day of the month inside the employment. */
-            last_day: components["schemas"]["CivilDate"];
-            /**
-             * Format: int64
-             * @description Every fixed component of a full month, in halalas; 0 without a contract.
-             */
-            monthly_wage: number;
-        };
         /** @description One entry of an employee's employment history. */
         EmploymentEvent: {
             changes: components["schemas"]["FieldChange"][];
@@ -6295,6 +6565,70 @@ export interface components {
             /** Format: uuid */
             work_location_id: string | null;
         };
+        /** @description What saving this file would do now. */
+        EntryFileCheck: {
+            /** Format: int64 */
+            already_saved: number;
+            /** @description Send it back as `check` to save exactly the READY rows. Null when there is none. */
+            check: string | null;
+            /** Format: int64 */
+            ready: number;
+            /** @description Sum of the READY additions. */
+            ready_additions: components["schemas"]["Money"];
+            /** @description Sum of the READY deductions. */
+            ready_deductions: components["schemas"]["Money"];
+            /** Format: int64 */
+            refused: number;
+            /** @description In the order of the file. */
+            rows: components["schemas"]["EntryFileRow"][];
+        };
+        /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
+        EntryFileRow: {
+            amount: components["schemas"]["Money"] | null;
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null: no employee of the run has this number.
+             */
+            employee_id: string | null;
+            employee_name_ar: string | null;
+            employee_name_en: string | null;
+            kind: components["schemas"]["EntryKind"] | null;
+            /** @description The name the entry gets: of a listed type, of a remembered name, or as typed. */
+            name_ar: string;
+            name_en: string | null;
+            /** @description The company does not know this name yet; saving the file remembers it. */
+            new_name: boolean;
+            note: string | null;
+            /** Format: int32 */
+            overtime_minutes: number | null;
+            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row. */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            /**
+             * @description The run already holds an entry of this employee with this name, with another amount or note: show
+             *     it as a warning. The row is saved as one more entry; nothing is replaced.
+             */
+            same_name_in_run: boolean;
+            status: components["schemas"]["EntryRowStatus"];
+        };
+        /** @description What was saved. */
+        EntryFileSaved: {
+            /** Format: int64 */
+            already_saved: number;
+            /** Format: int64 */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Entries added now; 0 when the same file had been saved before.
+             */
+            saved: number;
+        };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
         /** @description A name an addition or a deduction can be saved with. */
@@ -6316,6 +6650,12 @@ export interface components {
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
         };
+        /**
+         * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
+         *     saved, `problems` says why. ALREADY_SAVED: the run already holds this entry, it is not saved again.
+         * @enum {string}
+         */
+        EntryRowStatus: "READY" | "REFUSED" | "ALREADY_SAVED";
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
@@ -7430,6 +7770,10 @@ export interface components {
             amount: components["schemas"]["Money"] | null;
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description Why it ended without a payment, if a reason was given. Left out otherwise. */
+            close_reason?: string | null;
+            /** @description When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or WITHDRAWN). Left out otherwise. */
+            closed_at?: null | components["schemas"]["Timestamp"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             effect: components["schemas"]["SettleEffect"] | null;
@@ -7444,7 +7788,7 @@ export interface components {
             /** Format: uuid */
             loan_id: string;
             monthly_amount: components["schemas"]["Money"] | null;
-            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent. */
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent; NOT_PAID / WITHDRAWN: HR closed / the employee withdrew an approved SETTLE request without a payment. */
             outcome_code: string | null;
             reason: string | null;
             status: components["schemas"]["LoanChangeStatus"];
@@ -7457,16 +7801,21 @@ export interface components {
          * @enum {string}
          */
         LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
-        /** @description The recorded payment of the loan to the employee (made outside the system). */
+        /** @description The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one. */
         LoanDisbursement: {
+            /** @description Every correction, oldest first. Left out when there are none. */
+            corrections?: components["schemas"]["LoanPayoutCorrection"][];
+            /** @description What was recorded first. Left out when nothing was corrected. */
+            first_entry?: null | components["schemas"]["LoanPayoutEntry"];
             method: components["schemas"]["PayoutMethod"];
             note: string | null;
             paid_on: components["schemas"]["CivilDate"];
+            /** @description When the payment was first recorded. */
             recorded_at: components["schemas"]["Timestamp"];
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
@@ -7531,6 +7880,20 @@ export interface components {
         LoanPage: {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description One correction of the payout record: the complete corrected values and why. */
+        LoanPayoutCorrection: {
+            corrected_at: components["schemas"]["Timestamp"];
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reason: string;
+            reference: string | null;
+        };
+        /** @description The payout as it was first recorded. */
+        LoanPayoutEntry: {
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reference: string | null;
         };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
@@ -9617,7 +9980,7 @@ export interface components {
             amount?: components["schemas"]["Money"] | null;
             /**
              * @description A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
              *     both the entry is the "other" type of its kind, which needs a note. A code that the calculation
              *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
              */
@@ -9648,7 +10011,8 @@ export interface components {
              *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
              *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
              *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-             *     writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+             *     writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+             *     using. Not for OVERTIME.
              */
             name_ar?: string | null;
             /**
@@ -10771,6 +11135,8 @@ export interface components {
             /** Format: int32 */
             overdue_days: number | null;
             pool_role: components["schemas"]["TaskRoleRef"] | null;
+            /** @description The results of the earlier steps that led to this task, oldest first. */
+            previous_results?: components["schemas"]["TaskResult"][];
             priority: components["schemas"]["TaskPriority"];
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
@@ -10778,6 +11144,12 @@ export interface components {
             record: components["schemas"]["TaskRecordLink"] | null;
             record_summary: components["schemas"]["TaskRecordSummary"] | null;
             requester: components["schemas"]["TaskMember"] | null;
+            /** @description The answers by field key; kept as the earlier answer after a reopening. */
+            result?: Record<string, never> | null;
+            /** @description What closing this task asks for (T-0199); absent = nothing. */
+            result_fields?: components["schemas"]["FormField"][];
+            /** @description The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             rule: components["schemas"]["TaskRuleRef"] | null;
             /** @description The repeat rule of the task's series; absent for a single task. */
             series?: components["schemas"]["TaskSeries"] | null;
@@ -10817,10 +11189,10 @@ export interface components {
             wait: boolean;
         };
         /**
-         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only).
+         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only) / REQUESTER (who sent the request; rules only).
          * @enum {string}
          */
-        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER";
+        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER" | "REQUESTER";
         /** @description Whom the caller may give a task to (D6). */
         TaskAssigneeOptions: {
             people: components["schemas"]["TaskMember"][];
@@ -10917,6 +11289,13 @@ export interface components {
         TaskCommentUpdateInput: {
             body: string;
         };
+        /** @description Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used. */
+        TaskDoneInput: {
+            reason?: string | null;
+            result?: Record<string, never> | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
         /**
          * @description AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
          * @enum {string}
@@ -10966,6 +11345,8 @@ export interface components {
         };
         /** @description A task row. `in_pool` = waiting in the role pool `pool_role` (nobody took it). */
         TaskListItem: {
+            /** @description Closing this task asks for a result (T-0199); absent = no. */
+            asks_result?: boolean;
             assignee: components["schemas"]["TaskMember"] | null;
             /** Format: int32 */
             checklist_done: number;
@@ -10991,6 +11372,8 @@ export interface components {
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
             record: components["schemas"]["TaskRecordLink"] | null;
+            /** @description A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             /** Format: uuid */
             series_id: string | null;
             source: components["schemas"]["TaskSource"];
@@ -11016,6 +11399,19 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /** @description How far the tasks of an approved request are (T-0199). */
+        TaskProgress: {
+            /**
+             * Format: int64
+             * @description The opened tasks that are done.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+             */
+            total: number;
+        };
         /**
          * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
          * @enum {string}
@@ -11091,6 +11487,18 @@ export interface components {
             to: components["schemas"]["CivilDate"];
             unproven: components["schemas"]["TaskUnprovenRow"][];
         };
+        /** @description The result of an earlier step of the same plan (T-0199). */
+        TaskResult: {
+            closed_at: components["schemas"]["Timestamp"] | null;
+            closed_by: components["schemas"]["TaskMember"] | null;
+            number: string;
+            /** @description The answers by field key. */
+            result: Record<string, never>;
+            result_fields: components["schemas"]["FormField"][];
+            /** Format: uuid */
+            task_id: string;
+            title: string;
+        };
         TaskRoleRef: {
             code: string;
             /** Format: uuid */
@@ -11120,6 +11528,13 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        TaskRuleAfter: {
+            /**
+             * Format: int32
+             * @description Index in `lines`, from 0; always a line above this one.
+             */
+            line: number;
+        };
         /** @description Every non-empty part must match (empty = any). `min_amount` applies to events with an amount. */
         TaskRuleCondition: {
             legal_entity_ids?: string[];
@@ -11143,17 +11558,25 @@ export interface components {
             /** Format: int32 */
             version?: number | null;
         };
-        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). */
+        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). Without `after` the line opens with the event. */
         TaskRuleLine: {
+            /** @description This line opens when the task of that earlier line closes as done. */
+            after?: components["schemas"]["TaskRuleAfter"] | null;
             assignee: components["schemas"]["TaskAssigneeSpec"];
             /** @description Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3). */
             blocks_settlement?: boolean;
             checklist?: string[];
+            /** @description Must hold when the line's turn comes, else the line is skipped. The approval-chain condition (`all` / `any` / `{field, op, value}`) on `request.*`, `employee.*` and, with `after`, `result.*` = the answers of that line's task (a DATE answer as days from the day of closing). */
+            condition?: Record<string, never> | null;
             /** @description Plans — create this line only for these contract type codes (empty = any). */
             contract_types?: string[];
             details?: string | null;
             due: components["schemas"]["TaskDueSpec"];
             priority?: components["schemas"]["TaskPriority"] | null;
+            /** @description What closing the task asks for (empty = the template's). At most 10 fields, EMPLOYEE not allowed. */
+            result_fields?: components["schemas"]["FormField"][];
+            /** @description Who is told when the task is done and may read its result (at most 10). */
+            result_to?: components["schemas"]["TaskAssigneeSpec"][];
             /** Format: uuid */
             template_id?: string | null;
             /** @description Plans — create this line only for these termination reason codes (empty = any). */
@@ -11164,12 +11587,66 @@ export interface components {
             events: components["schemas"]["TaskEventDef"][];
             items: components["schemas"]["TaskRule"][];
         };
+        /**
+         * @description The part of the rule's condition that did not match.
+         * @enum {string}
+         */
+        TaskRuleMismatch: "ENTITY" | "ORG_UNIT" | "AMOUNT";
         TaskRuleRef: {
             /** Format: uuid */
             id: string;
             name_ar: string;
             name_en: string;
         };
+        /** @description What one rule did for one event (T-0199). `steps` is empty when the rule did not match. */
+        TaskRuleRun: {
+            created_at: components["schemas"]["Timestamp"];
+            event_code: string;
+            /** Format: uuid */
+            id: string;
+            mismatch: components["schemas"]["TaskRuleMismatch"] | null;
+            outcome: components["schemas"]["TaskRuleRunOutcome"];
+            rule: components["schemas"]["TaskRuleRef"];
+            /**
+             * Format: uuid
+             * @description The request the event was about.
+             */
+            source_ref: string;
+            steps: components["schemas"]["TaskRuleStep"][];
+        };
+        /** @enum {string} */
+        TaskRuleRunOutcome: "MATCHED" | "NOT_MATCHED";
+        TaskRuleRunPage: {
+            items: components["schemas"]["TaskRuleRun"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One line of the plan of a run. No answers and no names (those are read on the task). */
+        TaskRuleStep: {
+            /** Format: int32 */
+            after_line: number | null;
+            at: components["schemas"]["Timestamp"] | null;
+            condition: Record<string, never> | null;
+            /** Format: int32 */
+            line: number;
+            note: components["schemas"]["TaskRuleStepNote"] | null;
+            outcome: components["schemas"]["TaskRuleStepOutcome"];
+            /** Format: uuid */
+            task_id: string | null;
+            task_number: string | null;
+            task_state: components["schemas"]["TaskState"] | null;
+            /** @description The title pattern, placeholders not filled in. */
+            title: string;
+        };
+        /**
+         * @description ASSIGNEE_FALLBACK = nobody fitted the line, so the HR admin role got the task.
+         * @enum {string}
+         */
+        TaskRuleStepNote: "ASSIGNEE_FALLBACK";
+        /**
+         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled).
+         * @enum {string}
+         */
+        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "WAITING" | "NOT_REACHED";
         TaskSeries: {
             ends: components["schemas"]["TaskRepeatEnd"];
             /** Format: int32 */
@@ -11238,6 +11715,8 @@ export interface components {
             name_ar: string;
             name_en: string;
             priority: components["schemas"]["TaskPriority"];
+            /** @description What a task of this template asks for when it closes; absent = nothing. */
+            result_fields?: components["schemas"]["FormField"][];
             seeded: boolean;
             /** @description Placeholders: {employee}, {record_number}, {date}. */
             title_pattern: string;
@@ -11259,6 +11738,8 @@ export interface components {
             name_ar: string;
             name_en: string;
             priority?: components["schemas"]["TaskPriority"] | null;
+            /** @description At most 10 fields, EMPLOYEE not allowed. */
+            result_fields?: components["schemas"]["FormField"][];
             title_pattern: string;
             /** Format: int32 */
             version?: number | null;
@@ -11646,40 +12127,11 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
-        /** @description A place of work of the company. */
-        WorkLocation: {
-            /**
-             * Format: int64
-             * @description Active employees who work there today.
-             */
-            active_employee_count: number;
-            city: string | null;
-            code: string | null;
-            /** Format: uuid */
-            id: string;
-            name_ar: string;
-            name_en: string;
-            status: components["schemas"]["WorkLocationStatus"];
+        /** @description The employee withdraws his approved early-payment request before it is paid. */
+        WithdrawLoanChangeInput: {
+            /** @description Up to 300 characters. */
+            reason?: string | null;
         };
-        /** @description The writable fields of a work location (create and full replace). */
-        WorkLocationInput: {
-            /** @description 1–100 characters. */
-            city?: string | null;
-            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
-            code?: string | null;
-            /** @description 1–200 characters. */
-            name_ar: string;
-            /** @description 1–200 characters. */
-            name_en: string;
-            /** @description ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation. */
-            status: components["schemas"]["WorkLocationStatus"];
-        };
-        /** @description Every work location, active ones first, then by Arabic name. */
-        WorkLocationList: {
-            items: components["schemas"]["WorkLocation"][];
-        };
-        /** @enum {string} */
-        WorkLocationStatus: "ACTIVE" | "ARCHIVED";
         /**
          * @description The days of one employee in a run and what they moved (T-0198d).
          *     `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
@@ -11722,6 +12174,40 @@ export interface components {
             /** @description Empty when every day of the month is paid in full. */
             unpaid: components["schemas"]["UnpaidDays"][];
         };
+        /** @description A place of work of the company. */
+        WorkLocation: {
+            /**
+             * Format: int64
+             * @description Active employees who work there today.
+             */
+            active_employee_count: number;
+            city: string | null;
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            status: components["schemas"]["WorkLocationStatus"];
+        };
+        /** @description The writable fields of a work location (create and full replace). */
+        WorkLocationInput: {
+            /** @description 1–100 characters. */
+            city?: string | null;
+            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
+            code?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            /** @description ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation. */
+            status: components["schemas"]["WorkLocationStatus"];
+        };
+        /** @description Every work location, active ones first, then by Arabic name. */
+        WorkLocationList: {
+            items: components["schemas"]["WorkLocation"][];
+        };
+        /** @enum {string} */
+        WorkLocationStatus: "ACTIVE" | "ARCHIVED";
         /** @description A work pattern (stored as a shift; T-0144). */
         WorkPattern: {
             active: boolean;
@@ -15872,6 +16358,78 @@ export interface operations {
             };
         };
     };
+    closeLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     disburseLoan: {
         parameters: {
             query?: never;
@@ -15888,6 +16446,41 @@ export interface operations {
         };
         responses: {
             /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctLoanDisbursement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectDisbursementInput"];
+            };
+        };
+        responses: {
+            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16728,6 +17321,71 @@ export interface operations {
             };
         };
     };
+    listCompanyEntryNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names the company made for additions and deductions, with their use. Needs payroll.run.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryNameList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyEntryName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyEntryNamePatch"];
+            };
+        };
+        responses: {
+            /** @description The name after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryName"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeePay: {
         parameters: {
             query?: never;
@@ -17199,6 +17857,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEntry"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    savePayrollEntryFile: {
+        parameters: {
+            query: {
+                /** @description `check` of the answer that showed the rows. */
+                check: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The READY rows are entries of the run, all of them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileSaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkPayrollEntryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description What saving this file would do, row by row. Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRefusedPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The refused rows of this file as an Excel file, each with its reason in Arabic (attachment, not cached). Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayrollEntryTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Excel template of an open run: one row per employee, the company's names as a list (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -19965,9 +20762,81 @@ export interface operations {
             };
         };
     };
+    getTaskProgress: {
+        parameters: {
+            query: {
+                /** @description The approval request. */
+                request_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The two numbers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskProgress"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskRuleRuns: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                rule_id?: string;
+                /** @description The request the event was about. */
+                source_ref?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of runs, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRuleRunPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listTaskRules: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the rules that act on an approved request of this type (rules for every type, and of its module's own event such as LEAVE_APPROVED, included). */
+                request_type_code?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20251,7 +21120,7 @@ export interface operations {
                 source?: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
                 state?: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
                 subject_employee_id?: string;
-                view?: "MINE" | "GIVEN" | "ALL";
+                view?: "MINE" | "GIVEN" | "ALL" | "RECEIVED";
             };
             header?: never;
             path?: never;
@@ -20667,7 +21536,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskActionInput"];
+                "application/json": components["schemas"]["TaskDoneInput"];
             };
         };
         responses: {

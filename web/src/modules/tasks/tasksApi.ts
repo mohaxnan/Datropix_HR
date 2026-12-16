@@ -1,4 +1,4 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
   NewTaskInput,
   TaskBulkInput,
@@ -97,6 +97,10 @@ export const tasksApi = {
   bulk: (client: ApiClient, body: TaskBulkInput) => client.POST('/v1/tasks/bulk', { body }),
   stopSeries: (client: ApiClient, seriesId: string) =>
     client.POST('/v1/task-series/{series_id}/stop', { params: { path: { series_id: seriesId } } }),
+  rules: (client: ApiClient) => client.GET('/v1/task-rules'),
+  createRule: (client: ApiClient, body: Schemas['TaskRuleInput']) => client.POST('/v1/task-rules', { body }),
+  updateRule: (client: ApiClient, ruleId: string, body: Schemas['TaskRuleInput']) =>
+    client.PUT('/v1/task-rules/{rule_id}', { params: { path: { rule_id: ruleId } }, body }),
   templates: (client: ApiClient) => client.GET('/v1/task-templates'),
   /** Whom the caller may give a task to (D6) — people by name and, when allowed, role pools (G1). */
   assignees: (client: ApiClient, q?: string) => client.GET('/v1/tasks/assignees', { params: { query: { q } } }),

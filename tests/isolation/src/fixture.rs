@@ -62,6 +62,7 @@ pub struct Tenant {
     pub task_template: Uuid,
     pub task_rule: Uuid,
     pub task_series: Uuid,
+    pub task_rule_run: Uuid,
     pub task: Uuid,
     /// T-0154: a change request and a payment of this tenant's loan (loans lifecycle FK probes).
     pub loan_change_request: Uuid,
@@ -446,6 +447,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         task_template: Uuid::nil(),
         task_rule: Uuid::nil(),
         task_series: Uuid::nil(),
+        task_rule_run: Uuid::nil(),
         task: Uuid::nil(),
         loan_change_request: Uuid::nil(),
         loan_payment: Uuid::nil(),
@@ -500,6 +502,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("task rule");
+    tenant.task_rule_run = sqlx::query_scalar(
+        "INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+         VALUES ($1, $2, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', \
+         jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('title', $3::text)))) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.task_rule)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("task rule run");
     tenant.task_series = sqlx::query_scalar(
         "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
          VALUES ($1, $2, 'DAILY', DATE '2026-12-31', 3) RETURNING id",
@@ -532,6 +545,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("loan change request");
+    // T-0196: an approved early payment that can be closed (written as the table owner).
+    sqlx::query(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id, \
+         status, decided_at) VALUES ($1, $2, $3, 'SETTLE', $4, $5, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("approved early payment");
     tenant.loan_payment = sqlx::query_scalar(
         "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, note, recorded_by_membership_id) \
          VALUES ($1, $2, 100, DATE '2027-01-15', 'CASH', 'FULL', $3, $4) RETURNING id",

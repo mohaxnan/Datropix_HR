@@ -1,8 +1,10 @@
 //! The API shapes of the tasks module (contract `contracts/openapi.yaml`, tag `tasks`). Stable
 //! English codes (ADR-0005); dates as [`CivilDate`], instants as [`Timestamp`], money in halalas.
 
+use approvals::form::FormField;
 use kernel::{CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 /// The database / wire codes of a closed code list (the enum itself is declared with
@@ -311,6 +313,8 @@ pub enum TaskAssigneeKind {
     SubjectManager,
     Subject,
     LastApprover,
+    /// The person who sent the request (T-0199).
+    Requester,
 }
 
 codes!(TaskAssigneeKind {
@@ -319,6 +323,7 @@ codes!(TaskAssigneeKind {
     SubjectManager = "SUBJECT_MANAGER",
     Subject = "SUBJECT",
     LastApprover = "LAST_APPROVER",
+    Requester = "REQUESTER",
 });
 
 /// AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date ± N days.
@@ -335,7 +340,7 @@ codes!(TaskDueKind {
     EventDate = "EVENT_DATE",
 });
 
-/// The list tabs.
+/// The list tabs. RECEIVED = the closed tasks whose result was sent to the caller (T-0199).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -343,12 +348,14 @@ pub enum TaskView {
     Mine,
     Given,
     All,
+    Received,
 }
 
 codes!(TaskView {
     Mine = "MINE",
     Given = "GIVEN",
     All = "ALL",
+    Received = "RECEIVED",
 });
 
 /// The due filter of the list (company timezone).
@@ -558,6 +565,12 @@ pub struct TaskListItem {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub version: i32,
+    /// Closing this task asks for a result (T-0199); absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asks_result: bool,
+    /// A row of the view RECEIVED: only what a person who is told the result sees; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -635,6 +648,36 @@ pub struct Task {
     /// The repeat rule of the task's series (absent for a single task).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series: Option<TaskSeries>,
+    /// What closing this task asks for (T-0199; absent = nothing).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub result_fields: Vec<FormField>,
+    /// The answers by field key; kept as the earlier answer after a reopening.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub result: Option<Value>,
+    /// The results of the earlier steps that led to this task, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub previous_results: Vec<TaskResult>,
+    /// The caller is only told the result: everything else is empty or a fixed value; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
+}
+
+/// The result of an earlier step of the same plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskResult {
+    pub task_id: Uuid,
+    pub number: String,
+    pub title: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub closed_by: Option<TaskMember>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub closed_at: Option<Timestamp>,
+    pub result_fields: Vec<FormField>,
+    /// The answers by field key.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub result: Value,
 }
 
 /// Open-task counts; `all_*` are null without `tasks.task.read`.
@@ -733,6 +776,21 @@ pub struct TaskActionInput {
     pub reason: Option<String>,
     #[serde(default)]
     pub version: Option<i32>,
+}
+
+/// Closing a task by hand: `result` = the answers by field key, as `result_fields` of the task asks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TaskDoneInput {
+    /// Accepted for older clients; not used.
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub version: Option<i32>,
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub result: Option<Value>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -936,6 +994,9 @@ pub struct TaskTemplate {
     pub used_by_tasks: i64,
     pub updated_at: Timestamp,
     pub version: i32,
+    /// What a task of this template asks for when it closes (absent = nothing).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub result_fields: Vec<FormField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -961,6 +1022,9 @@ pub struct TaskTemplateInput {
     pub assignee: Option<TaskAssigneeSpec>,
     #[serde(default)]
     pub checklist: Vec<String>,
+    /// At most 10 fields, not EMPLOYEE.
+    #[serde(default)]
+    pub result_fields: Vec<FormField>,
     #[serde(default)]
     pub version: Option<i32>,
 }
@@ -973,7 +1037,16 @@ pub struct TaskDueSpec {
     pub days: i32,
 }
 
-/// One task of a rule (a plan has several).
+/// This line opens when the task of an earlier line closes as done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TaskRuleAfter {
+    /// Index in `lines`, from 0; always a line above this one.
+    pub line: i32,
+}
+
+/// One task of a rule (a plan has several). Without `after` it opens with the event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -1000,6 +1073,20 @@ pub struct TaskRuleLine {
     /// Plans: create this line only for these contract type codes (empty = any).
     #[serde(default)]
     pub contract_types: Vec<String>,
+    #[serde(default)]
+    pub after: Option<TaskRuleAfter>,
+    /// Must hold when the line's turn comes, else the line is skipped. The approval-chain condition
+    /// (`all` / `any` / `{field, op, value}`) on `request.*`, `employee.*` and, with `after`,
+    /// `result.*` = the answers of that line's task.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub condition: Option<Value>,
+    /// What closing the task asks for (empty = the template's). At most 10 fields, not EMPLOYEE.
+    #[serde(default)]
+    pub result_fields: Vec<FormField>,
+    /// Who is told when the task is done and may read its result (at most 10).
+    #[serde(default)]
+    pub result_to: Vec<TaskAssigneeSpec>,
 }
 
 /// Every non-empty part must match (empty = any).
@@ -1086,6 +1173,133 @@ pub struct TaskRuleList {
     pub events: Vec<TaskEventDef>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRuleRunOutcome {
+    Matched,
+    NotMatched,
+}
+
+codes!(TaskRuleRunOutcome {
+    Matched = "MATCHED",
+    NotMatched = "NOT_MATCHED",
+});
+
+/// The part of a rule's condition that did not match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRuleMismatch {
+    Entity,
+    OrgUnit,
+    Amount,
+}
+
+codes!(TaskRuleMismatch {
+    Entity = "ENTITY",
+    OrgUnit = "ORG_UNIT",
+    Amount = "AMOUNT",
+});
+
+/// What happened to one line of a plan. WAITING = the task before it is not closed yet; NOT_REACHED =
+/// the task before it never opened or was cancelled (both derived, never stored).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRuleStepOutcome {
+    Opened,
+    ConditionFalse,
+    NoAssignee,
+    NoRecord,
+    NotSupported,
+    SourceCancelled,
+    Waiting,
+    NotReached,
+}
+
+codes!(TaskRuleStepOutcome {
+    Opened = "OPENED",
+    ConditionFalse = "CONDITION_FALSE",
+    NoAssignee = "NO_ASSIGNEE",
+    NoRecord = "NO_RECORD",
+    NotSupported = "NOT_SUPPORTED",
+    SourceCancelled = "SOURCE_CANCELLED",
+    Waiting = "WAITING",
+    NotReached = "NOT_REACHED",
+});
+
+/// ASSIGNEE_FALLBACK = nobody fitted the line, so the HR admin role got the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRuleStepNote {
+    AssigneeFallback,
+}
+
+codes!(TaskRuleStepNote {
+    AssigneeFallback = "ASSIGNEE_FALLBACK",
+});
+
+/// One line of the plan of a run. No answers and no names: those are read on the task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskRuleStep {
+    /// Index in the plan, from 0.
+    pub line: i32,
+    /// The line this one comes after.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub after_line: Option<i32>,
+    /// The title pattern (placeholders not filled in).
+    pub title: String,
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>, required = true))]
+    pub condition: Option<Value>,
+    pub outcome: TaskRuleStepOutcome,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub note: Option<TaskRuleStepNote>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub task_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub task_number: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub task_state: Option<TaskState>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub at: Option<Timestamp>,
+}
+
+/// What one rule did for one event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskRuleRun {
+    pub id: Uuid,
+    pub rule: TaskRuleRef,
+    pub event_code: String,
+    /// The request the event was about.
+    pub source_ref: Uuid,
+    pub outcome: TaskRuleRunOutcome,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub mismatch: Option<TaskRuleMismatch>,
+    pub steps: Vec<TaskRuleStep>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskRuleRunPage {
+    pub items: Vec<TaskRuleRun>,
+    pub page: PageInfo,
+}
+
+/// How far the tasks of an approved request are: two numbers and nothing else (T-0199 D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskProgress {
+    /// The opened tasks that are done.
+    pub done: i64,
+    /// The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+    pub total: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TaskSourceAverage {
@@ -1158,7 +1372,11 @@ mod tests {
             TaskAssigneeKind,
             TaskDueKind,
             TaskView,
-            TaskDueFilter
+            TaskDueFilter,
+            TaskRuleRunOutcome,
+            TaskRuleMismatch,
+            TaskRuleStepOutcome,
+            TaskRuleStepNote
         );
         assert_eq!(TaskDueFilter::NoDate.db_value(), "NONE");
         assert_eq!(TaskRepeatFrequency::EveryNDays.db_value(), "EVERY_N_DAYS");

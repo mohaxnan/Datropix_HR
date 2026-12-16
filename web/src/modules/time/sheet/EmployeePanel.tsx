@@ -15,9 +15,10 @@ import type { AttendanceDay } from '../timeTypes';
 import { DayStatusBadge, useMonthLabel } from '../timeUi';
 import { ItemRow } from './ItemRow';
 import { ExcludeDialog } from './SheetDialogs';
+import { SheetTotalsList } from './SheetTotalsList';
 import { SHEET_MAX, sheetApi } from './sheetApi';
 import { itemKey } from './sheetModel';
-import type { SheetEmployee, SheetItem, SheetTotals } from './sheetTypes';
+import type { SheetEmployee, SheetItem } from './sheetTypes';
 import { MessageBar, PersonStateBadge, useFollowChanges, useSheet, useSheetAccess, useSheetList, useSheetText } from './sheetUi';
 import { useItemActions } from './useItemActions';
 import { useSheetTranslation } from './useSheetTranslation';
@@ -41,7 +42,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheetKey, sheet, say, changed, message } = useSheet();
-  const { canDecide } = useSheetAccess();
+  const { canDecide, isOwner } = useSheetAccess();
   const text = useSheetText();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
@@ -148,7 +149,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
             <Link href={TIME_PATHS.employeeMonth(employee.id, sheetKey.month)} className="text-sm text-primary underline-offset-4 hover:underline">
               {t('panel.fullMonth')}
             </Link>
-            {person && canDecide && !person.own_record ? (
+            {person && canDecide && (isOwner || !person.own_record) ? (
               person.exclusion ? (
                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void putBack()}>
                   {busy ? t('act.saving') : t('act.include')}
@@ -163,6 +164,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
         </div>
         <div ref={rootRef} tabIndex={-1} className="flex min-h-0 grow flex-col gap-5 overflow-y-auto px-4 py-4 outline-none sm:px-6">
           {failure ? <SaveFailureMessage failure={failure} /> : null}
+          {person?.own_record && canDecide ? <p className="text-sm text-muted-foreground">{t(isOwner ? 'own.owner' : 'own.row')}</p> : null}
           {person?.exclusion ? (
             <InlineMessage tone="info">
               <p>{t('exclude.band', { reason: person.exclusion.reason })}</p>
@@ -179,7 +181,8 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
             <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
           ) : (
             <>
-              {person ? <Totals totals={person.totals} /> : null}
+              {person ? <SheetTotalsList totals={person.totals} title={t('panel.totals')} id="sheet-panel-totals" /> : null}
+              {sheet.status === 'CONFIRMED' ? <p className="text-sm text-muted-foreground">{t('panel.live')}</p> : null}
               <section aria-labelledby="sheet-panel-days">
                 <h3 id="sheet-panel-days" className="mb-3 text-base font-semibold">
                   {t('panel.days')}
@@ -250,47 +253,5 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
         {actions.dialog}
       </DrawerContent>
     </Dialog>
-  );
-}
-
-function Totals({ totals }: { totals: SheetTotals }) {
-  const { t } = useSheetTranslation();
-  const text = useSheetText();
-  const days: Array<[string, number]> = [
-    [t('people.col.scheduled'), totals.scheduled_days],
-    [t('people.col.present'), totals.present_days],
-    [t('people.col.absent'), totals.absent_days],
-    [t('people.col.excused'), totals.excused_days],
-    [t('people.col.leave'), totals.leave_days],
-    [t('people.col.missing'), totals.missing_punch_days],
-  ];
-  const minutes: Array<[string, number]> = [
-    [t('people.col.late'), totals.late_minutes],
-    [t('people.col.early'), totals.early_leave_minutes],
-    [t('people.col.short'), totals.short_minutes],
-    [t('people.col.waived'), totals.waived_minutes],
-    [t('people.col.overtime'), totals.overtime_accepted_minutes],
-    [t('people.col.waiting'), totals.overtime_waiting_minutes],
-    [t('people.col.refused'), totals.overtime_refused_minutes],
-  ];
-  // Work days and present days always; the rest only when there is something to say.
-  const shown: Array<[string, string]> = [
-    ...days.filter(([, value], index) => index < 2 || value > 0).map(([label, value]): [string, string] => [label, String(value)]),
-    ...minutes.filter(([, value]) => value > 0).map(([label, value]): [string, string] => [label, text.duration(value)]),
-  ];
-  return (
-    <section aria-labelledby="sheet-panel-totals">
-      <h3 id="sheet-panel-totals" className="mb-3 text-base font-semibold">
-        {t('panel.totals')}
-      </h3>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {shown.map(([label, value]) => (
-          <div key={label} className="rounded-input border border-border p-3">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="mt-1 text-sm font-semibold tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }

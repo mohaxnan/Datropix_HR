@@ -182,7 +182,7 @@ pub async fn upload_file_content(
 ) -> Result<ApiJson<FileRecord>, ApiError> {
     let caller = caller(&state, principal);
     let pending = state.files.begin_upload(&caller, path.file_id).await?;
-    let bytes = receive(body, pending.size()).await?;
+    let bytes = receive(body, pending.size(), too_large).await?;
     let record = state
         .files
         .finish_upload(&caller, &meta, pending, &bytes)
@@ -257,11 +257,16 @@ pub async fn open_file_link(
         .into_response())
 }
 
-/// Reads at most `size` bytes within [`RECEIVE_TIMEOUT`]. Fewer bytes are judged by the crate.
-async fn receive(body: Body, size: usize) -> Result<Vec<u8>, ApiError> {
+/// Reads at most `size` bytes within [`RECEIVE_TIMEOUT`]; more is refused with `refusal`. Fewer bytes are
+/// judged by the crate. Also receives the entry file of a payroll run (T-0170).
+pub(super) async fn receive(
+    body: Body,
+    size: usize,
+    refusal: fn() -> AppError,
+) -> Result<Vec<u8>, ApiError> {
     match tokio::time::timeout(RECEIVE_TIMEOUT, axum::body::to_bytes(body, size)).await {
         Ok(Ok(bytes)) => Ok(bytes.into()),
-        Ok(Err(error)) if over_limit(&error) => Err(ApiError(too_large())),
+        Ok(Err(error)) if over_limit(&error) => Err(ApiError(refusal())),
         // The connection broke; whoever is still there may send the file again.
         Ok(Err(_)) => Err(ApiError(AppError::new(
             ErrorCode::ValidationFailed,
