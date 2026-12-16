@@ -1,5 +1,5 @@
 import { todayCivilDate } from '@datropix/date-utils';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
@@ -121,7 +121,7 @@ describe('Payroll run', () => {
     expect(within(raised).getByText('+300.00')).toBeInTheDocument();
     const withOvertime = within(table).getByRole('row', { name: new RegExp(first.full_name_ar) });
     expect(within(withOvertime).queryByText('0.00')).not.toBeNull(); // GOSI etc. columns render
-    expect(screen.getByText(/في المسير 1 تنبيه/)).toBeInTheDocument();
+    expect(screen.getByText(/في المسير موظف واحد لديه تنبيهات\. راجعه/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
@@ -316,7 +316,16 @@ describe('Payroll run', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const { user, unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Calculate run' }));
+    // Sending cannot be taken back here: it asks first, with the figures (T-0184).
     await user.click(await screen.findByRole('button', { name: 'Reviewed — send for approval' }));
+    let sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    expect(within(sending).getByText(/can't be edited or recalculated/)).toBeInTheDocument();
+    expect(within(sending).getByText('Employees').nextElementSibling).toHaveTextContent('5');
+    await user.click(within(sending).getByRole('button', { name: 'Cancel' }));
+    expect(run.status).toBe('CALCULATED');
+    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    await user.click(within(sending).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);
     expect(screen.queryByRole('button', { name: 'Recalculate' })).toBeNull();
@@ -355,7 +364,9 @@ describe('Payroll run', () => {
     expect(within(row).getByText(/يُرحَّل للشهر القادم/)).toHaveTextContent(
       'يُرحَّل للشهر القادم 650.00 ر.س — حد الجزاءات الشهري (المادة 70)، حد نصف الأجر (المادة 93)',
     );
-    expect(within(row).getByText('2 تنبيه')).toBeInTheDocument();
+    expect(within(row).getByText('تنبيهان')).toBeInTheDocument();
+    // Three warnings, two people (he has two, a colleague has one): the run counts people (T-0187).
+    expect(screen.getByText(/في المسير موظفان لديهما تنبيهات/)).toBeInTheDocument();
     const other = within(table).getByRole('row', { name: new RegExp(people.employees[1]!.full_name_ar) });
     expect(within(other).queryByText(/يُرحَّل/)).toBeNull();
   });
@@ -368,6 +379,75 @@ describe('Payroll run', () => {
     });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'احسب المسير' })).toBeNull();
+  });
+});
+
+describe('what the Owner met on the demo (T-0184)', () => {
+  it('a locked run does not ask for a review before sending', async () => {
+    const { client, db } = mockApi();
+    const locked = db.runs.find((run) => run.status === 'LOCKED')!;
+    locked.warning_count = 3;
+    renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
+    expect(await screen.findByText('في المسير 3 موظفين لديهم تنبيهات، وأسماؤهم معلَّمة في جدول المسير.')).toBeInTheDocument();
+    expect(screen.queryByText(/قبل الإرسال/)).toBeNull();
+  });
+
+  it('nobody is "new" when there was no run last month; later only who joined in this month', async () => {
+    const { client, db, people } = mockApi();
+    const run = currentRun(db);
+    // The first run of the company.
+    const first = db.runs.find((candidate) => candidate.status === 'LOCKED')!;
+    const page = renderScreen(<PayrollRunPage runId={first.id} />, { client, permissions: ALL });
+    await screen.findByRole('table', { name: /رواتب الموظفين/ });
+    await waitFor(() => expect(screen.getByText(/لا يوجد مسير/)).toBeInTheDocument());
+    expect(screen.queryByText('جديد هذا الشهر')).toBeNull();
+    page.unmount();
+
+    // Two people without a payslip last month: one joined now, one only was not in that run.
+    const [joined, returned] = people.employees;
+    joined!.hire_date = `${THIS_MONTH}-01`;
+    returned!.hire_date = '2024-01-01';
+    db.payslips.set(
+      first.id,
+      db.payslips.get(first.id)!.filter((slip) => ![joined!.id, returned!.id].includes(slip.employee_id)),
+    );
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
+    const table = await screen.findByRole('table', { name: /رواتب الموظفين/ });
+    const row = (name: string) => within(within(table).getByRole('row', { name: new RegExp(name) }));
+    expect(await row(joined!.full_name_ar).findByText('جديد هذا الشهر')).toBeInTheDocument();
+    expect(row(returned!.full_name_ar).getByText('ليس في مسير الشهر السابق')).toBeInTheDocument();
+  });
+
+  it('says the net beside the name too, for a phone where the net column is off the screen', async () => {
+    const { client, db } = mockApi();
+    const locked = db.runs.find((run) => run.status === 'LOCKED')!;
+    const list = renderScreen(<PayrollRunsPage />, { client, permissions: ALL });
+    const header = (await screen.findAllByRole('rowheader')).find((cell) => within(cell).queryByText(/^الصافي/))!;
+    expect(within(header).getByText(/^الصافي/)).toHaveClass('md:hidden');
+    list.unmount();
+    renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
+    const table = await screen.findByRole('table', { name: /رواتب الموظفين/ });
+    expect(within(table).getAllByText(/^الصافي/, { selector: 'span' })).toHaveLength(5);
+  });
+
+  it('"required" goes away when the field is filled, not at the next save', async () => {
+    const { client, db, people } = mockApi();
+    const { user } = renderScreen(<PayrollRunPage runId={currentRun(db).id} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
+    const dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    const employee = within(dialog).getByLabelText(/الموظف/);
+    const amount = within(dialog).getByLabelText(/المبلغ/);
+    expect(employee).toBeInvalid();
+    expect(amount).toBeInvalid();
+    await user.selectOptions(employee, people.employees[0]!.id);
+    expect(employee).toBeValid();
+    expect(amount).toBeInvalid();
+    await user.type(amount, '100');
+    expect(amount).toBeValid();
   });
 });
 
@@ -420,7 +500,7 @@ describe('Payslip', () => {
     const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
     const deductions = await screen.findByRole('table', { name: 'الحسميات' });
     const partly = within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*25\.00/ });
-    expect(partly).toHaveTextContent('6 يوم');
+    expect(partly).toHaveTextContent('6 أيام');
     expect(partly).toHaveTextContent('450.00');
     expect(within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
     expect(screen.getByText(/في الحضور ما لم يُحسم من الراتب/)).toHaveTextContent(/120.*45.*3/);
@@ -449,6 +529,36 @@ describe('Payslip', () => {
 });
 
 describe('Pay tab', () => {
+  it('a late focus after a failed save does not pull the typing into the next field (T-0184)', async () => {
+    const { client, people } = mockApi();
+    const employee = people.employees[0]!;
+    const file = { id: employee.id, legal_entity_id: employee.legal_entity_id, name: employee.full_name_en, code: employee.employee_code };
+    const { user } = renderScreen(<PayTab employee={file} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Add allowance' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a monthly allowance' });
+    const nameAr = within(dialog).getByLabelText(/Name in Arabic/);
+    const frames: FrameRequestCallback[] = [];
+    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    const runFrames = () => act(() => frames.splice(0).forEach((frame) => frame(0)));
+
+    // Nobody moved: the first invalid field gets the focus.
+    await user.click(save);
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    runFrames();
+    expect(nameAr).toHaveFocus();
+
+    // The first letter came before the frame: the rest of the word stays in the same field.
+    await user.click(save);
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    await user.type(nameAr, 'ب');
+    runFrames();
+    await user.keyboard('دل');
+    expect(nameAr).toHaveValue('بدل');
+    expect(within(dialog).getByLabelText(/Name in English/)).toHaveValue('');
+    spy.mockRestore();
+  });
+
   it('shows contract components and adds then removes a monthly allowance', async () => {
     const { client, db, people } = mockApi();
     const employee = people.employees[0]!;

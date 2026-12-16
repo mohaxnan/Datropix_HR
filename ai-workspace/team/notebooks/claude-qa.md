@@ -13,6 +13,16 @@
   shows raw facts, net in halalas) and 2 (warning codes without text) before the Owner tries it. Record
   `2026-12-16_claude-qa_demo-walk-payroll.md`. Lessons: restore beside the live database, compare a per-table hash, then
   swap names; call `docker.exe` by full path (the Git Bash wrapper can print nothing with exit code 0).
+- 2026-12-16 (newest): #418 T-0185 returned payroll run (backend) fast lane **APPROVE @ 4f17a6c5 + MERGED** (local
+  --no-ff, noreply id, clean merge; main gained only web/i18n since base). BOARD row added (backend ready, web open);
+  card stays in review. Backlog q418-1..5. Key check: decision job matches `approval_request_id` under row lock.
+- 2026-12-16: #416 T-0111 F2 (web attachment control) fast lane **APPROVE @ 424c212c + MERGED** (local --no-ff,
+  noreply id, card conflict resolved keeping both entries, records on top); card stays active (F3). Backlog q416-1..6.
+  Reading + CI only. Lesson: `git -C <merge worktree>` works for merge/commit; `cd X && git` and `VAR=...;` chains need approval.
+- 2026-12-16 (newest): #414 T-0111 demo files settings fast lane **APPROVE @ 3135ff5c + MERGED** (local --no-ff,
+  noreply id, merged inside my own worktree on a branch from fresh origin/main, records on top); card stays active.
+  Backlog q414-1..2. Static suites run + 2 mutations caught. Lesson: mutate with Edit + rerun one test
+  (`--test-name-pattern`) instead of sed loops (harness blocks shell variables/loops).
 - 2026-12-16 (newest): #410 T-0149 part 2a (sheet backend) fast lane **APPROVE @ ab6dce6b + MERGED** (local --no-ff,
   noreply id, records on top); card stays active (2b/3/4a/4b). Backlog q410-1..6. Reading + CI log only (run 49661511968).
   Lesson: save `gh run view --log` to the scratchpad and Grep it, instead of piping long sed/grep chains.
@@ -1069,3 +1079,24 @@
   test settings (head, letter path) can be undone on the screens if the form is saved to a file first; requests stay in the history.
 - 2026-12-16 06:04: demo walk 3 at `8c4727da` → all passed, «إعادة للتعديل» is safe to press. Lesson: to check that an old request keeps its figures,
   change the run between the two sendings (a deduction), otherwise equal numbers prove nothing.
+- 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
+  handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
+  on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.
+- 2026-12-16: fast lane #413 (T-0149 part 4a web sheet) → APPROVE + one copy fix (DUPLICATE, ar/en), merged locally to
+  main; q413-1..6. Lessons: the sheet's single-decision POST returns an error (not a 200 with REFUSED), so check both
+  paths in the page; when node_modules is absent and disk is tight, prove tests via the CI job log of the same head SHA
+  and check main's later changes are additive (`git diff HEAD...origin/main -- schema.d.ts | grep ^-`).
+- 2026-12-16: fast lane #417 (T-0184 web demo-walk faults) → APPROVE, merged locally (b3493c73); q417-1..7. Lessons: for
+  "facts" screens grep every `submit_in(` call with -A22 to compare keys/types; when main moved during review, read its
+  schema/contract diff — #418 had added facts the new web code does not read yet (follow-up, not a blocker); a role's Arabic
+  name can collide with an actor label («المدير المباشر»).
+- 2026-12-16: fast lane #421 (T-0185 web, returned payroll run) → CHANGES REQUESTED, one blocker: the request page took
+  gross/deductions from the run before the request's own facts and `same` compared net only; the run keeps
+  `approval_request_id` after a return until a new send, so a recalculation with equal net showed new figures as the old
+  request's. q421-1..2. Lesson: when a record keeps a link to a closed request, every figure the request carries wins over
+  the record's current one, and "changed" compares all of them.
+- 2026-12-16: #421 second look @0ce9b87a → APPROVE, merged locally (noreply). Facts first; run fills a gap only while
+  REVIEWED/APPROVED/LOCKED and still this request (only a send leaves CALCULATED). q421-3. Card T-0185 done, BOARD ✅.
+- 2026-12-16: fast lane #425 (T-0187 web report filters, phone inbox, warning count) → APPROVE, merged locally (noreply);
+  q425-1..5. Lesson: a spread with a key set to undefined still overwrites; React siblings with the same key are not
+  told apart (old child stays) — check keys whenever two siblings remount on the URL.

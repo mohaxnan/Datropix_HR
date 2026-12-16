@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { payrollResources } from '@datropix/i18n/payroll';
 import { describe, expect, it } from 'vitest';
 import { readPayrollPath, readRunsQuery } from './paths';
 import {
@@ -199,6 +202,21 @@ describe('line names (one shared list, T-0167)', () => {
   it('makes an unknown older code readable', () => {
     expect(isKnownLineCode('BONUS_Q4')).toBe(false);
     expect(readableCode('BONUS_Q4')).toBe('BONUS Q4');
+  });
+});
+
+describe('warning texts (T-0182)', () => {
+  it('every code of Payslip.warnings in the contract has an Arabic and an English text', () => {
+    const contract = readFileSync(resolve(__dirname, '../../../../contracts/openapi.yaml'), 'utf8').replaceAll('\r\n', '\n');
+    const payslip = /\n {4}Payslip:\n([\s\S]*?)\n {4}\w+:\n/.exec(contract)![1]!;
+    const description = /\n {8}warnings:\n([\s\S]*)/.exec(payslip)![1]!;
+    const codes = [...new Set(description.match(/\b[A-Z]+(?:_[A-Z]+)+\b/g))];
+    expect(codes).toEqual(expect.arrayContaining(['NO_ATTENDANCE_RECORDED', 'ATTENDANCE_PARTIAL', 'NET_NEGATIVE', 'NO_CONTRACT']));
+    expect(codes.length).toBeGreaterThanOrEqual(8);
+    for (const locale of ['ar', 'en'] as const) {
+      const texts: Record<string, string> = payrollResources[locale].warning;
+      expect(codes.filter((code) => !texts[code])).toEqual([]);
+    }
   });
 });
 

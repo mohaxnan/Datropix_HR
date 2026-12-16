@@ -32,7 +32,10 @@ import {
   CalendarRangeIcon,
   ListTodoIcon,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useApiClient } from '@/lib/api';
+import { callApi } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { TaskNavBadge } from '@/modules/tasks/TaskNavBadge';
@@ -163,7 +166,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
       { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
-      { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
+      { href: '/time/sheet', labelKey: 'nav.time.sheet', icon: ClipboardListIcon },
     ],
   },
   {
@@ -185,6 +188,34 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+const INBOX_ITEM: NavItem = { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon };
+
+/**
+ * True when someone with only the employee's own menu has a request to decide: a department head or a
+ * direct manager needs no other role for it (T-0184). One row of the inbox answers it; asked again on
+ * another page until something is there, then the entry stays for the visit. A failure shows nothing.
+ */
+function useSomethingToApprove(enabled: boolean, currentPath: string): boolean {
+  const client = useApiClient();
+  const [found, setFound] = useState(false);
+  const ask = enabled && !found;
+  useEffect(() => {
+    if (!ask) return;
+    let active = true;
+    void callApi(() => client.GET('/v1/approvals/inbox', { params: { query: { limit: 1 } } })).then((outcome) => {
+      if (active && outcome.ok && outcome.data.items.length > 0) setFound(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, ask, currentPath]);
+  return enabled && (found || isCurrentPath(INBOX_ITEM.href, currentPath));
+}
+
+/** The employee's menu with «الموافقات» after «طلباتي». */
+const withInbox = (groups: NavGroup[]): NavGroup[] =>
+  groups.map((group) => ({ ...group, items: group.items.flatMap((item) => (item.href === '/requests' ? [item, INBOX_ITEM] : [item])) }));
+
 type NavLinksProps = {
   /** Path of the page being shown; marks the current item. */
   currentPath: string;
@@ -196,7 +227,9 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
   const permissions = usePermissions();
   const allowed = (item: NavItem) => mayListRoute(item.href, permissions.can);
-  const groups = (useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS)
+  const selfService = useSelfServiceOnly();
+  const approves = useSomethingToApprove(selfService, currentPath);
+  const groups = (selfService ? (approves ? withInbox(SELF_SERVICE_NAV) : SELF_SERVICE_NAV) : NAV_GROUPS)
     .map((group) => ({ ...group, items: group.items.filter(allowed) }))
     .filter((group) => group.items.length > 0);
   return (

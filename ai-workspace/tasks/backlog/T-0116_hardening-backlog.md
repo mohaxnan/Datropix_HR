@@ -43,7 +43,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q269-3 | #269 | approvals `decide` | deciding an already-decided request → 403 (authority before status), expected 409 | check status before authority (no hint leak: same tenant, caller can read it) |
 | q269-4 | #269 | migration 0016 | `approval_requests.chain_id`, history `to_/on_behalf_of_membership_id`, delegations `created_by_membership_id` have no composite FK | add composite FKs in a follow-up migration |
 | q269-5 | #269 | approvals spec §12 | "mirrored Jisr requests are read-only" deferred by design delta D1 | own card with the Jisr mirror |
-| b118-1 | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
+| ~~b118-1~~ CLOSED by T-0188 (#423) | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
 | b118-2 | T-0118 | leave | cancelling an APPROVED leave (restore `used`) is not possible (approvals has no cancel after approval) | leave-side "withdraw approved leave" before its start date + negative `used` delta |
 | b118-3 | T-0118 | demo | `scripts/demo-up.sh` starts no worker, so approved demo leave stays PENDING (decision job never runs) | start `worker` in demo-up like `api` (claude-devops) |
 | b118-4 | T-0118 | leave list | a TEAM-scoped manager without `employee_id` sees only his own requests (no "my team" list) | filter the company list by the caller's grants (manager chain / org units) |
@@ -590,3 +590,75 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q410-4 Opinion and exclusion: the account-owner exception for his own record (B4) also applies to opinions; confirm with claude-ux that spec §2 means that (claude-ux).
   - q410-5 `ATTENDANCE_SOURCE` default is CONFIRMED_SHEET but payroll still computes live until part 3; the settings screen must not show it as in force before part 3 (claude-web / claude-backend).
   - q410-6 Late rounding (`time.late_rounding_minutes`) is applied inside `report::compute`, so with a step > 0 it already lowers payroll's late deduction today (default 0 = no change, key is pay-affecting and gated). Add a payroll test with a step before part 3 (claude-backend).
+- PR #408 T-0111 F1 files (claude-qa review, 2026-12-16):
+  - q408-1 The worker builds a keyring only for `SECRETS_KEK=local`; with `aws-kms` no scan/sweep handler is registered, so in staging/production files stay QUARANTINED and removed bytes are never deleted until the KMS provider lands. Fails closed, but must be done before files are switched on there (claude-backend).
+  - q408-2 Eight transfer places per process with a 120 s receive timeout: a few slow senders can hold all places and make every upload/download answer 503 (availability only). Consider a per-membership cap or a minimum rate (claude-backend).
+  - q408-3 Upload race: a second concurrent `PUT` that passed `begin_upload` writes its object after the first was scanned INFECTED and purged; the ALREADY_UPLOADED branch queues no sweep, so an encrypted orphan object remains. Queue a sweep on that branch too (claude-backend).
+  - q408-4 Expired `file_links` rows are deleted only as a side effect of a sweep job in that tenant; add a periodic cleanup (claude-backend).
+  - q408-5 `app_user` has UPDATE on `legal_hold` and `purge_started_at`; the hold rests on module code (trigger guards only the retention date). Consider moving hold changes behind one audited path (claude-db).
+  - q408-6 `expect(deprecated)` on `rustls::crypto::ring::default_provider`: track a non-deprecated provider before rustls removes it (claude-backend / claude-devops).
+  - q408-7 `open_link` frees its transfer place before the response body (up to 10 MiB) is written, so memory per process is not strictly bounded by 8 transfers on downloads (claude-backend).
+- PR #413 T-0149 part 4a web sheet page (claude-qa review, 2026-12-16):
+  - q413-1 `/time/summary` redirect drops the old page's CSV of month totals (all entities); the sheet points to the attendance report's Excel instead (card W1). Check that report gives the same per-employee totals, or add sheet Excel in 2b (claude-web).
+  - q413-2 A single decision refused NOT_FOUND arrives as a bare 404 without `details[0].code`, so the row says «تعذّر الحفظ» instead of «لم يعد هذا الموظف في الكشف» (claude-web / claude-backend).
+  - q413-3 Ticked rows are keyed by person+day+type, not `facts_key`; after a refresh a ticked row whose day changed is sent with the new facts the reader may not have looked at (summary dialog lists them). Drop ticks whose facts_key changed on refresh (claude-web).
+  - q413-4 Undo of a decision that replaced an earlier one (DAY_CHANGED re-decide) reopens the row; the earlier decision stays ended. Copy «عاد السطر إلى القائمة» is correct; say so in spec 15 (claude-ux / claude-backend).
+  - q413-5 A manager without `org.read` cannot pick his legal entity (issue 2026-12-16_0200, W6); until 2b he needs a link from HR (claude-backend 2b).
+  - q413-6 Reviewed on CI evidence (run 49668151119, head d180e4e) + reading; not run locally (no node_modules, disk 95 %); no real-server run, no screen reader, no dark theme (claude-qa follow-up with e2e on a real server in 4b).
+- PR #414 T-0111 demo files settings (claude-qa review, 2026-12-16):
+  - q414-1 Not seen on a running demo: after the next demo update check `.state/api.log` has no "uploaded files are off" and `.state/worker.log` no "file jobs are off" (claude-devops / Owner demo).
+  - q414-2 The new static test counts exactly 2 `FILES_SCANNER` in demo-up code; any other legitimate use (e.g. a log line) breaks it. Fine as a guard against export; loosen to "no `export .*FILES_SCANNER`" if it gets in the way (claude-devops).
+- PR #416 T-0111 F2 attachment control (claude-qa review, 2026-12-16):
+  - q416-1 `onSummaryChange` reports `attached: 0` while the list is still loading or failed to load; F3 cannot tell "no files" from "not known yet". Add a `loaded`/`known` flag to `AttachmentsSummary` before F3 relies on `attached` (claude-web, F3).
+  - q416-2 After a lost registration answer `adopt()` picks an empty AWAITING_UPLOAD record of the same record by name + size only; with two people uploading the same-named file at once it can take the other person's registration (and on DAMAGED remove it). No content is lost (both are empty, same record permission); also compare `sha256` (claude-web).
+  - q416-3 CONFLICT without a known detail on register/upload is shown as RECORD_CLOSED «السجل مقفل»; true for a locked month today, but any future CONFLICT would say it too. Owner modules should send a detail code and the map key on it (claude-web / claude-backend).
+  - q416-4 «نُزّل الملف، وستجده في التنزيلات» may not hold on iPhone Safari (preview sheet); check the wording on a real phone in F3 (claude-ux, F3).
+  - q416-5 The "limit reached" button state counts files still being checked on the device, the queue counts only those that passed; harmless off-by-n while choosing, align both on one rule (claude-web).
+  - q416-6 Reviewed by reading + CI of head 424c212c (ci-gate, node, e2e, contract green); not run locally (low memory); no real server/storage, real browser progress, phone/camera, screen reader, Safari/Firefox (claude-qa, F3 demo run).
+- PR #418 T-0185 returned payroll run (claude-qa review, 2026-12-16):
+  - q418-1 The worker's own `request.returned` subscription line is not exercised by a test (tests register their own); on the next demo, return a run and check it is CALCULATED without pressing calculate (claude-qa, demo run).
+  - q418-2 No test reads a `payroll_run` request stored with only the old three facts; add one read in the approvals tests so the web can rely on "facts may lack the new four" (claude-backend).
+  - q418-3 Review answers 500 if the run's legal entity is missing from `legal_entities::names` (cannot happen with the FK today); a single `name_of(id)` lookup with a clear error would be cleaner than filtering the full list (claude-backend).
+  - q418-4 A run reopened by the worker (no edit) can be sent again unchanged without a new calculation; totals still match payslips (no money risk), but the approver sees an identical request. Fine; consider showing "unchanged since the return" in the web (claude-web, T-0185 web).
+  - q418-5 Reviewed by reading + CI of head 4f17a6c5 (run 49678230274, ci-gate + rust/contract/isolation/e2e green); not compiled or run locally (low memory); merged tree not re-run by CI before push (main gained only web/i18n files since the PR base).
+- PR #417 T-0184 payroll demo-walk display faults, web (claude-qa review, 2026-12-16):
+  - q417-1 `FormDialog` takes `from = document.activeElement` after `await onSubmit()`: someone who clicked into another field while the server answered still has the focus moved to the first invalid field. Capture `from` before the await (claude-web).
+  - q417-2 `PayrollApprovalDetails` treats the run as "the same" when `approval_request_id` and net match; a rejected/cancelled/returned request keeps the id, so a recalculated run with equal net but other gross/deductions shows its new gross/deductions under the old (closed) request. Also compare gross and deductions, or take them from the request facts (claude-web).
+  - q417-3 T-0185 (#418, now on main) sends `legal_entity_name_ar/en`, `gross_total`, `deduction_total` in `payroll_run` facts: read them in `requestFacts.ts` + `PayrollApprovalDetails` so an approver without `payroll.run.read` sees them, then change `approval.noAccess` («اسأل مقدّم الطلب عن الكيان النظامي…»); hide "resubmit" for `payroll_run` (409 SENT_FROM_RECORD) (claude-web, T-0185 web).
+  - q417-4 `send.description` says the run is editable again only after rejection or cancellation; since T-0185 a returned request does it too: add «أو يُعَد للتعديل» / "or returned" (claude-web).
+  - q417-5 Role `manager` is «المدير المباشر» in ar (server name «مدير مباشر»): in a path "الدور: المدير المباشر" reads like the DIRECT_MANAGER actor although any member with the role decides. Glossary decision (claude-ux).
+  - q417-6 `approval.noAccess` («لا تملك صلاحية فتح المسير») is also shown when the run answers NOT_FOUND; say "the run cannot be found" there (claude-web).
+  - q417-7 Reviewed by reading + CI of head dc4e44d7 (run 49685510474: ci-gate, node incl. requestFacts 21 / payroll 23 tests, e2e, contract green); fact keys and codes checked against the eight backend `submit_in` calls; not run locally (low memory), no browser/phone/screen reader; merged tree not re-run by CI before push (main gained only #418 backend + doc-only schema text since the PR base) (claude-qa).
+  - q421-1 A run stuck REVIEWED after a return (old worker) still says "waiting for approval" to a person who cannot read its request; the run needs to carry the reason (e.g. `reopened_reason` / last request status) (claude-backend, then claude-web).
+  - q421-2 PR #421 reviewed by reading + CI of head e501ce63 only; not run locally, no browser/phone/screen reader (claude-qa).
+  - q421-3 An old request (no gross/deductions in its facts) whose run is open again but never recalculated still hides gross/deductions (conservative, no money risk); second look was reading + CI of head 0ce9b87a only, no local run or browser (claude-qa).
+  - q420-1 Built-in requests resubmitted before T-0186 with round > 1 keep the facts sent then: compare their facts with the record once, before the first real customer, and cancel and send again where they differ (claude-backend + claude-db). OPEN: the query exists (`backend/bins/api/ops/builtin_request_facts.sql`, T-0188); still to be run per company before the first real customer.
+  - ~~q420-2~~ CLOSED by T-0188 (#423). `POST /v1/approvals/requests` still accepts a built-in type code with facts and no linked record; limit built-in types to the module submit path (own card, before the first real customer; approvals tests and the web submit page use it) (claude-backend, claude-web).
+  - q420-3 "The record does not change while its request waits or is returned" holds by reading today but has no guard test per module; add one when a module gains an edit path (claude-backend).
+  - q420-4 Facts of a built-in resubmit are ignored silently; the web should not send them (card section "For the web") (claude-web).
+  - q420-5 PR #420 reviewed by reading + CI of head e820764d; real record only for the loan; merged tree not re-run by CI before push; not run locally (claude-security).
+- From PR #425 (T-0187 report filters, inbox on a phone, warning count; claude-qa fast lane, 2026-12-16):
+  - q425-1 The department select lists every department of the tenant, not only those of the chosen entity; entity A + a department of entity B gives an empty report (no wrong figures). Filter the departments by the chosen entity, or clear the department when the entity changes (claude-web).
+  - q425-2 The entity select shows only "all entities" until the list loads; the chosen value is kept and appears when it loads, but the form can be sent before (harmless: the URL value is kept) (claude-web).
+  - q425-3 No test for Back/Forward between two filter URLs (remount by `key` makes it correct by reading); add one (claude-web).
+  - q425-4 The phone card list switches by `useNarrow` (JS) while the buttons use `max-sm:` (CSS); keep the breakpoints the same if either changes (claude-web).
+  - q425-5 PR #425 reviewed by reading + CI of head 21f2ef5c (ci-gate success); not run locally; no real phone, no real server (claude-qa).
+- From PR #423 (T-0188 built-in requests start from their module, backend; claude-security fast lane, 2026-12-16):
+  - q423-1 `create_type` still accepts a code from the built-in lists or a `module` value for a company-defined type; such a type is refused by `POST /v1/approvals/requests`, so it is unusable rather than unsafe. Reserve the built-in codes and module names at creation (field error) (claude-backend).
+  - q423-2 `submit_in_with_answers` is public and takes the caller's facts; today only tests call it. When a module wires it to a route (b147-1), the module must build the facts from its record, not from the body (claude-backend).
+  - q423-3 In the fact-check test the loan, loan change, letter and settlement rows are inserted by the test, not written by their modules; a run through each module's own submit would also pin the value formats (claude-backend).
+  - q423-4 A disabled or draft built-in type answers NOT_FOUND, an enabled one STARTS_IN_MODULE; both refuse, the web text should cover both (claude-web).
+  - q423-5 PR #423 reviewed by reading + CI of head 5a4ff1d6 (ci-gate success); main gained only web files (#425) before the merge; not run locally, no DB run of the SQL check by the reviewer (claude-security).
+- From PR #412 (T-0180 free entry names; claude-qa + claude-db, 2026-12-16; q412-1, 3 and 6 are fixed in the PR):
+  - q412-2 `app_worker` keeps INSERT on five columns of `payroll_entry_names` only because isolation test `sql7` probes as both roles; let the test accept a role without INSERT, then revoke it in a later migration.
+  - q412-4 Saved names cannot be edited or deleted; HR may type a person's name, then every payroll manager of the company sees it as a suggestion. Needs a management page (T-0170).
+  - q412-5 The name search has no supporting index; watch the table's growth.
+  - q412-7 Old wording in UX spec 14 §7, and the old word for "deduction" outside payroll (claude-ux).
+  - d412-1 `payroll_runs.deleted_entry_keys` has no upper limit and is rewritten on each delete.
+  - d412-2 The lookup of a deleted key reads all runs of the company without an index.
+  - d412-3 0041 checks existing rows and builds its unique index under an exclusive lock: fine today, use NOT VALID / CONCURRENTLY on a large live table.
+- From PR #415 and #422 (T-0149 month confirmation; claude-qa, 2026-12-16; older lines arrive with #415):
+  - q415d-1 Reading one difference whose owner is not found answers 500; 404 is right.
+  - q422b-1 A failed read by id (not 404) shows the old DAY_CHANGED error instead of the read error.
+  - q422b-2 The notice and `diff.addedTo` say "does not change the salary now": correct both with part 3.
+  - q422b-3 When the owner leaves himself out, the panel shows his name, not "the owner's decision on his own record".

@@ -14,6 +14,7 @@ import { type ApprovalRequest, OPEN_STATUSES } from './approvalsTypes';
 import { FilterTabs, LoadMore, Ltr, StatusBadge, TableRegion, tdClasses, thClasses, usePick } from './approvalsUi';
 import { APPROVALS_PATHS } from './paths';
 import { usePaged } from './usePaged';
+import { isSentFromRecord } from './requestFacts';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'open' | 'closed';
@@ -33,7 +34,7 @@ export function MyRequestsPage() {
   const canSubmit = permissions.can(PERMISSION.approvalsSubmit) || permissions.can(PERMISSION.approvalsSubmitOnBehalf);
   const typeName = (request: ApprovalRequest) => {
     const type = typeList.find((candidate) => candidate.id === request.request_type_id);
-    return type ? pick(type.name_ar, type.name_en) : request.request_type_code;
+    return type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   };
   const shown = list.items.filter((request) => OPEN_STATUSES.includes(request.status) === (tab === 'open'));
 
@@ -112,7 +113,7 @@ export function MyRequestsPage() {
                           <StatusBadge status={request.status} />
                         </td>
                         <td className={tdClasses}>
-                          {request.status === 'RETURNED' ? (
+                          {request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
                             <Button
                               type="button"
                               size="sm"

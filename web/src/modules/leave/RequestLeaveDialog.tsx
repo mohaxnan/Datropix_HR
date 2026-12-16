@@ -38,6 +38,7 @@ export function RequestLeaveDialog({
   balances,
   employeeId,
   employeeName,
+  initialDate,
   onClose,
   onSubmitted,
 }: {
@@ -45,6 +46,8 @@ export function RequestLeaveDialog({
   balances: readonly LeaveBalance[];
   employeeId?: string;
   employeeName?: string;
+  /** Starts with this one day filled in (the attendance sheet records a leave for an absent day). */
+  initialDate?: string;
   onClose: () => void;
   onSubmitted: (request: LeaveRequest) => void;
 }) {
@@ -55,6 +58,7 @@ export function RequestLeaveDialog({
   const [values, setValues] = useState<LeaveFormValues>({
     ...EMPTY_LEAVE_FORM,
     leave_type_code: types.length === 1 ? types[0]!.code : '',
+    ...(initialDate ? { start_date: initialDate, end_date: initialDate } : {}),
   });
   const [errors, setErrors] = useState<Errors<LeaveFormField>>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);

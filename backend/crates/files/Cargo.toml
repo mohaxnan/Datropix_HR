@@ -1,0 +1,54 @@
+[package]
+name = "files"
+description = "Layer 1 platform, module `files`: one uploaded file end to end. Metadata under RLS, encrypted bytes in S3-compatible storage, type/size/checksum checks, quarantine + scan job, short-lived personal links, removal with retention and legal hold."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = ["dep:utoipa", "kernel/openapi"]
+# The in-memory store used by tests (this crate and the api). Never in a release build.
+test-util = []
+
+[dependencies]
+access = { workspace = true }
+audit = { workspace = true }
+chrono = { workspace = true }
+db = { workspace = true }
+# What a file really is, from its first bytes (MIT, no dependencies we do not have).
+infer = { version = "0.19.0", default-features = false }
+jobs = { workspace = true }
+kernel = { workspace = true }
+# S3 protocol, signing and retries (MIT/Apache-2.0, Apache Arrow project). `ring` instead of the
+# default `aws-lc-rs`, so the build gets no second crypto library and no C/CMake toolchain.
+object_store = { version = "0.14.3", default-features = false, features = ["aws-base", "reqwest", "ring"] }
+# TLS for the same HTTP client, without its default `aws-lc-rs` provider (see src/storage.rs).
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+# The download header of a name with Arabic letters (RFC 5987); already in the graph through url.
+percent-encoding = "2.3.2"
+# SHA-256 and random link tokens (already in the graph: secrets, identity).
+ring = "0.17.14"
+secrets = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = "2.5.7"
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+files = { path = ".", features = ["test-util"] }
+access = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
+kernel = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -16,7 +16,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS, readRunsQuery } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
-import { RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
+import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -117,9 +117,14 @@ export function PayrollRunsPage() {
                 {shown.map((run) => (
                   <tr key={run.id} className="border-t border-border">
                     <th scope="row" className={thClasses}>
-                      <Link href={PAYROLL_PATHS.run(run.id)} className="text-primary underline-offset-4 hover:underline">
+                      <Link
+                        href={PAYROLL_PATHS.run(run.id)}
+                        className="text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                      >
                         {monthLabel(run.month)}
                       </Link>
+                      {/* On a phone the net column is off the screen: it is said under the month. */}
+                      {run.calculated_at ? <PhoneNet halalas={run.net_total} /> : null}
                     </th>
                     <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
                     <td className={tdClasses}>
@@ -208,7 +213,12 @@ function NewRunDialog({
     >
       <Field label={t('runs.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
         {(control) => (
-          <Select {...control} value={entityId} onChange={(event) => setEntityId(event.target.value)}>
+          <Select {...control} value={entityId} onChange={(event) => {
+              setEntityId(event.target.value);
+              // Another entity may have no run in this month yet.
+              setErrors({});
+            }}
+          >
             <option value="">{t('runs.pickEntity')}</option>
             {entities.map((item) => (
               <option key={item.id} value={item.id}>
@@ -219,7 +229,18 @@ function NewRunDialog({
         )}
       </Field>
       <Field label={t('runs.month')} required error={errors.month ? t(errors.month) : undefined}>
-        {(control) => <Input {...control} type="month" value={month} max={monthOf(today)} onChange={(event) => setMonth(event.target.value)} />}
+        {(control) => (
+          <Input
+            {...control}
+            type="month"
+            value={month}
+            max={monthOf(today)}
+            onChange={(event) => {
+              setMonth(event.target.value);
+              setErrors(({ entity }) => (entity ? { entity } : {}));
+            }}
+          />
+        )}
       </Field>
     </FormDialog>
   );

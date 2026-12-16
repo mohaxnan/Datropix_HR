@@ -556,3 +556,60 @@
 - Lessons: a Radix dialog opened from state (no trigger) loses the focus on close → `FormDialog` in `approvalsUi` now
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
+
+## 30. 2026-12-16 — T-0184 faults of the demo walk (IN REVIEW, branch `task/T-0184-demo-walk-fixes`)
+- `approvals/requestFacts.ts` = THE list of facts per built-in request type (key, label, format). A module that sends a new fact
+  needs a line there and `fact.label.*`, else the page only counts it ("1 more detail"). `requestFactsUi` draws list and line.
+- `payroll/PayrollApprovalDetails` = card of a run on the request page. Run totals are used only while the run still belongs to
+  this request (`approval_request_id` and net equal); otherwise the submitted facts with a note.
+- `approvalsUi`: `useRoleName` / `useRoleNamesFor` (never a role code), `useChainName` (the seeded `Default`).
+- `payroll/useClearedErrors` clears the error of a changed field; deletes the key, because `hasErrors` counts keys.
+- Trap: clearing errors while typing + "focus the first invalid field" in a frame = focus jumps to the NEXT field. `approvalsUi.FormDialog`
+  guards it; the other dialogs with their own `requestAnimationFrame` focus do not (only a problem if they clear errors on typing).
+- Day counts: plural keys. `dayWords(n)` in `leaveModel` for values with a minus or a fraction («-2» must not become «يومان»).
+- Nav: an employee-only user gets «الموافقات» from one inbox row; before the session is known the full menu is drawn (tests wait).
+- Looking: headless Edge over CDP with node's own `WebSocket` + `vite --mode mock --port 5199`; no Playwright needed.
+## 31. 2026-12-16 — T-0111 F2 shared attachment control (IN REVIEW, branch `task/T-0111-f2-attachment`)
+- `components/attachments`: `attachmentQueue.ts` holds ALL behaviour without React (subscribe/getSnapshot); the view only
+  draws. Screens import `Attachments` from the index. Use: `web/README.md` "Attachments". Mock: `mocks/filesHandlers.ts`.
+- Next (F3): payroll entry. Save first, then give `ownerId`; keep the dialog open until `pending` is 0.
+- Upload progress: openapi-fetch takes a `fetch` per call, so XMLHttpRequest stays under the client's middleware. Only
+  clients from `createWebApiClient` use it (`reportsUploadProgress`); stubs and mocks answer through their own fetch.
+- `React.lazy` throws when a chunk cannot load → the page with the form is replaced. For a part of a form: `import()` in
+  an effect with its own retry.
+- DELETE / PUT 404 on a file may mean "not allowed" → read the list before telling the user it is gone.
+- Focus after a button disappears: one layout effect in the parent; state that swaps buttons must live in the parent too.
+- Trap: `timeout … node x.cjs` prints nothing and does not run here; call node directly. Very long Bash commands
+  are refused: create files with Write.
+
+## 30. 2026-12-16 — T-0149 part 4a monthly attendance sheet (branch `task/T-0149-sheet-web`, joins PR #410)
+- `modules/time/sheet/`: `sheetModel.ts` = the rules (actions per row, missing time, reasons); `SheetPage` loads the sheet and holds the
+  contexts; `ItemsSection` = a group with filters and bulk; `EmployeesSection`, `EmployeePanel`; `useItemActions` runs one action and
+  keeps the choice after 409 `DAY_CHANGED`. Strings: namespace `sheet` (lazy).
+- `useSheetList` reads again without a loading flash. `useFollowChanges` tells the other lists that a decision was saved.
+- Mock `mocks/sheetHandlers.ts` computes the rows from `TimeDb` on every read: change a punch in a test and the facts key changes.
+- `/time/summary` redirects. `MonthlySummaryPage` and its call are gone from the web.
+- For 2b: add confirm, reopen, differences, history and files; remove `SheetPage`'s "not available yet" text and the "Payroll does not
+  apply this yet" hints in `admin.json` (after part 3).
+- Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
+- Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
+
+## 32. 2026-12-16 — T-0185 web: a payroll run returned for changes (IN REVIEW, branch `task/T-0185-web`, on top of T-0184)
+- `payroll/ReturnedRun.tsx`: `useRunReturn(run)` reads the run's request only while the run is CALCULATED or REVIEWED; `returnOf(history)` =
+  the last event that is not CANCEL is RETURN. `unreadable` (403/404) is not "returned": the web cannot know, so it does not say so.
+- Rule (QA blocker on #421): a request shows its OWN figures; its record may have moved on while it still carries the request id. Use the
+  record only when its state proves it is unchanged (`isAsSent` in `PayrollApprovalDetails`), and never compare one total alone.
+- `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
+- Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
+- Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
+
+## 33. 2026-12-16 — T-0187 report filters and demo walk 2 (IN REVIEW, branch `task/T-0187-report-filters`)
+- `{ ...values, ...kept }`: a key of `kept` that is `undefined` wipes the value. Leave the key out (`...(x ? {} : { key })`).
+- Two siblings with the same `key` both render the first time; on the next key React keeps the old one on the page. The report frame uses
+  `form${search}` and `body${search}`.
+- Report test rule: check the query of the report request AND of `/xlsx` after a click on "show report", not only from a ready URL. The old
+  tests started from `?entity=…` and so never saw the fault.
+- `warning_count` of a run = people with a warning, not warnings (contract).
+- Inbox: `useNarrow()` (below 640 px) shows cards, else the table; `about` / `due` / `buttons` are shared by both.
+- Look with mock data: `npx vite --mode mock --port <free>`, Playwright from a worktree that has `tests/e2e/node_modules`, `channel: 'msedge'`.
+  In Git Bash do not start node through `timeout`: the output was lost.

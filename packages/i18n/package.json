@@ -23,7 +23,9 @@
     "./reports": "./src/reports.ts",
     "./roles": "./src/roles.ts",
     "./schedule": "./src/schedule.ts",
-    "./tasks": "./src/tasks.ts"
+    "./sheet": "./src/sheet.ts",
+    "./tasks": "./src/tasks.ts",
+    "./attachments": "./src/attachments.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -12,6 +12,28 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #423: T-0188 built-in requests start from their module (branch task/T-0188-builtin-create, worktree
+  `.claude/worktrees/be-t0188`). No migration. `approvals::requests::submit` (the API) refuses a type with a module or a built-in code
+  (STARTS_IN_MODULE); modules use `submit_in`, or `submit_in_with_answers` to pass on extra form fields (no module does yet,
+  b147-1). Engine tests of a module's type submit through `submit_in` + commit. Operator query `bins/api/ops/builtin_request_facts.sql`:
+  a new built-in type must be added to its `record` list, `the_builtin_request_fact_check_lists_only_what_differs` fails without it.
+  LESSON: Git Bash rewrites an argument that starts with `/v1/…` into a Windows path, so a search for it finds nothing: search `v1/…`.
+- 2026-12-16 PR #420: T-0186 request facts come from the record on resubmit (branch task/T-0186-resubmit-facts, worktree
+  `.claude/worktrees/be-t0186`). No migration. One rule in `approvals::requests::resubmit` (`facts_come_from_record`); only a
+  company-defined type takes new facts. A new built-in type must be added to `builtin_facts` in `approvals_db.rs`, else that
+  test panics. LESSON: a CI job can stay "in_progress" on GitHub after it succeeded; read the jobs of the run, do not wait on it.
+- 2026-12-16 PR #418: T-0185 returned payroll run (branch task/T-0185-returned-run, worktree `.claude/worktrees/be-t0185`). No
+  migration. A return publishes `request.returned` (only payroll subscribes) → CALCULATED; a returned `payroll_run` request is
+  final (`approvals::requests::return_is_final`), the run goes out as a new request; `calculate_run` reopens a run stuck in REVIEWED.
+  LESSONS: an event without a subscriber in the running worker is marked published and lost, so a new event needs a second way
+  in; a decision on a request that is not waiting answers 403, not 409 (`authority` comes first); `npm --prefix contracts/tools
+  run check` starts a cargo build, only `run generate` is safe on the small machine.
+- 2026-12-16 DRAFT PR #408: T-0111 F1 `files` crate (branch task/T-0111-f1-files, worktree `.claude/worktrees/be-t0111`,
+  migration 0040). Crate README = design. Owners are registered in `api::file_owners()` (empty until F3). Open: see card.
+  LESSONS: CI checks the whole branch history for private paths (`private-paths.mjs --history origin/main..HEAD`), so a
+  refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
+  features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
+  is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

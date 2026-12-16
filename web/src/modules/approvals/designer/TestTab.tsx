@@ -9,7 +9,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { approvalsApi } from '../approvalsApi';
 import { type DryRun, asApiObject } from '../approvalsTypes';
-import { Badge, usePersonLabel, usePick } from '../approvalsUi';
+import { Badge, useChainName, usePersonLabel, usePick } from '../approvalsUi';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { fallbackKey, useDryRunStepLabel } from './dryRunUi';
@@ -26,6 +26,7 @@ export function TestTab({ context }: { context: DesignerContext }) {
   const client = useApiClient();
   const pick = usePick();
   const person = usePersonLabel();
+  const chainName = useChainName();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
   const { roles } = useDirectory();
@@ -121,7 +122,7 @@ export function TestTab({ context }: { context: DesignerContext }) {
               ) : null}
               {result.answer_errors.length > 0 ? <InlineMessage tone="warning">{t('rd.test.answer_errors', { count: result.answer_errors.length })}</InlineMessage> : null}
               <p className="text-sm">
-                {t('rd.test.path')}: <span className="font-medium">{result.chain_name ?? t('rd.test.fallback_path')}</span>
+                {t('rd.test.path')}: <span className="font-medium">{result.chain_name ? chainName(result.chain_name) : t('rd.test.fallback_path')}</span>
               </p>
               <ol className="flex flex-col gap-2">
                 {result.steps.map((step, index) => (

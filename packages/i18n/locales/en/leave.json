@@ -1,6 +1,7 @@
 {
   "common": {
-    "days": "{{n}} days",
+    "days_one": "1 day",
+    "days_other": "{{n}} days",
     "close": "Close"
   },
   "status": {

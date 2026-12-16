@@ -121,6 +121,9 @@ pub const PERMISSIONS: &[PermissionDef] = &[
 pub const REQUEST_APPROVED: EventType = EventType::from_static("request.approved");
 pub const REQUEST_REJECTED: EventType = EventType::from_static("request.rejected");
 pub const REQUEST_CANCELLED: EventType = EventType::from_static("request.cancelled");
+/// Published when an approver returns a request for changes (T-0185). Only a module that reopens its
+/// own record on a return subscribes (payroll); for the others the requester resubmits or cancels.
+pub const REQUEST_RETURNED: EventType = EventType::from_static("request.returned");
 /// The timeout job of an active step (design delta D6).
 pub const STEP_TIMEOUT: JobKind = JobKind::from_static("approvals.step.timeout");
 
