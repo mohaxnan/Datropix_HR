@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #441 T-0198 item 2 (one entry for 1–500 employees, `POST …/entries/bulk`) + q440-1..4 (payslip file places,
+  ids before amounts) fast lane **APPROVE @ f8b91b43 + MERGED 5faa0e43** (local --no-ff, noreply, fresh worktree qa-441-merge; #415
+  landed on main meanwhile with shared files → main merged into the branch as eef8d4a2, CI green, then merged). Push held until release run 49742062925 finished (HOLD RULE). Card stays active
+  (items 3, 5). Backlog q441-1..6. Review `reports/reviews/PR-441_T-0198-bulk-entry_review.md`. Reading + CI only (no cargo here).
+  Lesson: bulk idempotency = first key + derived keys + a count of all stored under the key; check fewer/more/other people each.
 - 2026-12-16 (newest): #444 T-0197 PR 1 of 3 (run table: + إضافة / + ساعات / + حسم, uncalculated marks, bar) fast lane **APPROVE @
   953fc3e5 + MERGED** (local --no-ff, noreply, fresh worktree qa-merge-444, clean merge; main had only #440 api-client types).
   Card stays in review (PR 2, 3). Backlog q444-1..8. Review `reports/reviews/2026-12-16_claude-qa_PR-444_T-0197.md`. Reading + CI only,

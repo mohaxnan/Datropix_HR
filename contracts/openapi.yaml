@@ -5973,6 +5973,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries/bulk:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollEntries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntriesInput"
+        required: true
+      responses:
+        "201":
+          description: "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries/{entry_id}:
     delete:
       tags:
@@ -6085,7 +6116,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited."
+          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited."
           content:
             application/pdf:
               schema:
@@ -18333,6 +18364,68 @@ components:
         run_id:
           type: string
           format: uuid
+    RunEntriesInput:
+      type: object
+      description: The same entry for several employees of the run.
+      required:
+        - employee_ids
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: halalas for each employee, > 0."
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+            empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+            once, and a repeat answers with them (also when the run has closed since). The key with other
+            content or other employees, for another run, or when one of the entries was deleted since: 409
+            `idempotency_key` KEY_REUSED.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput.
+        note:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput; stored with each entry.
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: 1–20000 minutes for each employee."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
     RunEntry:
       type: object
       description: A one-off entry of an employee in a run.

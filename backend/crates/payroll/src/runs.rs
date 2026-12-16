@@ -10,7 +10,7 @@
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
 //! second layer: the status trigger of migration 0037).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -549,6 +549,168 @@ pub async fn add_entry(
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// The same entry for several employees of the run.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntriesInput {
+    /// 1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+    /// empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+    pub employee_ids: Vec<Uuid>,
+    pub kind: EntryKind,
+    /// As in RunEntryInput.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
+    pub code: Option<String>,
+    /// As in RunEntryInput.
+    pub name_ar: Option<String>,
+    /// As in RunEntryInput.
+    pub name_en: Option<String>,
+    /// ADDITION / DEDUCTION: halalas for each employee, > 0.
+    pub amount: Option<Money>,
+    /// OVERTIME: 1–20000 minutes for each employee.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
+    pub overtime_minutes: Option<i32>,
+    /// As in RunEntryInput; stored with each entry.
+    pub note: Option<String>,
+    /// One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+    /// once, and a repeat answers with them (also when the run has closed since). The key with other
+    /// content or other employees, for another run, or when one of the entries was deleted since: 409
+    /// `idempotency_key` KEY_REUSED.
+    pub idempotency_key: Option<Uuid>,
+}
+
+/// Employees one call of [`add_entries`] takes.
+pub const MAX_BULK_EMPLOYEES: usize = 500;
+
+/// The entry keys of one call with `key`: the key itself for the first employee (the smallest id), so a
+/// reuse for other people always meets it, and one derived from both ids for each other.
+fn bulk_keys(key: Uuid, employees: &BTreeSet<Uuid>) -> Vec<Uuid> {
+    employees
+        .iter()
+        .enumerate()
+        .map(|(index, employee)| match index {
+            0 => key,
+            _ => Uuid::from_u128(key.as_u128() ^ employee.as_u128()),
+        })
+        .collect()
+}
+
+/// How many entries of the run one call with `key` stored: a repeat for fewer people is not the same.
+async fn stored_with_bulk_key(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    key: Uuid,
+) -> Result<usize, AppError> {
+    let stored: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT employee_id, idempotency_key FROM payroll_run_entries \
+         WHERE tenant_id = $1 AND run_id = $2 AND idempotency_key IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payroll entry keys"))?;
+    Ok(stored
+        .iter()
+        .filter(|(employee, stored)| {
+            *stored == key || stored.as_u128() == key.as_u128() ^ employee.as_u128()
+        })
+        .count())
+}
+
+/// Needs `payroll.run.manage`. [`add_entry`] for several employees in one transaction: every entry or
+/// none (T-0198). The refusals of a single entry, and see [`RunEntriesInput`]. Each entry is audited.
+pub async fn add_entries(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntriesInput,
+) -> Result<RunEntryList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    if input.employee_ids.is_empty() {
+        return Err(invalid("employee_ids", "REQUIRED"));
+    }
+    if input.employee_ids.len() > MAX_BULK_EMPLOYEES {
+        return Err(invalid("employee_ids", "TOO_MANY"));
+    }
+    let employees: BTreeSet<Uuid> = input.employee_ids.iter().copied().collect();
+    let keys = input.idempotency_key.map(|key| bulk_keys(key, &employees));
+    let wanted: Vec<RunEntryInput> = employees
+        .iter()
+        .enumerate()
+        .map(|(index, employee)| RunEntryInput {
+            employee_id: *employee,
+            kind: input.kind,
+            code: input.code.clone(),
+            name_ar: input.name_ar.clone(),
+            name_en: input.name_en.clone(),
+            amount: input.amount,
+            overtime_minutes: input.overtime_minutes,
+            note: input.note.clone(),
+            idempotency_key: keys.as_ref().map(|keys| keys[index]),
+        })
+        .collect();
+    let item = check_entry(&wanted[0])?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if let Some(keys) = &keys {
+        let mut stored = Vec::with_capacity(keys.len());
+        let mut used = false;
+        for (key, one) in keys.iter().zip(&wanted) {
+            match entry_with_key(&mut tx, *key).await? {
+                Some(entry) if is_same(&entry, run_id, one, &item) => stored.push(entry),
+                Some(_) => used = true,
+                None => used |= is_deleted_key(&mut tx, *key).await?,
+            }
+        }
+        if !used
+            && stored.len() == wanted.len()
+            && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
+        {
+            return Ok(RunEntryList { items: stored });
+        }
+        if used || !stored.is_empty() {
+            return Err(key_reused());
+        }
+    }
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    let paid: BTreeSet<Uuid> = people::payroll::employees_for_period(
+        &mut tx,
+        run.legal_entity_id,
+        run.period_start.as_naive(),
+        run.period_end.as_naive(),
+        None,
+    )
+    .await?
+    .iter()
+    .map(|employee| employee.id)
+    .collect();
+    let refused: Vec<_> = input
+        .employee_ids
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| !paid.contains(*id))
+        .map(|(index, _)| field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
+        .collect();
+    if !refused.is_empty() {
+        return Err(AppError::validation(refused));
+    }
+    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let mut items = Vec::with_capacity(wanted.len());
+    for one in &wanted {
+        items.push(insert_entry(&mut tx, caller, meta, run_id, one, &item).await?);
+    }
+    mark_stale(&mut tx, &run).await?;
+    tx.commit().await?;
+    Ok(RunEntryList { items })
 }
 
 /// The note as it is stored: trimmed, `None` when nothing is left.

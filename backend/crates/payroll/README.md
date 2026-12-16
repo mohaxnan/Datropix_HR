@@ -43,6 +43,10 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+**One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
+for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
+first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
@@ -64,7 +68,8 @@ number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's t
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
 most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft
-note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. When the
+note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. Two
+such files at a time on one server and one per company (`place`), else 429 `employee_ids: BUSY`. When the
 layout grows, run the ignored test `the_longest_file_fits`.
 
 ## Rules (src/calc.rs — pure, unit-tested)

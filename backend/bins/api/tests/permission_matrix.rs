@@ -1270,6 +1270,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
+        // T-0198: the same entry for several employees.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/entries/bulk",
+            format!("/v1/payroll/runs/{draft}/entries/bulk"),
+            Some(json!({"employee_ids": [employee], "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}/entries-excel/template",
