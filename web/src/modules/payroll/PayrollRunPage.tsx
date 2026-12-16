@@ -987,6 +987,10 @@ function EmployeesTable({
       onChosen(next);
     },
   };
+  // In the order of the table, whatever the order of the ticks was.
+  const printable = all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id));
+  /** Ticked before the calculation, which then made no payslip for them (q452-3). */
+  const without = [...chosen].filter(([id]) => !printable.includes(id)).map(([, name]) => name);
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
   const carriedLists = all.map(carriedOf).filter((lines) => lines.length > 0);
@@ -1203,9 +1207,11 @@ function EmployeesTable({
         onClear={() => picking.onChosen(new Map())}
         onAdd={onAddMany}
         printing={print.busy}
-        // In the order of the table, whatever the order of the ticks was.
-        onPrint={() => print.print('chosen', all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id)), nameOf)}
+        onPrint={printable.length > 0 ? () => print.print('chosen', printable, nameOf) : undefined}
       >
+        {without.length > 0 ? (
+          <p className="mt-2 text-warning-fg">{t('print.without', { count: without.length, names: without.join(t('common.comma')) })}</p>
+        ) : null}
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
     </>
