@@ -14,6 +14,7 @@ import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import type { EmployeeStatus } from '@/modules/people/peopleTypes';
+import { useMyEmployee } from '@/modules/time/timeUi';
 import { AdjustBalanceDialog } from './AdjustBalanceDialog';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
 import { formatDaysX100, requestableTypes } from './leaveModel';
@@ -260,6 +261,7 @@ function EmployeeLeaveDrawer({
   const [dialog, setDialog] = useState<'adjust' | 'request' | null>(null);
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const mayCancel = useMayCancelLeave();
+  const me = useMyEmployee();
   const covered = dialog !== null || cancelling !== null;
   const [notice, setNotice] = useState<string | null>(null);
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
@@ -305,6 +307,7 @@ function EmployeeLeaveDrawer({
                 caption={t('hr.requestsOf')}
                 emptyText={t('my.noRequests')}
                 cancel={{ offered: mayCancel, open: setCancelling }}
+                me={me.state.status === 'ready' ? me.state.data.employee_id : null}
                 onChanged={requests.reload}
               />
             </div>
@@ -371,6 +374,7 @@ function RequestsView() {
     [client, status],
   );
   const names = useEmployeeNames();
+  const me = useMyEmployee();
 
   return (
     <>
@@ -399,6 +403,7 @@ function RequestsView() {
             typeName={leaveTypes.name}
             caption={t('hr.tab.requests')}
             emptyText={t('hr.noRequests')}
+            me={me.state.status === 'ready' ? me.state.data.employee_id : null}
             onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
             employeeName={(id) => {
               const employee = names.get(id);

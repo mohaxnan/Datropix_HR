@@ -116,6 +116,7 @@ function MyLeaveBody({ employeeId }: { employeeId: string }) {
             requests={list.items.filter((request) => matchesTab(request.status, tab))}
             typeName={leaveTypes.name}
             caption={t('my.requests')}
+            me={employeeId}
             emptyText={tab === 'all' ? t('my.noRequests') : t('my.noRequestsTab')}
             onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
           />
@@ -142,6 +143,7 @@ export function LeaveRequestTable({
   emptyText,
   employeeName,
   cancel,
+  me,
   onChanged,
 }: {
   requests: readonly LeaveRequest[];
@@ -152,6 +154,8 @@ export function LeaveRequestTable({
   employeeName?: (employeeId: string) => string;
   /** HR: taking back an approved leave (T-0221), where it may be offered. */
   cancel?: { offered: (request: LeaveRequest) => boolean; open: (request: LeaveRequest) => void };
+  /** The signed-in employee: he may add papers to his own requests (T-0208). */
+  me: string | null;
   /** The papers of a request changed (T-0208): its row as it is now. */
   onChanged: (request: LeaveRequest) => void;
 }) {
@@ -187,6 +191,7 @@ export function LeaveRequestTable({
                     <LeavePaperCell
                       request={request}
                       name={t('paper.of', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                      me={me}
                       onChanged={onChanged}
                     />
                   </div>

@@ -6,7 +6,6 @@ import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge } from '@/modules/approvals/approvalsUi';
-import { useMyEmployee } from '@/modules/time/timeUi';
 import { leaveApi } from './leaveApi';
 import { paperOpen } from './leaveModel';
 import type { LeavePaper, LeaveRequest } from './leaveTypes';
@@ -39,17 +38,19 @@ export function LeavePaperBadge({ paper }: { paper: LeavePaper }) {
 export function LeavePaperCell({
   request,
   name,
+  me,
   onChanged,
 }: {
   request: LeaveRequest;
   name: string;
+  /** The employee who is signed in; null while it is not known. Asked once for a whole list. */
+  me: string | null;
   onChanged: (request: LeaveRequest) => void;
 }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const hr = usePermissions().can(PERMISSION.leavePaperOpen);
-  const me = useMyEmployee();
-  const own = me.state.status === 'ready' && me.state.data.employee_id === request.employee_id;
+  const own = me !== null && me === request.employee_id;
   const [open, setOpen] = useState(false);
   const changeable = paperOpen(request);
   const offered = (own || hr) && (!!request.paper || changeable);
