@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
+    alerts::PERMISSIONS,
     access::PERMISSIONS,
     tenancy::PERMISSIONS,
     approvals::PERMISSIONS,
@@ -808,6 +809,73 @@ async fn owner_decides(
         comment: Some(RETURN_NOTE.into()),
     };
     approvals::requests::decide(engine, &owner, &meta(), approval, &input).await
+}
+
+/// T-0191: every notice about a run names its month and legal entity, never the person who sent it.
+#[tokio::test]
+async fn a_notice_about_a_run_names_the_entity_and_the_month_not_the_sender() {
+    let w = world().await;
+    // The sender has an employee record, so he is the subject of the request.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.no_contract, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let run = calculated_for(&w, w.other_entity, "2026-11").await;
+    let approval = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap()
+        .approval_request_id
+        .unwrap();
+
+    // The daily scan's reminder: the same subject; his reach still decides who is reminded.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let waiting = approvals::requests::waiting_since(
+        &mut tx,
+        Utc.with_ymd_and_hms(2027, 6, 1, 0, 0, 0).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].employee_id, Some(w.no_contract));
+    assert_eq!(waiting[0].about.employee_id, None);
+    assert_eq!(waiting[0].about.period.as_deref(), Some("2026-11"));
+    assert_eq!(waiting[0].about.legal_entity_id, Some(w.other_entity));
+
+    owner_decides(&w, approval, Decision::Approve)
+        .await
+        .unwrap();
+    let alerts = alerts::Alerts::new(
+        w.db.app_user().clone(),
+        Arc::new(kernel::SystemClock),
+        Arc::new(people::directory::PeopleDirectory),
+    );
+    for (reader, kind) in [
+        (&w.owner, alerts::NotificationKind::ApprovalWaiting),
+        (&w.hr, alerts::NotificationKind::RequestApproved),
+    ] {
+        let page = alerts::inbox::list(
+            &alerts,
+            &caller(reader),
+            alerts::inbox::NotificationFilter::default(),
+            &PageRequest::new(Some(50), None).unwrap(),
+        )
+        .await
+        .unwrap();
+        let notice = page
+            .items
+            .iter()
+            .find(|item| item.kind == kind && item.entity_id == approval)
+            .unwrap();
+        assert_eq!(notice.employee, None, "{kind:?}");
+        assert_eq!(notice.params.period.as_deref(), Some("2026-11"));
+        let entity = notice.legal_entity.as_ref().unwrap();
+        assert_eq!(
+            (entity.id, entity.name_en.as_str()),
+            (w.other_entity, "Synthetic Other")
+        );
+    }
 }
 
 /// Return → edit → calculate → send again → approve → lock; the old approval is dead throughout.

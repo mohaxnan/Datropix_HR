@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #429: T-0191 names in reports and payroll notices, departments of an entity (branch task/T-0191-report-names,
+  worktree `.claude/worktrees/be-t0191`). No migration. Workbooks: `filter_rows` / `unit_row` in `reports/src/lib.rs` name the filter;
+  an id that is unknown, foreign or out of reach = the same empty cell. Notices: `approvals::notices::subject_of` decides whom or what
+  a notice names; a `payroll_run` names entity + month. The entity is found by the names in the facts, a renamed one is not found.
+  Card T-0192 written, not built.
+  LESSONS: query text must be a literal or `concat!(…)` AT the `sqlx::query` call, a macro of ours alone fails the static scan; a test that
+  reads the inbox needs `alerts::PERMISSIONS` in its registry; cargo stops at the first failing test target, later crates did not run.
 - 2026-12-16 PR #423: T-0188 built-in requests start from their module (branch task/T-0188-builtin-create, worktree
   `.claude/worktrees/be-t0188`). No migration. `approvals::requests::submit` (the API) refuses a type with a module or a built-in code
   (STARTS_IN_MODULE); modules use `submit_in`, or `submit_in_with_answers` to pass on extra form fields (no module does yet,

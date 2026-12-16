@@ -327,6 +327,110 @@ async fn export_count(db: &TestDb, tenant: &TenantContext) -> i64 {
     .unwrap()
 }
 
+/// T-0191: the information sheet names the legal entity and the department of the filter. No id ever,
+/// and no name of something unknown, of another company, or outside the reader's reach.
+#[tokio::test]
+async fn an_export_names_the_entity_and_the_department_never_an_id() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let other = company(&db).await;
+    let module = reports_module(&db);
+    // A second entity and a department nobody works in, and the other company's names.
+    let seed = |tenant: TenantContext, entity: &'static str, unit: &'static str| {
+        let db = &db;
+        async move {
+            let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+            let t = *tenant.tenant_id.as_uuid();
+            let entity: Uuid = sqlx::query_scalar(
+                "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, $2, $2) RETURNING id",
+            )
+            .bind(t)
+            .bind(entity)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            let unit: Uuid = sqlx::query_scalar(
+                "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, $2, $2) RETURNING id",
+            )
+            .bind(t)
+            .bind(unit)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            (entity, unit)
+        }
+    };
+    let (entity, unit) = seed(c.tenant, "كيان الاختبار", "قسم الاختبار").await;
+    let (foreign_entity, foreign_unit) = seed(other.tenant, "كيان غريب", "قسم غريب").await;
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let main: Uuid = sqlx::query_scalar(
+        "SELECT legal_entity_id FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .bind(c.staff)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (hr, manager) = (caller(&c.hr), caller(&c.manager));
+    let unknown = Uuid::now_v7();
+    let all_of_it = "جميع الكيانات ضمن صلاحيتك";
+    for report in ReportCode::ALL {
+        let text = |who, legal_entity_id, org_unit_id| {
+            let filter = ReportFilter {
+                legal_entity_id,
+                org_unit_id,
+                ..filter_for(report, &c)
+            };
+            let module = &module;
+            async move { workbook_text(&export(module, who, report, &filter).await.unwrap()) }
+        };
+        let hidden = |text: &str, ids: &[Uuid], names: &[&str]| {
+            for id in ids {
+                assert!(!text.contains(&id.to_string()), "{report:?}: an id");
+            }
+            for name in names {
+                assert!(!text.contains(name), "{report:?}: {name}");
+            }
+        };
+        let named = text(&hr, Some(entity), Some(unit)).await;
+        assert!(named.contains("الكيان النظامي"), "{report:?}");
+        assert!(named.contains("قسم الاختبار"), "{report:?}");
+        assert!(!named.contains("المعرف"), "{report:?}");
+        hidden(&named, &[entity, unit], &[all_of_it]);
+        // The payroll report names the entity of its run whatever the filter says.
+        let payroll = report == ReportCode::Payroll;
+        assert_eq!(named.contains("كيان الاختبار"), !payroll, "{report:?}");
+        for (entity, unit) in [(foreign_entity, foreign_unit), (unknown, unknown)] {
+            let none = text(&hr, Some(entity), Some(unit)).await;
+            hidden(
+                &none,
+                &[entity, unit],
+                &["كيان غريب", "قسم غريب", all_of_it],
+            );
+        }
+        let everything = text(&hr, None, None).await;
+        assert_eq!(everything.contains(all_of_it), !payroll, "{report:?}");
+        assert!(
+            !everything.contains("القسم والأقسام التابعة له"),
+            "{report:?}"
+        );
+        // The manager reads the names around his own people only.
+        if report.module_permission().is_none() {
+            let team = text(&manager, Some(main), Some(c.sales)).await;
+            assert!(team.contains("منشأة تجريبية") && team.contains("=المبيعات"));
+            let outside = text(&manager, Some(entity), Some(unit)).await;
+            hidden(
+                &outside,
+                &[entity, unit],
+                &["كيان الاختبار", "قسم الاختبار", all_of_it],
+            );
+        }
+    }
+    db.drop_database().await;
+}
+
 #[tokio::test]
 async fn hr_gets_every_report_and_every_export_is_audited() {
     let db = TestDb::create().await;

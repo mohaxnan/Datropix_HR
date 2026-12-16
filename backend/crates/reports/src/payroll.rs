@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Book, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, info_sheet,
-    invalid, roster,
+    Book, ENTITY_LABEL, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports,
+    count, info_sheet, invalid, roster, unit_row,
 };
 
 pub const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -147,16 +147,12 @@ async fn about(
             Cell::text(month_name(&report.month, PayslipLanguage::Ar)),
         ],
         vec![
-            Cell::text("الكيان القانوني"),
+            Cell::text(ENTITY_LABEL),
             Cell::text(&report.legal_entity_name_ar),
         ],
     ];
     if let Some(unit) = filter.org_unit_id {
-        let name = people::reporting::org_unit_name(&mut opened.tx, unit).await?;
-        rows.push(vec![
-            Cell::text("القسم والأقسام التابعة له"),
-            Cell::opt_text(name.as_ref().map(|(ar, _)| ar.as_str())),
-        ]);
+        rows.push(unit_row(opened, unit).await?);
     }
     Ok(rows)
 }
@@ -365,7 +361,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
             column("التأمينات (حصة المنشأة)", 14.0),
         ]
     };
-    let mut summary_columns = vec![column("الشهر", 10.0), column("الكيان القانوني", 25.0)];
+    let mut summary_columns = vec![column("الشهر", 10.0), column(ENTITY_LABEL, 25.0)];
     summary_columns.extend(amount_columns());
     let mut summary_row = vec![
         Cell::text(&report.month),
