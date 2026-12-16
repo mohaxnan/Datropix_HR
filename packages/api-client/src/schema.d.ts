@@ -3149,7 +3149,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than `state` is refused (422 NOT_ALLOWED). */
         get: operations["listTasks"];
         put?: never;
         /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
@@ -3167,7 +3167,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told the result of a done task reads that alone (`result_only`). */
         get: operations["getTask"];
         put?: never;
         post?: never;
@@ -9787,6 +9787,8 @@ export interface components {
             result?: Record<string, never> | null;
             /** @description What closing this task asks for (T-0199); absent = nothing. */
             result_fields?: components["schemas"]["FormField"][];
+            /** @description The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             rule: components["schemas"]["TaskRuleRef"] | null;
             /** @description The repeat rule of the task's series; absent for a single task. */
             series?: components["schemas"]["TaskSeries"] | null;
@@ -10009,6 +10011,8 @@ export interface components {
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
             record: components["schemas"]["TaskRecordLink"] | null;
+            /** @description A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             /** Format: uuid */
             series_id: string | null;
             source: components["schemas"]["TaskSource"];
@@ -18169,7 +18173,7 @@ export interface operations {
     listTaskRules: {
         parameters: {
             query?: {
-                /** @description Only the rules that act on an approved request of this type (rules for every type included). */
+                /** @description Only the rules that act on an approved request of this type (rules for every type, and of its module's own event such as LEAVE_APPROVED, included). */
                 request_type_code?: string;
             };
             header?: never;

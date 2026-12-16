@@ -3544,6 +3544,29 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     every_type.sort_unstable();
     assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
     assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());
+    // Each fact a module sends has a name a task rule may ask about (T-0199 W3).
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for (code, id) in &requests {
+        let facts: BTreeMap<String, serde_json::Value> = serde_json::from_value(
+            sqlx::query_scalar(
+                "SELECT facts FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(t)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let known = approvals::request_names::builtin_facts(code).unwrap();
+        for name in facts.keys() {
+            let of_form = approvals::form::is_field_key(name);
+            assert!(of_form || known.contains(&name.as_str()), "{code}: {name}");
+        }
+    }
+    tx.commit().await.unwrap();
 
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [

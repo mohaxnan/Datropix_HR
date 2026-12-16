@@ -347,7 +347,8 @@ pub struct TemplateQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct RuleQuery {
-    /// Only the rules that act on an approved request of this type (rules for every type included).
+    /// Only the rules that act on an approved request of this type (rules for every type, and of its
+    /// module's own event such as LEAVE_APPROVED, included).
     pub request_type_code: Option<String>,
 }
 

@@ -776,7 +776,12 @@ fn condition_fits(condition: &Condition, fields: &[FormField], custom: bool) -> 
     source_fits(condition, Source::Request, fields, custom)
 }
 
-fn source_fits(condition: &Condition, source: Source, fields: &[FormField], custom: bool) -> bool {
+pub(crate) fn source_fits(
+    condition: &Condition,
+    source: Source,
+    fields: &[FormField],
+    custom: bool,
+) -> bool {
     match condition {
         Condition::All(items) | Condition::Any(items) => items
             .iter()

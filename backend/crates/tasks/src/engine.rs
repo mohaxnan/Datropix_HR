@@ -185,16 +185,30 @@ fn module_record(module: Option<&str>, entity: Option<Uuid>) -> Option<TaskRecor
     })
 }
 
-/// The catalog events of an approved request.
-fn request_events(module: Option<&str>) -> Vec<&'static str> {
-    let mut codes = vec!["REQUEST_APPROVED"];
-    match module {
-        Some("leave") => codes.push("LEAVE_APPROVED"),
-        Some("loans") => codes.push("LOAN_APPROVED"),
-        Some("letters") => codes.push("LETTER_APPROVED"),
-        _ => {}
-    }
-    codes
+/// The catalog events an approved request fires, with the module its type must belong to.
+const REQUEST_EVENTS: [(&str, Option<&str>); 4] = [
+    ("REQUEST_APPROVED", None),
+    ("LEAVE_APPROVED", Some("leave")),
+    ("LOAN_APPROVED", Some("loans")),
+    ("LETTER_APPROVED", Some("letters")),
+];
+
+/// The catalog events of an approved request whose type belongs to `module`.
+pub(crate) fn request_events(module: Option<&str>) -> Vec<&'static str> {
+    REQUEST_EVENTS
+        .iter()
+        .filter(|(_, owner)| owner.is_none() || *owner == module)
+        .map(|(code, _)| *code)
+        .collect()
+}
+
+/// The module whose requests fire `event` (`Some(None)` = every request); `None` = not an event of a
+/// request.
+pub(crate) fn module_of_event(event: &str) -> Option<Option<&'static str>> {
+    REQUEST_EVENTS
+        .iter()
+        .find(|(code, _)| *code == event)
+        .map(|(_, owner)| *owner)
 }
 
 async fn on_request_approved(
@@ -677,16 +691,22 @@ async fn tell_receivers(
         .execute(&mut **tx)
         .await
         .map_err(query_failed("store result receivers"))?;
-    // One notice per close, however often the event is delivered.
-    store::notify(
-        tx,
+    receivers.retain(|member| Some(*member) != row.closed_by_membership_id);
+    // The number only: a receiver is not shown whom the task is about or when it was due.
+    let mut notice = alerts::Notice::new(
         alerts::NotificationKind::TaskDone,
-        row,
-        &receivers,
-        row.closed_by_membership_id,
-        row.closed_at.map(|at| at.timestamp_micros().to_string()),
+        alerts::EntityType::Task,
+        row.id,
     )
-    .await?;
+    .with(alerts::NotificationParams {
+        task_number: Some(row.number.clone()),
+        ..alerts::NotificationParams::default()
+    });
+    // One notice per close, however often the event is delivered.
+    if let Some(at) = row.closed_at {
+        notice = notice.once_per(at.timestamp_micros().to_string());
+    }
+    alerts::notify(tx, &notice, &receivers).await?;
     Ok(())
 }
 

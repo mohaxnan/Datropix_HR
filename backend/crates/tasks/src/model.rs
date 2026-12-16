@@ -568,6 +568,9 @@ pub struct TaskListItem {
     /// Closing this task asks for a result (T-0199); absent = no.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asks_result: bool,
+    /// A row of the view RECEIVED: only what a person who is told the result sees; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -655,6 +658,9 @@ pub struct Task {
     /// The results of the earlier steps that led to this task, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_results: Vec<TaskResult>,
+    /// The caller is only told the result: everything else is empty or a fixed value; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
 }
 
 /// The result of an earlier step of the same plan.

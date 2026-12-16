@@ -536,6 +536,7 @@ pub(crate) fn list_item(
         updated_at: Timestamp::from_datetime(row.updated_at),
         version: row.version,
         asks_result: !row.result_fields.is_empty(),
+        result_only: false,
     }
 }
 

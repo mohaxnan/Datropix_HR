@@ -8455,7 +8455,9 @@ paths:
       description: >-
         MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created;
         ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or
-        `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S).
+        `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done
+        tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than
+        `state` is refused (422 NOT_ALLOWED).
       parameters:
         - name: view
           in: query
@@ -8718,7 +8720,8 @@ paths:
       operationId: getTask
       description: >-
         Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject;
-        404 otherwise. The linked record's facts only when the caller may read that record (D3).
+        404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told
+        the result of a done task reads that alone (`result_only`).
       parameters:
         - name: task_id
           in: path
@@ -9437,7 +9440,9 @@ paths:
       parameters:
         - name: request_type_code
           in: query
-          description: Only the rules that act on an approved request of this type (rules for every type included).
+          description: >-
+            Only the rules that act on an approved request of this type (rules for every type, and of its module's own
+            event such as LEAVE_APPROVED, included).
           required: false
           schema:
             type: string
@@ -21537,6 +21542,11 @@ components:
         asks_result:
           type: boolean
           description: Closing this task asks for a result (T-0199); absent = no.
+        result_only:
+          type: boolean
+          description: >-
+            A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or
+            false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no.
     TaskPage:
       type: object
       required: [items, page]
@@ -21692,6 +21702,12 @@ components:
           description: The results of the earlier steps that led to this task, oldest first.
           items:
             $ref: "#/components/schemas/TaskResult"
+        result_only:
+          type: boolean
+          description: >-
+            The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and
+            `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always
+            NORMAL, MANUAL, SELF. Absent = no.
     TaskResult:
       type: object
       description: The result of an earlier step of the same plan (T-0199).

@@ -24,7 +24,8 @@ Rules that must hold:
 - **Rule S**: subject / requester / creator / assignee are separate columns.
 - A line comes after a line above it and is decided once per run, from the run's own plan: no loop, and an edited
   rule changes nothing that is running. A done task with a line after it does not reopen.
-- A person in `result_receiver_ids` who is nothing else to the task sees its result only (`tasks::only_result`).
+- A person in `result_receiver_ids` who is nothing else to the task sees its result only (`tasks::only_result`, list rows `only_result_row`, the notice carries
+  the task number alone). The view RECEIVED refuses filters on what its rows hide.
 - Details, comments, reasons and results never in logs, audit values, notifications (TASK_* carry `task_number` only) or job payloads.
 - No task action changes a payroll run, a loan or an end-of-service case: this crate does not depend on them.
 
