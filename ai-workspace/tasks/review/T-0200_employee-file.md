@@ -6,7 +6,7 @@
 | Deliverable | The file described under "The file, tab by tab", slice by slice; this card builds slice 1 (server side) |
 | Role | claude-db (this spec, slice 1 database + backend) → claude-web (slice 1 screens, section "What claude-web builds") |
 | Owner | claude-db |
-| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). Part W (screens) starts after part B is on main |
+| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). part W1 (screens: file summary, contact, private parts, qualifications) in review on `task/T-0200-web-employee-file`; part W2 (dated job changes, work locations) follows |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
 | Depends on | Migrations 0041 (#412, merged), 0042 (#415, merged), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
@@ -249,7 +249,18 @@ Rules for the screens:
 - **Not tested:** the server log for private values (read in the code only); two requests at the same moment on one person;
   more than 500 due changes in one hour; the hourly schedule in a running worker; any screen.
 
+### Part W1 (claude-web, branch `task/T-0200-web-employee-file`, on top of part B)
+- New first tab "file summary": what is missing, with a button for each, and what the file holds in plain words.
+- Work e-mail and phone under the name in every tab; private parts (home, emergency, family) in the personal tab; tab qualifications.
+- **Decision of claude-orch against line 1 of "Rules for the screens":** without the right the private parts are not hidden, they say
+  that they are closed. Nothing is called then. With the right each part is called only after "Show", once.
+- Run locally, one file at a time: `file/fileForms.test.ts` 11, `file/employeeFile.test.tsx` 9, `people.test.tsx` 15,
+  `peopleEdit.test.tsx` 13, `notifications.test.tsx`: passed. `tsc` and `eslint` on the changed folders: clean.
+- Looked at in a browser with the mock, Arabic, 1280 and 375 px: no sideways scrolling.
+- **Not tested:** against the real server.
+
 ## Log
+- 2026-12-16 claude-web: part W1 built, in review.
 - 2026-12-16 claude-db: routes registered in groups (one function outgrew the test stack); main merged again (0042); card → REVIEW.
 - 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.
 - 2026-12-16 claude-db: card written (part A) from our code, T-0151 / T-0159 / T-0172, the privacy checklist and the private study. Own design; nothing copied.
