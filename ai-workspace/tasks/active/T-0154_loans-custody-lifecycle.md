@@ -306,3 +306,8 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
   counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.
 - 2026-12-17 claude-web: W2a built, in review (PR from `task/T-0154w2a-custody-people`, on main after #486). W2b follows on top of it.
 - 2026-12-17 claude-web: W2b built, in review (PR from `task/T-0154w2b-custody-order`, contains W2a). Open in W2: nothing but B3's screens.
+- 2026-12-17 claude-qa: fast lane #507 + #512 (W2a + W2b, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply) onto main.
+  Checked against the server on main (#486): every action behind its right and stage, own items show a sentence not buttons (server
+  OWN_CUSTODY), the receipt sends the id of the undertaking shown and a STALE answer re-reads the text unsent, each move says what it
+  changes, lists only the server's pages, no pay-deduction promise. Non-blocking q512-1..4 in T-0116. Card stays open for B3.
+  Review: reports/reviews/PR-512_T-0154-W2-custody-screens_review.md.
