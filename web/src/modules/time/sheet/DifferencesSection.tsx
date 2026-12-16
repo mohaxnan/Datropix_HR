@@ -34,7 +34,7 @@ export function DifferencesSection() {
   const client = useApiClient();
   const { sheet, sheetKey, say, changed, openPerson } = useSheet();
   const { entity, month } = sheetKey;
-  const { manages } = useSheetAccess();
+  const { manages, isOwner } = useSheetAccess();
   const monthLabel = useMonthLabel();
   const text = useSheetText();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,6 +98,7 @@ export function DifferencesSection() {
                   key={item.id}
                   item={item}
                   canDecide={manages}
+                  isOwner={isOwner}
                   onOpen={() => openPerson(item.employee)}
                   showOpen={own}
                   onAct={(action) => setDialog({ item, action })}
@@ -134,12 +135,15 @@ export function DifferencesSection() {
 function DifferenceRow({
   item,
   canDecide,
+  isOwner,
   showOpen,
   onOpen,
   onAct,
 }: {
   item: SheetDifference;
   canDecide: boolean;
+  /** The account owner may settle his own day (spec §2). */
+  isOwner: boolean;
   /** The side panel is about the sheet on screen, so only its own days open it. */
   showOpen: boolean;
   onOpen: () => void;
@@ -190,17 +194,16 @@ function DifferenceRow({
         {item.status === 'VOID' ? <p className="text-xs text-muted-foreground">{t('diff.voidNote')}</p> : null}
         {item.decided_at ? (
           <p className="text-xs text-muted-foreground">
-            {item.decided_by
-              ? t('row.decisionBy', { name: text.name(item.decided_by), date: dates.instant(item.decided_at) })
-              : t('row.decisionAt', { date: dates.instant(item.decided_at) })}
+            {text.decidedBy(item.decided_by, item.employee, dates.instant(item.decided_at))}
           </p>
         ) : null}
         {item.reason ? <p className="break-words text-xs text-muted-foreground">{t('row.reason', { reason: item.reason })}</p> : null}
       </div>
-      {!pending || !canDecide ? null : item.own_record ? (
+      {!pending || !canDecide ? null : item.own_record && !isOwner ? (
         <p className="text-xs text-muted-foreground">{t('diff.own')}</p>
       ) : (
         <>
+          {item.own_record ? <p className="text-xs text-muted-foreground">{t('own.owner')}</p> : null}
           {item.target_month ? null : <p className="text-xs text-warning-fg">{t('diff.noTarget')}</p>}
           <div className="flex flex-wrap gap-2">
             {actions.map((action) => (
@@ -328,6 +331,7 @@ function DifferenceDialog({
         <p>{t('diff.was', { value: text.dayValue(item.before) })}</p>
         <p className="font-medium">{t('diff.now', { value: text.dayValue(item.after) })}</p>
       </div>
+      {item.own_record ? <InlineMessage tone="warning">{t('own.owner')}</InlineMessage> : null}
       {action === 'ADD' && item.against_employee ? <InlineMessage tone="warning">{t('diff.againstNote')}</InlineMessage> : null}
       {waiting > 0 ? (
         <Field label={t('diff.minutes')} required hint={t('diff.minutesHint', { n: waiting })} error={errors.minutes}>

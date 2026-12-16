@@ -139,7 +139,7 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-web: part 4a built on `task/T-0149-sheet-web`. Decisions:
   - W1 Confirm, reopen, history, differences, print and Excel are not on the page. It says that confirming is not available yet and that
     nothing here changes pay. They come after 2b.
-  - W2 Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
+  - W2 (replaced by W15) Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
   - W3 Bulk needs one exception type chosen first; at most 200 rows a call; refused rows stay ticked with their reason.
   - W4 Left out, no call for it: «اعتبارهم حاضرين» on a day when the device may have been down, and the reminder to managers.
   - W5 The side panel lists the days at every width instead of the calendar grid.
@@ -188,9 +188,13 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     confirmation, each with a way to it. Nothing is sent before the summary was read.
   - W9 After 409 SHEET_CHANGED the dialog reads again, shows was and now per line, and waits for a second confirmation. It never repeats by itself.
   - W10 The totals of the summary are added up in the browser from the employee list, up to 2,000 people. Above that the page points to Excel.
-  - W11 Differences are settled one at a time, no bulk. Nobody settles his own, the account owner included (as W2).
+  - W11 Differences are settled one at a time, no bulk. Nobody settles his own, except the account owner (W15).
   - W12 `GET /v1/time/sheets` finds the sheets. Who is refused it (view only) falls back to the legal entities. A link to an entity without a
     sheet in that month offers the list and never opens another entity in its place.
   - W13 On a confirmed sheet the side panel shows the days as they are now and the stored totals, and says so: the stored days have no call.
   - W14 "Payroll does not read the sheet yet" stays on the page, in both dialogs, in the settings and on the employee's page. Part 3 removes it.
+  - W15 (q422-1; spec §2 wins over W2) The account owner may decide his own rows and differences, one by one and never in bulk. The row and
+    the dialog say that it is his own record, and the decision shows as the owner's on his own record. Everybody else is still refused.
+  - W16 (q422-4) A confirmation refused for an open row or an earlier difference always shows that reason, even if the sheet read afterwards
+    shows none.
   - **Open for 4b:** block on the run page, warning in the entry form, notice on the home page. All after part 3.

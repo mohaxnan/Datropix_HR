@@ -243,7 +243,12 @@ export function useSheetText() {
     if (value.overtime_waiting_minutes > 0) parts.push(t('diff.waiting', { value: duration(value.overtime_waiting_minutes) }));
     return parts.join(' · ');
   };
-  return { day, name, subject, facts, times, duration, decision, deviations, dayValue };
+  /** Who decided, and when. Only the account owner can have decided his own record, and then it says so (spec §2). */
+  const decidedBy = (by: SheetItem['employee'] | null, about: { id: string }, date: string): string => {
+    if (!by) return t('row.decisionAt', { date });
+    return t(by.id === about.id ? 'row.decisionOwner' : 'row.decisionBy', { name: name(by), date });
+  };
+  return { decidedBy, day, name, subject, facts, times, duration, decision, deviations, dayValue };
 }
 
 // --- small parts ---------------------------------------------------------------------------------

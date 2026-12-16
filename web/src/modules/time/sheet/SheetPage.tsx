@@ -350,7 +350,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   const leave = permissions.can(PERMISSION.leaveSubmitOnBehalf);
   const roster = permissions.can(PERMISSION.timeRosterAssign);
   const access = useMemo<SheetAccess>(
-    () => ({ canDecide, canReview, manages, reviews, confirms, isOwner, rights: { punch, leave, roster } }),
+    () => ({ canDecide, canReview, manages, reviews, confirms, isOwner, rights: { punch, leave, roster, own: isOwner } }),
     [canDecide, canReview, manages, reviews, confirms, isOwner, punch, leave, roster],
   );
   const sheet = state.status === 'ready' ? state.sheet : null;

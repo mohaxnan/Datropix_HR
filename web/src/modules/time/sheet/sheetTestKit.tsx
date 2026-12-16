@@ -1,6 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { PERMISSION, type Permissions, grantedPermissions } from '@/lib/permissions';
 import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -8,7 +8,9 @@ import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createSheetDb, createSheetHandlers } from '@/mocks/sheetHandlers';
 import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { SessionProvider } from '@/modules/auth/session';
 import { monthDays, monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { isoWeekday, saudiDateOf, toSaudiInstant } from '../timeModel';
 import { SheetPage } from './SheetPage';
@@ -34,7 +36,7 @@ export const HR = grantedPermissions([
 export const MANAGER = grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeSheetReview]);
 
 /** Everyone present 08:00–17:00 on every working day of last month; each test then spoils the days it needs. */
-export function setUp({ count = 5, punches = true, extra = [] }: { count?: number; punches?: boolean; extra?: RequestHandler[] } = {}) {
+export function setUp({ count = 5, punches = true, owner = false, extra = [] }: { count?: number; punches?: boolean; /** The caller (employee 0) is the account owner. */ owner?: boolean; extra?: RequestHandler[] } = {}) {
   const people = createPeopleDb({ count });
   const time = createTimeDb({ employees: people.employees, withPunches: false });
   let n = 0;
@@ -59,7 +61,7 @@ export function setUp({ count = 5, punches = true, extra = [] }: { count?: numbe
       }),
     );
   }
-  const sheet = createSheetDb(time);
+  const sheet = createSheetDb(time, { owner });
   const drop = (employee: number, date: string, direction?: 'IN' | 'OUT') => {
     time.punches = time.punches.filter(
       (row) =>
@@ -76,6 +78,7 @@ export function setUp({ count = 5, punches = true, extra = [] }: { count?: numbe
       return undefined;
     }),
     ...extra,
+    http.get('*/v1/auth/session', () => HttpResponse.json(testSession())),
     ...createSheetHandlers(sheet),
     ...createPeopleHandlers(people),
     ...createTimeHandlers(time),
@@ -87,7 +90,8 @@ export function setUp({ count = 5, punches = true, extra = [] }: { count?: numbe
 export type Setup = ReturnType<typeof setUp>;
 
 export async function open(setup: Setup, { permissions = HR, locale = 'en' }: { permissions?: Permissions; locale?: 'ar' | 'en' } = {}) {
-  const view = renderScreen(<SheetPage />, { client: setup.client, permissions, locale });
+  const page = setup.sheet.owner ? <SessionProvider><SheetPage /></SessionProvider> : <SheetPage />;
+  const view = renderScreen(page, { client: setup.client, permissions, locale });
   // A month of 90 people takes the mock more than the usual second on a busy machine.
   await screen.findByRole('list', { name: locale === 'en' ? 'Steps of the month' : 'خطوات الشهر' }, { timeout: 15_000 });
   return view;

@@ -225,6 +225,16 @@ describe('/notifications', () => {
     expect(screen.getByText(/The payslip for November 2026 is available\./)).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', /was recorded for a later salary\. Recording it does not change your salary now\./],
+    ['ar', /لراتب لاحق\. تسجيله لا يغيّر راتبك الآن\./],
+  ] as const)('the notice of an attendance difference says that no salary changes now (%s)', async (locale, words) => {
+    const db = createNotificationsDb([notification({ kind: 'ATTENDANCE_DIFFERENCE_ADDED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })]);
+    const { client } = mockApi(db);
+    renderScreen(<NotificationsPage />, { client, locale });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it('shows a generic sentence for an unknown kind and a missing employee, never a crash', async () => {
     const db = createNotificationsDb([
       notification({ kind: 'SOMETHING_NEW' as Notification['kind'], entity_type: 'SOMETHING' as Notification['entity_type'] }),

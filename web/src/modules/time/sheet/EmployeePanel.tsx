@@ -42,7 +42,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheetKey, sheet, say, changed, message } = useSheet();
-  const { canDecide } = useSheetAccess();
+  const { canDecide, isOwner } = useSheetAccess();
   const text = useSheetText();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
@@ -149,7 +149,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
             <Link href={TIME_PATHS.employeeMonth(employee.id, sheetKey.month)} className="text-sm text-primary underline-offset-4 hover:underline">
               {t('panel.fullMonth')}
             </Link>
-            {person && canDecide && !person.own_record ? (
+            {person && canDecide && (isOwner || !person.own_record) ? (
               person.exclusion ? (
                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void putBack()}>
                   {busy ? t('act.saving') : t('act.include')}
@@ -164,6 +164,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
         </div>
         <div ref={rootRef} tabIndex={-1} className="flex min-h-0 grow flex-col gap-5 overflow-y-auto px-4 py-4 outline-none sm:px-6">
           {failure ? <SaveFailureMessage failure={failure} /> : null}
+          {person?.own_record && canDecide ? <p className="text-sm text-muted-foreground">{t(isOwner ? 'own.owner' : 'own.row')}</p> : null}
           {person?.exclusion ? (
             <InlineMessage tone="info">
               <p>{t('exclude.band', { reason: person.exclusion.reason })}</p>

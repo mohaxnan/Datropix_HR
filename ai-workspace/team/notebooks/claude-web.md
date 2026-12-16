@@ -611,4 +611,7 @@
 - Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
 - Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
   `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
-- After part 3: remove `payTruth`, `payNote`, `me.pay`, `steps.later` and the "not yet" hints in `admin.json`.
+- After part 3: remove `payTruth`, `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
+  ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
+- Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
+- Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.

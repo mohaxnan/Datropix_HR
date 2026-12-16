@@ -234,6 +234,17 @@ describe('one decision', () => {
     expect(screen.queryByRole('checkbox', { name: 'Select all rows shown' })).not.toBeInTheDocument();
   });
 
+  it('lets the account owner decide his own row, and says whose decision it was', async () => {
+    const setup = setUp({ owner: true });
+    setup.drop(0, DAYS[2]!);
+    const { user } = await open(setup);
+    expect(await screen.findByText(/^This is your own record\. You may decide it as the account owner/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /^Confirm absence: / }));
+    expect(await screen.findByText('Nothing needs your decision.')).toBeInTheDocument();
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'DECIDED');
+    expect(await screen.findByText(new RegExp(`^The account owner's decision on his own record: ${setup.name(0)}, `))).toBeInTheDocument();
+  });
+
   it('offers no decision to someone who may only look', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);

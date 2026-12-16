@@ -129,6 +129,7 @@
     "opinionNote": "Note: {{note}}",
     "decision": "Decision: {{value}}",
     "decisionBy": "Decided by {{name}} on {{date}}",
+    "decisionOwner": "The account owner's decision on his own record: {{name}}, {{date}}",
     "decisionAt": "Decided on {{date}}",
     "reason": "Reason: {{reason}}",
     "effect": "Effect by policy",
@@ -143,7 +144,7 @@
   },
   "own": {
     "row": "This is your own record. A colleague with access or the account owner decides it.",
-    "owner": "This is your own record. A colleague with access decides it."
+    "owner": "This is your own record. You may decide it as the account owner, and it is shown as the owner's decision on his own record."
   },
   "changed": {
     "day": "This day changed after the earlier decision. Please review it again.",
@@ -252,7 +253,7 @@
   "refused": {
     "NOT_FOUND": "This person is no longer on the sheet.",
     "OUT_OF_REACH": "This person is outside your access.",
-    "OWN_RECORD": "This is your own record. You cannot decide it.",
+    "OWN_RECORD": "This is your own record. You cannot decide it; a colleague with access or the account owner does.",
     "DAY_CHANGED": "The day changed after you opened the page.",
     "chosen": "You chose: {{action}}. Check the new data, then choose again.",
     "ALREADY_DECIDED": "It was decided a moment ago. The data is updated.",
@@ -394,11 +395,12 @@
     "block": {
       "NOT_OVER": "The days of this sheet are not over yet. You can confirm from {{date}}.",
       "REACH": "To confirm, your access must cover every employee on the sheet. Ask someone who manages the whole legal entity to confirm it, or ask for wider access.",
-      "ITEMS": "Some rows of the sheet still need a decision.",
+      "ITEMS": "The sheet was not confirmed, because a row still waited for a decision. The sheet shows none now. Read it again, then confirm.",
+      "EARLIER": "The sheet was not confirmed, because a difference from an earlier month still waited for a decision. The sheet shows none now. Read it again, then confirm. If it is refused again, the difference is about someone outside your access: ask someone who manages the whole legal entity.",
       "DIFFERENCES_one": "{{count}} difference from an earlier month waits for a decision.",
       "DIFFERENCES_other": "{{count}} differences from earlier months wait for a decision.",
-      "MUST_one": "{{count}} row changes pay and is not decided yet (absence or overtime).",
-      "MUST_other": "{{count}} rows change pay and are not decided yet (absence or overtime).",
+      "MUST_one": "{{count}} row of absence or overtime is not decided yet. The sheet cannot be confirmed before that.",
+      "MUST_other": "{{count}} rows of absence or overtime are not decided yet. The sheet cannot be confirmed before that.",
       "STOP_one": "{{count}} row is not decided. The company chose to stop the confirmation while an exception is open.",
       "STOP_other": "{{count}} rows are not decided. The company chose to stop the confirmation while an exception is open.",
       "goItems": "Show the rows",
@@ -490,7 +492,7 @@
       "VOID": "Closed by the system"
     },
     "voidNote": "The day went back to what it was, or its sheet was reopened.",
-    "addedTo": "Recorded for the {{month}} salary",
+    "addedTo": "Recorded for the {{month}} salary. Recording it does not change any salary now.",
     "against": "Against the employee",
     "againstNote": "This difference is a deduction from the employee's salary. Check its legal basis and that the employee was told before you record it.",
     "excused": "excused, no deduction",
@@ -505,7 +507,7 @@
       "SETTLE_OUTSIDE": "Settled outside payroll"
     },
     "noTarget": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose one of the other two options.",
-    "own": "This is your own day. A colleague with access decides it.",
+    "own": "This is your own day. A colleague with access or the account owner decides it.",
     "help": {
       "ADD": "The difference is recorded on the {{month}} sheet and the employee gets a notice. Payroll does not read that sheet yet, so no pay changes now.",
       "IGNORE": "What was confirmed stays as it is, and the difference is not recorded for any salary.",
@@ -526,7 +528,7 @@
     "gone": "This difference no longer waits for a decision. The list is updated.",
     "refusal": {
       "ALREADY_DECIDED": "This difference was decided a moment ago. The list is updated.",
-      "OWN_RECORD": "This is your own day. You cannot decide it; a colleague with access does.",
+      "OWN_RECORD": "This is your own day. You cannot decide it; a colleague with access or the account owner does.",
       "NO_OPEN_SHEET": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose \"Do not count\" or \"Settled outside payroll\".",
       "NOT_ON_SHEET": "The employee is not on the sheet of the next salary and may have left or moved. Choose \"Settled outside payroll\" once it is settled with the employee.",
       "RECOVERY_OFF": "This difference is against the employee, and the company chose not to take back attendance differences. Choose \"Do not count\" or \"Settled outside payroll\".",

@@ -89,7 +89,7 @@ describe('confirming the month', () => {
     expect(screen.getByText('Something still stops the confirmation.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Needs your decision (1)' }));
     const dialog = await ask(user);
-    expect(await within(dialog).findByText('1 row changes pay and is not decided yet (absence or overtime).')).toBeInTheDocument();
+    expect(await within(dialog).findByText('1 row of absence or overtime is not decided yet. The sheet cannot be confirmed before that.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Show the rows' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const section = screen.getByRole('button', { name: 'Needs your decision (1)' });
@@ -175,7 +175,7 @@ describe('confirming the month', () => {
 
   it.each([
     ['differences', /^1 difference from an earlier month/],
-    ['items', /^1 row changes pay/],
+    ['items', /^1 row of absence or overtime is not decided yet/],
   ])('lists what became open after the summary was read: %s', async (field, words) => {
     let refuse = true;
     const setup = setUp({
@@ -198,6 +198,32 @@ describe('confirming the month', () => {
     if (field === 'items') setup.drop(1, DAYS[2]!);
     await send(user, dialog);
     expect(await within(dialog).findByText(words)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['differences', /^The sheet was not confirmed, because a difference from an earlier month still waited/],
+    ['items', /^The sheet was not confirmed, because a row still waited/],
+  ])('gives the reason of the server when the sheet read afterwards shows none open: %s', async (field, words) => {
+    let refuse = true;
+    const setup = setUp({
+      extra: [
+        http.post('*/v1/time/sheets/:entity/:month/confirm', () => {
+          if (!refuse) return undefined;
+          refuse = false;
+          return HttpResponse.json({ error: { code: 'CONFLICT', message: '', request_id: null, details: [{ field, code: 'ITEMS_OPEN' }] } }, { status: 409 });
+        }),
+      ],
+    });
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    await send(user, dialog);
+    expect(await within(dialog).findByText(words)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/changed after you read/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Read the sheet again' }));
+    await within(dialog).findByText('0 days');
+    await send(user, dialog);
+    expect(await screen.findByText(/· version 1$/)).toBeInTheDocument();
   });
 
   it('a failure that is not a refusal keeps the summary and can be sent again', async () => {
@@ -341,8 +367,8 @@ describe('a confirmed sheet', () => {
 
 describe('differences after the confirmation', () => {
   /** Employee 1 is found to have been absent on a confirmed day (against him). */
-  async function changedDay(employee = 1) {
-    const setup = setUp();
+  async function changedDay(employee = 1, owner = false) {
+    const setup = setUp({ owner });
     await confirmNow(setup);
     setup.drop(employee, DAYS[2]!);
     return setup;
@@ -367,7 +393,7 @@ describe('differences after the confirmation', () => {
     expect(await screen.findByText(new RegExp(`^The difference is recorded for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}.*No pay changes now\\.$`))).toBeInTheDocument();
     expect(await screen.findByText('No differences with this status.')).toBeInTheDocument();
     await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'ADDED');
-    expect(await screen.findByText(`Recorded for the ${inWords(THIS_MONTH)} salary`)).toBeInTheDocument();
+    expect(await screen.findByText(`Recorded for the ${inWords(THIS_MONTH)} salary. Recording it does not change any salary now.`)).toBeInTheDocument();
     expect(setup.sheet.differences[0]).toMatchObject({ status: 'ADDED', added_to_month: THIS_MONTH });
   });
 
@@ -405,11 +431,38 @@ describe('differences after the confirmation', () => {
     expect(posts(setup, '/decide').at(-1)!.body).toMatchObject({ action: 'ADD', accepted_minutes: 60, reason: 'One hour was assigned' });
   });
 
-  it('nobody settles his own day', async () => {
+  it('nobody but the account owner settles his own day', async () => {
     const setup = await changedDay(0);
     await open(setup);
-    expect(await screen.findByText('This is your own day. A colleague with access decides it.')).toBeInTheDocument();
+    expect(await screen.findByText('This is your own day. A colleague with access or the account owner decides it.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Record for|Do not count|Settled outside)/ })).not.toBeInTheDocument();
+  });
+
+  it('the account owner settles his own day, reads that it is his own, and it is shown as his decision', async () => {
+    const setup = await changedDay(0, true);
+    const { user } = await open(setup);
+    const own = /^This is your own record\. You may decide it as the account owner/;
+    expect(await screen.findByText(own)).toBeInTheDocument();
+    const dialog = await choose(user, /^Do not count: /);
+    expect(within(dialog).getByText(own)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), 'He was at a client');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await screen.findByText(/^The difference is not counted: /)).toBeInTheDocument();
+    expect(setup.sheet.differences[0]).toMatchObject({ status: 'IGNORED', reason: 'He was at a client' });
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'IGNORED');
+    expect(await screen.findByText(new RegExp(`^The account owner's decision on his own record: ${setup.name(0)}, `))).toBeInTheDocument();
+  });
+
+  it('an owner who is the only sheet manager can close the next month after his own difference', async () => {
+    const setup = await changedDay(0, true);
+    at(THIS_MONTH);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: /^Do not count: / }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'He was at a client');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    await screen.findByText(/^The difference is not counted: /);
+    expect((await sheetApi.get(setup.client, { entity: ENTITY, month: THIS_MONTH })).data!.differences.earlier).toBe(0);
   });
 
   it('someone who does not manage sheets sees them and decides nothing', async () => {
