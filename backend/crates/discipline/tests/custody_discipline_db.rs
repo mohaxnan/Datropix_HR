@@ -1031,6 +1031,69 @@ async fn discipline_end_to_end() {
     assert!(foreign.items.iter().all(|t| t.needs_verification));
 }
 
+/// Absence of 11 to 14 days: the official schedule dismisses at the 3rd offence. A company that still
+/// has the old default gets the right one; a row its HR saved and a recorded penalty stay.
+#[tokio::test]
+async fn absence_of_11_to_14_days_dismisses_at_the_third_offence() {
+    const CODE: &str = "absence_11_14_days";
+    const OLD: &str = "UPDATE discipline_violation_types SET penalties = jsonb_build_array(penalties->0, \
+                       penalties->2, penalties->2, penalties->2) WHERE code = $1 RETURNING penalties";
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let steps = async || -> Vec<PenaltyKind> {
+        let table = discipline::types::list(&w.discipline, &hr).await.unwrap();
+        let row = table.items.into_iter().find(|t| t.code == CODE).unwrap();
+        row.penalties.iter().map(|p| p.kind).collect()
+    };
+    let old_default = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let _: serde_json::Value = sqlx::query_scalar(OLD)
+            .bind(CODE)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let dismissal = PenaltyKind::DismissalWithoutAward;
+    let right = vec![
+        PenaltyKind::Deduction,
+        PenaltyKind::DeferPromotion,
+        dismissal,
+        dismissal,
+    ];
+    let wrong = vec![PenaltyKind::Deduction, dismissal, dismissal, dismissal];
+    // A new company.
+    assert_eq!(steps().await, right);
+
+    // A penalty is recorded, then the company is put back on the old default: the next use corrects
+    // the table and leaves the recorded penalty.
+    let recorded = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, CODE, day(2026, 12, 2)),
+    )
+    .await
+    .unwrap();
+    old_default().await;
+    assert_eq!(steps().await, right);
+    let kept = discipline::violations::get(&w.discipline, &hr, recorded.id)
+        .await
+        .unwrap();
+    assert_eq!(kept.penalty, recorded.penalty);
+
+    // The same steps saved by HR are the company's own rule.
+    old_default().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE discipline_violation_types SET needs_verification = false WHERE code = $1")
+        .bind(CODE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(steps().await, wrong);
+}
+
 /// T-0136 (decision t131-2): an HR user whose own membership is linked to an employee never reads
 /// the investigation notes on that employee's violations through the HR views (record, get, list
 /// by employee, company list); every other field stays, other employees' notes stay visible, an

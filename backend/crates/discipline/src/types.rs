@@ -14,7 +14,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::rules::{DEFAULT_TYPES, Penalty, table_problems};
+use crate::rules::{ABSENCE_11_14_OLD, DEFAULT_TYPES, Penalty, table_problems};
 use crate::{
     Discipline, RULE_MANAGE, VIOLATION_READ, conflict, ensure_setup, field_error, query_failed,
 };
@@ -130,7 +130,8 @@ fn check_details(details: &ViolationTypeUpdate, problems: &mut Vec<kernel::Field
     }
 }
 
-/// Seeds the default table when the company has no violation type yet (caller's transaction).
+/// Seeds the default table when the company has no violation type yet, else corrects the one default
+/// that proposed dismissal too early (caller's transaction).
 pub(crate) async fn seed_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let any: bool = sqlx::query_scalar(
@@ -141,7 +142,7 @@ pub(crate) async fn seed_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
     .await
     .map_err(query_failed("check violation types"))?;
     if any {
-        return Ok(());
+        return correct_absence_11_14(tx).await;
     }
     for row in DEFAULT_TYPES {
         sqlx::query(
@@ -157,6 +158,45 @@ pub(crate) async fn seed_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
         .execute(&mut **tx)
         .await
         .map_err(query_failed("seed violation types"))?;
+    }
+    Ok(())
+}
+
+/// A company seeded with the wrong `absence_11_14_days` row gets the corrected one, as long as nobody
+/// saved the row: a row a person saved is the company's own. Recorded violations keep their frozen
+/// penalty. Audited as the system; later calls change nothing.
+async fn correct_absence_11_14(tx: &mut TenantTx) -> Result<(), AppError> {
+    const CODE: &str = "absence_11_14_days";
+    let Some(row) = DEFAULT_TYPES.iter().find(|row| row.code == CODE) else {
+        return Ok(());
+    };
+    let json = |penalties| serde_json::to_value(penalties).map_err(|_| AppError::internal());
+    let (old, new) = (json(ABSENCE_11_14_OLD)?, json(row.penalties)?);
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE discipline_violation_types SET penalties = $4 \
+         WHERE tenant_id = $1 AND code = $2 AND needs_verification AND penalties = $3 RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(CODE)
+    .bind(&old)
+    .bind(&new)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("correct violation type"))?;
+    if let Some(id) = id {
+        audit::record(
+            tx,
+            &Actor::System,
+            &RequestMeta::default(),
+            AuditEvent {
+                action: TYPE_UPDATED,
+                entity_type: "discipline_violation_type",
+                entity_id: Some(id),
+                before: Some(json!({ "code": CODE, "penalties": old })),
+                after: Some(json!({ "code": CODE, "penalties": new })),
+            },
+        )
+        .await?;
     }
     Ok(())
 }
