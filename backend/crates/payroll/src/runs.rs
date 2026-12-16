@@ -18,7 +18,7 @@ use attendance::compute::AttendanceTotals;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, FieldError, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -182,7 +182,7 @@ impl EntryKind {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -418,7 +418,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
-async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
+pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
     sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -431,7 +431,7 @@ async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError
 /// T-0168: an entry of a calculated run changed, so its payslips no longer match its entries. Called
 /// under the run's row lock ([`lock_status`]), in the transaction that changes the entry: whoever
 /// waits for that lock (review, lock, calculate) then reads the flag together with the change.
-async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+pub(crate) async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     if run.status != RunStatus::Calculated {
         return Ok(());
     }
@@ -454,7 +454,7 @@ fn entries_changed() -> AppError {
     )
 }
 
-fn not_open() -> AppError {
+pub(crate) fn not_open() -> AppError {
     conflict(
         "The payroll run is no longer open for changes.",
         "status",
@@ -552,11 +552,52 @@ pub async fn add_entry(
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
-    let (code, name_ar, name_en) = match item {
+    let created = insert_entry(
+        &mut tx,
+        caller,
+        meta,
+        run_id,
+        NewEntry {
+            employee_id: input.employee_id,
+            kind: input.kind,
+            item,
+            amount,
+            minutes,
+            note,
+            idempotency_key: input.idempotency_key,
+        },
+    )
+    .await?;
+    mark_stale(&mut tx, &run).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// An entry that passed [`entry_problems`], for an employee the run pays.
+pub(crate) struct NewEntry<'a> {
+    pub employee_id: Uuid,
+    pub kind: EntryKind,
+    pub item: EntryItem,
+    pub amount: Option<i64>,
+    pub minutes: Option<i32>,
+    pub note: Option<&'a str>,
+    pub idempotency_key: Option<Uuid>,
+}
+
+/// Remembers a typed name, stores the entry and audits it (the code; no name, no note). The caller holds
+/// the open run's row lock and marks the run for recalculation ([`mark_stale`]).
+pub(crate) async fn insert_entry(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    new: NewEntry<'_>,
+) -> Result<RunEntry, AppError> {
+    let (code, name_ar, name_en) = match new.item {
         EntryItem::Name { name_ar, name_en } => {
             let (code, name_ar, name_en) = entry_names::remember(
-                &mut tx,
-                input.kind,
+                tx,
+                new.kind,
                 &name_ar,
                 name_en.as_deref(),
                 caller.principal.membership_id,
@@ -565,7 +606,7 @@ pub async fn add_entry(
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) if entry_names::is_remembered(&code) => {
-            let (code, name_ar, name_en) = entry_names::find(&mut tx, input.kind, &code)
+            let (code, name_ar, name_en) = entry_names::find(tx, new.kind, &code)
                 .await?
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
@@ -580,17 +621,17 @@ pub async fn add_entry(
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
-    .bind(input.employee_id)
-    .bind(input.kind.db_value())
+    .bind(new.employee_id)
+    .bind(new.kind.db_value())
     .bind(&code)
-    .bind(amount)
-    .bind(minutes)
-    .bind(note)
+    .bind(new.amount)
+    .bind(new.minutes)
+    .bind(new.note)
     .bind(caller.principal.membership_id)
     .bind(name_ar)
     .bind(name_en)
-    .bind(input.idempotency_key)
-    .fetch_one(&mut *tx)
+    .bind(new.idempotency_key)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
         // The key went to another run at the same moment (the same run waits on the run's lock).
@@ -603,9 +644,8 @@ pub async fn add_entry(
         }
     })?;
     let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
-    mark_stale(&mut tx, &run).await?;
     audit::record(
-        &mut tx,
+        tx,
         &Actor::from_principal(&caller.principal),
         meta,
         AuditEvent {
@@ -614,13 +654,12 @@ pub async fn add_entry(
             entity_id: Some(created.id),
             before: None,
             after: Some(json!({
-                "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
-                "amount": amount, "overtime_minutes": minutes,
+                "run_id": run_id, "employee_id": new.employee_id, "kind": new.kind, "code": code,
+                "amount": new.amount, "overtime_minutes": new.minutes,
             })),
         },
     )
     .await?;
-    tx.commit().await?;
     Ok(created)
 }
 
@@ -679,8 +718,15 @@ fn key_reused() -> AppError {
 pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
 pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
-/// (what it is, amount, minutes) of a valid entry.
-fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<i32>), AppError> {
+fn check_entry(input: &RunEntryInput) -> Result<CheckedEntry, AppError> {
+    entry_problems(input).map_err(AppError::validation)
+}
+
+/// What it is, amount, minutes.
+pub(crate) type CheckedEntry = (EntryItem, Option<i64>, Option<i32>);
+
+/// Every problem of the entry at once; the file of entries (T-0170) checks its rows with it too.
+pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<FieldError>> {
     let mut problems = Vec::new();
     let item = entry_names::item_of(
         input.kind,
@@ -725,7 +771,7 @@ fn check_entry(input: &RunEntryInput) -> Result<(EntryItem, Option<i64>, Option<
     }
     match item {
         Ok(item) if problems.is_empty() => Ok((item, amount, minutes)),
-        _ => Err(AppError::validation(problems)),
+        _ => Err(problems),
     }
 }
 

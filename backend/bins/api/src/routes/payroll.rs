@@ -8,12 +8,15 @@
 use std::sync::Arc;
 
 use access::Caller;
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Response;
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::columns::RunColumns;
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
@@ -31,6 +34,8 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::files::{FileContent, receive};
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -476,6 +481,125 @@ pub async fn lock_payroll_run(
     Ok(ApiJson(
         payroll::runs::lock(&module(&state), &caller, &meta, path.run_id).await?,
     ))
+}
+
+// --- entries from an Excel file (T-0170) -----------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EntryFileQuery {
+    /// `check` of the answer that showed the rows.
+    pub check: String,
+}
+
+/// The file, once the caller may send one for this run.
+async fn entry_file(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    body: Body,
+) -> Result<Vec<u8>, ApiError> {
+    entry_import::begin(module, caller, run_id).await?;
+    receive(body, entry_import::MAX_FILE, entry_import::too_large).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/entries-excel/template",
+    tag = "payroll",
+    operation_id = "downloadPayrollEntryTemplate",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The Excel template of an open run: one row per employee, the company's names as a list (attachment, not cached). Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payroll_entry_template(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let file = entry_import::template(&module(&state), &caller, &meta, path.run_id).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries-excel/check",
+    tag = "payroll",
+    operation_id = "checkPayrollEntryFile",
+    params(PayrollRunPath),
+    request_body(content = FileContent, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "What saving this file would do, row by row. Nothing is written.", body = EntryFileCheck),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn check_payroll_entry_file(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    body: Body,
+) -> Result<ApiJson<EntryFileCheck>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let file = entry_file(&module, &caller, path.run_id, body).await?;
+    Ok(ApiJson(
+        entry_import::check(&module, &caller, path.run_id, file).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries-excel",
+    tag = "payroll",
+    operation_id = "savePayrollEntryFile",
+    params(PayrollRunPath, EntryFileQuery),
+    request_body(content = FileContent, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "The READY rows are entries of the run, all of them.", body = EntryFileSaved),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn save_payroll_entry_file(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<EntryFileQuery>,
+    body: Body,
+) -> Result<ApiJson<EntryFileSaved>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let file = entry_file(&module, &caller, path.run_id, body).await?;
+    Ok(ApiJson(
+        entry_import::save(&module, &caller, &meta, path.run_id, file, &query.check).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries-excel/refused",
+    tag = "payroll",
+    operation_id = "downloadRefusedPayrollEntries",
+    params(PayrollRunPath),
+    request_body(content = FileContent, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "The refused rows of this file as an Excel file, each with its reason in Arabic (attachment, not cached). Nothing is written.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_refused_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let file = entry_file(&module, &caller, path.run_id, body).await?;
+    let refused = entry_import::refused(&module, &caller, path.run_id, file).await?;
+    xlsx_attachment(&refused.file_name, refused.bytes)
 }
 
 #[utoipa::path(

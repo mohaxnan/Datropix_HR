@@ -5404,6 +5404,156 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries-excel:
+    post:
+      tags:
+        - payroll
+      operationId: savePayrollEntryFile
+      description: |-
+        Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
+        rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
+        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
+        them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
+        answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
+        `checkPayrollEntryFile` does.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: check
+          in: query
+          description: "`check` of the answer that showed the rows."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "The READY rows are entries of the run, all of them."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryFileSaved"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries-excel/check:
+    post:
+      tags:
+        - payroll
+      operationId: checkPayrollEntryFile
+      description: |-
+        Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
+        file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
+        header, in any order; formulas are never calculated (the value saved in the file counts).
+        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
+        or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
+        REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "What saving this file would do, row by row. Nothing is written."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryFileCheck"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries-excel/refused:
+    post:
+      tags:
+        - payroll
+      operationId: downloadRefusedPayrollEntries
+      description: |-
+        The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
+        the last column. Corrected, it is checked and saved like any other file. Send the file before or after
+        saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
+        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "The refused rows of this file as an Excel file, each with its reason in Arabic (attachment, not cached). Nothing is written."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries-excel/template:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollEntryTemplate
+      description: |-
+        Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
+        and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
+        row may be copied for a second entry of the same employee.
+        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The Excel template of an open run: one row per employee, the company's names as a list (attachment, not cached). Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries/{entry_id}:
     delete:
       tags:
@@ -16377,6 +16527,143 @@ components:
         monthly_total:
           $ref: "#/components/schemas/Money"
           description: Contract components + recurring components valid today (halalas).
+    EntryFileCheck:
+      type: object
+      description: What saving this file would do now.
+      required:
+        - rows
+        - ready
+        - refused
+        - already_saved
+        - ready_additions
+        - ready_deductions
+        - check
+      properties:
+        already_saved:
+          type: integer
+          format: int64
+        check:
+          type:
+            - string
+            - "null"
+          description: "Send it back as `check` to save exactly the READY rows. Null when there is none."
+        ready:
+          type: integer
+          format: int64
+        ready_additions:
+          $ref: "#/components/schemas/Money"
+          description: Sum of the READY additions.
+        ready_deductions:
+          $ref: "#/components/schemas/Money"
+          description: Sum of the READY deductions.
+        refused:
+          type: integer
+          format: int64
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryFileRow"
+          description: In the order of the file.
+    EntryFileRow:
+      type: object
+      description: One filled row of the file. Rows of the template where nothing was typed are left out.
+      required:
+        - row
+        - status
+        - employee_code
+        - employee_id
+        - employee_name_ar
+        - employee_name_en
+        - kind
+        - name_ar
+        - name_en
+        - new_name
+        - amount
+        - overtime_minutes
+        - note
+        - same_name_in_run
+        - problems
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: Null for overtime and when the cell is not an amount.
+            - type: "null"
+        employee_code:
+          type: string
+          description: As typed in the file.
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: no employee of the run has this number."
+        employee_name_ar:
+          type:
+            - string
+            - "null"
+        employee_name_en:
+          type:
+            - string
+            - "null"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/EntryKind"
+              description: "Null: the kind was not understood."
+            - type: "null"
+        name_ar:
+          type: string
+          description: "The name the entry gets: of a listed type, of a remembered name, or as typed."
+        name_en:
+          type:
+            - string
+            - "null"
+        new_name:
+          type: boolean
+          description: The company does not know this name yet; saving the file remembers it.
+        note:
+          type:
+            - string
+            - "null"
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: "Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row."
+        row:
+          type: integer
+          format: int64
+          description: The row number in Excel (the headers are row 1).
+        same_name_in_run:
+          type: boolean
+          description: |-
+            The run already holds an entry of this employee with this name, with another amount or note: show
+            it as a warning. The row is saved as one more entry; nothing is replaced.
+        status:
+          $ref: "#/components/schemas/EntryRowStatus"
+    EntryFileSaved:
+      type: object
+      description: What was saved.
+      required:
+        - saved
+        - already_saved
+        - refused
+      properties:
+        already_saved:
+          type: integer
+          format: int64
+        refused:
+          type: integer
+          format: int64
+        saved:
+          type: integer
+          format: int64
+          description: Entries added now; 0 when the same file had been saved before.
     EntryKind:
       type: string
       enum:
@@ -16428,6 +16715,15 @@ components:
                 The typed name is a name of the OTHER kind (a deduction while an addition is entered, or the
                 reverse). Both can exist; they stay two names.
             - type: "null"
+    EntryRowStatus:
+      type: string
+      description: |-
+        What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
+        saved, `problems` says why. ALREADY_SAVED: the run already holds this entry, it is not saved again.
+      enum:
+        - READY
+        - REFUSED
+        - ALREADY_SAVED
     GosiRate:
       type: object
       description: One rate version.
