@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server part 1: Excel entry) |
+| Status | ACTIVE (server part 1 in review: PR #443; web not started) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -109,8 +109,13 @@ Decisions, part 2:
 - D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+Server part 1 (PR #443):
+- CI run 49742736644 at e3646b0d (first run that compiled): rust, contract, isolation, supply-chain, e2e green. Run in it: 14 unit tests of
+  `entry_import`, 6 database tests `payroll/tests/entry_import_db.rs` (another right or company, shown = saved, same rows once, closed run),
+  3 API tests `payroll_entry_file_api.rs`, the permission matrix.
+- Its `node` job was red in a web test that came with main (T-0197, `runTable.test.tsx`, "a failed recalculation is said in the bar");
+  this PR changes no web code, and the same web code passed in run 49742760423.
+- Not tested: a file written by Excel itself (the tests read files written by rust_xlsxwriter), the pages (no web part yet), load.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
