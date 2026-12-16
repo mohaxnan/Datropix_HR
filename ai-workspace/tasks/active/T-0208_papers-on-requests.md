@@ -71,6 +71,8 @@ Out (do NOT do here):
   `formModel` 11, `leave` 16, `leaveModel` 11, `cancelLeave` 13, i18n package 32: all pass. ESLint of the touched files and typecheck: clean.
   Looked at in Edge on the mock server in Arabic, 1280 and 375 px: leave with a required paper, its table and dialog, the own form, its review
   and the sent request, the form of a leave type (1280). No sideways scrolling. Not run: the whole suite, the real server and scanner, a real phone camera.
+- Web, slice 3 (2026-12-17): `loanPapers` 4, `decisionPapers` 4 and the neighbouring loans and people files: pass. ESLint of the touched
+  files and typecheck: clean. Looked at in Edge on the mock server in Arabic, 1280 and 375 px. Not run: the real server, the whole suite.
 - Screenshots / logs:
 
 ## Log
@@ -124,3 +126,9 @@ Out (do NOT do here):
   trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
   another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
   refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).
+- 2026-12-17 claude-web: **web of slice 3** on branch task/T-0208-web-s3. Decisions:
+  - Loan page: a part "Signed paper" under the payout, for the employee and HR. It says that neither the payout nor the installments wait for
+    it. A manager reads the number and who can open them; without a paper he sees nothing.
+  - Move: the button stands on the card of the change, in the person's file and in the list of the company's changes.
+  - Raise: after saving a contract the page asks for the paper of the decision, once. Later it is found at the line in the history.
+  - Nobody is offered to add a paper in his own file. The dialog says that the employee does not see it from his account.

@@ -852,3 +852,10 @@
 - A translation key must not end in `_many`, `_one` or `_other` unless it is a plural form.
 - Mock: `takeFiles`, `db.modules[ownerType]`, `seedFileField`, `createLeaveDb({ files, opensPapers })`. In the demo, sick leave of more than one day needs a paper.
 - `node_modules` came from `web-t0171` (merged).
+
+## 53. 2026-12-17 — T-0208 web slice 3: papers of loans, moves and raises (IN REVIEW, branch `task/T-0208-web-s3`, on the web of slices 1 and 2)
+- `RecordPapers` (components/attachments) = the count of a record's papers and the way to them. Give it `file_count`, `unusable_file_count`, who may
+  open, add and remove, and read the record again in `onClosed`.
+- `DecisionPapers`: `papersOfEvent` leads a history line of a move to the papers of the move; a raise has them at its own line.
+- `useMyEmployee` asks the server each time it is used: once per page or list, never in a row.
+- Mock: `fileCounts`, `linkLoanPapers`, `linkDecisionPapers`. Saving a contract in the mock now writes its history line.
