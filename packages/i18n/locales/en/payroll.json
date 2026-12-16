@@ -101,10 +101,21 @@
   },
   "send": {
     "title": "Send this run for approval?",
-    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected or cancelled.",
+    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
     "refused": "Its items changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+  },
+  "returned": {
+    "title": "The approver returned this run for changes.",
+    "note": "Approver's note",
+    "noNote": "The approver didn't write a note.",
+    "stepsOpen": "Make the corrections, press “Recalculate” and check the numbers, then send it for approval. It goes out as a new request.",
+    "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
+    "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
+    "openRequest": "Open the returned request",
+    "reopened": "This run was sent for approval before, then opened again without being locked. You don't have access to the request, so ask the person who sent it for the reason.",
+    "failed": "The approval request couldn't be loaded, so this page can't show whether the run was returned for changes."
   },
   "approval": {
     "title": "The payroll run to approve",
@@ -112,7 +123,9 @@
     "noAccess": "You don't have access to the run, so only the request's data shows here. Ask the requester about the legal entity and the total earnings and deductions.",
     "failed": "The run couldn't be loaded, so only the request's data shows here.",
     "retry": "Try again",
-    "changed": "The run changed after this request. The numbers here are the ones sent with the request."
+    "changed": "The run changed after this request. The numbers here are the ones sent with the request.",
+    "notInRequest": "The run was opened for changes after this request, so anything the request itself doesn't hold is not shown here. Open the run to see its current figures.",
+    "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept."
   },
   "totals": {
     "label": "Run totals",

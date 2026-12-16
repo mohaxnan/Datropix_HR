@@ -132,7 +132,7 @@ describe('facts of the built-in request types (T-0184)', () => {
   });
 
   it('counts a fact it has no name for and never prints it; words a person wrote are shown', () => {
-    expect(readFacts('payroll_run', { month: '2026-12', net_total: 28228851, gross_total: 30000000, SOME_CODE: 'NEW_CODE' })).toMatchObject({
+    expect(readFacts('payroll_run', { month: '2026-12', net_total: 28228851, brand_new_total: 30000000, SOME_CODE: 'NEW_CODE' })).toMatchObject({
       rows: [
         { label: 'month', value: { kind: 'month', month: '2026-12' } },
         { label: 'net_total', value: { kind: 'money', halalas: 28228851 } },

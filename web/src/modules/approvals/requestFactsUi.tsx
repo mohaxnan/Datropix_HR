@@ -21,6 +21,7 @@ function useFactText() {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
+  const pick = usePick();
   return (value: Exclude<FactValue, { kind: 'violation' }>): ReactNode => {
     switch (value.kind) {
       case 'money':
@@ -37,6 +38,8 @@ function useFactText() {
         return monthLabel(value.month);
       case 'date':
         return dates.civil(value.date);
+      case 'name':
+        return pick(value.ar, value.en);
       case 'names':
         return value.keys.map((key) => t(`fact.value.${key}`)).join(t('fact.separator'));
     }

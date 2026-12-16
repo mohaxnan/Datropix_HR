@@ -149,7 +149,8 @@
       "manager": "Manager",
       "employee": "Employee",
       "other": "A company role"
-    }
+    },
+    "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page."
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -865,7 +866,10 @@
       "termination_type": "Reason for leaving",
       "service_days": "Service in days",
       "net_amount": "Net due",
-      "extra": "Additional information"
+      "extra": "Additional information",
+      "legal_entity": "Legal entity",
+      "gross_total": "Total earnings",
+      "deduction_total": "Total deductions"
     },
     "value": {
       "letterType": {

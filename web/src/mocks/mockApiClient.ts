@@ -12,7 +12,7 @@ import { createLoansDb, createLoansHandlers } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
-import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
+import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
@@ -49,6 +49,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
   const payroll = createPayrollDb({ people });
+  linkPayrollApprovals(payroll, approvals);
   const loans = createLoansDb({ people });
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
