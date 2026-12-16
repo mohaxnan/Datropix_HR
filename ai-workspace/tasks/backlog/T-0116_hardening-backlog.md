@@ -707,3 +707,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q434-5 #434 and #439 merged onto a main with T-0180 (#412) without a CI run of the combined tree: only a notebook conflict; `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
   - q439-1 The approval facts of a loan change show amounts and months to any decider of that request, also one without `loans.loan.read` (same as the loan request's own facts since T-0194; no reason is shown).
   - q439-2 en `col.notPaidOut` has one/other only; the `_zero` text exists in ar alone and is never shown (the row is hidden at 0).
+  - q440-1 No bound on parallel payslip renders: one caller with `payroll.run.read` can start many 200-payslip Typst compiles at once on the blocking pool (no semaphore in `documents`, no API rate limit beyond sign-in); add a small render semaphore or a per-caller limit.
+  - q440-2 Whole-run file: every payslip of the run (lines JSON) is read before the 200 check; a `COUNT(*)` first would refuse a large run without reading it.
+  - q440-3 `RenderError::TooLarge` now maps to 400 `employee_ids` TOO_MANY also on the single-payslip routes (`pdf`, `pdf_own`), which have no such field; unlikely (one payslip ≪ 2 MB) but the code names a field the request lacks.
+  - q440-4 Files above 40 payslips carry no accessibility tags (card decision, as the handover report); note it in the contract text so the web can say so.
+  - q440-5 Merged onto a main with #434/#439 without a CI run of the combined tree: `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.

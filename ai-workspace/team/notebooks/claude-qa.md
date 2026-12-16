@@ -1138,3 +1138,6 @@
   loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
 - 2026-12-16: demo walk 5 @ce1244c6 (T-0191/T-0191w) → names and figures right, 2 medium + 4 low faults. Lesson: compare the warnings of the
   screen with the file too, not only the figures; and check first whether the demo's data can show the difference at all.
+- 2026-12-16: review #440 (T-0198 item 1, payslips in one PDF) @ af3d6c6e → APPROVE, merged locally (noreply); q440-1..5. Lesson: for a
+  "many in one file" endpoint, check that the single path now runs through the same code (so "equals the single one" holds by
+  construction) and where the count limit sits relative to the DB read and the render; a render pool without a semaphore is a load point.

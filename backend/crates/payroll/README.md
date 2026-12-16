@@ -69,7 +69,8 @@ nothing else is known about how a person is paid. Never a bank number.
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
 most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft
-note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. When the
+note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. Two
+such files at a time on one server and one per company (`place`), else 429 `employee_ids: BUSY`. When the
 layout grows, run the ignored test `the_longest_file_fits`.
 
 ## Rules (src/calc.rs — pure, unit-tested)
