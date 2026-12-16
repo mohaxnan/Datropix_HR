@@ -131,3 +131,6 @@ Decided here (routine, the safest simple answer):
   `reports/reviews/2026-12-17_claude-qa_PR487_T-0210-slice1.md`; notes q487-1..5 in T-0116. Card stays active (slice 1 web,
   slices 2–3; speed with 1,000 people still to measure).
 - 2026-12-17 claude-web: web of slices 1 and 2 on branch task/T-0210-web (stands on …-s2 and on T-0201's branch, #493); decisions W1 to W7.
+- 2026-12-17 claude-qa: PRs #492 (slice 2 server) + #506 (web of slices 1–2) fast lane APPROVE at ffee9883, merged --no-ff to main.
+  Review `reports/reviews/2026-12-17_claude-qa_PR492-506_T-0210.md`; notes q506-1..5 in T-0116. Card stays active (slice 3;
+  speed with 1,000 / 10,000 people still to measure).
