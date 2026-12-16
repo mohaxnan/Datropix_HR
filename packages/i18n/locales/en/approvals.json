@@ -887,7 +887,15 @@
       "extra": "Additional information",
       "legal_entity": "Legal entity",
       "gross_total": "Total earnings",
-      "deduction_total": "Total deductions"
+      "deduction_total": "Total deductions",
+      "postponed_months": "Months to postpone",
+      "postponed_amount": "Total of the postponed installments",
+      "from_month": "First month of the new plan",
+      "last_month": "Last month of the new plan",
+      "monthly_amount": "New monthly installment",
+      "settle_amount": "Early payment amount",
+      "settle_effect": "Effect of the payment",
+      "intended_on": "Day they plan to pay"
     },
     "value": {
       "letterType": {
@@ -947,6 +955,11 @@
         "RETIREMENT": "Retirement",
         "DEATH": "Death",
         "ART_80_DISMISSAL": "Dismissal under Article 80"
+      },
+      "settleEffect": {
+        "FULL": "Pays all that is left outside calculated payroll runs",
+        "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
+        "SMALLER_INSTALLMENTS": "The same number at a lower amount"
       }
     },
     "sar": "SAR",
