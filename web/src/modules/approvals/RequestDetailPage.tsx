@@ -31,6 +31,7 @@ import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { isBuiltInType, isSentFromRecord } from './requestFacts';
+import { factsSource, hasSomethingToEdit } from './resubmitFacts';
 import { RequestFactsList } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -118,7 +119,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         <PathSection detail={state.data} />
       </div>
       <HistorySection history={state.data.history} className="mt-6" />
-      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} onDialog={setDialog} />
+      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -134,8 +135,9 @@ export function RequestDetailPage({ id }: { id: string }) {
       {dialog?.kind === 'resubmit' ? (
         <ResubmitDialog
           request={request}
-          // The facts of a built-in type come from its record; nobody edits them here.
-          withFacts={state.data.form_fields.length === 0 && !isBuiltInType(request.request_type_code)}
+          facts={factsSource(type, state.data.form_fields.length > 0, types.state.status === 'loading')}
+          mayCancel={type?.requester_can_cancel !== false}
+          onRetryType={types.reload}
           formFields={state.data.form_fields}
           answers={state.data.answers as Record<string, unknown> | null}
           onClose={() => setDialog(null)}
@@ -294,12 +296,15 @@ function Actions({
   request,
   mine,
   canCancel,
+  canEdit,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
   /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
   canCancel: boolean;
+  /** Something can be changed before sending again (T-0186). */
+  canEdit: boolean;
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -324,7 +329,7 @@ function Actions({
       ) : null}
       {mine && request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
         <Button type="button" onClick={() => onDialog({ kind: 'resubmit' })}>
-          {t('requests.resubmit')}
+          {t(canEdit ? 'requests.resubmit' : 'resubmit.action')}
         </Button>
       ) : null}
       {mine && canCancel ? (

@@ -942,5 +942,24 @@
     "separator": ", ",
     "loading": "Loading…",
     "noName": "The name can't be shown here. Ask the requester."
+  },
+  "resubmit": {
+    "title": "Resubmit request",
+    "action": "Resubmit",
+    "actionRow": "Resubmit request {{number}}",
+    "fromRecord": "These details come from the record itself and can't be changed here. If they are right, resubmit the request and answer the approver's note in the comment.",
+    "cancelFirst": "If something is wrong, cancel this request from its page.",
+    "askToCancel": "If something is wrong, ask HR to cancel this request; the requester can't cancel this type.",
+    "after": {
+      "leave": "After that, submit a new leave request with the right details.",
+      "attendance_correction": "After that, submit a new correction for the same day from the attendance record page.",
+      "letter": "After that, request a new letter with the right details.",
+      "loan": "After that, submit a new loan request with the right amount and installments.",
+      "loan_change": "If something is wrong, contact HR. There is no page here yet for sending a new loan change request.",
+      "discipline_penalty": "After that, record the violation again; the employee gets a new notice. A violation discovered more than 30 days ago can't be recorded.",
+      "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request."
+    },
+    "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
+    "retry": "Try again"
   }
 }

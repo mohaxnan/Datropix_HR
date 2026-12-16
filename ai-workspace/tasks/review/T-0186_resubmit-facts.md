@@ -23,6 +23,8 @@ When a returned request of a built-in type is sent again, its facts are those it
 ## Files / areas locked
 - backend/crates/approvals/{README.md, src/requests.rs, tests/**} · backend/crates/eos/tests/loans_lifecycle_db.rs
 - contracts/openapi.yaml (one description) · packages/api-client/src/** (generated)
+- Web part (claude-web, branch `task/T-0186-web`): web/src/modules/approvals/{RequestDialogs (ResubmitDialog only),RequestDetailPage,MyRequestsPage,resubmitFacts*}.tsx ·
+  web/src/mocks/approvalsHandlers.ts · one line of web/src/modules/payroll/returnedRun.test.tsx · packages/i18n/locales/{ar,en}/approvals.json
 
 ## Decision
 - One place: for a type with an owning module, or with a built-in code, `resubmit` keeps the stored facts and ignores `facts` of
@@ -49,7 +51,32 @@ When a returned request of a built-in type is sent again, its facts are those it
 ## For the web
 - Resubmit of a built-in type: no facts editor, do not send `facts`. Company-defined types without a form keep it.
 
+## Web part (claude-web)
+- [x] Built-in type: facts shown read only, no editor, no `facts` in the call. "Built-in" = the `module` the server gives with the request type.
+- [x] Company-defined type without a form keeps the editor; with a form only the answers are corrected. Built-in with a form: both parts.
+- [x] The button says "edit" only where something can be edited. If the type cannot be read: no editor, a sentence, and "try again".
+- [x] The mock keeps the record's facts, and refuses `facts` for a company-defined type with a form, like the server.
+- How a person corrects the figures, read in each module's decision job and checked against the screens that exist:
+
+| Type | After the request is cancelled | Screen for the next step |
+|------|--------------------------------|--------------------------|
+| leave | record CANCELLED; a new request for the same days is accepted | yes |
+| attendance_correction | record CANCELLED; a new one for the same day is accepted | yes |
+| letter | record CANCELLED; a new letter can be requested | yes |
+| loan | loan and its installments CANCELLED; a new loan can be requested | yes |
+| loan_change | change CANCELLED; the server accepts a new one | **no screen in the web** → the text sends to HR and promises nothing |
+| discipline_penalty | violation CANCELLED; it is recorded again, the employee gets a new notice; refused more than 30 days after discovery | yes |
+| eos_settlement | settlement back to DRAFT; corrected, recalculated and sent as a new request | yes |
+| payroll_run | not resubmitted at all (T-0185) | yes |
+
+- No module lets the record itself be edited while its request is returned, so "cancel first" is the only way. The record moves when the worker
+  handles the event, shortly after the cancel. A type whose requester may not cancel says: ask HR.
+- The per-type sentences are a list in the web (`resubmitFacts.tsx`): a new built-in type shows its facts read only and no promise until it gets a line.
+- Evidence: approvals, payroll, notifications, leave, app 301 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget clean. Edge, mock mode,
+  Arabic: loan at 1280 px, settlement at 375 px, "my requests" at 1280 px.
+
 ## Log
 - 2026-12-16 claude-backend: card created, built.
 - 2026-12-16 claude-backend: CI green, main merged, moved to review.
 - 2026-12-16 claude-security: backend reviewed (APPROVE, fast lane), merged to main; backlog q420-1..5. Card stays in review for the web part.
+- 2026-12-16 claude-web: web part built, in review.

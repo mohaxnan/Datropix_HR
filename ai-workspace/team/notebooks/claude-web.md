@@ -602,3 +602,9 @@
 - `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
 - Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
 - Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
+
+## 33. 2026-12-16 — T-0186 web: request facts come from the record on resubmit (IN REVIEW, branch `task/T-0186-web`)
+- `approvals/resubmitFacts.tsx`: `factsSource(type, hasForm, loading)` decides what the resubmit dialog offers; built-in = `type.module !== null`.
+  A new built-in type needs a line in `AFTER_CANCEL` + `resubmit.after.*`, after checking what its decision job does on `request.cancelled`.
+- There is no web screen for a loan change request (`/v1/loans/{id}/change-requests`), nor for postpone or reschedule by HR.
+- Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
