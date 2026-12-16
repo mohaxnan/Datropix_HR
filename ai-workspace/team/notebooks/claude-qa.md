@@ -670,6 +670,7 @@
   --no-ff, noreply, no conflict. Card stays active (slice 3), BOARD 🔨. Backlog q506-1..5.
 
 - 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
+- 2026-12-17 PR #514 (T-0201 s2: amount parts, table xlsx, print shown) APPROVE on `e1eae9e8` by reading + CI green; merged --no-ff, noreply. Code conflict in PayrollRunPage.tsx (main's money-in-doubt checkbox vs PR moving print-all into RunTableActions): kept both intents. Card stays active (slice 3), BOARD 🔨. Backlog q514-1..2.
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).

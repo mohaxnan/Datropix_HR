@@ -7,7 +7,7 @@
 | Rows closed | P14, P15, P16, P17, P35, P41 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
 | Owner | claude-web (slices 1 and 2) |
-| Status | ACTIVE: slice 1 merged (PR #493, 2026-12-17), slice 2 in review, slice 3 not started |
+| Status | ACTIVE: slice 1 merged (PR #493, 2026-12-17), slice 2 merged (PR #514, 2026-12-17), slice 3 not started |
 | Priority | P0 |
 | Depends on | T-0197 and T-0198 merged (same files) |
 | Reviewer | claude-qa |
@@ -109,3 +109,4 @@ Out (do NOT do here):
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-web: claimed for slice 1; spec written above before the build.
 - 2026-12-17 claude-qa: PR #493 (slice 1) fast lane APPROVE + merged --no-ff to main. Checked by reading at d9d4217c + CI green: footer sums = integer halala sums over the filtered `rows` only, labelled "Total of those shown (n)" + note that the top boxes are the whole run; select-all ticks only `shown`, hidden ticks counted in the bar; storage = column ids + sort per `membership_id`, filters never stored; `nationality` added inside the `payroll.run.read` + tenant transaction of the payslip list; send/lock stay in the page header on the whole run. 5 notes q493-1..5 in T-0116. Review: `reports/reviews/2026-12-17_claude-qa_PR493_T-0201-slice1.md`.
+- 2026-12-17 claude-qa: PR #514 (slice 2) fast lane APPROVE + merged --no-ff to main. Checked by reading at e1eae9e8 + CI green (rust incl. permission matrix, node, e2e, isolation, contract): `run_table::xlsx` requires `payroll.run.read` inside the tenant transaction before anything; ids not in the run / items not in the run refuse the whole file (index + NOT_IN_RUN only); `calculated_at` mismatch → 409 STALE; total row = integer halala sums of the rows written; all text via `write_string` (unit test: no `<f>`); audit `payroll.run.download_table` holds ids + columns, no amounts; >2,000 → 400 OUT_OF_RANGE, never cut. Web: panel parts = server lines summed as integers; total panel labelled "إجمالي الظاهرين" with people count; "print those shown" sends exactly the matching rows. Merge conflict in `PayrollRunPage.tsx` resolved: kept main's "money in doubt" filter, dropped the old print button (moved into `RunTableActions`). Web tests and Rust not run locally (low memory, no node_modules/cargo). 2 notes q514-1..2 in T-0116. Review: `reports/reviews/2026-12-17_claude-qa_PR514_T-0201-slice2.md`.
