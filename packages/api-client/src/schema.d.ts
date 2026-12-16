@@ -8672,8 +8672,9 @@ export interface components {
          * @description The hours of a day when the overtime hour is priced (setting `payroll.overtime_day_hours`, T-0218).
          *     EIGHT_OR_CONTRACT = 8 hours, or the day of the contract when it is shorter (default); CONTRACT = the
          *     day of the contract. With more than 8 hours a day CONTRACT pays less than the ministry's example.
-         *     After a change every CALCULATED run with overtime has `needs_recalculation` true; runs sent, approved
-         *     or locked keep their figures.
+         *     After a change every CALCULATED run with overtime has `needs_recalculation` true; runs sent
+         *     or approved keep their figures until the lock, which refuses those that would pay differently now
+         *     (`INPUTS_CHANGED`); locked runs never change.
          * @enum {string}
          */
         OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
@@ -8951,9 +8952,9 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /**
-             * @description True when an entry was added or deleted after the last calculation, or a refused lock reopened the
-             *     run: the payslips and totals are out of date and the run cannot be sent for approval (409 `run`
-             *     ENTRIES_CHANGED) until it is calculated again.
+             * @description An entry changed after the calculation, or sending or locking the run was refused because the pay
+             *     changed: the totals are out of date and the run cannot be sent for approval until it is
+             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
@@ -18206,7 +18207,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18375,7 +18376,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). */
             200: {
                 headers: {
                     [name: string]: unknown;

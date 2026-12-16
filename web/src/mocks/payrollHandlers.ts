@@ -335,6 +335,30 @@ function calculate(db: PayrollDb, run: PayrollRun) {
   } satisfies Partial<PayrollRun>);
 }
 
+/** As the server (T-0217): calculates once more, compares and takes it back. Empty = the payslips still hold. */
+function inputsChanged(db: PayrollDb, run: PayrollRun): { field: string; code: string }[] {
+  const stored = db.payslips.get(run.id);
+  // A test that approves a run without calculating it.
+  if (!stored) return [];
+  const kept = { ...run };
+  calculate(db, run);
+  const now = db.payslips.get(run.id)!;
+  db.payslips.set(run.id, stored);
+  Object.assign(run, kept);
+  const sum = (slip: Payslip, of: (line: PayLine) => boolean) => slip.lines.filter(of).reduce((total, line) => total + line.amount, 0);
+  const isGosi = (line: PayLine) => line.code.startsWith('GOSI');
+  const differs = (old: Payslip, next: Payslip, of: (line: PayLine) => boolean) => sum(old, of) !== sum(next, of);
+  return [...new Set([...stored, ...now].map((slip) => slip.employee_code))].flatMap((code) => {
+    const old = stored.find((slip) => slip.employee_code === code);
+    const next = now.find((slip) => slip.employee_code === code);
+    const detail = (reason: string) => ({ field: `employee:${code}`, code: reason });
+    if (!old || !next) return [detail(old ? 'EMPLOYEE_REMOVED' : 'EMPLOYEE_ADDED')];
+    if (differs(old, next, (line) => line.kind === 'EARNING')) return [detail('WAGE_CHANGED')];
+    if (differs(old, next, isGosi)) return [detail('GOSI_CHANGED')];
+    return differs(old, next, (line) => !isGosi(line)) ? [detail('PAY_CHANGED')] : [];
+  });
+}
+
 const RUN_TYPE = 'payroll_run';
 
 /**
@@ -741,6 +765,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+      const changed = inputsChanged(db, run);
+      if (changed.length > 0) {
+        run.needs_recalculation = true;
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...changed]);
+      }
       sendRun(db, run);
       return HttpResponse.json(run);
     }),
@@ -748,6 +777,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'APPROVED') return error(409, 'CONFLICT');
+      const changed = inputsChanged(db, run);
+      if (changed.length > 0) {
+        Object.assign(run, { status: 'CALCULATED', approved_at: null, needs_recalculation: true });
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...changed]);
+      }
       Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
       return HttpResponse.json(run);
     }),

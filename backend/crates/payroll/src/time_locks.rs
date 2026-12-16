@@ -101,7 +101,7 @@ fn sheet_state(status: &str) -> SheetPayRunState {
 /// T-0164 (s394-1): the run rows of that month are read `FOR SHARE NOWAIT`. Every payroll
 /// transition (calculate, review, the approval job, lock) holds its run `FOR UPDATE` for its whole
 /// transaction, so a loan change and a transition never pass each other: while the change runs,
-/// the transition waits and then sees the change (a lock then refuses with `LOANS_CHANGED`); while
+/// the transition waits and then sees the change (a lock then refuses with `INPUTS_CHANGED`); while
 /// a transition runs, the change is refused at once (409 `PAYROLL_BUSY`, try again). The change
 /// never waits: it already holds the loan's installment rows, which a calculation or a lock needs
 /// next, so waiting could deadlock.

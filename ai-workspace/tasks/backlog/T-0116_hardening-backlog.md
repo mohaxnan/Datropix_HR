@@ -912,3 +912,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q473-2 The web form (#468) re-reads unit/position/manager right before the PUT; a job change in that gap gives 409 `USE_EMPLOYMENT_CHANGE` shown as a generic error. claude-web: leave the three fields out of the PUT (card note) — also closes q468-2's placement half.
   - q473-3 The legal entity still moves through the PUT (TRANSFER event, today) and not through an employment change; out of scope of the card, decide whether it should follow the same rule.
   - q473-4 Not checked by qa (low memory: no cargo, no DB tests, no build, no browser): CI ci-gate at f0d66a95 (rust, contract, isolation, e2e) is the proof; merged onto main ec242f6d (#467) with only the backend notebook conflicting (both kept); main CI after the push is the proof.
+- 2026-12-16 claude-qa, PR #472 (T-0217 + T-0219 + web, with #461 #464), fast lane APPROVE + merged:
+  - q472-1 Race at send/lock: contract, leave, punch and settings changes do not take the run's row lock (only loans meet it via LockedMonths); under READ COMMITTED a change committed between the check's read and the lock's commit is not seen (window = one calculation). Take the run lock (or a month lock) in those writers, or re-check after FOR UPDATE.
+  - q472-2 Send and lock now contain a full calculation; time with 200 employees not measured (known).
+  - q472-3 Unfinished month where nobody had punched: the check counts attendance to yesterday, so the first punch since the calculation refuses with ATTENDANCE_CHANGED; right for that person, the text could say "a punch was recorded".
+  - q472-4 Web `lateDifferences` joins before/after by employee_code; a code changed between the two calculations shows as removed + added.

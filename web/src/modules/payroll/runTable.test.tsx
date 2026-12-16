@@ -170,7 +170,7 @@ describe('the bar', () => {
     await api.calculate();
     api.run.needs_recalculation = true;
     api.show();
-    expect(await screen.findByText('تغيّرت بنود المسير بعد حسابه.')).toBeInTheDocument();
+    expect(await screen.findByText('تغيّر شيء يؤثر في الرواتب بعد حساب المسير.')).toBeInTheDocument();
   });
 
   it('a failed recalculation is said in the bar; the items stay marked', async () => {
