@@ -1872,10 +1872,23 @@ async fn an_allowance_needs_no_code_and_no_english_name() {
     );
     assert_ne!(first.code, second.code);
 
-    // The calculation and the payslip take it like any other allowance.
+    // The calculation takes it like any other fixed part of the pay: whole for a whole month, and by the
+    // days of the employment for the expat, who was hired on 16 November (15 of 30 days), as his basic.
     let run = calculated_for(&w, w.entity, "2026-11").await;
-    let slip = payslip_of(&w, run, w.expat).await;
-    assert_eq!(amount(&slip, &phone.code), Some(10_000));
+    let whole = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(
+        (whole.employed_days, amount(&whole, &phone.code)),
+        (30, Some(10_000))
+    );
+    let half = payslip_of(&w, run, w.expat).await;
+    assert_eq!(
+        (
+            half.employed_days,
+            amount(&half, "BASIC"),
+            amount(&half, &phone.code)
+        ),
+        (15, Some(300_000), Some(5_000))
+    );
     w.db.drop_database().await;
 }
 
