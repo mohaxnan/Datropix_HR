@@ -61,6 +61,11 @@ first of all, a person who approves a payroll reads what he approves in words an
   warning test). Resolved that way, `tsc` is clean and payroll + requestFacts tests pass (158), `freeNames` included.
 - `payroll.json` ar: `runs.subtitle` and one later line still say «المنشأة»: T-0180 changes the same lines.
 - Tests, build and the look in Edge: see the daily report `2026-12-16_0300_claude-web_T-0184-demo-walk-fixes.md`.
+- CI on 5041424b failed twice in "Pay tab > shows contract components…": a real fault of this branch, not timing. After a refused save
+  `FormDialog` focuses the first invalid field one frame later; `useClearedErrors` had already cleared the field being typed in, so the
+  focus jumped to the next field and the rest of the Arabic name went into the English name. Reproduced by delaying the frame (100 and
+  200 ms: same error, same line). Fixed in `approvalsUi.tsx`: focus does not leave a field the person already moved to. New test in
+  `payroll.test.tsx` fails without the fix. Approvals + payroll: 194 passed, tsc and eslint clean.
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
