@@ -510,6 +510,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/requests/{leave_request_id}/cancellation:
+    get:
+      tags: [ leave ]
+      operationId: previewLeaveCancellation
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "What taking this approved leave back would do: the days, the balance before and after, and the pay runs it touches. Nothing is changed. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE` for one's own leave; 409 `status: NOT_APPROVED` unless it is approved. A locked pay run is no error here but `refusal`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveCancellationPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: cancelApprovedLeave
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelLeaveInput"
+        required: true
+      responses:
+        "200":
+          description: "HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/types:
     get:
       tags: [ leave ]
@@ -11584,6 +11637,109 @@ components:
       description: CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.
       enum:
         - CARRY_OVER_CAP
+    CancelLeaveInput:
+      type: object
+      required: [ reason ]
+      properties:
+        reason:
+          type: string
+          description: Why, 10–300 characters. The employee can read it on the leave.
+      additionalProperties: false
+    LeaveCancellation:
+      type: object
+      description: How an approved leave was taken back.
+      required: [ cancelled_at, cancelled_by_membership_id, reason ]
+      properties:
+        cancelled_at:
+          $ref: "#/components/schemas/Timestamp"
+        cancelled_by_membership_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+    LeaveCancellationRefusal:
+      type: string
+      description: |-
+        Why a leave cannot be taken back here. PAYROLL_LOCKED = a day of it is in a locked pay run:
+        correct it with an entry in the next run.
+      enum: [ PAYROLL_LOCKED ]
+    LeaveBalanceChange:
+      type: object
+      description: The balance before and after taking the leave back.
+      required: [ as_of, available_before_x100, available_after_x100 ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: The day both numbers are counted for.
+        available_before_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day.
+        available_after_x100:
+          type: integer
+          format: int64
+          description: |-
+            Hundredths of a day. May grow by less than the days of the leave: the carry-over cap also
+            applies to days that come back to a finished service year.
+    LeavePayRunStatus:
+      type: string
+      description: The state of a pay run, as payroll names it. REVIEWED = sent for approval.
+      enum: [ DRAFT, CALCULATED, REVIEWED, APPROVED, LOCKED ]
+    LeavePayRun:
+      type: object
+      description: A pay run with a day of the leave.
+      required: [ run_id, legal_entity_id, period_start, period_end, status ]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        period_start:
+          $ref: "#/components/schemas/CivilDate"
+        period_end:
+          $ref: "#/components/schemas/CivilDate"
+        status:
+          $ref: "#/components/schemas/LeavePayRunStatus"
+    LeaveCancellationPreview:
+      type: object
+      description: What taking an approved leave back would do. Nothing is changed.
+      required: [ leave_request_id, employee_id, leave_type_code, start_date, end_date, days, balance, pay_runs, refusal ]
+      properties:
+        leave_request_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+        days:
+          type: integer
+          format: int32
+          description: The counted days that come back.
+        balance:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveBalanceChange"
+          description: Null for a type without a balance (unpaid, marriage, …).
+        pay_runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeavePayRun"
+          description: |-
+            The pay runs with a day of the leave, oldest first. One that is CALCULATED, REVIEWED or APPROVED
+            must be calculated again when its pay changes.
+        refusal:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveCancellationRefusal"
+          description: Null = it can be taken back.
     LeaveRequest:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
@@ -11592,6 +11748,11 @@ components:
           type: [ string, "null" ]
           format: uuid
           description: The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+        cancellation:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveCancellation"
+          description: Only when HR took the leave back after it was approved. Left out otherwise.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         days:
@@ -11662,6 +11823,7 @@ components:
           $ref: "#/components/schemas/PageInfo"
     LeaveStatus:
       type: string
+      description: CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
       enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
     LeaveType:
       type: object
@@ -18707,7 +18869,8 @@ components:
         APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
         ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
-        not sent before payroll reads the sheet).
+        not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
+        approved leave of his, `due_date` = its first day).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -18745,6 +18908,7 @@ components:
         - ATTENDANCE_OPEN_DAYS
         - ATTENDANCE_CONFIRMED
         - ATTENDANCE_DIFFERENCE_ADDED
+        - LEAVE_CANCELLED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -18762,6 +18926,7 @@ components:
         - TASK
         - LOAN
         - ATTENDANCE_SHEET
+        - LEAVE_REQUEST
     NotificationParams:
       type: object
       description: >-

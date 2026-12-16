@@ -482,6 +482,8 @@ struct TimeIds {
 struct LeaveIds {
     holiday: Uuid,
     request: Uuid,
+    /// T-0221: an approved leave to take back.
+    approved: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -2606,6 +2608,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
 fn leave_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let (holiday, request) = (fixture.leave.holiday, fixture.leave.request);
+    let approved = fixture.leave.approved;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -2702,6 +2705,21 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/leave/requests/{request}"),
             None,
             HR,
+        ),
+        // T-0221: what it would do first, then the cancelling.
+        case(
+            "GET",
+            "/v1/leave/requests/{leave_request_id}/cancellation",
+            format!("/v1/leave/requests/{approved}/cancellation"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/cancellation",
+            format!("/v1/leave/requests/{approved}/cancellation"),
+            Some(json!({"reason": "Synthetic cancelling reason"})),
+            ADMINS,
         ),
     ]
 }
@@ -3388,9 +3406,23 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     )
     .await
     .unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let approved = sqlx::query_scalar(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT tenant_id, $2, id, code, DATE '2027-06-07', DATE '2027-06-08', 2, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'unpaid' LIMIT 1 RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     LeaveIds {
         holiday: holiday.id,
         request: request.id,
+        approved,
     }
 }
 
@@ -3542,6 +3574,7 @@ fn the_matrix_lists_every_documented_operation() {
         leave: LeaveIds {
             holiday: Uuid::nil(),
             request: Uuid::nil(),
+            approved: Uuid::nil(),
         },
         time: TimeIds {
             shift: Uuid::nil(),

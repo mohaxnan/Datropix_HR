@@ -1318,3 +1318,46 @@ async fn the_rules_of_a_request_type_include_those_of_its_own_event() {
     assert_eq!(ran, both);
     w.db.drop_database().await;
 }
+
+/// T-0221: the leave module says that an approved leave was taken back. Nobody has to finish what
+/// was opened for it; what is done stays done, and the tasks of another leave are not touched.
+#[tokio::test]
+async fn a_leave_taken_back_cancels_its_open_tasks_only() {
+    let w = world().await;
+    let hand_over = json!([
+        {"title": "Hand over the work", "assignee": {"kind": "SUBJECT_MANAGER"},
+         "due": {"kind": "AFTER_EVENT", "days": 1}},
+        {"title": "Return the laptop", "assignee": {"kind": "SUBJECT_MANAGER"},
+         "due": {"kind": "AFTER_EVENT", "days": 1}}]);
+    rule(&w, &["leave"], hand_over).await.unwrap();
+    let wrong = leave(&w, 3).await;
+    let first = list(&w, &w.manager, TaskView::Mine).await;
+    assert_eq!(first.len(), 2);
+    done(&w, &w.manager, first[0].id, None).await.unwrap();
+    drain(&w).await;
+    leave(&w, 3).await;
+
+    for _ in 0..2 {
+        publish(
+            &w,
+            DomainEvent::new(
+                tasks::engine::RECORD_STATE_CHANGED,
+                json!({"record_type": "REQUEST", "record_id": wrong, "state": "CANCELLED", "cancelled": true}),
+            ),
+        )
+        .await;
+        drain(&w).await;
+    }
+    let after = list(&w, &w.manager, TaskView::Mine).await;
+    let state = |id: Uuid| after.iter().find(|t| t.id == id).unwrap().state;
+    assert_eq!(state(first[0].id), TaskState::Done);
+    assert_eq!(state(first[1].id), TaskState::Cancelled);
+    let others: Vec<TaskState> = after
+        .iter()
+        .filter(|t| first.iter().all(|f| f.id != t.id))
+        .map(|t| t.state)
+        .collect();
+    assert_eq!(others.len(), 2);
+    assert!(!others.contains(&TaskState::Cancelled));
+    w.db.drop_database().await;
+}

@@ -10,6 +10,7 @@
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
+//! - [`cancel`] — HR takes back an approved leave (T-0221);
 //! - [`demo`] — synthetic demo data (local demo only).
 //!
 //! Every API service opens the caller's tenant transaction and checks its permission FIRST
@@ -19,6 +20,7 @@
 pub mod absences;
 pub mod balances;
 pub mod calendar;
+pub mod cancel;
 pub mod decision;
 pub mod demo;
 pub mod holidays;
@@ -116,11 +118,14 @@ pub fn approval_type() -> BuiltinType {
     }
 }
 
-/// The module: database, the approvals engine (with the people directory) and the clock.
+/// The module: database, the approvals engine (with the people directory), the clock and the payroll
+/// port.
 #[derive(Clone)]
 pub struct Leave {
     pub database: Database,
     pub approvals: Approvals,
+    /// Needed to take an approved leave back; without it [`cancel`] refuses to work.
+    pub pay_runs: Option<Arc<dyn cancel::PayRuns>>,
 }
 
 impl Leave {
@@ -128,7 +133,14 @@ impl Leave {
         Leave {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
+            pay_runs: None,
         }
+    }
+
+    /// With the payroll module's runs (composition root).
+    pub fn with_pay_runs(mut self, runs: Arc<dyn cancel::PayRuns>) -> Self {
+        self.pay_runs = Some(runs);
+        self
     }
 
     /// Today in Saudi Arabia.
@@ -272,6 +284,15 @@ pub(crate) fn field_error(field: impl Into<String>, code: &str) -> FieldError {
 
 pub(crate) fn invalid(field: &str, code: &str) -> AppError {
     AppError::validation(vec![field_error(field, code)])
+}
+
+/// 409 with one field code.
+pub(crate) fn conflict(message: &str, field: &str, code: &str) -> AppError {
+    AppError {
+        code: kernel::ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
 }
 
 #[cfg(test)]

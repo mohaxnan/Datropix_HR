@@ -1258,6 +1258,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', $1::uuid \
                     FROM employees e, leave_types t WHERE e.tenant_id = $2 AND t.tenant_id = $2 LIMIT 1",
     },
+    // T-0221 (0048): only an APPROVED leave can be taken back (the fixture has one).
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_cancelled_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE leave_requests SET status = 'CANCELLED', cancelled_at = now(), \
+                    cancelled_by_membership_id = $1::uuid, cancel_reason = 'Synthetic reason' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM leave_requests WHERE tenant_id = $2 AND status = 'APPROVED' \
+                    ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.leave_requests.leave_requests_employee_fk",
         target: FkTarget::Employee,

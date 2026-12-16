@@ -4644,3 +4644,98 @@ async fn a_change_is_refused_without_the_right_or_an_open_run() {
     assert_eq!(entries(&w, run).await, [stored]);
     w.db.drop_database().await;
 }
+
+/// T-0221: a leave is taken back while its month is open, the run then pays without it; a leave with
+/// a day in a locked run stays, and the locked payslip with it.
+#[tokio::test]
+async fn an_approved_leave_is_taken_back_until_its_month_is_locked() {
+    use leave::cancel::{
+        CancelLeaveInput, LeaveCancellationRefusal, LeavePayRunStatus, cancel, preview,
+    };
+    use leave::requests::LeaveStatus;
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let module = leave::Leave::new(
+        w.db.app_user().clone(),
+        w.module.attendance.approvals.clock.clone(),
+    )
+    .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths));
+    let reason = CancelLeaveInput {
+        reason: "Entered for the wrong person".into(),
+    };
+    let leave_from = async |start: &'static str| -> Uuid {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id = sqlx::query_scalar(
+            "SELECT id FROM leave_requests WHERE tenant_id = $1 AND employee_id = $2 AND start_date = $3::date",
+        )
+        .bind(*w.tenant.tenant_id.as_uuid())
+        .bind(w.saudi)
+        .bind(start)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    };
+    let wrong = leave_from("2026-11-22").await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(
+        (slip.facts.unpaid_leave_days, slip.facts.absent_days),
+        (2, 1)
+    );
+
+    // The screen names the run; unpaid leave has no balance.
+    let seen = preview(&module, &hr, wrong).await.unwrap();
+    assert_eq!((seen.days, &seen.balance, seen.refusal), (2, &None, None));
+    let runs: Vec<_> = seen.pay_runs.iter().map(|r| (r.run_id, r.status)).collect();
+    assert_eq!(runs, [(run, LeavePayRunStatus::Calculated)]);
+
+    // While payroll works on the run, nothing is taken back.
+    let mut held = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT 1 FROM payroll_runs WHERE id = $1 FOR UPDATE")
+        .bind(run)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let error = cancel(&module, &hr, &meta(), wrong, &reason)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "PAYROLL_BUSY");
+    held.rollback().await.unwrap();
+
+    let gone = cancel(&module, &hr, &meta(), wrong, &reason).await.unwrap();
+    assert_eq!(gone.status, LeaveStatus::Cancelled);
+    // Calculated again: no unpaid leave, and the two days without a punch are absences, as the day after.
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "UNPAID_LEAVE"), None);
+    assert_eq!(
+        (slip.facts.unpaid_leave_days, slip.facts.absent_days),
+        (0, 3)
+    );
+
+    // One day in November is enough once November is locked.
+    approved_leave(&w, w.saudi, "unpaid", "2026-11-30", "2026-12-02").await;
+    let paid = leave_from("2026-11-30").await;
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    lock(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    let seen = preview(&module, &hr, paid).await.unwrap();
+    assert_eq!(seen.refusal, Some(LeaveCancellationRefusal::PayrollLocked));
+    let error = cancel(&module, &hr, &meta(), paid, &reason)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (
+            ErrorCode::Conflict,
+            vec![detail("pay_run", "PAYROLL_LOCKED")]
+        )
+    );
+    let kept = leave::requests::get(&module, &hr, paid).await.unwrap();
+    assert_eq!(kept.status, LeaveStatus::Approved);
+    assert_eq!(payslip_of(&w, run, w.saudi).await, slip);
+    w.db.drop_database().await;
+}

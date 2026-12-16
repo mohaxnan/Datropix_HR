@@ -5,7 +5,8 @@ use attendance::sheet::SheetPayRunState;
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
+use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
 use uuid::Uuid;
 
 use crate::{conflict, query_failed};
@@ -134,6 +135,80 @@ impl loans::PayrollMonths for LockedMonths {
     }
 }
 
+/// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
+/// entities ($3) he belonged to on these days, also before they are calculated.
+macro_rules! runs_of_leave {
+    () => {
+        "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
+         WHERE r.tenant_id = $1 AND r.period_start <= $5 AND r.period_end >= $4 \
+           AND (r.legal_entity_id = ANY($3) OR EXISTS (SELECT 1 FROM payroll_payslips p \
+                WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2)) \
+         ORDER BY r.period_start, r.id"
+    };
+}
+
+const RUNS_OF_LEAVE: &str = runs_of_leave!();
+/// The same, held until the transaction ends.
+const HOLD_RUNS_OF_LEAVE: &str = concat!(runs_of_leave!(), " FOR SHARE OF r NOWAIT");
+
+/// [`leave::cancel::PayRuns`] (T-0221). Held with `FOR SHARE NOWAIT`, as for a loan change above: a
+/// lock of the run and the cancelling of a leave in it never pass each other.
+impl PayRuns for LockedMonths {
+    fn with_days_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        days: LeaveDays<'a>,
+        hold: bool,
+    ) -> PayRunsFuture<'a> {
+        type Row = (Uuid, Uuid, NaiveDate, NaiveDate, String);
+        Box::pin(async move {
+            let read = if hold {
+                sqlx::query_as(HOLD_RUNS_OF_LEAVE)
+            } else {
+                sqlx::query_as(RUNS_OF_LEAVE)
+            };
+            let rows: Vec<Row> = read
+                .bind(tx.tenant().tenant_id.as_uuid())
+                .bind(days.employee_id)
+                .bind(days.legal_entities)
+                .bind(days.from)
+                .bind(days.to)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|error| {
+                    if is_lock_not_available(&error) {
+                        busy()
+                    } else {
+                        query_failed("read the payroll runs of a leave")(error)
+                    }
+                })?;
+            Ok(rows
+                .into_iter()
+                .map(
+                    |(run_id, legal_entity_id, start, end, status)| LeavePayRun {
+                        run_id,
+                        legal_entity_id,
+                        period_start: CivilDate::from_naive(start),
+                        period_end: CivilDate::from_naive(end),
+                        status: leave_state(&status),
+                    },
+                )
+                .collect())
+        })
+    }
+}
+
+fn leave_state(status: &str) -> LeavePayRunStatus {
+    match status {
+        "DRAFT" => LeavePayRunStatus::Draft,
+        "CALCULATED" => LeavePayRunStatus::Calculated,
+        "REVIEWED" => LeavePayRunStatus::Reviewed,
+        "APPROVED" => LeavePayRunStatus::Approved,
+        // A status this code does not know never lets a paid month change.
+        _ => LeavePayRunStatus::Locked,
+    }
+}
+
 /// SQLSTATE 55P03 `lock_not_available`: a `NOWAIT` lock met a concurrent holder.
 fn is_lock_not_available(error: &sqlx::Error) -> bool {
     error
@@ -172,6 +247,14 @@ mod tests {
         ] {
             assert_eq!(sheet_state(status).closed(), closed, "{status}");
         }
+    }
+
+    #[test]
+    fn a_leave_sees_an_unknown_run_state_as_locked() {
+        for status in ["LOCKED", "SOMETHING_NEW"] {
+            assert_eq!(leave_state(status), LeavePayRunStatus::Locked, "{status}");
+        }
+        assert_eq!(leave_state("APPROVED"), LeavePayRunStatus::Approved);
     }
 
     #[test]

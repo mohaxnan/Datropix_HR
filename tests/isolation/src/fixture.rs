@@ -352,6 +352,20 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("leave type");
+    // T-0221: an approved leave that can be taken back (cancelled_by FK probe).
+    sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, note, status, decided_at) \
+         VALUES ($1, $2, $3, $4, DATE '2026-04-01', DATE '2026-04-01', 1, '[]', $5, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(employee)
+    .bind(leave_type)
+    .bind(format!("seed_{tag}"))
+    .bind(&marker)
+    .execute(&mut *tx)
+    .await
+    .expect("approved leave");
     let shift: Uuid = sqlx::query_scalar(
         "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
          VALUES ($1, $2, 'وردية', $3, TIME '08:00', TIME '17:00', '{1,2,3,4,7}') RETURNING id",
