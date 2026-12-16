@@ -3726,6 +3726,10 @@ fn the_matrix_lists_every_documented_operation() {
             approved: Uuid::nil(),
             component: Uuid::nil(),
             entry_name: 0,
+            corrected: Uuid::nil(),
+            correction: Uuid::nil(),
+            locked: Uuid::nil(),
+            correction_check: "",
         },
         eos: EosIds {
             loan: Uuid::nil(),
