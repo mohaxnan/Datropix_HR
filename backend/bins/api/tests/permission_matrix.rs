@@ -399,6 +399,18 @@ struct Fixture {
     letter: Uuid,
     /// T-0124: custody assets / an assignment and a recorded violation of the fixture employee.
     custody: CustodyIds,
+    /// T-0200: rows of the fixture employee's file and a work location.
+    file: FileIds,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FileIds {
+    work_location: Uuid,
+    emergency_contact: Uuid,
+    dependant: Uuid,
+    qualification: Uuid,
+    /// SCHEDULED: cancelled by the case.
+    change: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -2211,7 +2223,7 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
         body,
         allowed: HR,
     };
-    vec![
+    let mut cases = vec![
         case(
             "GET",
             "/v1/people/employees",
@@ -2290,6 +2302,9 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/contracts/{contract}"),
             Some(contract_body),
         ),
+    ];
+    cases.extend(employee_file_cases(fixture));
+    cases.extend([
         case(
             "POST",
             "/v1/people/employees/{employee_id}/deactivate",
@@ -2375,6 +2390,167 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/user-link"),
             Some(json!({"membership_id": fixture.target.membership_id})),
         ),
+    ]);
+    cases
+}
+
+/// T-0200: the employee file. Home, emergency and family data need `people.personal.*`, the rest
+/// `people.employee.*`; the same default roles hold both.
+fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let FileIds {
+        work_location,
+        emergency_contact,
+        dependant,
+        qualification,
+        change,
+    } = fixture.file;
+    let case = |method, template: &'static str, row: Uuid, body| Case {
+        method,
+        template,
+        uri: template
+            .replace("{employee_id}", &employee.to_string())
+            .replace("{contact_id}", &row.to_string())
+            .replace("{dependant_id}", &row.to_string())
+            .replace("{qualification_id}", &row.to_string())
+            .replace("{work_location_id}", &row.to_string())
+            .replace("{change_id}", &row.to_string()),
+        body,
+        allowed: HR,
+    };
+    let none = Uuid::nil();
+    let contact = json!({"name": "Synthetic Sibling", "relationship": "SIBLING", "phone": "+966500000002", "call_order": 1});
+    let child = json!({"name": "Synthetic Child", "relationship": "SON", "purposes": ["MEDICAL_INSURANCE"]});
+    let degree = json!({"level": "BACHELOR", "subject": "Accounting"});
+    let location = json!({"name_ar": "موقع", "name_en": "Location", "status": "ACTIVE"});
+    vec![
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/contact",
+            none,
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/contact",
+            none,
+            Some(json!({"work_email": "synthetic@example.test"})),
+        ),
+        case("GET", "/v1/people/employees/{employee_id}/home", none, None),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/home",
+            none,
+            Some(json!({"national_address": {"city": "Riyadh"}})),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/emergency-contacts",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/emergency-contacts",
+            none,
+            Some(contact.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/emergency-contacts/{contact_id}",
+            emergency_contact,
+            Some(contact),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/emergency-contacts/{contact_id}",
+            emergency_contact,
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/dependants",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/dependants",
+            none,
+            Some(child.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/dependants/{dependant_id}",
+            dependant,
+            Some(child),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/dependants/{dependant_id}",
+            dependant,
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/qualifications",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/qualifications",
+            none,
+            Some(degree.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/qualifications/{qualification_id}",
+            qualification,
+            Some(degree),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/qualifications/{qualification_id}",
+            qualification,
+            None,
+        ),
+        case("GET", "/v1/people/work-locations", none, None),
+        case(
+            "POST",
+            "/v1/people/work-locations",
+            none,
+            Some(location.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/work-locations/{work_location_id}",
+            work_location,
+            Some(location),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/employment-changes",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/employment-changes",
+            none,
+            Some(json!({
+                "effective_date": "2026-02-01",
+                "reason": "Synthetic move",
+                "changes": [{"field": "WORK_LOCATION", "value": work_location}]
+            })),
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/employment-changes/{change_id}/cancel",
+            change,
+            None,
+        ),
+        case("GET", "/v1/people/employment-changes", none, None),
     ]
 }
 
@@ -2855,6 +3031,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
     let custody = custody_ids(db, tenant, employee_id).await;
+    let file = file_ids(db, tenant, employee_id, target.membership_id).await;
     (
         tenant,
         Fixture {
@@ -2873,8 +3050,65 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             eos,
             letter,
             custody,
+            file,
         },
     )
+}
+
+/// One row in each part of the fixture employee's file, a work location and a waiting change.
+async fn file_ids(
+    db: &TestDb,
+    tenant: TenantContext,
+    employee_id: Uuid,
+    membership_id: Uuid,
+) -> FileIds {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let mut ids = FileIds::default();
+    for (id, sql) in [
+        (
+            &mut ids.emergency_contact,
+            "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+             VALUES ($1, $2, 1, 'SIBLING') RETURNING id",
+        ),
+        (
+            &mut ids.dependant,
+            "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+             VALUES ($1, $2, 'SON', '{MEDICAL_INSURANCE}') RETURNING id",
+        ),
+        (
+            &mut ids.qualification,
+            "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+             VALUES ($1, $2, 'BACHELOR', 'Synthetic') RETURNING id",
+        ),
+    ] {
+        *id = sqlx::query_scalar(sql)
+            .bind(tenant.tenant_id.as_uuid())
+            .bind(employee_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    }
+    ids.work_location = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'Location') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.change = sqlx::query_scalar(
+        "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+           requested_by_membership_id) \
+         VALUES ($1, $2, current_date + 100, 'Synthetic', '{WORK_LOCATION}', $3, $4) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(ids.work_location)
+    .bind(membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ids
 }
 
 /// A shift with an assignment of the fixture employee, and a correction for him (on behalf),
@@ -3296,6 +3530,7 @@ fn the_matrix_lists_every_documented_operation() {
             assignment: Uuid::nil(),
             violation: Uuid::nil(),
         },
+        file: FileIds::default(),
         target: Principal {
             tenant: TenantContext {
                 tenant_id: kernel::TenantId::generate(),

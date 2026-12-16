@@ -23,6 +23,7 @@ pub mod loans;
 pub mod me;
 pub mod payroll;
 pub mod people;
+pub mod people_file;
 pub mod reports;
 pub mod roles;
 pub mod settings;
@@ -106,6 +107,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
 pub fn documented() -> OpenApiRouter<AppState> {
     let router = company_routes(OpenApiRouter::with_openapi(ApiDoc::openapi()));
     let router = people_routes(router);
+    let router = people_file_routes(router);
     let router = time_routes(router);
     let router = payroll_routes(router);
     let router = benefit_routes(router);
@@ -236,6 +238,50 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             leave::submit_leave_request
         ))
         .routes(routes!(leave::get_leave_request))
+}
+
+fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
+        .routes(routes!(
+            people_file::get_contact,
+            people_file::update_contact
+        ))
+        .routes(routes!(people_file::get_home, people_file::update_home))
+        .routes(routes!(
+            people_file::list_emergency_contacts,
+            people_file::create_emergency_contact
+        ))
+        .routes(routes!(
+            people_file::update_emergency_contact,
+            people_file::delete_emergency_contact
+        ))
+        .routes(routes!(
+            people_file::list_dependants,
+            people_file::create_dependant
+        ))
+        .routes(routes!(
+            people_file::update_dependant,
+            people_file::delete_dependant
+        ))
+        .routes(routes!(
+            people_file::list_qualifications,
+            people_file::create_qualification
+        ))
+        .routes(routes!(
+            people_file::update_qualification,
+            people_file::delete_qualification
+        ))
+        .routes(routes!(
+            people_file::list_work_locations,
+            people_file::create_work_location
+        ))
+        .routes(routes!(people_file::update_work_location))
+        .routes(routes!(
+            people_file::list_employee_changes,
+            people_file::create_employment_change
+        ))
+        .routes(routes!(people_file::cancel_employment_change))
+        .routes(routes!(people_file::list_employment_changes))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

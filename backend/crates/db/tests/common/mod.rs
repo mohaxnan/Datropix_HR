@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 83] = [
+pub const TENANT_TABLES: [TenantTable; 89] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -111,12 +111,43 @@ pub const TENANT_TABLES: [TenantTable; 83] = [
         name: "demo_notes",
         insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
     },
+    // T-0200 employee file.
+    TenantTable {
+        name: "employee_dependants",
+        insert: "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+                 SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "employee_emergency_contacts",
+        insert: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+                 SELECT $1, id, 1, 'SIBLING' FROM employees LIMIT 1",
+    },
+    // One row per employee: a new employee of the same tenant comes with it.
+    TenantTable {
+        name: "employee_private_details",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FP' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO employee_private_details (tenant_id, employee_id) SELECT tenant_id, id FROM e",
+    },
+    TenantTable {
+        name: "employee_qualifications",
+        insert: "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+                 SELECT $1, id, 'BACHELOR', 'fixture' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "employees",
         insert: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
                  family_name_en, nationality, gender, hire_date, legal_entity_id) \
                  SELECT $1, 'FX' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
                  FROM legal_entities LIMIT 1",
+    },
+    TenantTable {
+        name: "employment_changes",
+        insert: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+                 requested_by_membership_id) \
+                 SELECT $1, id, DATE '2027-01-01', 'fixture', '{MANAGER}', $3 FROM employees LIMIT 1",
     },
     TenantTable {
         name: "employment_events",
@@ -629,6 +660,10 @@ pub const TENANT_TABLES: [TenantTable; 83] = [
         name: "user_memberships",
         insert: "INSERT INTO user_memberships (tenant_id, user_id) VALUES ($1, $2)",
     },
+    TenantTable {
+        name: "work_locations",
+        insert: "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'fixture')",
+    },
 ];
 
 /// Synthetic permission codes the fixtures use (global catalog, written by the owner).
@@ -830,6 +865,19 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
          SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // T-0200 employee file: one row per table, nothing encrypted.
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع تجريبي', 'Synthetic location')",
+        "INSERT INTO employee_private_details (tenant_id, employee_id) SELECT $1, id FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+         SELECT $1, id, 1, 'SIBLING' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+         SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+         SELECT $1, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+           requested_by_membership_id) \
+         SELECT $1, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, $3 \
+         FROM employees e JOIN work_locations l ON l.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         // T-0118 leave tables: one type, one holiday, one balance and one request.
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
          VALUES ($1, 'seed', DATE '2026-01-01', 'نوع تجريبي', 'Seed type', 'NONE', 'CALENDAR')",

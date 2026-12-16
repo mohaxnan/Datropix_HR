@@ -242,6 +242,13 @@ fn registry(
         tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
         JobOptions::default(),
     )?;
+    // Employee file (T-0200): waiting changes of unit, position, manager or work location, applied on
+    // their day (hourly per company, idempotent).
+    registry.register_job(
+        people::employment_changes::APPLY_JOB,
+        people::employment_changes::ApplyHandler,
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

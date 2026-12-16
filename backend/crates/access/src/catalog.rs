@@ -50,6 +50,19 @@ pub const METADATA: &[PermissionMeta] = &[
         true,
         &["people.employee.read"],
     ),
+    // T-0200: home, emergency and family data, apart from the file itself.
+    m(
+        "people.personal.read",
+        false,
+        true,
+        &["people.employee.read"],
+    ),
+    m(
+        "people.personal.write",
+        false,
+        true,
+        &["people.personal.read"],
+    ),
     m("time.attendance.read", true, false, &[]),
     m("time.punch.manage", true, false, &["time.attendance.read"]),
     m("time.shift.manage", false, false, &["time.attendance.read"]),
@@ -341,7 +354,11 @@ impl RoleTemplate {
 
     fn includes(self, code: &str) -> bool {
         match self {
-            RoleTemplate::ReadOnly => code.ends_with(".read") || code.starts_with("reports."),
+            // Private data of employees and their families is given by hand (T-0200).
+            RoleTemplate::ReadOnly => {
+                (code.ends_with(".read") || code.starts_with("reports."))
+                    && code != "people.personal.read"
+            }
             RoleTemplate::BranchSupervisor => matches!(
                 code,
                 "people.employee.read"
@@ -420,6 +437,7 @@ mod tests {
         let read_only = RoleTemplate::ReadOnly.codes(all.iter().copied());
         assert!(read_only.contains(&"payroll.run.read".to_owned()));
         assert!(read_only.contains(&"reports.payroll.read".to_owned()));
+        assert!(!read_only.contains(&"people.personal.read".to_owned()));
         assert!(read_only.iter().all(|code| !code.ends_with(".manage")
             && !code.ends_with(".write")
             && code != "payroll.run.export"));
