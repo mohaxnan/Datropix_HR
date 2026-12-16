@@ -8,7 +8,8 @@
 //! - [`delegations`] — "Y may decide for X between two civil dates";
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
-//!   server-validated answers, who may submit, publish, the picker and the dry-run.
+//!   server-validated answers, who may submit, publish, the picker and the dry-run;
+//! - [`request_files`] — who opens the files of a request's file fields (T-0208).
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
 //! `request.rejected`, `request.cancelled`), so the owning module applies them exactly when the
@@ -30,6 +31,7 @@ pub mod money;
 mod names;
 mod notices;
 pub mod org;
+pub mod request_files;
 pub mod request_names;
 pub mod requests;
 mod templates;

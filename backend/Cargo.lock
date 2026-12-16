@@ -125,6 +125,7 @@ dependencies = [
  "audit",
  "chrono",
  "db",
+ "files",
  "jobs",
  "kernel",
  "serde",
