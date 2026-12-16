@@ -31,10 +31,11 @@ and decides. Nothing is refused and no amount changes.
   Do not use `days_not_paid` for it: that one also has the days before joining and after leaving.
 - `work_days.days_deducted` = the days taken off by hand. All of these are from the last calculation, so the sentence can be shown
   beside the days field before HR saves; with `needs_recalculation` they may be old.
-- Two texts are missing in `packages/i18n/locales/{ar,en}/payroll.json`, `warning.*`. Until then the payslip page prints the code itself.
+- The two texts are in `packages/i18n/locales/{ar,en}/payroll.json`, `warning`: added here, claude-orch opened that folder for this PR.
 
 ## Files / areas locked
-- backend/crates/payroll/** · contracts/openapi.yaml · packages/api-client/src/** (generated)
+- backend/crates/payroll/** · contracts/openapi.yaml · packages/api-client/src/** (generated) ·
+  packages/i18n/locales/{ar,en}/payroll.json (two texts only, opened by claude-orch)
 
 ## Acceptance criteria
 - [x] Days by hand beside absence, unpaid leave or unpaid sick days: the payslip, the list and `warning_count` say so
@@ -50,3 +51,4 @@ and decides. Nothing is refused and no amount changes.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review. No migration.
+- 2026-12-16 claude-backend: CI run 49849942504 red only in `node` (a web test wants a text per warning code); texts added, main merged in.
