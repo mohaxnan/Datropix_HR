@@ -156,7 +156,7 @@ describe('Employee profile', () => {
     await user.click(screen.getByRole('tab', { name: 'History' }));
     expect(await screen.findByText('Hired')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Organization' }));
+    await user.click(screen.getByRole('tab', { name: 'Job and work location' }));
     expect(await screen.findByRole('link', { name: 'Ahmad Almithali' })).toHaveAttribute('href', `/people/employees/${FIRST_ID}`);
     expect(await screen.findByText('Finance')).toBeInTheDocument();
   }, 20_000);

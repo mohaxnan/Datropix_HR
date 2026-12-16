@@ -22,7 +22,7 @@ import {
 import { NationalitySelect } from './NationalitySelect';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
-import type { Employee } from './peopleTypes';
+import type { Employee, EmployeeInput } from './peopleTypes';
 import { useBilingual } from './peopleUi';
 import { usePeopleLookups } from './usePeopleLookups';
 import { usePeopleTranslation } from './usePeopleTranslation';
@@ -79,6 +79,17 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   }
 
+  /**
+   * The PUT replaces everything and a field left out is emptied, so his place must go with it. It is
+   * read again right before: a dated change (T-0200) may have moved him while the form was open.
+   */
+  async function update(id: string, body: EmployeeInput) {
+    const now = await callApi(() => peopleApi.getEmployee(client, id));
+    if (!now.ok) return now;
+    const { org_unit_id, position_id, manager_id } = now.data;
+    return callApi(() => peopleApi.updateEmployee(client, id, { ...body, org_unit_id, position_id, manager_id }));
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setFailure(null);
@@ -90,9 +101,7 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
     }
     setSaving(true);
     const body = toInput(values, employee);
-    const outcome = await callApi(() =>
-      employee ? peopleApi.updateEmployee(client, employee.id, body) : peopleApi.createEmployee(client, body),
-    );
+    const outcome = employee ? await update(employee.id, body) : await callApi(() => peopleApi.createEmployee(client, body));
     setSaving(false);
     if (outcome.ok) {
       navigate(PEOPLE_PATHS.employee(outcome.data.id));
