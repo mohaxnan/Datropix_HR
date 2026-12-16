@@ -25,6 +25,7 @@ import type {
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
+import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import { type MockEntryName, companyNameHandlers } from './companyNameHandlers';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
@@ -75,6 +76,8 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
+  month?: MonthMock;
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
@@ -167,7 +170,7 @@ export function createPayrollDb({
   return db;
 }
 
-function contractOf(db: PayrollDb, employeeId: string) {
+export function contractOf(db: PayrollDb, employeeId: string) {
   const contracts = db.people.contracts.get(employeeId) ?? [];
   return contracts[contracts.length - 1] ?? null;
 }
@@ -182,7 +185,7 @@ function componentsIn(db: PayrollDb, employeeId: string, from: string, to: strin
 const round = (value: number) => Math.round(value);
 
 /** Who the run pays: active employees of its legal entity (simplified). */
-function paidIn(db: PayrollDb, run: PayrollRun) {
+export function paidIn(db: PayrollDb, run: PayrollRun) {
   return db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
 }
 
@@ -239,7 +242,7 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
   };
 }
 
-function calculate(db: PayrollDb, run: PayrollRun) {
+export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {
@@ -679,6 +682,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
 
   return [
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
+    ...createPayrollMonthHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
