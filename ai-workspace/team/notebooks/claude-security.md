@@ -755,3 +755,14 @@
 - Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
   own allowed worktree for diffs (`HEAD...origin/main`) — and with root pathspecs (`:/backend`): the shell cwd had drifted into a
   subfolder and a relative pathspec silently gave an empty diff ("main changed no code"), which was false.
+
+## 7z18. 2026-12-17 — PR #509 + task/T-0150-s2-receipt, T-0150 slices 1+2 server (fast lane, reviewer only, no merge)
+- APPROVE both @ e167362a (slice 1 PR head f48c4e68). Static only; CI pending / not seen. Review file
+  reports/security/2026-12-17_PR509-T-0150-s1-s2-review.md, backlog s509-1..6.
+  - Paid once: run row lock → is_repeat → pick (DUE only, expected_version) + open-place unique index + one RECORDED per
+    place; full net from the payslip + trigger; OWN_SALARY on every HR move; bank file LOCKED only, open places left out.
+  - "Not received": sheet date ≥ last denial over all places of the payslip (Rust); sheet undo returns NOT_RECEIVED, and
+    0058's new trigger block refuses RECEIVED → HANDED_OVER after a denial on that place. Undo + record again clears the
+    tile by design (s509-1).
+- Lesson: for "his word must stay", list every state move that can leave the denied state (undo, re-record, sheet,
+  sheet-undo) and check which one is guarded per place and which per payslip.
