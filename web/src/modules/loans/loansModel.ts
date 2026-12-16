@@ -3,7 +3,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
 import { PERMISSION } from '@/lib/permissions';
-import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
+import type { CorrectDisbursementInput, DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -119,6 +119,14 @@ export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, c
   };
 }
 
+/** What the server would accept about things already recorded: the payout, and an approved early payment nobody paid. */
+export function recordActions(loan: Pick<Loan, 'disbursement'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
+  return {
+    correctPayout: !own && can(PERMISSION.loansDisburse) && loan.disbursement !== null,
+    endRequest: own ? (can(PERMISSION.loansRequest) ? ('withdraw' as const) : null) : can(PERMISSION.loansManage) ? ('close' as const) : null,
+  };
+}
+
 /** The regular installment (the first one; the last may differ by the remainder). */
 export function regularInstallment(loan: { installments: ReadonlyArray<{ amount: number }> }): number {
   return loan.installments[0]?.amount ?? 0;
@@ -154,6 +162,27 @@ export function validatePayment(values: PaymentValues, today: string): { errors:
   if (lengthOf(note) > PAYMENT_NOTE_MAX) errors.note = 'form.tooLong';
   if (Object.keys(errors).length > 0 || !values.method) return { errors };
   return { errors, body: { paid_on: values.paid_on, method: values.method, reference: reference || null, note: note || null } };
+}
+
+export type CorrectionErrors = PaymentErrors & { reason?: string };
+
+/** The corrected payout record: like a payment without a note, with HR's reason, and different from the record. */
+export function validateCorrection(
+  values: PaymentValues,
+  reason: string,
+  record: NonNullable<Loan['disbursement']>,
+  today: string,
+): { errors: CorrectionErrors; body?: CorrectDisbursementInput } {
+  const { errors: wrong, body } = validatePayment({ ...values, note: '' }, today);
+  const errors: CorrectionErrors = { ...wrong };
+  const reasonError = checkReason(reason);
+  if (reasonError) errors.reason = reasonError;
+  if (body && body.paid_on === record.paid_on && body.method === record.method && (body.reference ?? null) === record.reference) errors.paid_on = 'error.NOTHING_CHANGED';
+  if (!body || Object.keys(errors).length > 0) return { errors };
+  return {
+    errors,
+    body: { paid_on: body.paid_on, method: body.method, reference: body.reference, reason: reason.trim(), corrections_seen: record.corrections?.length ?? 0 },
+  };
 }
 
 /**
@@ -256,6 +285,7 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
   TOO_MANY_FOR_PRINCIPAL: 'request.error.tooMany',
   ABOVE_FREE_BALANCE: 'error.ABOVE_FREE_BALANCE',
   BELOW_ONE_INSTALLMENT: 'error.BELOW_ONE_INSTALLMENT',
+  NOTHING_CHANGED: 'error.NOTHING_CHANGED',
 };
 
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
@@ -281,11 +311,22 @@ const REFUSALS: readonly string[] = [
   'TOO_MANY_CHANGES',
 ];
 
+/** The same code means something else on these fields: the request or the payout record, not the schedule. */
+const ABOUT: Readonly<Record<string, string>> = {
+  // A payment answers a request that is not approved any more.
+  'change_request_id NOT_APPROVED': 'refused.REQUEST_NOT_APPROVED',
+  'status NOT_OPEN': 'refused.REQUEST_ENDED',
+  'corrections_seen STALE': 'refused.CORRECTED_MEANWHILE',
+  'corrections_seen TOO_MANY': 'refused.TOO_MANY_CORRECTIONS',
+};
+
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {
+  for (const { field, code } of failure.details) {
+    const about = ABOUT[`${field} ${code}`];
+    if (about) return about;
+  }
   const known = failure.details.find((detail) => REFUSALS.includes(detail.code));
-  // NOT_APPROVED on the request that a payment answers is about that request, not about the loan.
-  if (known?.field === 'change_request_id' && known.code === 'NOT_APPROVED') return 'refused.REQUEST_NOT_APPROVED';
   return known ? `refused.${known.code}` : payrollConflictKey(failure);
 }
 

@@ -147,12 +147,13 @@ function error(status: number, code: string, details: Array<{ field: string; cod
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
 }
 
-const CODES: Readonly<Record<number, string>> = { 400: 'VALIDATION_FAILED', 403: 'FORBIDDEN', 409: 'CONFLICT' };
+const CODES: Readonly<Record<number, string>> = { 400: 'VALIDATION_FAILED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT' };
 
 /** The calls on one loan: method, path after the loan id, answer status. */
 const ON_ONE_LOAN = [
   ['get', '', 200],
   ['post', '/disburse', 200],
+  ['post', '/disbursement/corrections', 200],
   ['post', '/cancel', 200],
   ['post', '/postpone', 200],
   ['post', '/reschedule', 200],
@@ -160,6 +161,8 @@ const ON_ONE_LOAN = [
   ['post', '/settle', 200],
   ['get', '/change-requests', 200],
   ['post', '/change-requests', 201],
+  ['post', '/change-requests/:requestId/close', 200],
+  ['post', '/change-requests/:requestId/withdraw', 200],
   ['get', '/timeline', 200],
 ] as const;
 
@@ -212,7 +215,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         if (!loan) return error(404, 'NOT_FOUND');
         const text = method === 'post' ? await request.text() : '';
         try {
-          return HttpResponse.json(actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null), { status });
+          return HttpResponse.json(actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? '')), { status });
         } catch (refused) {
           if (!(refused instanceof Refusal)) throw refused;
           return error(refused.status, CODES[refused.status]!, refused.details);

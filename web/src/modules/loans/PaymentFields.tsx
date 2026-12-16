@@ -8,11 +8,13 @@ export function PaymentFields({
   values,
   errors,
   today,
+  withNote = true,
   onChange,
 }: {
   values: PaymentValues;
   errors: PaymentErrors;
   today: string;
+  withNote?: boolean;
   onChange: (key: keyof PaymentValues, value: string) => void;
 }) {
   const { t } = useLoansTranslation();
@@ -37,9 +39,11 @@ export function PaymentFields({
       <Field label={t('payment.reference')} hint={t('payment.referenceHint')} required={values.method === 'BANK_TRANSFER'} error={err('reference')}>
         {(control) => <Input {...control} name="reference" dir="ltr" value={values.reference} onChange={(event) => onChange('reference', event.target.value)} />}
       </Field>
-      <Field label={t('payment.note')} hint={t('payment.noteHint', { max: PAYMENT_NOTE_MAX })} error={err('note')}>
-        {(control) => <Input {...control} name="note" value={values.note} onChange={(event) => onChange('note', event.target.value)} />}
-      </Field>
+      {withNote ? (
+        <Field label={t('payment.note')} hint={t('payment.noteHint', { max: PAYMENT_NOTE_MAX })} error={err('note')}>
+          {(control) => <Input {...control} name="note" value={values.note} onChange={(event) => onChange('note', event.target.value)} />}
+        </Field>
+      ) : null}
     </>
   );
 }

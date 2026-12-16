@@ -1,12 +1,14 @@
+import { PencilIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { freeInstallments, regularInstallment, toPayOut } from './loansModel';
 import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
-import type { Loan, LoanInstallment } from './loanTypes';
+import type { Loan, LoanInstallment, LoanPayoutEntry } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** What the stage means for this person, and who takes the next step when it is not them. */
@@ -96,17 +98,69 @@ export function LoanFacts({ loan }: { loan: Loan }) {
   );
 }
 
-/** The recorded payout. A loan from before payouts were recorded says that there is no record. */
-export function PayoutFacts({ loan }: { loan: Loan }) {
+/** Date, method and reference of one payout entry in a line. */
+function EntryLine({ entry }: { entry: LoanPayoutEntry }) {
+  const { t } = useLoansTranslation();
+  const dates = useDateFormatters();
+  return (
+    <p>
+      <bdi>{dates.civil(entry.paid_on)}</bdi> · {t(`method.${entry.method}`)} · {entry.reference ? <bdi dir="ltr">{entry.reference}</bdi> : t('correct.noReference')}
+    </p>
+  );
+}
+
+/** What was recorded first and every correction with its reason, oldest first. */
+function Corrections({ paid }: { paid: NonNullable<Loan['disbursement']> }) {
+  const { t } = useLoansTranslation();
+  const dates = useDateFormatters();
+  if (!paid.corrections?.length) return null;
+  return (
+    <div className="mt-2 text-sm">
+      <p>{t('correct.was')}</p>
+      <details className="mt-1">
+        <summary className="cursor-pointer font-medium text-primary">{t('correct.history')}</summary>
+        <ol className="mt-2 flex flex-col gap-3 border-s border-border ps-4">
+          {paid.first_entry ? (
+            <li>
+              <p className="font-medium">{t('correct.first', { date: dates.instant(paid.recorded_at) })}</p>
+              <EntryLine entry={paid.first_entry} />
+            </li>
+          ) : null}
+          {paid.corrections.map((item, index) => (
+            <li key={index}>
+              <p className="font-medium">{t('correct.on', { date: dates.instant(item.corrected_at) })}</p>
+              <EntryLine entry={item} />
+              <p className="text-muted-foreground">{t('change.because', { reason: item.reason })}</p>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+/**
+ * The recorded payout. A loan from before payouts were recorded says that there is no record.
+ * `onCorrect` is null when this person may not correct it.
+ */
+export function PayoutFacts({ loan, onCorrect }: { loan: Loan; onCorrect: (() => void) | null }) {
   const { t } = useLoansTranslation();
   const dates = useDateFormatters();
   const paid = loan.disbursement;
   if (!paid && loan.stage !== 'REPAYING' && loan.stage !== 'REPAID') return null;
   return (
     <section aria-labelledby="loan-payout" className="mb-6">
-      <h2 id="loan-payout" className="mb-2 text-base font-semibold">
-        {t('payout.section')}
-      </h2>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="loan-payout" className="text-base font-semibold">
+          {t('payout.section')}
+        </h2>
+        {paid && onCorrect ? (
+          <Button type="button" size="sm" variant="outline" onClick={onCorrect}>
+            <PencilIcon aria-hidden="true" />
+            {t('correct.open')}
+          </Button>
+        ) : null}
+      </div>
       {paid ? (
         <dl className={factsClasses}>
           <Fact label={t('payment.date')}>{dates.civil(paid.paid_on)}</Fact>
@@ -118,6 +172,7 @@ export function PayoutFacts({ loan }: { loan: Loan }) {
       ) : (
         <p className="text-sm text-muted-foreground">{t('payout.noRecord')}</p>
       )}
+      {paid ? <Corrections paid={paid} /> : null}
     </section>
   );
 }
