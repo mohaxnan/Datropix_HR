@@ -63,6 +63,33 @@ Decided here (routine, the safest simple answer):
 - A payroll run is never shown as a request about the person who sent it. No facts and no answers of a request stand on the page.
 - Knowing that an emergency contact is missing opens no private value, so it is not audited; opening the values still is.
 
+## Spec, slice 2: the list (server built)
+- **Filters** of `GET /v1/people/employees`, beside the old ones: `position_id`, `manager_id` (who reports to him directly), `work_location_id`,
+  `nationality`, `contract_end_from` / `contract_end_to` (the LATEST contract; somebody with an open-ended one is not found by them).
+- **Columns**: a row now also carries manager, work location, work e-mail, contract type and contract end. Everything stands under the right to the
+  list (`people.employee.read`); no pay, identity number, IBAN, mobile or birth date.
+- **Download**: `GET /v1/people/employees/xlsx` takes the same filters and `columns` = codes in the chosen order. List and file use one query
+  (`people::employees::matching`). Above 10,000 people it is refused, never cut. Audited with filters, columns and count; of a search only
+  that there was one, because the text may be a name or an identity number.
+- **Remembered view**: the browser keeps it, as the payroll run table already does (`modules/payroll/runSelectionModel.ts`), so no table and no
+  migration. claude-web puts the user and the company into the key, so that two people at one computer do not share a view. It does not
+  follow a person to another computer.
+- Nationality stands as its three-letter code in the file, because the server has no country names yet.
+
+## Web of slices 1 and 2 (claude-web, 2026-12-17): decisions
+- W1 The first page is the first tab of the file. It takes the place of the two parts the web worked out by itself (place in the company,
+  what is missing); the list "what does this file hold" stays below it. Work contact and qualifications no longer count as missing: the server's
+  list is the only one. The work contact still says above the tabs that it is empty.
+- W2 CLOSED: the name of the part and "closed to you". FAILED: says so, with "try again". The server has one call for the page, so a new try asks
+  for all of it; a part that was there before and fails this time stays as it was. Today's status, attendance and leave stay together.
+- W3 No manager is a grey sentence below the list, with a button, and not counted as missing. A manager who has left is a gap.
+- W4 "Add" leads to the tab or the form where it is filled in. Who may not write sees no button, and nobody who has left is moved.
+- W5 The filters stand in the address (links lead to them) and are never stored. Six more are behind "more filters", with their number on
+  the button. Two days that do not fit together are not sent.
+- W6 The chooser of columns is the one of the salary table (T-0201), now shared: `components/common/ColumnPanel.tsx`, `lib/columnOrder.ts`.
+  Kept per membership (one person in one company), as column codes only.
+- W7 The name is always the first column, in both languages, so the file begins with both names and then the shown columns in their order.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -89,6 +116,9 @@ Decided here (routine, the safest simple answer):
 - Slice 1, server: nothing was compiled or run locally (low memory). CI of the pull request is the test: `crates/today/tests/person_db.rs`,
   `tasks_db.rs::the_open_tasks_about_a_person_need_the_right_on_him`, unit tests in `people::overview` and `attendance::now`, the permission
   matrix and the contract check. The speed with 1,000 people is NOT measured.
+- Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
+- Web of slices 1 and 2: `file/firstPage.test.tsx` (9), `employeeList.test.tsx` (8), and the neighbours `employeeFile`, `people`, `jobChanges`, `tableView`;
+  looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
 - Test command + result:
 - Screenshots / logs:
 
@@ -96,6 +126,8 @@ Decided here (routine, the safest simple answer):
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
+- 2026-12-16 claude-backend: spec and server of slice 2 (branch …-s2, on top of s1). Also locked: `backend/crates/reports` (new file `employee_list.rs`).
 - 2026-12-17 claude-qa: PR #487 (slice 1 server) fast lane APPROVE at ecec1734, merged --no-ff to main. Review
   `reports/reviews/2026-12-17_claude-qa_PR487_T-0210-slice1.md`; notes q487-1..5 in T-0116. Card stays active (slice 1 web,
   slices 2–3; speed with 1,000 people still to measure).
+- 2026-12-17 claude-web: web of slices 1 and 2 on branch task/T-0210-web (stands on …-s2 and on T-0201's branch, #493); decisions W1 to W7.

@@ -21,6 +21,12 @@ export const PEOPLE_PAGE_SIZE = 25;
 export const peopleApi = {
   listEmployees: (client: ApiClient, query: EmployeeListQuery) =>
     client.GET('/v1/people/employees', { params: { query: compact(query) } }),
+  /** The same people as `listEmployees` finds, as a workbook; `columns` = codes in the order of the file. */
+  downloadEmployees: (client: ApiClient, filters: Omit<EmployeeListQuery, 'limit' | 'cursor'>, columns: string) =>
+    client.GET('/v1/people/employees/xlsx', { params: { query: compact({ ...filters, columns }) }, parseAs: 'blob' }),
+  /** The first page of the file in one call (T-0210). */
+  getOverview: (client: ApiClient, id: string) =>
+    client.GET('/v1/people/employees/{employee_id}/overview', { params: { path: { employee_id: id } } }),
   /** The caller's own reporting line (T-0140): names + codes only; for managers without `people.employee.read`. */
   listMyTeam: (client: ApiClient) => client.GET('/v1/people/team'),
   getEmployee: (client: ApiClient, id: string) =>

@@ -273,6 +273,12 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     .unwrap();
     assert_eq!(by_unit.items.len(), 1);
     assert_eq!(by_unit.items[0].org_unit_name_en.as_deref(), Some("IT"));
+    let bad = EmployeeFilter {
+        nationality: Some("sa".into()),
+        ..Default::default()
+    };
+    let refused = employees::list(&ctx, &bad, &page).await.unwrap_err();
+    assert_eq!(refused.details[0].field, "nationality");
 
     // Transfer + position change → history events; the replace keeps what it leaves out.
     employment_changes::create(

@@ -2495,6 +2495,12 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/xlsx",
+            "/v1/people/employees/xlsx?nationality=SAU&columns=NAME_AR,CONTRACT_END".into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
