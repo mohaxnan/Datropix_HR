@@ -1,0 +1,251 @@
+# T-0199 — From an approved request to closed tasks: task types, results, conditions, next step
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` area 7 |
+| Deliverable | The three worked examples below, each from event to closed task, set up by HR without us |
+| Role | claude-backend (server) → claude-web (screens, section 8) |
+| Owner | claude-backend |
+| Status | ACTIVE (slice 1, server) |
+| Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
+| Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (#412) and 0042 (#415) on main before this PR can be green |
+| Reviewer | claude-qa (fast lane) + claude-db (migration 0043) + claude-security (who may read a result) |
+| Branch | task/T-0199-workflow |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+
+## Goal
+HR decides, for each request type and without a developer: when it is approved, which tasks open, for whom, under which
+condition; what each task must give back, and to whom; and which task opens next according to the value given back.
+
+In the Owner's words (his meaning): a task can return something or nothing, and to somebody. When it is closed with a
+certain value, the next step opens for a certain person according to that value. Permissions as a whole come later.
+
+---
+
+## 1. End result in the hand of the user
+Names are roles, not people. "Opens" means: the person is notified and the task is in his list.
+
+### Example A — a leave is approved
+HR sets on the request type **Leave**, tab "After approval":
+
+| Step | Task | For | When | Gives back |
+|------|------|-----|------|------------|
+| 1 | Is a replacement needed? | direct manager of the employee | always; due in 1 day | `Replacement needed?` yes / no · `Note` text |
+| 2 | Arrange the replacement | role HR officer | after step 1, if the answer is **yes** | `Replacement starts on` date |
+| 3 | Pay the leave in advance | role HR admin | only if the leave is **10 days or more** | `Amount paid` amount · told to: the employee |
+
+What happens:
+1. The last approver approves a leave of 12 days. Tasks 1 and 3 open at once. A leave of 3 days opens only task 1.
+2. The manager closes task 1. He cannot close it without the required answer. He answers **yes**.
+3. Task 2 opens for HR, and shows the manager's answer and note. Had he answered **no**, nothing opens, and the log says
+   "condition not met".
+4. HR admin closes task 3 with the amount. The employee is told, and opens the task read-only: he sees the amount.
+5. All three are closed. The log of the rule shows one line for each step and why.
+
+### Example B — a custody request is approved
+"Custody request" is today a type the company makes itself, with a field `Item type` (laptop / vehicle / phone).
+
+| Step | Task | For | When | Gives back |
+|------|------|-----|------|------------|
+| 1 | Is the item in stock? | role HR officer | always | `Available?` in stock / must be bought |
+| 2 | Hand the item over | a person chosen by name | after 1, if **in stock** | `Serial number` text · `Handed over on` date · told to: the employee |
+| 3 | Buy the item | role HR admin | after 1, if **must be bought** | `Price` amount · `Expected on` date |
+| 4 | Hand the item over | a person chosen by name | after 3, always | as step 2 |
+| 5 | Check the driving licence | role HR officer | only if `Item type` is **vehicle** | `Valid until` date |
+
+Slice 3 closes step 2 by the custody record itself (handed over and acknowledged) in place of the person's word.
+
+### Example C — a new employee is added
+Event "employee added", needs slice 2 (nobody publishes this event today).
+
+| Step | Task | For | When | Gives back |
+|------|------|-----|------|------------|
+| 1 | Prepare desk and device | role | always; due in 3 days | checklist · `Device number` text |
+| 2 | Create the accounts | a person by name | always | `Work email` text · told to: the direct manager |
+| 3 | Register with social insurance | role HR officer | always | `Registered on` date |
+| 4 | Welcome meeting | direct manager | after step 2 | nothing |
+
+Where the new employee has no manager yet, step 4 goes to the HR admin role, and the log says so.
+
+---
+
+## 2. What exists today (main `cf5be8b9`)
+| Piece | State | Evidence |
+|-------|-------|----------|
+| Rule: event + condition + up to 20 task lines | Works for approved requests | `backend/crates/tasks/src/rules.rs`, `engine.rs::on_request_approved` |
+| Events that fire | 2 of 13: `REQUEST_APPROVED` (every type) and `LEAVE_APPROVED`. The other 11 are `available: false` | `rules.rs` `CATALOG` |
+| Loan paid out, loan completed | Published under their own names, but no task rule listens | `loans/src/notices.rs::publish` |
+| Condition of a rule | Company entity, unit, request type, minimum amount. **No question about the request's own data** | `model.rs` `TaskRuleCondition`, `engine.rs::matches` |
+| Condition language | Exists and is safe (no code runs): all / any / 10 operators on request and employee data. Used by approval paths only | `approvals/src/condition.rs` |
+| Form fields with validation | Exist: text, number, amount, date, period, choice, yes/no. Used by request forms only | `approvals/src/form.rs` |
+| Assignee of a line | Person by name, role, direct manager, the employee himself, last approver | `model.rs` `TaskAssigneeKind`, `engine.rs::resolve_assignee` |
+| Task closes by | the record's state, a full checklist, or the person's word | `model.rs` `TaskProofMode` |
+| Source refused or cancelled | Its open automatic tasks are cancelled and the people told | `engine.rs::cancel_source` |
+| Overdue | Reminders and escalation to a role | `tasks/src/daily.rs` |
+| Same event delivered twice | Creates nothing the second time | migration 0035, index `tasks_rule_source` |
+| "After approval" on the request type | Only who is told. Rules cannot be reached from there | `approvals/src/config.rs` `AfterApproval`, `AfterTab.tsx` |
+| Screens for rules and templates | **None.** The server has them since T-0148 A2; W2 was never built | no rules page under `web/src/modules/tasks/` |
+
+So the Owner is right: today approving a request opens nothing that he can see or change.
+
+## 3. What is missing
+1. A task cannot give anything back.
+2. A closed task opens nothing. Lines of a rule all open at once.
+3. No condition on the request's data or on an answer.
+4. Nobody receives a result.
+5. Nothing shows what a rule did, or why it did nothing.
+6. No screen to set any of this up.
+7. Only approved requests start a rule: no joining, leaving, custody, payroll, documents.
+8. The next step cannot be an approval, only a task.
+9. A task of a person who left stays with him.
+
+---
+
+## 4. Design
+**Extend the rule engine and reuse the approval engine's parts.** No second engine, no new stack, no new library.
+
+### 4.1 One rule is a small plan
+A rule keeps its event and gets more out of each line:
+
+| On a line | Meaning |
+|-----------|---------|
+| `after: {line}` | Opens when that earlier line's task is closed as done. Without it: opens with the event |
+| `condition` | Must be true at that moment, else the line is skipped. Asks about `request.*`, `employee.*` and, with `after`, `result.*` |
+| `result_fields` | What the task must give back: the same fields as a request form |
+| `result_to` | Who is told and may read the result: employee, his manager, requester, last approver, a role, a person |
+
+**Yes / no branches** are two lines after the same line with opposite conditions. No special "branch" object.
+
+**Where it is configured:** a rule with event `REQUEST_APPROVED` whose condition names the request type. The tab "After
+approval" of that type is one window on these rules (`GET /v1/task-rules?request_type_code=…`). One truth, two doors.
+
+**Task types** the company defines are the task templates that exist, now with result fields. A line uses a type or
+defines its fields directly.
+
+### 4.2 Data model (migration 0043)
+| Table | Change |
+|-------|--------|
+| `task_templates` | + `result_fields` |
+| `tasks` | + `result_fields` (frozen at creation), `result`, `result_facts` (the codes and numbers conditions read), `result_receiver_ids` |
+| `task_rule_runs` (new) | One row for each rule and event: matched or not and why, and the **plan as it was** that day |
+| `task_rule_steps` (new) | One row for each line decided: opened (which task) or skipped (why) |
+
+Both new tables belong to the company (RLS, `tenant_id`, composite keys), and the application can only add rows.
+
+### 4.3 How it runs
+1. `request.approved` → for every enabled rule: write the run with its plan, decide the lines that have no `after`.
+2. A person closes a task: the answers are checked, saved, and `task.closed` goes out **in the same transaction**.
+3. `task.closed` → tell the receivers, then decide the lines that come after this one, from the run's own plan.
+
+Editing a rule never changes what is already running: a run keeps its plan, as a request keeps its approval path.
+
+---
+
+## 5. Hard cases
+| Case | What happens | Slice |
+|------|--------------|-------|
+| **Request refused** | No `request.approved`, so nothing opens. Open automatic tasks of that request are cancelled (today) | works |
+| **The person cannot or will not do the task** | Slice 1: model it as an answer ("not possible") with its own next line. Slice 4: a "refuse with a reason" button and `after … if refused` | 1, 4 |
+| **Task cancelled by a manager** | What comes after it does not open. The log shows "not reached" | 1 |
+| **Overdue** | Reminder, then the escalation role (today). "If late by N days, open this / hand over to" | today, 4 |
+| **Person left** — before the task opens | Goes to the HR admin role, and the log says so | 1 |
+| **Person left** — task already open | The hourly job moves it to the HR admin role and tells them | 4 |
+| **No manager** | As "left": HR admin role, with a note in the log | 1 |
+| **Loop** | Impossible inside a rule: a line may only come after a line **above** it, and each line opens at most once in a run. Closing a task starts no other rule. When a later slice lets a step create a request, the chain of runs gets a depth limit | 1, 5 |
+| **Same event twice** | One run for each rule and event; nothing doubles | 1 |
+| **Reopening a task whose next step exists** | Refused (409 `NOT_REOPENABLE`), see D3 | 1 |
+| **Rule edited or switched off while tasks are open** | The run goes on with its own plan | 1 |
+| **Two people close at once** | The second gets 409 (row lock, today) | today |
+
+### The log: what each rule did and why
+`GET /v1/task-rule-runs`: for each event and rule, matched or not (and the part that did not match), then each step:
+`OPENED` (task number and state) · `CONDITION_FALSE` · `NO_ASSIGNEE` · `NO_RECORD` · `NOT_SUPPORTED` · `WAITING`
+(for the step before) · `NOT_REACHED`. A step given to the HR admin role because nobody fitted has the note
+`ASSIGNEE_FALLBACK`. The log shows no answers and no names: to read those, one opens the task, with its own rules.
+
+### Who may read a result
+The doer, who may already read the task, the doer of a later step in the same run, and the receivers. A receiver who is
+nothing else to the task sees title, state, who closed it and the result: no details, checklist, comments or timeline.
+Answers never go into logs, notices, audit values, exports or job payloads.
+
+---
+
+## 6. Slices (each usable alone)
+| # | Slice | Ends in | Needs |
+|---|-------|---------|-------|
+| **1** | **Request → tasks → result → next task** (this PR) + screen (section 8) | Examples A and B | — |
+| 2 | More events: employee added, leaving, probation ending, document expiring, request sent, request refused | Example C | T-0148 A3 is merged into this slice, not built twice |
+| 3 | Tasks closed by the record: custody handed over / returned, loan paid out, letter issued, payroll run locked | Example B step 2 by proof | T-0154 |
+| 4 | Refuse with a reason · late by N days · open tasks of a person who left · try a rule without writing | Hard cases | 1 |
+| 5 | Other actions as next step: send an approval request, notice to a group; person chosen in an earlier answer; file as a result | "Next approval" | T-0111 for files, T-0173 for email, T-0172 for groups |
+
+Order proposed: 1 → its screen → 2 → 4 → 3 → 5. The Owner tries slice 1 before slice 2 starts (STATUS #35).
+
+## 7. Policies the sources leave open
+Built with the recommendation, each is small to change. Decisions for claude-orch or the Owner.
+
+| # | Question | Options | Recommended, and built in slice 1 |
+|---|----------|---------|-----------------------------------|
+| D1 | Is the request "approved" while its tasks are open? | a) approved at once, tasks shown beside it · b) a new state "being carried out" until the tasks close | **a**. Leave balance, loan and payroll already act on "approved"; b changes all of them. Show "2 of 3 tasks done" beside the request |
+| D2 | A task is cancelled by a manager: go on? | a) stop there · b) go on as if done | **a**. A cancelled task gave no answer to decide on |
+| D3 | A wrong answer, and the next task is already open | a) no reopening; cancel the next task and open a manual one · b) reopening cancels what came after it | **a** now, b in slice 4 if people ask. b can undo work already done |
+| D4 | A record task closed by hand "without proof" (a right of HR admin, with a reason) | a) the plan goes on · b) it stops | **a**. The override exists to let work go on; the mark stays |
+| D5 | Nobody fits (no manager, person left) | a) HR admin role · b) skip the step · c) the rule's own fallback person | **a**, noted in the log. c can come with slice 4 |
+| D6 | May the employee read a result? | a) only if HR chose him in `result_to` · b) always | **a** |
+| D7 | Who may set this up? | a) the right `tasks.rule.manage` (HR admin today) · b) whoever may edit request types | **a** until the permissions work (T-0181) |
+
+---
+
+## 8. What claude-web must build (slice 1)
+Contract: `contracts/openapi.yaml`, tag `tasks`. All new fields are optional in answers: the screens of today keep working,
+**but a task with required answers cannot be closed by the present "Done" button (422 `result.f1` REQUIRED)**. Until the
+screen exists, nobody should add result fields on the demo.
+
+1. **Task page: answer and close.** When `result_fields` is there, "Done" opens the form (reuse `RequestFormFields.tsx`:
+   same field type). Send `POST /v1/tasks/{id}/done` `{version, result: {f1: …}}`. Errors come on `result.f1`. Amounts in
+   halalas, numbers in units of 10^-decimals, as in request forms. On the board, moving to "Done" opens the same form
+   (`TaskListItem.asks_result`).
+2. **Task page: show.** `result` of a closed task, read-only. After a reopening it is the earlier answer: prefill with it.
+   `previous_results`: a box "From the earlier steps" above the work.
+3. **Request designer, tab "After approval": tasks.** List, add, edit, switch off. Read
+   `GET /v1/task-rules?request_type_code={code}`. A rule whose `condition.request_type_codes` is empty applies to all
+   types: show it, marked "for all requests". Save a new one with `event_code: REQUEST_APPROVED` and
+   `condition.request_type_codes: [code]`.
+   For each step: title · for whom (`GET /v1/tasks/assignees`) · due in N days · opens (with the approval / after step N) ·
+   condition · asks for (reuse `FieldEditor.tsx`) · result goes to.
+   - `after.line` is the index in `lines`, from 0, and must point upwards: when a step is moved or removed, correct it.
+   - Give new result fields the keys `f1`, `f2` … and options `o1`, `o2` … so that a condition in the same save can name them.
+   - Conditions: reuse `conditionInputs.tsx`; a third source `result.{key}` with the fields of the step before. A `DATE`
+     answer is compared as days from the day of closing.
+4. **The log.** `GET /v1/task-rule-runs?rule_id=` on a rule, and `?source_ref={request id}` on the request page for HR:
+   a list of steps with state and reason in words.
+5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
+6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
+   error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `TOO_LARGE`.
+7. Mocks for the above. Loading, empty, error and refused states; phone width; Arabic right to left.
+
+## 9. Files / areas locked
+- `backend/migrations/0043_task_results_and_runs.sql` (number given by claude-orch) + `AREA.md` row
+- `backend/crates/tasks/**`
+- `backend/crates/approvals/src/{condition,requests,designer}.rs` (a third condition source; the request's data for a rule; one check made public)
+- `backend/bins/api/src/routes/tasks.rs`, `routes.rs` (one route) · `backend/bins/worker/src/main.rs` (one subscription) · `backend/bins/api/tests/permission_matrix.rs` (row)
+- `contracts/openapi.yaml`, `packages/api-client/src/**` (generated)
+- registries: `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/**`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`
+
+## 10. Acceptance criteria (slice 1, server)
+- [ ] An approved request of **any** built-in type opens the tasks configured on that type; a type that is not named opens none.
+- [ ] Line conditions on the request's data are respected (12-day leave opens the step, 3-day leave does not).
+- [ ] Closing without a required answer, or with a wrong one, is refused and changes nothing.
+- [ ] The answer decides which next task opens, and for whom; only one of two opposite branches opens.
+- [ ] The next doer sees the earlier answer; the receiver sees the result and nothing more; another employee gets 404.
+- [ ] The same event twice, or a rule edited in between, changes nothing in a running plan.
+- [ ] The log says what happened and why, and only `tasks.rule.manage` reads it.
+- [ ] Another company reads none of it (isolation rows for both new tables).
+- [ ] Contract = server, client regenerated, web still type-checks.
+
+## Evidence (filled by owner before moving to review/)
+_(slice 1)_
+
+## Log
+- 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
+  Slice 1 (server) started.
