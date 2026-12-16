@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addDays, isCivilDate } from '@datropix/date-utils';
+import { addDays } from '@datropix/date-utils';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -16,6 +16,7 @@ import {
   edgesOf,
   hasFixedTimes,
   hoursOf,
+  isRealDay,
   monthUse,
   readRefusal,
   validateShortAbsence,
@@ -68,7 +69,7 @@ export function ShortAbsenceDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const askable = isCivilDate(values.work_date) && values.work_date <= addDays(today, SHORT_DAYS_AHEAD) ? values.work_date : '';
+  const askable = isRealDay(values.work_date) && values.work_date <= addDays(today, SHORT_DAYS_AHEAD) ? values.work_date : '';
   const day = useApiLoad<ShortAbsencePreview | null>(
     () => (askable ? timeApi.previewShortAbsence(client, { work_date: askable, employee_id: employeeId }) : Promise.resolve(NOTHING)),
     [client, askable, employeeId],

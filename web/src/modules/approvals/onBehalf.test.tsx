@@ -88,11 +88,12 @@ describe('a request on behalf of an employee opens the staff screen of that empl
     await waitFor(() => expect(here()).toBe(target));
   });
 
-  it.each(TYPES)('%s: not offered without the permission, and the direct link says so', async (code) => {
+  it.each(TYPES)('%s: not offered without the permission, and the direct link says so', async (code, _module, needed) => {
     const api = setup();
-    const others = TYPES.filter(([other]) => other !== code).map(([, , permission]) => permission);
+    // Two types may share one permission.
+    const others = TYPES.filter(([, , permission]) => permission !== needed).map(([, , permission]) => permission);
     const picker = open(api, `/requests/new?for=${api.chosen.id}`, <NewRequestPage />, [...BASE, ...others]);
-    expect(await screen.findByRole('link', { name: `Type ${TYPES.find(([other]) => other !== code)![0]}` })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: `Type ${TYPES.find(([, , permission]) => permission !== needed)![0]}` })).toBeInTheDocument();
     expect(screen.queryByText(`Type ${code}`)).not.toBeInTheDocument();
     picker.unmount();
     const path = `/requests/new/${code}?for=${api.chosen.id}`;

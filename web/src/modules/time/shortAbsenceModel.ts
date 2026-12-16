@@ -13,6 +13,11 @@ export type ShortAbsenceField = keyof ShortAbsenceValues;
 type Periods = readonly ShortAbsencePeriod[];
 export type Hours = Pick<ShortAbsenceInput, 'starts_at' | 'ends_at'>;
 
+/** A year that is still being typed arrives as 0002, 0020…: no day to ask the server about. */
+export function isRealDay(date: string): boolean {
+  return isCivilDate(date) && date >= '2000-01-01';
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A pattern without fixed times answers one window of a whole day: it says nothing about when he works. */
@@ -31,7 +36,7 @@ export function edgesOf(periods: Periods): { from: string; to: string } | null {
  * goes on after midnight; otherwise an end before the start stays an error, never a night that nobody meant.
  */
 export function hoursOf({ work_date, from, to }: ShortAbsenceValues, periods: Periods): Hours | null {
-  if (!isCivilDate(work_date) || !isTimeOfDay(from) || !isTimeOfDay(to)) return null;
+  if (!isRealDay(work_date) || !isTimeOfDay(from) || !isTimeOfDay(to)) return null;
   const days = [work_date, addDays(work_date, 1)] as const;
   const inside = (instant: string) =>
     periods.some((period) => Date.parse(period.starts_at) <= Date.parse(instant) && Date.parse(instant) <= Date.parse(period.ends_at));
@@ -50,7 +55,7 @@ const INVALID = 'time:form.invalid';
 export function validateShortAbsence(values: ShortAbsenceValues, today: string, hours: Hours | null): Errors<ShortAbsenceField> {
   const errors: Errors<ShortAbsenceField> = {};
   if (!values.work_date) errors.work_date = REQUIRED;
-  else if (!isCivilDate(values.work_date)) errors.work_date = INVALID;
+  else if (!isRealDay(values.work_date)) errors.work_date = INVALID;
   else if (values.work_date > addDays(today, SHORT_DAYS_AHEAD)) errors.work_date = 'time:short.refused.TOO_FAR_AHEAD';
   for (const field of ['from', 'to'] as const) {
     if (!values[field]) errors[field] = REQUIRED;

@@ -543,7 +543,8 @@ describe('short absences on the sheet (T-0207)', () => {
 
   it('a day it settled stays in the list: the approved hours beside the punches, the request, and nothing to excuse', async () => {
     const setup = withAbsence('15:00');
-    await open(setup);
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
     expect(await screen.findByText(/^Settled by an approved short absence/)).toBeInTheDocument();
     const row = rowOf(setup.name(1))[0]!;
     expect(row).toHaveTextContent('Approved short absence: 15:00 – 17:00');
@@ -556,7 +557,8 @@ describe('short absences on the sheet (T-0207)', () => {
 
   it('left earlier than approved: both stand side by side, and the rest still counts', async () => {
     const setup = withAbsence('14:00');
-    await open(setup);
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
     await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
     const row = rowOf(setup.name(1))[0]!;
     expect(row).toHaveTextContent('Left early 1 hour');
@@ -575,7 +577,8 @@ describe('short absences on the sheet (T-0207)', () => {
 
   it('one that waits is shown as waiting and covers nothing', async () => {
     const setup = withAbsence('15:00', 'PENDING');
-    await open(setup);
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
     await waitFor(() => expect(rowOf(setup.name(1))).toHaveLength(1));
     const row = rowOf(setup.name(1))[0]!;
     expect(row).toHaveTextContent('Short absence waiting for approval: 15:00 – 17:00');
