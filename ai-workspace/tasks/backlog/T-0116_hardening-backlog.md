@@ -1002,4 +1002,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q483-1 | #483 T-0206 | sender loses amounts on cancel | `cancel` withholds pay facts whenever `requester_may` is false, so a sender whose type forbids his own cancel but who cancels with `cancel_any` gets his own request back without amounts; no leak, only less shown | test `requester == me` before `withhold_pay` |
 | q483-2 | #483 T-0206 | 5,000 refusal untested | `export_rows` refuses on `count > max` before reading (never cuts), but no test drives TOO_MANY_ROWS | a small-`max` test of `export_rows` |
 | q483-3 | #483 T-0206 | reach read per subject | a reader without `has_all` loads every distinct `subject_ref` of the tenant and runs `covers` in Rust each list/page; fine now, slow for large tenants | cache per request or push the scope into SQL once `covers` has a SQL form |
-| q483-4 | #483 T-0206 | not run by reviewer | no cargo/DB run (low memory); CI ci-gate green at c976be56 is the proof; merge onto main auto-merged openapi.yaml and schema.d.ts, main CI tests it | — |
+| q483-4 | #483 T-0206 | not run by reviewer | no cargo/DB run (low memory); CI ci-gate green at c976be56 is the proof; merge onto main auto-merged openapi.yaml and schema.d.ts, main CI tests it; the second merge (with #484) rebuilt `involved` in `get` (main moved it into `sees_answers`) by hand, not compiled | — |
+- 2026-12-17 claude-db, migrations of #484, #496, #499, #500, signed off by reading:
+  - d484-1 The trigger lets the api move an unsent file to any record type; that the sender is the uploader is checked by the code only (`set_of_record`). Consider allowing only known types in the trigger.
+  - d496-1 The company-wide list sorts by `work_date`, but the index starts with the employee. Add `(tenant_id, work_date DESC, id DESC)` when the table grows.
+  - d496-2 `decided_at` and `approval_request_id` can still be updated after the decision; only the code prevents it.
+  - d496-3 The next check on `time_sheet_days`: add it NOT VALID and VALIDATE it in a later migration file (both in one file would keep the lock anyway).
+  - q484-1 `set_of_record` removes a returned request's dropped files without checking a legal hold (same as `remove_of_record`); bytes stay, but the file closes.
+  - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
+  - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
+  - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.
