@@ -116,6 +116,7 @@
     "open": "Early settlement",
     "title": "Settle the loan early",
     "hint": "Installments that are not in a calculated payroll run are closed and are no longer deducted from salary.",
+    "hintPart": "What is left goes down by the amount paid: fewer installments or lower ones, as you choose below. The installments that remain are still deducted from salary.",
     "outside": "The employee pays this outside payroll. Installments already in a calculated payroll run are deducted by that run.",
     "confirm": "Record payment",
     "done": "Early settlement recorded; the remaining installments are closed.",
@@ -124,6 +125,8 @@
     "amount": "Amount in SAR",
     "effectLabel": "What should the part payment change?",
     "answers": "This payment closes the employee's approved request of {{date}}.",
+    "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAgain": "Read the requests again",
     "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the schedule below shows.",
     "part": {
       "all": "All that is left outside calculated payroll runs",

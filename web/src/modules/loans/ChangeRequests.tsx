@@ -118,7 +118,10 @@ export function ChangeRequests({
       {state.status === 'loading' ? (
         <LoadingState lines={2} />
       ) : state.status === 'failed' ? (
-        <ApiFailureState failure={state.failure} onRetry={onRetry} />
+        <>
+          {onRecord ? <p className="mb-2 text-sm">{t('settle.unread')}</p> : null}
+          <ApiFailureState failure={state.failure} onRetry={onRetry} />
+        </>
       ) : state.data.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('change.none')}</p>
       ) : (

@@ -168,6 +168,14 @@ Before this part a loan approved in the web waited for a payout that nobody coul
   open, and the server answers 403.
 - G8 The loan does not say whether it is the caller's own; the web compares `employee_id` with `/v1/leave/me`.
 
+- G9 An early payment can be recorded twice. With `change_request_id` the server is safe: the request goes APPROVED to APPLIED once, under the loan's lock,
+  and a second payment for it gets 409 `NOT_APPROVED`. But the id is optional: `POST /v1/loans/{id}/settle` WITHOUT it is accepted while an approved
+  early-payment request waits (`settle_with_payment` in `loans/src/lifecycle.rs` never looks for one), and the request stays APPROVED. After a part payment a
+  second one can then be recorded for that request. `schedule_version` does not stop it: approving an early-payment request does not change the version, and
+  a page loaded after the first payment has the new one. The web links the payment whenever it has read an approved request, and offers no early settlement
+  until the requests are read; a tab opened before the approval can still send an unlinked payment. Needs the server to refuse an unlinked payment
+  (or to link it) while such a request waits.
+
 ### Checks (local, one worker)
 - tsc, eslint (whole web), stylelint, production build, built-css check and bundle budget: clean.
 - vitest after merging main: loans 4 files, 61 passed. loans + eos + approvals + app + lib: 22 files, 258 of 259 passed; the one failure was a loans

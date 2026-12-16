@@ -642,6 +642,8 @@
   sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
 - `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
 - `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- An early payment must carry the approved request's id (server gap G9): `LoanPage` offers it only once the requests are read, and `SettleDialog` sends
+  nothing unlinked while they are unread.
 - Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
 - Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
 - A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.

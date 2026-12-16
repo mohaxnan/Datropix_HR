@@ -13,6 +13,12 @@
 - Looked at in Edge with mock data: list, awaiting payout, payout form, own loan, change request with the server plan, sent request and history in
   Arabic at 1280 and (except the payout form) at 390; list, cancel form and own loan in English. Postpone, HR reschedule and early payment forms were not looked at, only tested.
 
+## Review round (PR #432, two blockers)
+- The part payment has its own sentence: what remains is still deducted. Read against `settle_with_payment` / `spread` in the server.
+- Early settlement is offered only once the change requests are read; a failed read says so, with a retry. An approved request is always linked.
+- New server gap G9 in the card: a payment without the request's id is accepted while an approved request waits.
+- loans 66 passed, i18n 32 passed, tsc and eslint (loans folder) clean. Not looked at in a browser again.
+
 ## HANDOFF
 - Branch `task/T-0154-loan-screens`, worktree `.claude/worktrees/web-loans` (its `node_modules` came from `web-t0190`, which is merged and has none now).
 - Next for W1: statement PDF, request page with the server preview and consent, approver panel, tiles and filters, profile tab, settings section.

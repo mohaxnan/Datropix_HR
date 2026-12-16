@@ -66,6 +66,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const [revision, setRevision] = useState(0);
   const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
   const requests = changes.state.status === 'ready' ? changes.state.data.items : [];
+  /** An early payment must close the employee's approved request; without the link it could be recorded twice. */
+  const approvedSettle = requests.find((request) => request.kind === 'SETTLE' && request.status === 'APPROVED') ?? null;
   const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
 
   const name = directory.name(loan.employee_id) || t('common.unknownEmployee');
@@ -86,9 +88,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   }
 
   function openDialog(action: Action) {
-    // An early payment answers the employee's approved request, if there is one.
-    const approved = requests.find((request) => request.kind === 'SETTLE' && request.status === 'APPROVED');
-    setAnswering(action === 'settle' ? (approved ?? null) : null);
+    setAnswering(action === 'settle' ? approvedSettle : null);
     setDialog(action);
   }
 
@@ -125,7 +125,9 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     saved(next, [t('postpone.done'), ...moves].join(' '));
   }
 
-  const offered = known ? ACTIONS.filter(({ action }) => actions[action] && (action !== 'requestChange' || mayAsk)) : [];
+  const main = ACTIONS.find(({ action }) => actions[action])?.action;
+  const waits: Partial<Record<Action, boolean>> = { requestChange: !mayAsk, settle: changes.state.status !== 'ready' };
+  const offered = known ? ACTIONS.filter(({ action }) => actions[action] && !waits[action]) : [];
   const dialogProps = { loan, onClose: close, onRefused: () => void readAgain() };
 
   return (
@@ -139,8 +141,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         }
         actions={
           offered.length > 0
-            ? offered.map(({ action, label, icon: Icon }, index) => (
-                <Button key={action} type="button" variant={index === 0 && action !== 'cancel' ? 'default' : 'outline'} onClick={() => openDialog(action)}>
+            ? offered.map(({ action, label, icon: Icon }) => (
+                <Button key={action} type="button" variant={action === main && action !== 'cancel' ? 'default' : 'outline'} onClick={() => openDialog(action)}>
                   <Icon aria-hidden="true" />
                   {t(label)}
                 </Button>
@@ -174,7 +176,16 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
       {dialog === 'postpone' ? <PostponeDialog {...dialogProps} onSaved={postponed} /> : null}
       {dialog === 'reschedule' ? <RescheduleDialog {...dialogProps} onSaved={(next) => saved(next, t('reschedule.done'))} /> : null}
-      {dialog === 'settle' ? <SettleDialog {...dialogProps} answers={answering} onSettled={settled} /> : null}
+      {dialog === 'settle' ? (
+        <SettleDialog
+          {...dialogProps}
+          // A request keeps its link even when it is closed meanwhile: the server then refuses a second payment.
+          answers={answering ?? approvedSettle}
+          requests={changes.state.status}
+          onReadRequests={changes.reload}
+          onSettled={settled}
+        />
+      ) : null}
       {dialog === 'requestChange' ? <ChangeRequestDialog {...dialogProps} onSent={() => done(t('change.sent'))} /> : null}
     </>
   );

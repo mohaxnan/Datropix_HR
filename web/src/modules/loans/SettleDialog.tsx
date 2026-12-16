@@ -8,6 +8,7 @@ import { Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, validatePayment, validateSettle } from './loansModel';
 import { Money } from './loansUi';
+import type { LoadState } from '@/lib/apiResult';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { PaymentFields } from './PaymentFields';
 import { SettleFields } from './SettleFields';
@@ -16,17 +17,22 @@ import { useLoansTranslation } from './useLoansTranslation';
 
 /**
  * HR records what the employee paid early, outside payroll. With `answers`, an approved request of the
- * employee: its amount is filled in and the payment closes the request.
+ * employee: its amount is filled in and the payment closes the request. Without one, nothing is sent
+ * until the requests are read (they are read again after a refusal).
  */
 export function SettleDialog({
   loan,
   answers,
+  requests,
+  onReadRequests,
   onClose,
   onSettled,
   onRefused,
 }: {
   loan: Loan;
   answers: LoanChangeRequest | null;
+  requests: LoadState<unknown>['status'];
+  onReadRequests: () => void;
   onClose: () => void;
   onSettled: (result: EarlySettlement) => void;
   onRefused: () => void;
@@ -43,7 +49,13 @@ export function SettleDialog({
   const [payment, setPayment] = useState<PaymentValues>(EMPTY_PAYMENT);
   const { saving, errors, setErrors, refused, failure, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused });
 
+  const unread = !answers && requests === 'failed';
+
   function submit() {
+    if (unread) {
+      onReadRequests();
+      return false;
+    }
     const what = validateSettle(amounts);
     const paid = validatePayment(payment, today);
     if (!what.body || !paid.body) {
@@ -57,13 +69,13 @@ export function SettleDialog({
   return (
     <FormDialog
       title={t('settle.title')}
-      description={t('settle.hint')}
-      saving={saving}
+      description={t(amounts.part === 'all' ? 'settle.hint' : 'settle.hintPart')}
+      saving={saving || (!answers && requests === 'loading')}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('settle.confirm')}
+      submitLabel={t(unread ? 'settle.readAgain' : 'settle.confirm')}
     >
       {answers ? <InlineMessage tone="info">{t('settle.answers', { date: dates.instant(answers.created_at) })}</InlineMessage> : null}
       <BalanceLines loan={loan} />
@@ -71,6 +83,11 @@ export function SettleDialog({
       <PaymentFields values={payment} errors={errors} today={today} onChange={(key, value) => setPayment((current) => ({ ...current, [key]: value }))} />
       <p className="text-sm text-muted-foreground">{t('settle.outside')}</p>
       <Refused text={refused} />
+      {unread ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('settle.unread')}
+        </InlineMessage>
+      ) : null}
     </FormDialog>
   );
 }

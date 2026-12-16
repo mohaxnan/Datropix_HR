@@ -167,6 +167,82 @@ describe('HR records the payment of an approved request', () => {
     expect(api.db.loans[0]!.stage).toBe('REPAID');
   });
 
+  const settleDialog = async () => within(await screen.findByRole('dialog', { name: 'Settle the loan early' }));
+  const CHANGES = '*/v1/loans/:loanId/change-requests';
+
+  async function pay(api: Api, user: ReturnType<typeof open>['user'], dialog: Awaited<ReturnType<typeof settleDialog>>) {
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+  }
+
+  it('is not offered before the requests are read, then answers the approved one', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    // Returns nothing once released: the next handler, the mock's own, answers.
+    const api = mockApi([http.get(CHANGES, async () => void (await held))], HR);
+    const change = await filed(api, { kind: 'SETTLE' }, true);
+    const { user } = open(api, 'en', ALL);
+    await button('Postpone installments');
+    expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
+    answer();
+    await user.click(await button('Early settlement'));
+    const dialog = await settleDialog();
+    expect(dialog.getByText(/^This payment closes the employee's approved request of /)).toBeInTheDocument();
+    await pay(api, user, dialog);
+    await waitFor(() => expect(change.status).toBe('APPLIED'));
+  });
+
+  it('is not offered when the requests cannot be read: says why, and a retry brings it back', async () => {
+    let broken = true;
+    const api = mockApi([http.get(CHANGES, () => (broken ? new HttpResponse(null, { status: 500 }) : undefined))], HR);
+    await filed(api, { kind: 'SETTLE' }, true);
+    const { user } = open(api, 'en', ALL);
+    const list = within(await requests());
+    const retry = await list.findByRole('button', { name: /retry|again/i });
+    expect(list.getByText(/^The employee's requests could not be read/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
+    broken = false;
+    await user.click(retry);
+    await user.click(await button('Early settlement'));
+    expect((await settleDialog()).getByText(/^This payment closes the employee's approved request of /)).toBeInTheDocument();
+  });
+
+  it('a request approved meanwhile is answered by the retry after a refusal, never passed by', async () => {
+    let broken = false;
+    const api = mockApi([http.get(CHANGES, () => (broken ? new HttpResponse(null, { status: 500 }) : undefined))], HR);
+    const loan = api.db.loans[0]!;
+    const { user } = open(api, 'en', ALL);
+    await user.click(await button('Early settlement'));
+    const dialog = await settleDialog();
+    const change = await filed(api, { kind: 'SETTLE' }, true);
+    loan.schedule_version += 1;
+    broken = true;
+    await pay(api, user, dialog);
+    // Refused as out of date; the requests cannot be read again, so nothing can be sent.
+    const again = await dialog.findByRole('button', { name: 'Read the requests again' });
+    expect(loan.stage).toBe('REPAYING');
+    broken = false;
+    await user.click(again);
+    expect(await dialog.findByText(/^This payment closes the employee's approved request of /)).toBeInTheDocument();
+    await user.click(await dialog.findByRole('button', { name: 'Record payment' }));
+    await waitFor(() => expect(change.status).toBe('APPLIED'));
+  });
+
+  it.each([
+    ['en', 'Early settlement', 'A part of it', /no longer deducted from salary/, /The installments that remain are still deducted from salary/],
+    ['ar', 'سداد مبكر', 'جزء منه', /لا تُخصم من الراتب بعد ذلك/, /وما يبقى منها يستمر خصمه من الراتب/],
+  ] as const)('a part payment does not say that deductions stop (%s)', async (locale, action, part, stops, goesOn) => {
+    const { user } = open(mockApi([], HR), locale, ALL);
+    await user.click(await button(action));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(stops)).toBeInTheDocument();
+    expect(dialog.queryByText(goesOn)).toBeNull();
+    await user.click(dialog.getByRole('radio', { name: part }));
+    expect(dialog.getByText(goesOn)).toBeInTheDocument();
+    expect(dialog.queryByText(stops)).toBeNull();
+  });
+
   it('says so when the request is no longer waiting', async () => {
     const api = mockApi([], HR);
     const change = await filed(api, { kind: 'SETTLE' }, true);
