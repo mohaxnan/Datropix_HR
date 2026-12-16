@@ -194,7 +194,7 @@ describe('the bar', () => {
     const later = entry({ id: 'b', created_at: '2026-12-02T09:00:00.5Z', amount: 250 });
     const changes = uncalculatedChanges([entry({}), later], [{ entry: entry({ id: 'c' }), calculatedAt: at }, { entry: later, calculatedAt: at }], at);
     expect([changes.added, changes.removed]).toEqual([1, 1]);
-    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: 250, removed: 100 });
+    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: { value: 250, days: 0 }, removed: { value: 100, days: 0 } });
     expect(changes.of('e', 'ADDITION')).toBeNull();
     expect(uncalculatedChanges([entry({})], [], null).added).toBe(1);
     // Calculated again: the old deletion is in the numbers.

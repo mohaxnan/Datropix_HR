@@ -44,8 +44,8 @@ export function WorkDaysSection({ days }: { days: WorkDays }) {
             {rows.map((row) => (
               <tr key={row.key} className="border-b border-border">
                 <th scope="row" className="py-1.5 text-start font-normal">
-                  {row.label}
-                  {row.part ? <span className="text-muted-foreground"> ({row.part})</span> : null}
+                  {row.label}{' '}
+                  {row.part ? <span className="text-muted-foreground">({row.part})</span> : null}
                 </th>
                 <td className="py-1.5 tabular-nums">{row.days}</td>
                 <td className="py-1.5 text-end">{row.amount === null ? t('workDays.unknown') : <Sar halalas={row.amount} signed />}</td>

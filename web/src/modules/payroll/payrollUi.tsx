@@ -86,7 +86,7 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
   };
 }
 
-type Translate = (key: string, values?: Record<string, unknown>) => string;
+type Translate = ReturnType<typeof usePayrollTranslation>['t'];
 
 /** What an entry is worth as text: hours, work days, or riyals. */
 export function entryText(entry: Pick<RunEntry, 'kind' | 'amount' | 'overtime_minutes' | 'days'>, t: Translate): string {
