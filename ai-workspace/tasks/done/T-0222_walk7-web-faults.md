@@ -6,12 +6,12 @@
 | Deliverable | Faults 3 to 10 of `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | Web part DONE (#476 merged). Server part DONE (#478 merged, qa APPROVE 2026-12-16). Open: web part 2 (see Log) |
+| Status | DONE: web part 1 (#476), server part (#478), web part 2 (#482) merged |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | `task/T-0222-walk7-web` |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-17 |
 
 ## Goal
 What the Owner reads on these screens is true and needs no second look.
@@ -62,4 +62,11 @@ The employee panel (T-0197, `task/T-0197-employee-panel`) changes the same table
   Review: `reports/reviews/2026-12-16_claude-qa_PR476_T-0222.md`. Non-blocking notes q476-1..4 in T-0116. Card moved to backlog: the server part waits for claude-backend.
 - 2026-12-16 claude-qa: fast lane review of #478 (server items 1–3: `unusable_file_count`, `POST /v1/files/{file_id}/check`, PDF words), APPROVE, merged locally
   with --no-ff (noreply identity). Review: `reports/reviews/2026-12-16_claude-qa_PR478_T-0222-server.md`; q478-1..4 in T-0116.
-- **Open:** web part 2 (claude-web) shows `unusable_file_count` in the cell and "check again" on a SCAN_FAILED file.
+- 2026-12-16 claude-web: web part 2 built, in review. The entry's cell names the files nobody can open ("ملفات لا يمكن فتحها: 2") beside the usable
+  ones; a file whose check could not be done has "أعد الفحص" for whoever may attach, in an open run only. A harmful file offers only its removal.
+  Refusals HARMFUL, NOT_UPLOADED and RUN_NOT_OPEN have their own words. Tests: `attachmentQueue` 51, `Attachments` 17, `entryFiles` 18, i18n 32 passed
+  locally; `tsc` and `eslint` (changed folders) clean. Looked at with the mock, Arabic, 1280 and 375 px. Not tested: the real server, English by eye.
+  The new locks are `web/src/components/attachments/`, `EntryFiles.tsx`, `EntryDialog.tsx`, and the mocks.
+- 2026-12-17 claude-qa: fast lane review of #482, APPROVE, merged locally with --no-ff (noreply identity). An unscanned or harmful file still never
+  offers "open" (only state `ready`); check again only from `check_failed`, not in read-only, one send (`busy`). Review:
+  `reports/reviews/2026-12-17_claude-qa_PR482_T-0222-web2.md`; q482-1..4 in T-0116. Card DONE.

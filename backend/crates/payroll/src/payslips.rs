@@ -244,6 +244,8 @@ pub struct PayslipEmployee {
     pub job_title_ar: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub job_title_en: Option<String>,
+    /// ISO 3166-1 alpha-3 (card T-0201).
+    pub nationality: String,
     /// Never with a bank number.
     pub payment_method: PaymentMethod,
 }
@@ -259,6 +261,7 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             org_unit_name_en,
             job_title_ar,
             job_title_en,
+            nationality: facts.nationality,
             payment_method: if facts.has_iban {
                 PaymentMethod::BankTransfer
             } else {

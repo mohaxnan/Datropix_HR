@@ -9395,6 +9395,8 @@ export interface components {
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
+            /** @description ISO 3166-1 alpha-3 (card T-0201). */
+            nationality: string;
             /** @description The department (org unit); null when none is set. */
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
