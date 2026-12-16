@@ -102,3 +102,6 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - 2026-12-16 claude-qa: PR 1 (#444 @ 953fc3e5) fast lane APPROVE + MERGED to main (local --no-ff, noreply). No blocker; q444-1..8 in T-0116.
   Reading + CI (ci-gate green at the head); qa ran no local tests and no browser (low-memory machine, no node_modules). Card stays in
   review: PR 2 and PR 3 follow.
+- 2026-12-16 claude-qa: PR 2 (#452 @ c70e6f97: tick, print payslips, one entry for many, facts) fast lane APPROVE + MERGED to main
+  (local --no-ff, noreply, after #451 and #442, one push). No blocker; q452-1..6 in T-0116; review
+  reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md. Reading + CI per PR head; no browser. Card stays in review: PR 3 follows.

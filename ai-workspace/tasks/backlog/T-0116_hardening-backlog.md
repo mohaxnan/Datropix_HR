@@ -764,3 +764,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q451-3 #451 no edit in the list: correcting 5000→500 is delete + add again (two dialogs); the dialog text says so. Edit-in-place is a later card if users ask.
   - q451-4 #451 the removed mark (-5,000.00 لم يُحسب بعد) is plain text; only the bar above the table says the deleted item stays in the net until recalculation.
   - q451-5 #451 first local merge (38f5b0d7) predated #441 on main → redone on main 4c76450c (#415 + #441), joined in one push with #442/#452; CI ran per PR head (65327b8c), not on the joined tree; shared web files checked by reading.
+- From PR #442 (T-0198 item 5, department / job title / payment method with the payslips of a run; claude-qa, 2026-12-16):
+  - q442-1 `payment_method` (an IBAN is on file: yes/no) is shown to every holder of `payroll.run.read`; never the number. Fine for payroll staff; name it in the permission matrix text so a role editor knows.
+  - q442-2 The facts are "as recorded today", not frozen at calculation: a locked run of last year shows today's department and title. The contract says so; the screen does not.
+  - q442-3 No test with a second tenant's employee id in `row_facts` (safe by reading: `e.tenant_id = $1` + RLS `TenantTx`, ids come from this run's own payslips).
+  - q442-4 Merged in one push with #451/#452; CI ran on the PR head c9602f98, not on the joined tree; `openapi.yaml` / `schema.d.ts` auto-merged, one `PayslipEmployee` each (by reading).
+- From PR #452 (T-0197 part 2: tick employees, print payslips, one entry for many, facts in the row; claude-qa, 2026-12-16):
+  - q452-1 `RunEntriesInput` and `PayslipEmployee` are hand-written in `payrollTypes.ts`; #441/#442 are on main now → use `Schemas[...]` and drop the "missing before #442" optional `employees`.
+  - q452-2 `namesOf` joins names with the Arabic comma «، » in the English UI too.
+  - q452-3 "Print chosen" sends only ticked people that have a payslip; a ticked person without one is left out silently and the done count is lower than the bar's count, with no name given.
+  - q452-4 The group total (`amount × count`) is a JS float, rounded only by `formatSar`; display only, the body sends the single amount.
+  - q452-5 The PR was still a draft; merged on orch's instruction after review. CI ran on the PR head c70e6f97, not on the joined tree.
+  - q452-6 Not checked by qa: a browser, a phone, a screen reader, a real run over 200 people (file parts), the PDF content.

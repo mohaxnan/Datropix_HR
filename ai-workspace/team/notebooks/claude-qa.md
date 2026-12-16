@@ -9,7 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 (newest): #451 T-0197 small PR (cell mark opens that employee's entries with delete; q444-1..3) fast lane **APPROVE @
+- 2026-12-16 (newest): merge train on main 4c76450c in worktree qa-train-1216: #451 (redone), #442 (T-0198 item 5, row facts,
+  server) and #452 (T-0197 part 2, web) fast lane APPROVE + merged, ONE push of main. Then #419 (T-0111 F3) as a second push after
+  main's release run. Backlog q442-1..4, q452-1..6. Review `reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md`.
+  Lesson: for a bulk save, follow the key across every retry path (lost answer, changed content, dropped people) and check that a
+  path which changes the body is one where nothing was stored.
+- 2026-12-16: #451 T-0197 small PR (cell mark opens that employee's entries with delete; q444-1..3) fast lane **APPROVE @
   65327b8c + MERGED 9c2e8fa2** (first local merge 38f5b0d7 predated #441 on main → redone on main 4c76450c in worktree qa-train-1216).
   Backlog q451-1..5. Review `reports/reviews/2026-12-16_claude-qa_PR-451_T-0197.md`. Reading + CI only. Card stays in review.
   Lesson: `git worktree add <abs path>` + `git -C <abs path>` work in one Bash call; `cd X && git` does not.
