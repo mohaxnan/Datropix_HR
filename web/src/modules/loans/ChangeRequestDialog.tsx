@@ -20,11 +20,14 @@ type Checked = { errors: Partial<Record<RequestField, string>>; body?: Omit<Loan
 /** The employee asks for a change to their own loan. Nothing changes until the request is approved. */
 export function ChangeRequestDialog({
   loan,
+  mayPay,
   onClose,
   onSent,
   onRefused,
 }: {
   loan: Loan;
+  /** False while an approved early payment waits for its record: the server takes no second one. */
+  mayPay: boolean;
   onClose: () => void;
   onSent: () => void;
   onRefused: () => void;
@@ -83,7 +86,7 @@ export function ChangeRequestDialog({
       <Choice
         label={t('change.kindLabel')}
         name="change_kind"
-        options={KINDS.map((key) => ({ key, label: t(`change.kind.${key}`) }))}
+        options={KINDS.filter((key) => key !== 'SETTLE' || mayPay).map((key) => ({ key, label: t(`change.kind.${key}`) }))}
         value={kind}
         onChange={(next) => {
           setKind(next);

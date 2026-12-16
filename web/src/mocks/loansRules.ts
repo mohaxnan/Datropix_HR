@@ -62,7 +62,10 @@ export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'P
   loan.installments.sort((a, b) => a.due_month.localeCompare(b.due_month) || a.seq - b.seq);
   const open = loan.status === 'ACTIVE' ? loan.installments.filter((item) => item.status === 'SCHEDULED') : [];
   loan.repaid = sumOf(loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED'));
-  loan.outstanding = sumOf(open);
+  const unpaid = loan.stage === 'AWAITING_PAYOUT';
+  loan.outstanding = unpaid ? 0 : sumOf(open);
+  if (unpaid) loan.awaiting_payout_amount = sumOf(open);
+  else delete loan.awaiting_payout_amount;
   loan.in_payroll = sumOf(open.filter((item) => item.payroll_run_id));
   loan.next_installment = open[0] ? { due_month: open[0].due_month, amount: open[0].amount } : null;
 }
@@ -236,6 +239,8 @@ function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): 
   const rows = loan.installments.filter(isFree);
   const free = sumOf(rows);
   if (free === 0) throw conflict('status', 'NOTHING_TO_SETTLE');
+  const waiting = db.changes.some((change) => change.loan_id === loan.id && change.kind === 'SETTLE' && change.status === 'APPROVED');
+  if (waiting && !input?.change_request_id) throw conflict('change_request_id', 'APPROVED_REQUEST_OPEN');
   let amount = free;
   if (input) {
     checkPayment(db, input, null);
@@ -262,7 +267,7 @@ function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): 
   }
   record(db, loan, 'SETTLED_EARLY', { amount, change_request_id: input?.change_request_id ?? null });
   refresh(db, loan, 'EARLY_SETTLEMENT');
-  return { settled_amount: amount, left_in_payroll: loan.outstanding, payment_id: input ? loanUuid('a4000000', ++db.seq) : null, loan };
+  return { settled_amount: amount, left_in_payroll: loan.in_payroll, payment_id: input ? loanUuid('a4000000', ++db.seq) : null, loan };
 }
 
 function requestChange(db: LoansDb, loan: Loan, input: Schemas['LoanChangeInput']): Change {
@@ -280,7 +285,8 @@ function requestChange(db: LoansDb, loan: Loan, input: Schemas['LoanChangeInput'
     if (typeof input.amount === 'number' && (input.amount < 1 || input.amount > free)) throw invalid('amount', 'ABOVE_FREE_BALANCE');
     if (input.intended_on && input.intended_on < db.today) throw invalid('intended_on', 'IN_THE_PAST');
   }
-  if (db.changes.some((change) => change.loan_id === loan.id && change.status === 'PENDING')) throw conflict('loan_id', 'PENDING_REQUEST');
+  const isOpen = (change: Change) => change.status === 'PENDING' || (input.kind === 'SETTLE' && change.kind === 'SETTLE' && change.status === 'APPROVED');
+  if (db.changes.some((change) => change.loan_id === loan.id && isOpen(change))) throw conflict('loan_id', 'PENDING_REQUEST');
   const n = ++db.seq;
   const change: Change = {
     id: loanUuid('a2000000', n),
@@ -306,6 +312,11 @@ function requestChange(db: LoansDb, loan: Loan, input: Schemas['LoanChangeInput'
 }
 
 function applyChange(db: LoansDb, loan: Loan, change: Change): Change['status'] {
+  if (change.kind === 'SETTLE') {
+    const events = db.events.get(loan.id) ?? [];
+    const sent = events.findIndex((event) => event.change_request_id === change.id);
+    if (events.slice(sent + 1).some((event) => event.kind === 'SETTLED_EARLY')) throw conflict('status', 'PAID_MEANWHILE');
+  }
   if (loan.stage !== 'REPAYING') throw conflict('status', 'NOT_REPAYING');
   if (change.kind === 'SETTLE') return 'APPROVED';
   if (change.kind === 'POSTPONE') postpone(db, loan, change.installment_seqs, change.reason, change.id);
