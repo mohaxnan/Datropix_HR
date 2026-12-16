@@ -152,7 +152,7 @@ describe('notification model', () => {
     expect(initialTab('?tab=documents')).toBe('documents');
     expect(initialTab('?tab=contract')).toBe('contract');
     expect(initialTab('?tab=nope')).toBe('overview');
-    expect(initialTab('')).toBe('personal');
+    expect(initialTab('')).toBe('overview');
   });
 
   it('caps the badge at 9+', () => {

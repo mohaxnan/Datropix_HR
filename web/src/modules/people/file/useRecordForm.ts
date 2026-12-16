@@ -51,7 +51,7 @@ export function useRecordForm<V extends object, R>({
     set,
     setValues,
     error: (field: keyof V & string): string | undefined => {
-      const key = errors[field];
+      const key: string | undefined = errors[field];
       return key ? t(key) : undefined;
     },
     form: { saving, failure, hasErrors: Object.values(errors).some(Boolean), onSubmit },

@@ -28,7 +28,7 @@ describe('the summary of the file', () => {
   it('names what is missing and adds the work contact from there', async () => {
     const { user, db } = open(EMPTY, HR);
     const missing = within(await screen.findByRole('region', { name: 'Still missing from this file' }));
-    expect(await missing.findByText('Qualifications')).toBeInTheDocument();
+    expect(await missing.findByRole('button', { name: 'Add Qualifications' })).toBeInTheDocument();
     expect(missing.queryByText('Mobile number')).not.toBeInTheDocument();
 
     await user.click(missing.getByRole('button', { name: 'Add Work e-mail and phone' }));
@@ -51,7 +51,7 @@ describe('the summary of the file', () => {
       work_phone: '0110000000',
       work_phone_extension: '12',
     });
-    expect(missing.queryByText('Work e-mail and phone')).not.toBeInTheDocument();
+    expect(missing.queryByRole('button', { name: 'Add Work e-mail and phone' })).not.toBeInTheDocument();
   }, 30_000);
 
   it('leads to a section by what it holds, and opens no private part by itself', async () => {
@@ -155,10 +155,10 @@ describe('qualifications', () => {
     const dialog = within(await screen.findByRole('dialog'));
     await user.selectOptions(dialog.getByLabelText(/Kind of qualification/), 'MASTER');
     expect(dialog.queryByLabelText('Ends on')).not.toBeInTheDocument();
-    await user.type(dialog.getByLabelText(/Subject or name/), 'Finance');
+    await user.type(dialog.getByLabelText(/Subject or name/), 'Treasury');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Finance')).toBeInTheDocument();
-    expect(db.file.qualifications.get(FULL)!.at(-1)).toMatchObject({ level: 'MASTER', subject: 'Finance', expires_on: null, country: null });
+    expect(await screen.findByText('Treasury', { selector: 'bdi' })).toBeInTheDocument();
+    expect(db.file.qualifications.get(FULL)!.at(-1)).toMatchObject({ level: 'MASTER', subject: 'Treasury', expires_on: null, country: null });
   }, 30_000);
 
   it('offers no change to somebody who may only read', async () => {
