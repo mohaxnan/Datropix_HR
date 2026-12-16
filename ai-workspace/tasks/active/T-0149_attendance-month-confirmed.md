@@ -101,6 +101,7 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   - Run 49682640714 on `bfd51e53`, code of `e3ca5027`: `rust` green, 996 passed, 0 failed, 5 ignored; `node` red (web mock).
   - Second round (q415, d415b): run 49691898326 on `e778a3a5`, code of this branch with the web mock: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
   Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
+  - Gaps of the confirm screen and d415c-4, 6: run 49699553061 on `b5296749`, code of this branch: every job green; `rust` 1005 passed, 0 failed, 5 ignored.
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
   `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
@@ -179,3 +180,11 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
   - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
     one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
+- 2026-12-16 claude-db signed off 0042 on `1a2c2a44`; it does not change any more. claude-backend closed gaps 3, 4, 5 and 7 of the issue
+  `2026-12-16_0430_sheet-confirm-contract-gaps.md` (claude-web, PR #422):
+  - B19 `GET /v1/time/sheet-differences/{difference_id}`: the rules of the list, any status, one 404. The list has the filter `added_to_month`.
+  - B20 The notice ATTENDANCE_DIFFERENCE_ADDED is held back. **Part 3 must send it again** (in `decide_difference`, once per difference) and
+    decide whether people are told about differences that were added before.
+  - B21 (d415c-4) Settling already refused a caller without the right before the lock. Now the reach is checked before it too, and again under it.
+  - d415c-6 Two confirmations at the same moment: tested on the trigger and through the module.
+  - Gaps 1, 2, 6 and d415c-1, 2, 3, 5, 7 are in T-0116.

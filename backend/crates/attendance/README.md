@@ -56,7 +56,9 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
 - People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
   them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
-- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity.
+- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity. The employee is not told until
+  payroll reads the sheet (part 3). Right and reach are checked before the lock of the legal entity and again under it.
+- `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
 - Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
 
