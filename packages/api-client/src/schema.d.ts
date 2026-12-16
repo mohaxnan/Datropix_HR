@@ -2085,6 +2085,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/company-entry-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The company's own addition and deduction names: every name HR typed so far, the stopped ones too. The
+         *     listed types every company has are in `/v1/payroll/entry-names`. Needs `payroll.run.manage`.
+         */
+        get: operations["listCompanyEntryNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/company-entry-names/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+         *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
+         *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
+         *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
+         *     has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+         */
+        patch: operations["updateCompanyEntryName"];
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/pay": {
         parameters: {
             query?: never;
@@ -5336,6 +5379,37 @@ export interface components {
             outstanding: components["schemas"]["Assignment"][];
             /** @description Sum of the book values of the outstanding items (items without a value count 0). */
             outstanding_value: components["schemas"]["Money"];
+        };
+        /** @description A name HR typed once and the company remembers. */
+        CompanyEntryName: {
+            /** @description Its line code: never changes, also when the name does. */
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Entries in all runs that carry it.
+             */
+            entry_count: number;
+            kind: components["schemas"]["EntryKind"];
+            /** @description The newest payroll month with such an entry (`YYYY-MM`). Null: none. */
+            last_month: string | null;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+        };
+        CompanyEntryNameList: {
+            /** @description Additions, then deductions, by Arabic name; the stopped ones too. */
+            items: components["schemas"]["CompanyEntryName"][];
+        };
+        /** @description What changes; a field that is not sent stays as it is. */
+        CompanyEntryNamePatch: {
+            /** @description The new name, with the limits of `name_ar` of a new entry. */
+            name_ar?: string | null;
+            /** @description The new English name; an empty text removes it. */
+            name_en?: string | null;
+            /** @description true: stop using it; false: use it again. */
+            stopped?: boolean | null;
         };
         /** @description The company's display names. A name is null until it is first set. */
         CompanyProfile: {
@@ -9350,7 +9424,7 @@ export interface components {
             amount?: components["schemas"]["Money"] | null;
             /**
              * @description A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
              *     both the entry is the "other" type of its kind, which needs a note. A code that the calculation
              *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
              */
@@ -9381,7 +9455,8 @@ export interface components {
              *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
              *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
              *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-             *     writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+             *     writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+             *     using. Not for OVERTIME.
              */
             name_ar?: string | null;
             /**
@@ -16414,6 +16489,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViolationTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCompanyEntryNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names the company made for additions and deductions, with their use. Needs payroll.run.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryNameList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyEntryName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyEntryNamePatch"];
+            };
+        };
+        responses: {
+            /** @description The name after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryName"];
                 };
             };
             /** @description Any error, in the standard error format. */
