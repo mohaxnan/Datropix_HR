@@ -751,3 +751,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
   - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
   - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.
+- From PR #447 (T-0198d migration 0043, blob bf860d45; claude-db sign-off, 2026-12-16):
+  - d447-1 `payroll_run_entries.version` is only `>= 1`; the DB does not refuse a version that goes back or stays the same (same as roles/0031). Trigger `NEW.version = OLD.version + 1` would make a lost update visible.
+  - d447-2 `payroll_run_children_check_open` reads the run status without a lock; the coming entry-UPDATE API (T-0198 item 3) must take `lock_status` (FOR UPDATE) and `mark_stale` like insert/delete, else a correction racing `review` leaves a run approved with old payslips.
+  - d447-3 0043 drops the 0020 amount CHECK by its generated name `payroll_run_entries_check1`; no catalog test asserts the OVERTIME↔overtime_minutes CHECK of 0020 is still there.
