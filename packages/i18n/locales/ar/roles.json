@@ -93,6 +93,7 @@
     "approvals_request_submit_on_behalf": "تقديم طلب نيابةً عن شخص",
     "approvals_request_read": "عرض الطلبات وسجلها",
     "approvals_request_cancel_any": "إلغاء طلب شخص آخر",
+    "approvals_request_act_for": "إعطاء خطوة معتمِد غائب لشخص آخر أو البتّ فيها بدلًا عنه",
     "approvals_delegation_manage_own": "تفويض موافقاته لغيره",
     "approvals_delegation_manage": "إدارة التفويضات لأي مستخدم",
     "reports_headcount_read": "تقرير أعداد الموظفين",
