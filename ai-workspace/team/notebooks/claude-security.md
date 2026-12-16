@@ -736,3 +736,13 @@
   - SQL check: read-only, RLS-scoped (other-company test), prints ids/codes/fact names only. Backlog q423-1..5.
 - Lesson: for "only the module may create X", find every INSERT of X and every public fn that reaches it, then check
   whether the type identity (code, module) can be changed or chosen by the company.
+
+## 7z16. 2026-12-17 — PR #486 T-0154 B2 custody lifecycle server (fast lane, reviewer + merger)
+- APPROVE @ fdba07ec (ci-gate green); 0049 blob 5fcd1ecd = claude-db's signed blob. Merged locally (noreply) onto 9c31d456
+  plus records/db-0049; conflicts only in the claude-backend notebook and T-0116 (both kept). Static only.
+  - Every officer action goes through `lock_managed` (grant, lock, reach on the employee, OWN_CUSTODY); acknowledge/dispute
+    decide "own" by `employee_of_membership`; give-back answers 404 for another's item; decision job matches type code AND
+    approval_request_id. Type join cannot duplicate rows (UNIQUE tenant+seed_code), so EOS outstanding count is exact.
+  - Backlog s486-1..5 (self hand-over has no OWN rule; 404-vs-403 + row lock before reach).
+- Lesson: when a merge folder is outside the session's allowed dirs, reset the own clean detached worktree to origin/main and
+  merge there instead; and in a type/category fallback join, check a UNIQUE index stops a second matching row (money count).

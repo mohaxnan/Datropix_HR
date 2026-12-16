@@ -44,7 +44,7 @@ impl ContractType {
         }
     }
 
-    fn from_db(value: &str) -> Self {
+    pub(crate) fn from_db(value: &str) -> Self {
         if value == "FIXED" {
             ContractType::Fixed
         } else {

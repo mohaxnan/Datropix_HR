@@ -1,4 +1,4 @@
--- 0052 — T-0208: papers on requests (slice 1: file fields of the company's own request forms; slice 2: the paper on a
+-- 0050 — T-0208: papers on requests (slice 1: file fields of the company's own request forms; slice 2: the paper on a
 -- leave request).
 --
 -- (1) A file can be sent before its record exists. Until then it is UNSENT: `owner_type = 'unsent'`, `owner_id` = an id
@@ -12,7 +12,7 @@
 --     has too: he sees that a paper is there, not its name or content. Used by slice 2.
 -- No table, no row of a company is written. Works with the code of the release before it.
 --
--- Written by claude-backend (card T-0208; 0052 given by claude-orch), claude-db sign-off.
+-- Written by claude-backend (card T-0208; 0050 given by claude-orch), claude-db sign-off.
 
 CREATE OR REPLACE FUNCTION files_check_change() RETURNS trigger
 LANGUAGE plpgsql

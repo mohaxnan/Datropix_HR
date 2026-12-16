@@ -361,6 +361,48 @@ pub async fn list(
     Ok(AttendanceCorrectionPage { items, page })
 }
 
+/// A correction that waits for a decision (T-0202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaitingCorrection {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub work_date: NaiveDate,
+    pub approval_request_id: Option<Uuid>,
+}
+
+/// The corrections of `employees` for a day of `from..=to` that wait for a decision, oldest day first.
+/// In the caller's transaction; no permission check.
+pub async fn waiting(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<WaitingCorrection>, AppError> {
+    let rows: Vec<(Uuid, Uuid, NaiveDate, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, employee_id, work_date, approval_request_id FROM time_corrections \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 AND status = 'PENDING' \
+         ORDER BY employee_id, work_date, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read waiting corrections"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, employee_id, work_date, approval_request_id)| WaitingCorrection {
+                id,
+                employee_id,
+                work_date,
+                approval_request_id,
+            },
+        )
+        .collect())
+}
+
 fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (date, id) = cursor.split_once('_').ok_or_else(bad)?;

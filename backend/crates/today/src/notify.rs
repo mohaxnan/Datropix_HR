@@ -8,6 +8,8 @@
 //! | CONTRACT_ENDING | the end of his latest fixed-term contract is within a lead day (0 = ended, still active) | HR + direct manager |
 //! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
+//! | CUSTODY_RETURN_DUE | an item is expected back within 7 days, then within 1 (T-0154) | the employee |
+//! | CUSTODY_RETURN_OVERDUE | the expected return has passed and the item is still out (T-0154) | HR + direct manager |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
@@ -33,6 +35,8 @@ use crate::generate::bucket;
 
 /// A contract that ended up to this many days ago while the employee is still active.
 const CONTRACT_LOOKBACK_DAYS: u64 = 365;
+/// The employee is reminded of an expected custody return this many days before it (spec 13 §15).
+const CUSTODY_RETURN_DAYS: [i32; 2] = [7, 1];
 
 /// What one scan did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -188,6 +192,8 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
     }
 
+    custody_returns(tx, today, &settings, &mut audience, &mut scanned).await?;
+
     let submitted_before = now - TimeDelta::days(i64::from(settings.approval_pending_days));
     let waiting = if settings.is_enabled(NotificationKind::ApprovalPendingLong) {
         approvals::requests::waiting_since(tx, submitted_before).await?
@@ -226,6 +232,53 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
     let unanswered = discipline::objections::scan_unanswered(tx, now).await?;
     scanned.alerts += usize::try_from(unanswered).unwrap_or(usize::MAX);
     Ok(scanned)
+}
+
+/// CUSTODY_RETURN_DUE / CUSTODY_RETURN_OVERDUE: items expected back soon (the employee) or already
+/// late (HR and the direct manager, once per expected date).
+async fn custody_returns(
+    tx: &mut TenantTx,
+    today: chrono::NaiveDate,
+    settings: &alerts::settings::AlertSettings,
+    audience: &mut Audience,
+    scanned: &mut Scanned,
+) -> Result<(), AppError> {
+    for item in custody::assignments::expected_returns(tx, today).await? {
+        let days_left = (item.expected_return_on - today).num_days();
+        let due = CivilDate::from_naive(item.expected_return_on);
+        let (kind, threshold) = if days_left < 0 {
+            (NotificationKind::CustodyReturnOverdue, 0)
+        } else {
+            let Some(threshold) = bucket(days_left, &CUSTODY_RETURN_DAYS) else {
+                continue;
+            };
+            (NotificationKind::CustodyReturnDue, threshold)
+        };
+        if !settings.is_enabled(kind) {
+            continue;
+        }
+        let recipients = if kind == NotificationKind::CustodyReturnOverdue {
+            audience.about(tx, item.employee_id).await?
+        } else {
+            audience
+                .subject(tx, item.employee_id)
+                .await?
+                .and_then(|subject| subject.membership_id)
+                .into_iter()
+                .collect()
+        };
+        let notice = Notice::new(kind, EntityType::CustodyAssignment, item.assignment_id)
+            .about(Some(item.employee_id))
+            .with(NotificationParams {
+                due_date: Some(due),
+                threshold_days: Some(threshold),
+                ..NotificationParams::default()
+            })
+            .once_per(threshold_key(due, threshold));
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+    Ok(())
 }
 
 /// `YYYY-MM-DD.<threshold>`: a new due date (renewed document, extended contract) is a new alert.

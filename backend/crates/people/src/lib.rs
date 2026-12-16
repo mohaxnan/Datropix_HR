@@ -30,6 +30,7 @@ pub mod home;
 pub mod insights;
 pub mod letters;
 pub mod org_units;
+pub mod overview;
 pub mod papers;
 pub mod payroll;
 mod personal;

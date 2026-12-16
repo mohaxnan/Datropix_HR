@@ -39,7 +39,7 @@ Out (do NOT do here):
 
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
-- Slice 1 server also: backend/migrations/0052, backend/crates/{files,access,tasks}/**, backend/bins/api/**, packages/i18n (`roles`, `approvals`)
+- Slice 1 server also: backend/migrations/0050, backend/crates/{files,access,tasks}/**, backend/bins/api/**, packages/i18n (`roles`, `approvals`)
 - backend/crates/{approvals,leave,loans,people}/** (file owner of each, one slice at a time), web/src/modules/{approvals,leave,loans,people}/**, mocks and i18n files
 
 ## How an HR person tries it (invented data only, nobody explains)
@@ -63,15 +63,18 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: CI, all Rust test files with `--no-fail-fast` before the last merge of main: run 49906538263 (all three slices), 149 test
+  files pass, the only two failures were the migration numbering while 0049 was missing. `isolation`, `restore-drill`, `contract`, `node`,
+  `e2e` green. Guards: files `files_db`, approvals `designer_db`, leave `leave_db`, eos `loans_lifecycle_db`, people `employee_file_db`.
+  The final heads: see the checks of #484, #488, #497.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
-- 2026-12-16 claude-backend: **slice 1, server built** (migration 0052, the whole of it for slices 1 and 2; claude-db must sign it off). Not
+- 2026-12-16 claude-backend: **slice 1, server built** (migration 0050, the whole of it for slices 1 and 2; claude-db must sign it off). Not
   compiled locally: CI is the evidence. Decisions:
   - A file is sent before the request: `owner_type` `unsent`, a random `owner_id` per field of the open form. Only its sender sees it.
-    Submit or resubmit takes it over in the same transaction (`files::lifecycle::set_of_record`). One way, once: trigger of 0052.
+    Submit or resubmit takes it over in the same transaction (`files::lifecycle::set_of_record`). One way, once: trigger of 0050.
   - The end of an abandoned file: 24 hours after it was registered the sweep job removes it with its bytes. At most 30 wait per person.
   - A file that is still being checked can be sent with the request; nobody opens it before it is clean. Harmful, not checkable or not
     uploaded: 400 on its field, and nothing is sent.
@@ -81,7 +84,7 @@ Out (do NOT do here):
     withdrawn keeps its files with its answers; how long is the retention question (counsel).
   - `max_files` 1 to 10 per field, default 1, and 10 for the whole form (the limit of one record).
   - No file field on built-in types (leave, loans ...): everyone who sees the answers would open it. Their papers are slices 2 and 3.
-  - 0052 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
+  - 0050 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
     Until slice 2 is merged that permission opens nothing.
 - 2026-12-16 claude-backend: **slice 2, server built** on top of slice 1 (no further migration). Not compiled locally: CI is the evidence. Decisions:
   - `paper_after_days` is part of a leave type's version: a paper is required for MORE counted days than it says. Every type starts

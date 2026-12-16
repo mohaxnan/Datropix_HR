@@ -48,6 +48,9 @@ contract block in `contracts/openapi.yaml`).
 - A change answers with the names of the old and new values; whoever enters one without `people.employee.read` gets null. Names are
   neither stored in `applied_changes` nor audited.
 
+- `overview`: what the people tables say on the first page of a file (T-0210; composed by `today::person`). It tells only WHETHER a number,
+  IBAN or private value is there. A new required field of the file = a new `FileGap`.
+
 ## Tests
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.
