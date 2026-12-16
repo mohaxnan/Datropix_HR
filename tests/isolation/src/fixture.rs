@@ -527,6 +527,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("loan change request");
+    // T-0196: an approved early payment that can be closed (written as the table owner).
+    sqlx::query(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id, \
+         status, decided_at) VALUES ($1, $2, $3, 'SETTLE', $4, $5, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("approved early payment");
     tenant.loan_payment = sqlx::query_scalar(
         "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, note, recorded_by_membership_id) \
          VALUES ($1, $2, 100, DATE '2027-01-15', 'CASH', 'FULL', $3, $4) RETURNING id",

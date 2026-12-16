@@ -1657,6 +1657,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/disburse": {
         parameters: {
             query?: never;
@@ -1667,6 +1699,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["disburseLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/disbursement/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctLoanDisbursement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5243,6 +5291,11 @@ export interface components {
             /** @description Sum of the book values of the outstanding items (items without a value count 0). */
             outstanding_value: components["schemas"]["Money"];
         };
+        /** @description HR closes an approved early-payment request that was not paid. */
+        CloseLoanChangeInput: {
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+        };
         /** @description The company's display names. A name is null until it is first set. */
         CompanyProfile: {
             display_name_ar: string | null;
@@ -5386,6 +5439,21 @@ export interface components {
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
+        /** @description The payout record as it should have been (the amount is the loan's and cannot be corrected). */
+        CorrectDisbursementInput: {
+            /**
+             * Format: int32
+             * @description How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise).
+             */
+            corrections_seen: number;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Not in the future, not before the approval date. */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+            /** @description Up to 60 characters; required for a bank transfer. */
+            reference?: string | null;
+        };
         /** @description A new correction. */
         CorrectionInput: {
             check_in_at?: components["schemas"]["Timestamp"] | null;
@@ -7035,6 +7103,10 @@ export interface components {
             amount: components["schemas"]["Money"] | null;
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description Why it ended without a payment, if a reason was given. Left out otherwise. */
+            close_reason?: string | null;
+            /** @description When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or WITHDRAWN). Left out otherwise. */
+            closed_at?: null | components["schemas"]["Timestamp"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             effect: components["schemas"]["SettleEffect"] | null;
@@ -7049,7 +7121,7 @@ export interface components {
             /** Format: uuid */
             loan_id: string;
             monthly_amount: components["schemas"]["Money"] | null;
-            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent. */
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent; NOT_PAID / WITHDRAWN: HR closed / the employee withdrew an approved SETTLE request without a payment. */
             outcome_code: string | null;
             reason: string | null;
             status: components["schemas"]["LoanChangeStatus"];
@@ -7062,16 +7134,21 @@ export interface components {
          * @enum {string}
          */
         LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
-        /** @description The recorded payment of the loan to the employee (made outside the system). */
+        /** @description The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one. */
         LoanDisbursement: {
+            /** @description Every correction, oldest first. Left out when there are none. */
+            corrections?: components["schemas"]["LoanPayoutCorrection"][];
+            /** @description What was recorded first. Left out when nothing was corrected. */
+            first_entry?: null | components["schemas"]["LoanPayoutEntry"];
             method: components["schemas"]["PayoutMethod"];
             note: string | null;
             paid_on: components["schemas"]["CivilDate"];
+            /** @description When the payment was first recorded. */
             recorded_at: components["schemas"]["Timestamp"];
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
@@ -7136,6 +7213,20 @@ export interface components {
         LoanPage: {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description One correction of the payout record: the complete corrected values and why. */
+        LoanPayoutCorrection: {
+            corrected_at: components["schemas"]["Timestamp"];
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reason: string;
+            reference: string | null;
+        };
+        /** @description The payout as it was first recorded. */
+        LoanPayoutEntry: {
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reference: string | null;
         };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
@@ -11117,6 +11208,11 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description The employee withdraws his approved early-payment request before it is paid. */
+        WithdrawLoanChangeInput: {
+            /** @description Up to 300 characters. */
+            reason?: string | null;
+        };
         /** @description A work pattern (stored as a shift; T-0144). */
         WorkPattern: {
             active: boolean;
@@ -15267,6 +15363,78 @@ export interface operations {
             };
         };
     };
+    closeLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     disburseLoan: {
         parameters: {
             query?: never;
@@ -15283,6 +15451,41 @@ export interface operations {
         };
         responses: {
             /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctLoanDisbursement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectDisbursementInput"];
+            };
+        };
+        responses: {
+            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
             200: {
                 headers: {
                     [name: string]: unknown;

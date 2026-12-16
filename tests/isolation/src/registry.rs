@@ -627,6 +627,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_disbursement_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+             corrected_by_membership_id) \
+             SELECT n.tenant_id, n.id, 1, DATE '2027-01-15', 'CASH', 'Synthetic ' || p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_events",
         insert: with_params!(
             employee_cte!(),
@@ -1723,6 +1734,30 @@ pub const FK_PROBES: &[FkProbe] = &[
                     LIMIT 1 RETURNING id, employee_id) \
                     INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
                     SELECT $2, n.id, n.employee_id, 'POSTPONE', $1::uuid FROM n",
+    },
+    // T-0196 (0047): only an APPROVED early-payment request can be closed (the fixture has one).
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'WITHDRAWN', \
+                    closed_at = now(), closed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loan_change_requests WHERE tenant_id = $2 AND kind = 'SETTLE' \
+                    AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) VALUES ($2, $1::uuid, 1, DATE '2027-01-15', 'CASH', \
+                    'Synthetic reason', $3)",
+    },
+    // seq 100: the loan picked may already have a correction 1.
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) SELECT $2, id, 100, DATE '2027-01-15', 'CASH', 'Synthetic reason', \
+                    $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.loan_events.loan_events_loan_fk",

@@ -6637,6 +6637,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/disbursement/corrections:
+    post:
+      tags:
+        - loans
+      operationId: correctLoanDisbursement
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectDisbursementInput"
+        required: true
+      responses:
+        "200":
+          description: "Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans/{loan_id}/postpone:
     post:
       tags:
@@ -6806,6 +6837,80 @@ paths:
       responses:
         "201":
           description: "The employee asks to postpone, reschedule or settle his OWN repaying loan (`loans.loan.request`); approvals type `loan_change`. An approved POSTPONE / RESCHEDULE is applied by the system; an approved SETTLE waits for HR to record the payment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-requests/{request_id}/close:
+    post:
+      tags:
+        - loans
+      operationId: closeLoanChangeRequest
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloseLoanChangeInput"
+        required: true
+      responses:
+        "200":
+          description: "HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-requests/{request_id}/withdraw:
+    post:
+      tags:
+        - loans
+      operationId: withdrawLoanChangeRequest
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawLoanChangeInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified."
           content:
             application/json:
               schema:
@@ -18847,6 +18952,43 @@ components:
         - PASS
         - FAIL
         - WARN
+    CloseLoanChangeInput:
+      type: object
+      description: HR closes an approved early-payment request that was not paid.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10–300 characters; the employee sees it on his loan. Never logged.
+      additionalProperties: false
+    CorrectDisbursementInput:
+      type: object
+      description: "The payout record as it should have been (the amount is the loan's and cannot be corrected)."
+      required:
+        - paid_on
+        - method
+        - reason
+        - corrections_seen
+      properties:
+        corrections_seen:
+          type: integer
+          format: int32
+          description: "How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise)."
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Not in the future, not before the approval date.
+        reason:
+          type: string
+          description: 10–300 characters; the employee sees it on his loan. Never logged.
+        reference:
+          type:
+            - string
+            - "null"
+          description: Up to 60 characters; required for a bank transfer.
+      additionalProperties: false
     DisburseInput:
       type: object
       description: The payment made to the employee outside the system.
@@ -19014,6 +19156,16 @@ components:
             - string
             - "null"
           format: uuid
+        close_reason:
+          type:
+            - string
+            - "null"
+          description: "Why it ended without a payment, if a reason was given. Left out otherwise."
+        closed_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or WITHDRAWN). Left out otherwise."
         created_at:
           $ref: "#/components/schemas/Timestamp"
         decided_at:
@@ -19058,7 +19210,7 @@ components:
           type:
             - string
             - "null"
-          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent."
+          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent; NOT_PAID / WITHDRAWN: HR closed / the employee withdrew an approved SETTLE request without a payment."
         reason:
           type:
             - string
@@ -19086,7 +19238,7 @@ components:
         - CANCELLED
     LoanDisbursement:
       type: object
-      description: The recorded payment of the loan to the employee (made outside the system).
+      description: "The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one."
       required:
         - paid_on
         - method
@@ -19094,6 +19246,16 @@ components:
         - note
         - recorded_at
       properties:
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayoutCorrection"
+          description: "Every correction, oldest first. Left out when there are none."
+        first_entry:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutEntry"
+          description: "What was recorded first. Left out when nothing was corrected."
         method:
           $ref: "#/components/schemas/PayoutMethod"
         note:
@@ -19104,6 +19266,7 @@ components:
           $ref: "#/components/schemas/CivilDate"
         recorded_at:
           $ref: "#/components/schemas/Timestamp"
+          description: When the payment was first recorded.
         reference:
           type:
             - string
@@ -19116,6 +19279,7 @@ components:
         - REJECTED
         - CANCELLED
         - DISBURSED
+        - DISBURSEMENT_CORRECTED
         - SHIFTED
         - INSTALLMENT_DEDUCTED
         - POSTPONED
@@ -19125,6 +19289,7 @@ components:
         - COMPLETED
         - CHANGE_REQUESTED
         - CHANGE_DECIDED
+        - CHANGE_CLOSED
     LoanNextInstallment:
       type: object
       required:
@@ -19136,6 +19301,44 @@ components:
         due_month:
           type: string
           description: "`YYYY-MM`."
+    LoanPayoutCorrection:
+      type: object
+      description: "One correction of the payout record: the complete corrected values and why."
+      required:
+        - paid_on
+        - method
+        - reference
+        - reason
+        - corrected_at
+      properties:
+        corrected_at:
+          $ref: "#/components/schemas/Timestamp"
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reason:
+          type: string
+        reference:
+          type:
+            - string
+            - "null"
+    LoanPayoutEntry:
+      type: object
+      description: The payout as it was first recorded.
+      required:
+        - paid_on
+        - method
+        - reference
+      properties:
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reference:
+          type:
+            - string
+            - "null"
     LoanPreview:
       type: object
       description: What a loan request would be, without writing anything.
@@ -19232,6 +19435,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LoanTimelineEntry"
+    WithdrawLoanChangeInput:
+      type: object
+      description: The employee withdraws his approved early-payment request before it is paid.
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+      additionalProperties: false
     LoanTimelineEntry:
       type: object
       description: One thing that happened to a loan.
