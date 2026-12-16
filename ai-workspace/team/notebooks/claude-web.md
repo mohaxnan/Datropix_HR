@@ -808,3 +808,17 @@
 - Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
 - A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
 - `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
+
+## 51. 2026-12-17 — T-0206 web: all requests, remind, print (IN REVIEW, branch `task/T-0206-web`, on the server of #483 and #490)
+- `/all-requests`: `AllRequestsPage` (right, count, Excel), `AllRequestsFilters`, `AllRequestsTable`; the pure parts are in `allRequests.ts`.
+  Not under `/requests` or `/approvals`: the menu marks a parent path as current too.
+- Without the right: `NotFoundPage`, also on a 403, and no title before the first answer. Copy this where a page itself must stay unknown.
+- `RemindControl` serves the list and the request page. Draw it for every waiting request, also without a button: its answer lives inside it and
+  would go away with it. `rememberOpened` / `listOfOpened` / `takeOpened`: the way back with filters and row, in memory only.
+- `RequestFactsList withheld`: amounts left out for this reader are said, never "no details".
+- `APPROVAL_REMINDER` has two sentences, with and without a date. A count of 0 has no plural form in English: give it its own key (`sinceToday`).
+- Mock: `db.reach` (what the reader covers), `db.reminded`. The mock's today is 11 December 2026.
+- `node_modules` came from `web-t0221` (merged). The links in `node_modules/@datropix` are absolute: after a move point them to the new
+  worktree, or the app runs the old packages and strings.
+- Vite refuses a second dev server of the same project; a command moved to the background keeps the first one alive until it ends.
+- Waits for the server: `can_decide` on the request (T0206-W1). Next: slice 3 (decide for an absent approver).
