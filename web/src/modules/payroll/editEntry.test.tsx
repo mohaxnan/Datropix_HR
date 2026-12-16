@@ -94,6 +94,26 @@ describe('editing an entry', () => {
     expect(await screen.findByRole('button', { name: /^500\.00 أُدخل هذا الشهر/ })).toBeInTheDocument();
   });
 
+  it('after a reload a corrected entry says so, and does not claim to be uncalculated', async () => {
+    const api = setup();
+    await api.add();
+    await api.calculate();
+    const { id } = api.db.entries[0]!;
+    await payrollApi.updateEntry(api.client, api.run.id, id, { expected_version: 1, note: 'فاتورة نوفمبر' });
+    const first = api.show();
+    // Only the note: nothing to recalculate, and the cell does not change.
+    await first.user.click(await screen.findByRole('button', { name: /^5,000\.00 أُدخل هذا الشهر \(/ }));
+    expect(within(screen.getByRole('dialog')).getByText('عُدّل هذا البند بعد إدخاله.')).toBeInTheDocument();
+    first.unmount();
+
+    await payrollApi.updateEntry(api.client, api.run.id, id, { expected_version: 2, amount: 50_000 });
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: /^500\.00 أُدخل هذا الشهر وعُدّل/ }));
+    const item = within(screen.getByRole('dialog')).getByRole('listitem');
+    expect(item).toHaveTextContent('قد لا يشمل آخر حساب هذا التعديل');
+    expect(item).not.toHaveTextContent('لم يُحسب بعد');
+  });
+
   it('nothing changed: nothing is sent', async () => {
     const patched = vi.fn();
     const api = setup([http.patch(ENTRY, () => patched())]);
@@ -193,8 +213,11 @@ describe('work days', () => {
     await api.add({ code: undefined, amount: undefined, days: 3, note: 'سبب' });
     const { user } = api.show();
     const form = await openEdit(user, /^\+3 أيام/);
+    // A slow frame: a focus that comes with it would take the keys from the next field.
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => Number(setTimeout(() => frame(0), 200)));
     expect(form.getByLabelText(/عدد أيام العمل/)).toHaveValue('3');
     await user.click(form.getByRole('button', { name: 'أو أدخل مبلغًا بدل الأيام' }));
+    expect(form.getByLabelText(/المبلغ بالريال/)).toHaveFocus();
     await user.type(form.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(form.getByLabelText(/المبلغ بالريال/), '90');
     await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));

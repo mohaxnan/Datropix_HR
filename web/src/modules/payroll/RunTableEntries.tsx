@@ -46,7 +46,7 @@ export function EntryMarks({
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
   const marks = [
-    { key: 'calculated', sign: '', sum: changes.calculated(employeeId, kind), label: t('cell.entered') },
+    { key: 'calculated', sign: '', sum: changes.calculated(employeeId, kind), label: t(changes.corrected(employeeId, kind) ? 'cell.enteredCorrected' : 'cell.entered') },
     { key: 'added', sign: '+', sum: cell?.added, label: t('row.uncalculated') },
     { key: 'removed', sign: '-', sum: cell?.removed, label: t('row.uncalculated') },
   ];

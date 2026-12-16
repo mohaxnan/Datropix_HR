@@ -567,6 +567,7 @@
     "readOnly": "This is what was entered for this month.",
     "empty": "There are no items here now.",
     "entered": "entered this month",
+    "enteredCorrected": "entered this month, then changed",
     "hours": "h",
     "days_one": "day",
     "days_other": "days",
@@ -578,6 +579,8 @@
     "title": "Edit “{{type}}”",
     "hint": "The change enters the net after a recalculation.",
     "save": "Save the change",
+    "corrected": "This item was changed after it was entered.",
+    "correctedStale": "This item was changed after it was entered. The last calculation may not have the change.",
     "changed": "Somebody else changed this item while you were typing, and your change wasn't saved. The item is now: {{item}}. If you save again, what is in the form replaces it.",
     "gone": "Somebody else deleted this item, and your change wasn't saved. Close the form, and add it again if you need it.",
     "closed": "The run's status changed, and the change wasn't saved."
@@ -644,7 +647,9 @@
     "notCalculated": "There are no payslips before the run is calculated. Calculate it first.",
     "parts": "One file holds {{max}} payslips, so that it is ready quickly, and you asked for {{total}}. Choose a part, then the next one after it is downloaded. They are in order of employee number.",
     "part": "Payslips {{from}} to {{to}}",
-    "partDone": "(downloaded)"
+    "partDone": "(downloaded)",
+    "without_one": "{{count}} ticked employee has no payslip in this run and is not in the file: {{names}}.",
+    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}."
   },
   "many": {
     "title": {

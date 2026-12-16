@@ -95,6 +95,12 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
   };
 }
 
+/**
+ * Now, but always after `last`. The order of entries and calculations decides what is marked as not
+ * calculated; the server counts microseconds, the browser's clock gives two quick calls one millisecond.
+ */
+const nowAfter = (last: string | null | undefined) => new Date(Math.max(Date.now(), last ? Date.parse(last) + 1 : 0)).toISOString();
+
 /** The files of an entry that can be opened or are still being checked. */
 const filesOf = (db: PayrollDb, entry: RunEntry) =>
   (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
@@ -323,7 +329,7 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
     // The people with a warning, not the warnings (contract: "Payslips with at least one warning").
     warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
-    calculated_at: new Date().toISOString(),
+    calculated_at: nowAfter(db.entries.filter((entry) => entry.run_id === run.id).map((entry) => entry.created_at).sort().at(-1)),
     needs_recalculation: false,
   } satisfies Partial<PayrollRun>);
 }
@@ -509,7 +515,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry
     note: input.note ?? null,
     file_count: 0,
     version: 1,
-    created_at: new Date().toISOString(),
+    created_at: nowAfter(run.calculated_at),
   };
   db.entries.push(entry);
   entriesChanged(run);
@@ -537,7 +543,7 @@ function addDays(db: PayrollDb, run: PayrollRun, input: RunEntryInput, days: num
     note: input.note ?? null,
     file_count: 0,
     version: 1,
-    created_at: new Date().toISOString(),
+    created_at: nowAfter(run.calculated_at),
   };
   db.entries.push(entry);
   entriesChanged(run);

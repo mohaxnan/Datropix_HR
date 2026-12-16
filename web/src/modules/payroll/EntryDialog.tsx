@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { AttachmentsSummary } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -205,10 +206,13 @@ export function EntryDialog({
     setErrors((prev) => ({ ...prev, name: undefined }));
   }
 
-  /** An amount or work days: the field that takes its place gets the focus. */
+  /**
+   * An amount or work days: the field that takes its place gets the focus, before the press ends. A
+   * focus in the next frame came late on a busy machine and took the keys meant for another field.
+   */
   function switchUnit() {
-    set('unit', inDays ? 'AMOUNT' : 'DAYS');
-    requestAnimationFrame(() => valueRef.current?.focus());
+    flushSync(() => set('unit', inDays ? 'AMOUNT' : 'DAYS'));
+    valueRef.current?.focus();
   }
 
   async function submitEdit(before: RunEntry, next: RunEntryInput, target: PayrollRun): Promise<boolean> {

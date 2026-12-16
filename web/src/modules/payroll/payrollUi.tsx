@@ -20,6 +20,7 @@ import { entryRefusalOf } from './entryMonth';
 import { payrollApi } from './payrollApi';
 import { formatHours, formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
 import type { PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
+import { isCorrected } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -214,4 +215,14 @@ export function RunSteps({ run }: { run: Pick<PayrollRun, 'status'> }) {
       })}
     </ol>
   );
+}
+
+/**
+ * An entry that was corrected (T-0197). `stale` = the run has changes after its calculation: this may
+ * be one of them, which the server does not say; on the screen of the edit itself it is known.
+ */
+export function CorrectedNote({ entry, stale }: { entry: RunEntry; stale: boolean }) {
+  const { t } = usePayrollTranslation();
+  if (!isCorrected(entry)) return null;
+  return <p className="text-xs text-muted-foreground">{t(stale ? 'edit.correctedStale' : 'edit.corrected')}</p>;
 }

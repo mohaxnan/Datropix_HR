@@ -72,7 +72,9 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - [x] 6. Each entry in the cell's list has its files button with the count (#419).
 
 ## Decisions
-- An edit is marked as not calculated only on the screen where it was made: the entry has no `updated_at`. After a reload the bar only says that something changed.
+- An edit is marked as not calculated only on the screen where it was made: the entry has no `updated_at`, and none will come. After a reload an
+  entry with `version` above 1 says that it was changed after it was entered, and, while the run has changes, that the last calculation may not
+  have it. A changed note raises the version too, so it is never called "not calculated" for that alone.
 - No files in the edit form: the list has the button for them. No edit in the employee's own file page, and no day section in the employee's own view yet.
 - After one entry for many is saved the ticks are cleared: pressing the button again by habit must not enter it twice.
 - A whole run over 200 is cut on the screen before it is asked; the server makes one file of a company at a time, so the parts are taken one by one.
@@ -108,11 +110,12 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 
 ## Server lacks (for T-0198)
 - How many changes are not calculated, deletions included: the run only says `needs_recalculation`.
-- `updated_at` on an entry, once it can be edited: an edit keeps `created_at`, so the table could not mark it as not calculated.
 - Who is in a run before its first calculation: the web lists the active employees (first 200 of the company) and the server refuses the others.
 - An approved run cannot be opened again by anyone; the page says so.
 
 ## Log
+- 2026-12-16 claude-web: PR 3 updated: #457 merged in; the red test of PR 3 was a late focus (amount instead of days: the focus came with the next
+  frame and took the keys of the next field). The focus now moves with the press. After a reload a corrected entry says so.
 - 2026-12-16 claude-web: PR 3 (edit, work days, files in the cell's list; q451-3, q452-1, q452-2), branch `task/T-0197-run-table-3`.
 - 2026-12-16 claude-web: PR 2 (ticking, payslips, one entry for many, facts in the row), branch `task/T-0197-run-table-2`.
 - 2026-12-16 claude-web: small PR for q444-1..3 (the way back from the table), branch `task/T-0197-entries-of-cell`.
@@ -125,3 +128,5 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - 2026-12-16 claude-qa: PR 2 (#452 @ c70e6f97: tick, print payslips, one entry for many, facts) fast lane APPROVE + MERGED to main
   (local --no-ff, noreply, after #451 and #442, one push). No blocker; q452-1..6 in T-0116; review
   reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md. Reading + CI per PR head; no browser. Card stays in review: PR 3 follows.
+- 2026-12-16 claude-web: small PR, branch `task/T-0197-bar-test-tie`: the red node job of #448 and #454 (the mock gave a calculation and the next entry one
+  millisecond, so the entry counted as calculated) and q452-3 (who of the ticked has no payslip is named before the print).

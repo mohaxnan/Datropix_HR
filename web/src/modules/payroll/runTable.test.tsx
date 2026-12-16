@@ -54,7 +54,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
   setWidth(true);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('adding from the row of an employee', () => {
   it('a deduction: the employee is chosen already, the cell shows it at once, one button calculates it', async () => {
@@ -171,9 +174,13 @@ describe('the bar', () => {
   });
 
   it('a failed recalculation is said in the bar; the items stay marked', async () => {
+    // The calculation and the entry in one millisecond: a fast machine does that (T-0197).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const api = setup();
     await api.calculate();
     await api.add();
+    expect(Date.parse(api.db.entries[0]!.created_at)).toBeGreaterThan(Date.parse(api.run.calculated_at!));
+    vi.useRealTimers();
     const failing = createMockApiClient([
       http.post('*/v1/payroll/runs/:runId/calculate', () => HttpResponse.error()),
       ...createPeopleHandlers(api.db.people),

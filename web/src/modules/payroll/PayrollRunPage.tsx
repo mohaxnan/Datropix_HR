@@ -73,6 +73,7 @@ import {
   thClasses,
   useLegalEntities,
   useLineLabel,
+  CorrectedNote,
   EntryValue,
 } from './payrollUi';
 import { hasDayChanges } from './WorkDays';
@@ -970,7 +971,7 @@ function EmployeesTable({
 
   const all = payslips.state.data.payslips;
   // Beside the payslips on screen: after a recalculation both change together.
-  const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt);
+  const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt, run.needs_recalculation);
 
   // Without a run last month the server marks everybody as new: then there is nothing to compare with.
   const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
@@ -1007,6 +1008,10 @@ function EmployeesTable({
       onChosen(next);
     },
   };
+  // In the order of the table, whatever the order of the ticks was.
+  const printable = all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id));
+  /** Ticked before the calculation, which then made no payslip for them (q452-3). */
+  const without = [...chosen].filter(([id]) => !printable.includes(id)).map(([, name]) => name);
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
   const carriedLists = all.map(carriedOf).filter((lines) => lines.length > 0);
@@ -1226,9 +1231,11 @@ function EmployeesTable({
         onClear={() => picking.onChosen(new Map())}
         onAdd={onAddMany}
         printing={print.busy}
-        // In the order of the table, whatever the order of the ticks was.
-        onPrint={() => print.print('chosen', all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id)), nameOf)}
+        onPrint={printable.length > 0 ? () => print.print('chosen', printable, nameOf) : undefined}
       >
+        {without.length > 0 ? (
+          <p className="mt-2 text-warning-fg">{t('print.without', { count: without.length, names: without.join(t('common.comma')) })}</p>
+        ) : null}
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
     </>
@@ -1261,7 +1268,7 @@ function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hire
 function EntriesPanel({ month }: { month: RunMonth }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const { run, entries, items, editable } = month;
+  const { run, entries, items, editable, isNew } = month;
   const directory = useEmployeeDirectory({ activeOnly: true });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
@@ -1311,7 +1318,10 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                 <tr key={entry.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
-                  <td className={tdClasses}>{lineLabel(entry)}</td>
+                  <td className={tdClasses}>
+                    {lineLabel(entry)}
+                    {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                  </td>
                   <td className={moneyClasses}>
                     {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}
                   </td>

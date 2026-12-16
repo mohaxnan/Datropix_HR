@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
-import { EntryValue, useLineLabel } from './payrollUi';
+import { CorrectedNote, EntryValue, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** The button that opens the edit of one entry. A server before #450 sends no `version`: nothing to press. */
@@ -136,7 +136,7 @@ export function CellEntriesDialog({
                     {t('col.note')}: {entry.note}
                   </p>
                 ) : null}
-                {isNew(entry) ? <p className="text-xs text-warning-fg">{t('row.uncalculated')}</p> : null}
+                {isNew(entry) ? <p className="text-xs text-warning-fg">{t('row.uncalculated')}</p> : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
               </div>
               <div className="flex flex-wrap gap-2 empty:hidden">
                 {editable ? <EditEntryButton entry={entry} of={lineLabel(entry)} onEdit={() => setEditing(entry)} /> : null}

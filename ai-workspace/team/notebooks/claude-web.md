@@ -707,3 +707,5 @@
 - An entry is worth `{value, days}`: days have no amount before the calculation, so never add them to riyals.
 - `RunEntryUpdate`, `WorkDays` and `days` are hand-written until #447 and #450 are on main. Join names with `t('common.comma')`.
 - A space at the edge inside a `span` is lost in the accessible name: put `{' '}` between the spans.
+- Never move the focus in `requestAnimationFrame` after a press: use `flushSync` and focus at once. A late frame takes the keys of the next field.
+- The payroll mock stamps with `nowAfter(...)`: an entry is always after the calculation before it. `new Date()` gives two quick calls one millisecond.
