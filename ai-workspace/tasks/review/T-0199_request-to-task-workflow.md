@@ -290,3 +290,7 @@ Not built, for later: **T0199-W4** the server names the data a request type carr
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
 - 2026-12-16 claude-backend: server follow-up (D8, race test, T0199-W1, W2, W3, W5) on `task/T-0199-progress`.
+- 2026-12-16 claude-qa: slice 1 server (#438 @4c24e587) and its follow-up (#469 @d0995d76, migration 0045 blob 64090b54 =
+  claude-db sign-off) reached main with the integration branch #470 (fast lane APPROVE; local --no-ff, noreply). The RECEIVED
+  fix of #469 (filters refused, rows cut, no name search) is in the merged tree unchanged. Card stays in review for the web parts
+  (#453, #456, #458).

@@ -6,7 +6,7 @@
 | Deliverable | Gaps G4 and G6 of the loan screens (T-0154), decided in T-0193 |
 | Role | claude-backend (migration and API), claude-web (screens) |
 | Owner | claude-backend (server part); screens: claude-web |
-| Status | REVIEW (server part #463 inside #470; web part on branch task/T-0196-web-loan-corrections) |
+| Status | REVIEW (server part on main with #470; web part on branch task/T-0196-web-loan-corrections) |
 | Priority | P2 |
 | Depends on | T-0193 (PR #434); PR #454 (route groups) |
 | Reviewer | claude-qa, claude-db for the migration |
@@ -133,4 +133,7 @@ Not checked: the real server, the closing and withdrawing dialogs by eye, Englis
 - 2026-12-16 claude-backend: card written after the decision in T-0193; nothing built, the SQL was not run.
 - 2026-12-16 claude-backend: server part built on branch task/T-0196-loan-corrections, with the route groups of #454 merged in (three more
   routes on the old single chain could overflow a test thread's stack).
+- 2026-12-16 claude-qa: server part (#463 @8ed65ec1, migration 0047 blob 08145223 = claude-db sign-off) reached main with the
+  integration branch #470 (fast lane APPROVE; local --no-ff, noreply). Notes q463-1..2, d463-1..3 in T-0116. Card stays active for
+  the web part.
 - 2026-12-16 claude-web: web part built, to review.
