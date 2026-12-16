@@ -54,12 +54,16 @@
       "plain": "The payroll run"
     },
     "APPROVAL_WAITING": "{{run}} is waiting for your decision.",
+    "APPROVAL_REMINDER": "Reminder: {{run}} still waits for your decision.",
+    "APPROVAL_REMINDER_DUE": "Reminder: {{run}} still waits for your decision. Decision due {{date}}.",
     "REQUEST_APPROVED": "{{run}} was approved.",
     "REQUEST_REJECTED": "{{run}} was rejected.",
     "APPROVAL_PENDING_LONG": "{{run}} has been waiting for a decision {{since}}."
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} for {{name}} is waiting for your decision.",
+    "APPROVAL_REMINDER": "Reminder: {{type}} for {{name}} still waits for your decision.",
+    "APPROVAL_REMINDER_DUE": "Reminder: {{type}} for {{name}} still waits for your decision. Decision due {{date}}.",
     "REQUEST_APPROVED": "{{type}} for {{name}} was approved.",
     "REQUEST_REJECTED": "{{type}} for {{name}} was rejected.",
     "LETTER_READY": "The “{{letter}}” letter for {{name}} is ready to download.",

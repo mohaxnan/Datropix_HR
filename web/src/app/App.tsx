@@ -52,6 +52,9 @@ const JisrImportPage = lazy(() =>
 const MyRequestsPage = lazy(() =>
   import('@/modules/approvals/MyRequestsPage').then((module) => ({ default: module.MyRequestsPage })),
 );
+const AllRequestsPage = lazy(() =>
+  import('@/modules/approvals/AllRequestsPage').then((module) => ({ default: module.AllRequestsPage })),
+);
 const InboxPage = lazy(() => import('@/modules/approvals/InboxPage').then((module) => ({ default: module.InboxPage })));
 const RequestTypesPage = lazy(() =>
   import('@/modules/approvals/RequestTypesPage').then((module) => ({ default: module.RequestTypesPage })),
@@ -214,6 +217,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,
+  '/all-requests': AllRequestsPage,
   '/admin/request-types': RequestTypesPage,
   '/leave': MyLeavePage,
   '/leave/mine': MyLeavePage,

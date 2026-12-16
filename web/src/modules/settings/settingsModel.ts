@@ -182,6 +182,8 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'payroll.late_allowance_minutes': { min: 0, max: 600 },
   'alerts.custody_ack_days': { min: 1, max: 90 },
   'alerts.approval_pending_days': { min: 1, max: 90 },
+  // 0 = no automatic reminder (T-0206).
+  'approvals.remind_before_days': { min: 0, max: 14 },
   'discipline.statement_window_days': { min: 1, max: 30 },
 };
 
