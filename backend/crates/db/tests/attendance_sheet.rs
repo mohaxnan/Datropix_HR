@@ -739,3 +739,57 @@ async fn a_difference_is_added_only_to_a_sheet_of_the_same_legal_entity() {
     tx.rollback().await.unwrap();
     db.drop_database().await;
 }
+
+/// d415-2: after a reopening nothing is settled or changed about the old version; closing is allowed.
+#[tokio::test]
+async fn a_difference_is_settled_only_while_its_version_is_in_force() {
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, APRIL, &a).await;
+    run(&mut tx, REOPEN, &a).await;
+    for sql in [
+        "UPDATE time_sheet_differences SET status = 'ADDED', decided_by_membership_id = $3, decided_at = now(), \
+         settled_sheet_id = (SELECT id FROM time_sheets WHERE month = DATE '2026-04-01') WHERE tenant_id = $1",
+        "UPDATE time_sheet_differences SET status = 'IGNORED', reason = 'Synthetic', decided_by_membership_id = $3, \
+         decided_at = now() WHERE tenant_id = $1",
+        "UPDATE time_sheet_differences SET day_after = '{}' WHERE tenant_id = $1",
+    ] {
+        assert_refused(&mut tx, sql, &a, CHECK_VIOLATION).await;
+    }
+    run(
+        &mut tx,
+        "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() WHERE tenant_id = $1",
+        &a,
+    )
+    .await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// d415-3: the mark of the judged later days is set only to the version in force.
+#[tokio::test]
+async fn the_mark_of_later_days_never_goes_back() {
+    const MARK: &str =
+        "UPDATE time_sheets SET later_days_version_id = current_version_id WHERE tenant_id = $1";
+    const EMPTY: &str = "UPDATE time_sheets SET later_days_version_id = NULL WHERE tenant_id = $1";
+    const MARK_1: &str = "UPDATE time_sheets SET later_days_version_id = \
+         (SELECT id FROM time_sheet_versions WHERE version_no = 1) WHERE tenant_id = $1";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, REOPEN, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, VERSION_2, &a).await;
+    run(&mut tx, CONFIRM_VERSION_2, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, MARK, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    assert_refused(&mut tx, EMPTY, &a, CHECK_VIOLATION).await;
+    // It stays on version 2 while the sheet is open again.
+    run(&mut tx, REOPEN, &a).await;
+    assert_refused(&mut tx, EMPTY, &a, CHECK_VIOLATION).await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}

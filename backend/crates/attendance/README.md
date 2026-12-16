@@ -44,8 +44,12 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
   holidays. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
 - **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
+- A person may move to another legal entity. A fact, a schedule change and a confirmation hold the employee rows
+  (`people::directory::hold_facts_of`) before they read whose sheet it is, so a move never passes them.
+- A day has one waiting difference in the whole company. Confirming is refused (409 `differences` ITEMS_OPEN) while one about a person who
+  moved here waits on the other sheet. When another sheet answers for the day later, the old waiting one becomes VOID.
 - People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
-  them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed.
+  them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
 - Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity.
 - Not a difference by themselves: a changed hire date, org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.

@@ -5,7 +5,8 @@
 //! 2. in the first days of the new month, everybody whose own days still need something is told
 //!    once (`ATTENDANCE_OPEN_DAYS`: no minutes, no reason).
 //!
-//! Both steps may run again: the version is marked, and a notice has one key per sheet.
+//! Both steps may run again: the version is marked, and a notice has one key per sheet. Every legal
+//! entity has its own transaction, so the others go on working meanwhile.
 
 use std::sync::Arc;
 
@@ -65,14 +66,28 @@ pub struct MonthEndHandler {
 impl JobHandler for MonthEndHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
         Box::pin(async move {
+            let now = self.clock.now();
             let mut tx = job.begin().await?;
-            let ran = run(self.calendar.as_ref(), &mut tx, self.clock.now())
-                .await
-                .map_err(|error| {
-                    tracing::error!(code = ?error.code, "attendance month-end job failed");
-                    JobFailure::retry("attendance month-end job failed")
-                })?;
+            let entities = entities(&mut tx).await.map_err(|error| failed(&error))?;
             tx.commit().await?;
+            let mut ran = Ran::default();
+            let mut failure = None;
+            for entity in entities {
+                // Its own transaction (d415-7): only this legal entity waits while it is judged, and
+                // what is done stays done when another one fails.
+                let mut tx = job.begin().await?;
+                match run(self.calendar.as_ref(), &mut tx, entity, now).await {
+                    Ok(one) => {
+                        tx.commit().await?;
+                        ran.differences += one.differences;
+                        ran.notices += one.notices;
+                    }
+                    Err(error) => failure = Some(failed(&error)),
+                }
+            }
+            if let Some(failure) = failure {
+                return Err(failure);
+            }
             tracing::info!(
                 differences = ran.differences,
                 notices = ran.notices,
@@ -83,15 +98,27 @@ impl JobHandler for MonthEndHandler {
     }
 }
 
-/// One run for the transaction's company at `now`.
+fn failed(error: &AppError) -> JobFailure {
+    tracing::error!(code = ?error.code, "attendance month-end job failed");
+    JobFailure::retry("attendance month-end job failed")
+}
+
+/// The legal entities of the transaction's company.
+pub async fn entities(tx: &mut TenantTx) -> Result<Vec<Uuid>, AppError> {
+    let names = tenancy::legal_entities::names(tx).await?;
+    Ok(names.into_iter().map(|(id, _, _)| id).collect())
+}
+
+/// One run for one legal entity at `now`. Run again, it does nothing twice.
 pub async fn run(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
+    entity: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Ran, AppError> {
     let today = approvals::saudi_date(now);
     let mut ran = Ran {
-        differences: judge_later_days(calendar, tx, None, None, today).await?,
+        differences: judge_later_days(calendar, tx, entity, None, today).await?,
         ..Ran::default()
     };
     if today.day() > ANNOUNCE_UNTIL {
@@ -103,22 +130,20 @@ pub async fn run(
     else {
         return Ok(ran);
     };
-    for (entity, _, _) in tenancy::legal_entities::names(tx).await? {
-        ran.notices += announce(calendar, tx, entity, month, today).await?;
-    }
+    ran.notices = announce(calendar, tx, entity, month, today).await?;
     Ok(ran)
 }
 
-/// Judges the later days of every confirmed sheet of `entity` (all when `None`) that waits for it.
+/// Judges the later days of every confirmed sheet of `entity` that waits for it.
 pub(super) async fn judge_later_days(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
-    entity: Option<Uuid>,
+    entity: Uuid,
     before: Option<NaiveDate>,
     today: NaiveDate,
 ) -> Result<u64, AppError> {
     let mut differences = 0;
-    for (sheet, entity) in reconcile::sheets_with_later_days(tx, entity, before, today).await? {
+    for sheet in reconcile::sheets_with_later_days(tx, entity, before, today).await? {
         reconcile::lock_entity(tx, entity, true).await?;
         differences += reconcile::judge_later_days(calendar, tx, sheet).await?;
     }

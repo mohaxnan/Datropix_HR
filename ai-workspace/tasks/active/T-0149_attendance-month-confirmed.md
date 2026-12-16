@@ -153,3 +153,14 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   - B13 q410-2: deciding or leaving out answers 403 `OUT_OF_REACH` for an unknown person too. q410-3: overtime of a day that changed later no
     longer counts in the year. q407-1 to q407-5 are settled by 0042 and the lock order.
   - B14 The manager's opinions are not in the PDF or the Excel file.
+- 2026-12-16 claude-db: 0042 reviewed on `21460b1f` (PR #415): APPROVE, findings d415-1 to d415-9.
+- 2026-12-16 claude-backend: fixed before the merge, each with a test:
+  - d415-1 A fact, a schedule change and a confirmation hold their employee rows before they read the legal entity. Reading again after the
+    lock was not enough: a move and a confirmation could still pass before the fact was committed.
+  - d415-2, d415-3 Two checks in 0042: a difference changes or is settled only while its version is in force (closing it stays possible);
+    `later_days_version_id` is set only to the version in force.
+  - d415-7 The month-end job has one transaction per legal entity.
+  - d415-8 409 `differences` ITEMS_OPEN while a difference about a moved person waits on the other sheet of that month; two writers at the
+    same moment: 409 `facts_key` SHEET_CHANGED.
+- **Open from that review:** d415-4 (next change of `time_sheet_days`: NOT VALID, then VALIDATE), d415-5 (page the differences in SQL),
+  d415-6 (a holiday change reads only the sheets of its month), d415-9 (a confirmation holds the pay run; belongs to part 3).

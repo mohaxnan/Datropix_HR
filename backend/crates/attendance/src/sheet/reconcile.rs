@@ -11,6 +11,9 @@
 //! Locks: facts and rules share the legal entity's advisory lock, which a confirmation, a reopening
 //! and a settlement hold alone. After it, the confirmed sheet row is locked, so two facts of one day
 //! are judged one after the other and the second sees the first.
+//!
+//! Which legal entity? A person may move. So a fact, a rule and a confirmation first hold the rows of
+//! their people (shared): a move waits for them, or they wait for it and see the new entity.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -371,6 +374,21 @@ async fn store(
     cause: SheetDifferenceCause,
 ) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    if matches!(verdict, Verdict::Open(_)) {
+        // He moved: one sheet answers for a day, so what waits on the sheet that answered before ends.
+        sqlx::query(
+            "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() \
+             WHERE tenant_id = $1 AND employee_id = $2 AND work_date = $3 AND status = 'PENDING' \
+               AND version_id <> $4",
+        )
+        .bind(tenant)
+        .bind(employee)
+        .bind(date)
+        .bind(version.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("close the difference of another sheet"))?;
+    }
     let query = match verdict {
         Verdict::Nothing => return Ok(()),
         Verdict::Void(id) => sqlx::query(
@@ -401,11 +419,22 @@ async fn store(
         .bind(wire(&after)?)
         .bind(cause.db_value()),
     };
-    query
-        .execute(&mut **tx)
-        .await
-        .map(|_| ())
-        .map_err(query_failed("store attendance difference"))
+    query.execute(&mut **tx).await.map(|_| ()).map_err(|error| {
+        let twice = error
+            .as_database_error()
+            .is_some_and(|db| db.is_unique_violation());
+        if twice {
+            // The sheet of another legal entity judged the same day at the same moment (d415-8).
+            refusal(
+                ErrorCode::Conflict,
+                "facts_key",
+                "SHEET_CHANGED",
+                "This day was changed at the same moment. Read it again and repeat.",
+            )
+        } else {
+            query_failed("store attendance difference")(error)
+        }
+    })
 }
 
 /// [`judge`] for days that nobody judged yet: all of each day counts.
@@ -464,7 +493,8 @@ pub async fn fact_changed(
     // A week is judged on the sheet of the day it ends on.
     let (first, last) = (week_start(first), week_start(last) + Duration::days(6));
     let ids: Vec<Uuid> = days.keys().copied().collect();
-    let people = people::directory::employee_facts_of(tx, &ids).await?;
+    // Before their legal entities are read: nobody moves until the fact is written (d415-1).
+    let people = people::directory::hold_facts_of(tx, &ids).await?;
     let mut entities = entities_holding(tx, &ids, first, last).await?;
     entities.extend(people.iter().map(|p| p.legal_entity_id));
     share(tx, &entities).await?;
@@ -568,22 +598,22 @@ async fn entities_holding(
 
 // --- days after the closing day -------------------------------------------------------------------
 
-/// The confirmed sheets of `entity` (all when `None`) whose month ended before `today` and whose later
-/// days nobody judged, oldest first: (sheet, legal entity). Only months before `before` when given.
+/// The confirmed sheets of `entity` whose month ended before `today` and whose later days nobody
+/// judged, oldest first. Only months before `before` when given.
 pub(super) async fn sheets_with_later_days(
     tx: &mut TenantTx,
-    entity: Option<Uuid>,
+    entity: Uuid,
     before: Option<NaiveDate>,
     today: NaiveDate,
-) -> Result<Vec<(Uuid, Uuid)>, AppError> {
-    sqlx::query_as(
-        "SELECT s.id, s.legal_entity_id FROM time_sheets s \
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT s.id FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND ($2::uuid IS NULL OR s.legal_entity_id = $2) \
+         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 \
            AND ($3::date IS NULL OR s.month < $3) AND (s.month + interval '1 month')::date <= $4 \
            AND s.later_days_version_id IS DISTINCT FROM s.current_version_id \
            AND v.closed_through < (s.month + interval '1 month')::date - 1 \
-         ORDER BY s.legal_entity_id, s.month",
+         ORDER BY s.month",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)
@@ -692,7 +722,11 @@ async fn lock_affected(
     affected: Affected<'_>,
 ) -> Result<BTreeSet<Uuid>, AppError> {
     let entities: BTreeSet<Uuid> = match affected {
-        Affected::Employees(people) => people.iter().map(|p| p.legal_entity_id).collect(),
+        Affected::Employees(people) => {
+            let ids: Vec<Uuid> = people.iter().map(|p| p.id).collect();
+            let held = people::directory::hold_facts_of(tx, &ids).await?;
+            held.iter().map(|p| p.legal_entity_id).collect()
+        }
         Affected::Company => tenancy::legal_entities::names(tx)
             .await?
             .into_iter()

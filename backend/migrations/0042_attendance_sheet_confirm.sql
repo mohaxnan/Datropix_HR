@@ -6,11 +6,13 @@
 --     behind would keep its number and block the month.
 -- (3) An event says only what happened (q407-3): CONFIRMED only for the version in force, REOPENED only for the last
 --     version while the sheet is open, each once per version.
--- (4) A difference is added only to a sheet of the same legal entity (q407-4).
+-- (4) A difference is added only to a sheet of the same legal entity (q407-4), and changed or settled only while its own
+--     version is in force (d415-2); closing it (VOID) stays possible.
 -- (5) time_sheet_days.leave_type_code and no_pattern: the stored day says which leave it was, and that no work pattern
 --     applied, so a confirmed sheet is shown without computing anything again.
 -- (6) time_sheets.later_days_version_id: the version whose days after the closing day were judged. The days of the
---     month after `closed_through`, and the week that ends in them, become differences exactly once per version.
+--     month after `closed_through`, and the week that ends in them, become differences exactly once per version. It is
+--     set only to the version in force, so it never goes back and never becomes empty (d415-3).
 --
 -- Written by claude-backend (card T-0149; number given by claude-orch, 0040 and 0041 belong to other cards); sign-off
 -- of claude-db pending. Additive. The code of the previous release never confirms a sheet, so it is not affected.
@@ -35,6 +37,27 @@ ALTER TABLE time_sheets
 COMMENT ON COLUMN time_sheets.later_days_version_id IS
     'The version whose days after the closing day were judged (T-0149); equal to current_version_id = done.';
 GRANT UPDATE (later_days_version_id) ON time_sheets TO app_user, app_worker;
+
+CREATE FUNCTION time_sheets_check_later_days() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF NEW.later_days_version_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM time_sheet_versions
+        WHERE tenant_id = NEW.tenant_id AND sheet_id = NEW.id AND id = NEW.later_days_version_id) THEN
+        RETURN NEW; -- not a version of this sheet: the foreign key answers
+    END IF;
+    IF NEW.later_days_version_id IS NULL OR NEW.later_days_version_id IS DISTINCT FROM NEW.current_version_id THEN
+        RAISE EXCEPTION 'later days are judged only for the version in force' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION time_sheets_check_later_days() FROM PUBLIC;
+CREATE TRIGGER time_sheets_check_later_days BEFORE UPDATE ON time_sheets
+    FOR EACH ROW WHEN (NEW.later_days_version_id IS DISTINCT FROM OLD.later_days_version_id)
+    EXECUTE FUNCTION time_sheets_check_later_days();
 
 -- (1) -------------------------------------------------------------------------------------------
 
@@ -122,7 +145,7 @@ SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 DECLARE
     sheet record;
-    entity uuid;
+    source record;
 BEGIN
     IF TG_OP = 'INSERT' THEN
         SELECT s.month, s.current_version_id INTO sheet
@@ -142,6 +165,12 @@ BEGIN
     IF OLD.status <> 'PENDING' THEN
         RAISE EXCEPTION 'a settled attendance difference cannot change' USING ERRCODE = '23514';
     END IF;
+    SELECT s.legal_entity_id, s.current_version_id INTO source
+    FROM time_sheets s JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.sheet_id = s.id
+    WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.version_id FOR SHARE OF s;
+    IF NEW.status <> 'VOID' AND source.current_version_id IS DISTINCT FROM NEW.version_id THEN
+        RAISE EXCEPTION 'a difference is settled only while its version is in force' USING ERRCODE = '23514';
+    END IF;
     IF NEW.settled_sheet_id IS NOT NULL THEN
         SELECT month, current_version_id, legal_entity_id INTO sheet FROM time_sheets
         WHERE tenant_id = NEW.tenant_id AND id = NEW.settled_sheet_id FOR SHARE;
@@ -151,10 +180,7 @@ BEGIN
         IF sheet.current_version_id IS NOT NULL OR sheet.month <= NEW.work_date THEN
             RAISE EXCEPTION 'a difference is added to an open sheet of a later month' USING ERRCODE = '23514';
         END IF;
-        SELECT s.legal_entity_id INTO entity
-        FROM time_sheets s JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.sheet_id = s.id
-        WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.version_id;
-        IF entity IS DISTINCT FROM sheet.legal_entity_id THEN
+        IF source.legal_entity_id IS DISTINCT FROM sheet.legal_entity_id THEN
             RAISE EXCEPTION 'a difference is added to a sheet of the same legal entity' USING ERRCODE = '23514';
         END IF;
     END IF;

@@ -57,10 +57,18 @@ fn detail(error: &AppError) -> (ErrorCode, &str, &str) {
 async fn month_end(w: &World, month: u32, day: u32) -> sheet::Ran {
     let now = Utc.with_ymd_and_hms(2026, month, day, 0, 20, 0).unwrap();
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-    let ran = sheet::run_month_end(w.calendar.as_ref(), &mut tx, now)
-        .await
-        .unwrap();
+    let entities = sheet::month_end_entities(&mut tx).await.unwrap();
     tx.commit().await.unwrap();
+    let mut ran = sheet::Ran::default();
+    for entity in entities {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        let one = sheet::run_month_end(w.calendar.as_ref(), &mut tx, entity, now)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ran.differences += one.differences;
+        ran.notices += one.notices;
+    }
     ran
 }
 
@@ -717,6 +725,229 @@ async fn the_days_after_an_early_closing_day_are_judged_once() {
     .unwrap()
     .items;
     assert!(december.iter().all(|p| p.totals.short_minutes == 0));
+    w.db.drop_database().await;
+}
+
+/// The job judges each legal entity in its own transaction: one that must wait holds up nobody else.
+#[tokio::test]
+async fn the_month_end_job_stops_one_legal_entity_at_a_time() {
+    const WAITING: &str =
+        "SELECT count(*) FROM time_sheet_differences WHERE tenant_id = $1 AND status = 'PENDING'";
+    let w = world().await;
+    set(&w, settings::SHEET_CLOSE_DAY, "25".into()).await;
+    let first = hire(&w, "AFTER1", w.entity, &[29]).await;
+    hire(&w, "AFTER2", w.other_entity, &[29]).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2026, 11, 26, 9, 0, 0).unwrap());
+    settle(&w).await;
+    confirm(&w, &w.hr).await.unwrap();
+    let key = sheet_of(&w, w.other_entity, MONTH).await.facts_key.unwrap();
+    confirm_input(&w, &w.hr, w.other_entity, MONTH, &with_key(key))
+        .await
+        .unwrap();
+    w.clock
+        .set(Utc.with_ymd_and_hms(2026, 12, 2, 9, 0, 0).unwrap());
+
+    // A fact of the second legal entity is being written.
+    let mut fact = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+        .bind(format!("time_sheet:{}", w.other_entity))
+        .execute(&mut *fact)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let job = jobs::NewJob::new(sheet::MONTH_END_JOB, serde_json::json!({}));
+    jobs::enqueue(&mut tx, job).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            sheet::MONTH_END_JOB,
+            sheet::MonthEndHandler {
+                calendar: w.calendar.clone(),
+                clock: w.clock.clone(),
+            },
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("sheet-month-end"),
+    )
+    .unwrap();
+    let mut running = Box::pin(worker.run_once());
+    let early = tokio::time::timeout(Duration::from_secs(3), &mut running).await;
+    assert!(early.is_err(), "it waits for the second legal entity");
+    // The first one is done and takes punches.
+    assert_eq!(count(&w, WAITING).await, 1);
+    let punches = async {
+        manual_punch(&w, first, PunchDirection::In, instant(29, 8, 0)).await;
+        manual_punch(&w, first, PunchDirection::Out, instant(29, 17, 0)).await;
+    };
+    tokio::time::timeout(Duration::from_secs(10), punches)
+        .await
+        .expect("the first legal entity is free");
+    assert_eq!(count(&w, WAITING).await, 0);
+    fact.commit().await.unwrap();
+    running.await.unwrap();
+    assert_eq!(count(&w, WAITING).await, 1, "the second one followed");
+    assert_eq!(month_end(&w, 12, 3).await.differences, 0, "exactly once");
+    w.db.drop_database().await;
+}
+
+// --- people who move to another legal entity ------------------------------------------------------
+
+async fn move_to(tx: &mut db::TenantTx, employee: Uuid, entity: Uuid) {
+    sqlx::query("UPDATE employees SET legal_entity_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee)
+        .bind(entity)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+}
+
+async fn moved(w: &World, employee: Uuid, entity: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    move_to(&mut tx, employee, entity).await;
+    tx.commit().await.unwrap();
+}
+
+/// A whole day of punches as one fact of the open transaction.
+async fn late_day(w: &World, tx: &mut db::TenantTx, employee: Uuid, day: u32) {
+    let (start, end) = (instant(day, 8, 0), instant(day, 17, 0));
+    punch(tx, employee, PunchDirection::In, vec![start]).await;
+    punch(tx, employee, PunchDirection::Out, vec![end]).await;
+    sheet::fact_changed(
+        w.calendar.as_ref(),
+        tx,
+        &[FactDays::of_punch(employee, start)],
+        SheetDifferenceCause::Punch,
+    )
+    .await
+    .unwrap();
+}
+
+/// d415-1: the fact was first. The move, and so the confirmation of the new entity, waits for it.
+#[tokio::test]
+async fn a_move_waits_for_a_fact_that_is_being_written() {
+    let w = world().await;
+    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
+    let mut fact = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    late_day(&w, &mut fact, mover, 8).await;
+    let mut moving = Box::pin(moved(&w, mover, w.entity));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut moving).await;
+    assert!(early.is_err(), "nobody moves under a fact");
+    fact.commit().await.unwrap();
+    moving.await;
+    settle(&w).await;
+    confirm(&w, &w.hr).await.unwrap();
+    let present = count(
+        &w,
+        "SELECT count(*) FROM time_sheet_days d \
+         JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id \
+         WHERE d.tenant_id = $1 AND e.employee_code = 'MOVER' AND d.work_date = DATE '2026-11-08' \
+           AND d.status = 'PRESENT'",
+    )
+    .await;
+    assert_eq!(present, 1, "the punch is in the version");
+    assert!(waiting(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// d415-1: the move was first, and the new entity is confirmed before the fact is written.
+#[tokio::test]
+async fn a_fact_about_somebody_who_just_moved_reaches_his_new_sheet() {
+    let w = world().await;
+    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
+    let mut moving = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    move_to(&mut moving, mover, w.entity).await;
+    let mut fact = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    {
+        let mut writing = Box::pin(late_day(&w, &mut fact, mover, 8));
+        let early = tokio::time::timeout(Duration::from_millis(500), &mut writing).await;
+        assert!(early.is_err(), "it waits for the move");
+        moving.commit().await.unwrap();
+        // The punches are not committed, so the new sheet is confirmed with an absence.
+        settle(&w).await;
+        confirm(&w, &w.hr).await.unwrap();
+        writing.await;
+    }
+    fact.commit().await.unwrap();
+    let found = waiting(&w).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].employee.id, mover);
+    assert_eq!(found[0].work_date.as_naive(), nov(8));
+    assert_eq!(
+        found[0].before.as_ref().map(|day| day.status),
+        Some(DayStatus::Absent)
+    );
+    assert_eq!(found[0].after.status, DayStatus::Present);
+    w.db.drop_database().await;
+}
+
+/// d415-8: the sheets of two legal entities never hold a waiting difference of the same day.
+#[tokio::test]
+async fn somebody_who_moved_has_one_waiting_difference_a_day() {
+    const OF_OTHER: &str = "SELECT count(*) FROM time_sheet_differences d \
+         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
+         JOIN legal_entities l ON l.tenant_id = s.tenant_id AND l.id = s.legal_entity_id \
+         WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND l.name_en = 'Synthetic two'";
+    let w = world().await;
+    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
+    // Left out of the first sheet: his absence of the 8th waits there.
+    sheet::exclude(
+        &w.module,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        w.other_entity,
+        MONTH,
+        mover,
+        &sheet::SheetExclusionInput {
+            reason: REASON.into(),
+        },
+    )
+    .await
+    .unwrap();
+    let key = sheet_of(&w, w.other_entity, MONTH).await.facts_key.unwrap();
+    confirm_input(&w, &w.hr, w.other_entity, MONTH, &with_key(key))
+        .await
+        .unwrap();
+    assert_eq!(count(&w, OF_OTHER).await, 1);
+
+    // He moves and is left out again: a clear answer, not a failure.
+    moved(&w, mover, w.entity).await;
+    exclude(&w, &w.hr, mover, REASON).await.unwrap();
+    settle(&w).await;
+    let error = confirm(&w, &w.hr).await.unwrap_err();
+    assert_eq!(
+        detail(&error),
+        (ErrorCode::Conflict, "differences", "ITEMS_OPEN")
+    );
+    let filter = sheet::DifferenceFilter {
+        legal_entity_id: w.other_entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+    };
+    let there = sheet::differences(&w.module, &caller(&w.hr), &filter, &page(50, None))
+        .await
+        .unwrap()
+        .items;
+    let input = action(&there[0], SheetDifferenceAction::Ignore);
+    settle_difference(&w, &w.hr, there[0].id, &input)
+        .await
+        .unwrap();
+    confirm(&w, &w.hr).await.unwrap();
+    assert_eq!(waiting(&w).await.len(), 1);
+
+    // Back in the first one, which answers for him again: overtime on that day moves the question.
+    moved(&w, mover, w.other_entity).await;
+    manual_punch(&w, mover, PunchDirection::In, instant(8, 8, 0)).await;
+    manual_punch(&w, mover, PunchDirection::Out, instant(8, 19, 0)).await;
+    assert_eq!(count(&w, OF_OTHER).await, 1);
+    assert!(waiting(&w).await.is_empty());
     w.db.drop_database().await;
 }
 
