@@ -1,5 +1,5 @@
 import { CalendarDaysIcon, PlusIcon, UserRoundXIcon } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -14,7 +14,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { requestableTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveRequest, LeaveStatus } from './leaveTypes';
-import { BalanceCards, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
@@ -139,6 +139,7 @@ export function LeaveRequestTable({
   caption,
   emptyText,
   employeeName,
+  cancel,
 }: {
   requests: readonly LeaveRequest[];
   typeName: (code: string) => string;
@@ -146,6 +147,8 @@ export function LeaveRequestTable({
   emptyText: string;
   /** When set, an employee column is shown (HR lists). */
   employeeName?: (employeeId: string) => string;
+  /** HR: taking back an approved leave (T-0221), where it may be offered. */
+  cancel?: { offered: (request: LeaveRequest) => boolean; open: (request: LeaveRequest) => void };
 }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
@@ -169,32 +172,53 @@ export function LeaveRequestTable({
         </thead>
         <tbody>
           {requests.map((request) => (
-            <tr key={request.id} className="border-t border-border">
-              {employeeName ? <td className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
-              <th scope="row" className={leaveThClasses}>
-                {typeName(request.leave_type_code)}
-                {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
-              </th>
-              <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
-              <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-              <td className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
-              <td className={leaveTdClasses}>
-                <LeaveStatusBadge status={request.status} />
-              </td>
-              <td className={leaveTdClasses}>
-                {request.approval_request_id ? (
-                  <Link
-                    href={APPROVALS_PATHS.request(request.approval_request_id)}
-                    className="text-primary underline-offset-4 hover:underline"
-                    aria-label={t('col.approvalLink', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
-                  >
-                    {t('col.approvalView')}
-                  </Link>
-                ) : (
-                  <NotSet />
-                )}
-              </td>
-            </tr>
+            <Fragment key={request.id}>
+              <tr className="border-t border-border">
+                {employeeName ? <td className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
+                <th scope="row" className={leaveThClasses}>
+                  {typeName(request.leave_type_code)}
+                  {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
+                </th>
+                <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
+                <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
+                <td className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+                <td className={leaveTdClasses}>
+                  <LeaveStatusBadge status={request.status} />
+                </td>
+                <td className={leaveTdClasses}>
+                  {request.approval_request_id ? (
+                    <Link
+                      href={APPROVALS_PATHS.request(request.approval_request_id)}
+                      className="text-primary underline-offset-4 hover:underline"
+                      aria-label={t('col.approvalLink', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                    >
+                      {t('col.approvalView')}
+                    </Link>
+                  ) : (
+                    <NotSet />
+                  )}
+                  {cancel?.offered(request) ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="mt-2 flex"
+                      onClick={() => cancel.open(request)}
+                      aria-label={t('takeBack.actionRow', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                    >
+                      {t('takeBack.action')}
+                    </Button>
+                  ) : null}
+                </td>
+              </tr>
+              {request.cancellation ? (
+                <tr>
+                  <td colSpan={employeeName ? 7 : 6} className="px-4 pb-3 text-xs text-muted-foreground">
+                    <CancellationNote cancellation={request.cancellation} />
+                  </td>
+                </tr>
+              ) : null}
+            </Fragment>
           ))}
         </tbody>
       </table>

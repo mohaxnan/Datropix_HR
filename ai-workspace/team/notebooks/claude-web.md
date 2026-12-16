@@ -800,7 +800,16 @@
 - `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
 - `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".
 
-## 50. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
+## 50. 2026-12-16 — T-0221 web: taking back an approved leave (MERGED #479, claude-qa review; was entry 48 on the branch)
+- `CancelLeaveDialog` + `useMayCancelLeave()` (right, approved, not his own). `LeaveRequestTable` takes `cancel` only where HR may act.
+- `cancelRefusal(details)` maps `field.code`; a refusal other than PAYROLL_BUSY reads the preview again, which then says what is true.
+- `FormDialog` has `hideSubmit`: the same dialog for loading, refused and ready, so the focus does not jump.
+- `CancellationNote`: the API names nobody (`cancelled_by_membership_id`), so "You" or "HR". Show the name when the server sends one.
+- Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
+- A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
+- `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
+
+## 51. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
 - `AttachmentQueue.checkAgain`: only from `check_failed`, `busy` stops the second press; a lost answer is safe to repeat (the server changes nothing the second time).
 - `hasFiles(entry)` (EntryFiles) = usable or not; use it instead of `file_count > 0`. Both counts travel with an edited or new entry.
 - Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
