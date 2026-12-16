@@ -14,7 +14,7 @@ name: ${KCT_PROJECT:-datropix-kc-config-test}
 
 services:
   postgres:
-    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
     environment:
       POSTGRES_USER: keycloak
       POSTGRES_PASSWORD: ${KCT_DB_PASSWORD:?run tests/keycloak-config/run.sh}
@@ -30,7 +30,7 @@ services:
 
   # SMTP sink for reset / verify-e-mail tests. Catches every mail; nothing is delivered anywhere.
   mailpit:
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: ghcr.io/axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     networks: [kct-db, kct-front]
     ports:
       - "127.0.0.1:${KCT_MAILPIT_PORT:-58182}:8025"
