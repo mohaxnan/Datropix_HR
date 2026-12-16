@@ -65,7 +65,7 @@ export const IQAMA_PATTERN = /^2[0-9]{9}$/;
 /** Saudi IBAN: `SA` + 22 digits (contract). */
 export const SAUDI_IBAN_PATTERN = /^SA[0-9]{22}$/;
 /** Contract: 8–15 digits, optional leading `+`. */
-const MOBILE_PATTERN = /^\+?[0-9]{8,15}$/;
+export const MOBILE_PATTERN = /^\+?[0-9]{8,15}$/;
 /** Contract: letters, digits, `_`, `-` (1–30). */
 const CODE_PATTERN = /^[0-9A-Za-z_-]{1,30}$/;
 /** ISO 3166-1 alpha-3, e.g. SAU. */

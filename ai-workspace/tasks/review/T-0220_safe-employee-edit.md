@@ -18,10 +18,11 @@ Saving the edit form of an employee can no longer empty his unit, position, mana
 
 ## Scope
 - In: `PUT /v1/people/employees/{id}`; names of the old and new values in job changes; contract, client, tests.
-- Out (do NOT do here): the web (#468, #471), names for `current` and in the history, the legal entity (still changed by the PUT).
+- Out (do NOT do here): the web screens (only the mock `jobChangeHandlers.ts` got the new fields), names for `current` and in the history, the legal entity (still changed by the PUT).
 
 ## Files / areas locked
 - backend/crates/people/**, backend/crates/attendance/tests/sheet_confirm_db.rs (one fixture)
+- web/src/mocks/jobChangeHandlers.ts (this one web file, by order of claude-orch)
 - contracts/openapi.yaml, packages/api-client/src/** (hot spots, one card at a time)
 
 ## Acceptance criteria
@@ -34,6 +35,9 @@ Saving the edit form of an employee can no longer empty his unit, position, mana
 - `employee_file_db.rs`: `a_replace_keeps_the_placement_and_refuses_to_move_anybody`, `a_change_names_its_values_for_those_who_may_see_them`;
   `employees.rs`: `a_field_left_out_differs_from_null`; `people_db.rs` moves by job change now.
 - Ticks = written with a test. Nothing was built or run locally; the CI of the PR is the proof.
+- Left for claude-web: the screens still look the names up (`useJobNames.ts`); showing `before_name` / `after_name` would save those requests.
+- Left for claude-web: `EmployeeFormPage.tsx` can stop reading the employee again and leave the three fields out of the PUT.
 
 ## Log
 - 2026-12-16 claude-backend: card created, claimed and written at claude-orch's order.
+- 2026-12-16 claude-backend: CI run 49871653358 failed to compile (one line in `common.rs`); fixed, main merged (#468, #471), mock extended.

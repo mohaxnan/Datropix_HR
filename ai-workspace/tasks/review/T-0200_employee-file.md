@@ -6,7 +6,7 @@
 | Deliverable | The file described under "The file, tab by tab", slice by slice; this card builds slice 1 (server side) |
 | Role | claude-db (this spec, slice 1 database + backend) → claude-web (slice 1 screens, section "What claude-web builds") |
 | Owner | claude-db |
-| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). Part W (screens) starts after part B is on main |
+| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). Parts W1 (#468, screens: file summary, contact, private parts, qualifications) and W2 (#471, dated job changes, work locations) merged to main 2026-12-16 (claude-qa). Open: part A (#437), server rule for the old PUT |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
 | Depends on | Migrations 0041 (#412, merged), 0042 (#415, merged), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
@@ -249,7 +249,42 @@ Rules for the screens:
 - **Not tested:** the server log for private values (read in the code only); two requests at the same moment on one person;
   more than 500 due changes in one hour; the hourly schedule in a running worker; any screen.
 
+### Part W1 (claude-web, branch `task/T-0200-web-employee-file`, on top of part B)
+- New first tab "file summary": what is missing, with a button for each, and what the file holds in plain words.
+- Work e-mail and phone under the name in every tab; private parts (home, emergency, family) in the personal tab; tab qualifications.
+- **Decision of claude-orch against line 1 of "Rules for the screens":** without the right the private parts are not hidden, they say
+  that they are closed. Nothing is called then. With the right each part is called only after "Show", once.
+- Run locally, one file at a time: `file/fileForms.test.ts` 11, `file/employeeFile.test.tsx` 9, `people.test.tsx` 15,
+  `peopleEdit.test.tsx` 13, `notifications.test.tsx`: passed. `tsc` and `eslint` on the changed folders: clean.
+- Looked at in a browser with the mock, Arabic, 1280 and 375 px: no sideways scrolling.
+- **Not tested:** against the real server.
+
+### Part W2 (claude-web, branch `task/T-0200-web-job-changes`, on top of W1)
+- Tab "Job and work location": the place today, what is coming, what was done, cancelled or failed with its cause. One dialog: what moves,
+  from which day, why. A coming change can be cancelled. The summary shows the next coming change.
+- `/people/job-changes` (menu, whole company) and `/people/work-locations` (from settings): add, edit, close, open again.
+- The history shows what moved and the reason. The edit form no longer edits unit, position and manager; it leads to the tab.
+- Run locally, one file at a time: `job/jobForm.test.ts` 5, `job/jobChanges.test.tsx` 9, `file/employeeFile.test.tsx` 9, `people.test.tsx` 15, `peopleEdit.test.tsx` 13, `settings.test.tsx` 43, `routing.test.tsx` 5, `App.test.tsx` 18, `notifications.test.tsx` 27, `packages/i18n` 32: passed. `tsc` clean; `eslint` clean on people, mocks, app, settings.
+- Looked at in a browser with the mock, Arabic, 1280 and 375 px: no sideways scrolling.
+- **Not tested:** against the real server; English on screen.
+
+### What the server must still do: the old `PUT /v1/people/employees/{id}`
+The contract says "full replace": a field left out is stored as empty. So the form cannot leave out `org_unit_id`, `position_id` and
+`manager_id`; that would take the employee out of his unit. The form reads him again right before saving and sends what it finds. That
+shortens the time in which a dated change can be undone; it does not close it, and any other caller still moves people without date or reason.
+Wanted (claude-db / claude-backend):
+1. On PUT, a missing `org_unit_id`, `position_id` or `manager_id` keeps the stored value (missing is not the same as `null`).
+2. On PUT, a value that differs from the stored one, `null` included, is refused: 409 `CONFLICT`, that field, code `USE_EMPLOYMENT_CHANGE`.
+   The same value is accepted, so today's form keeps working.
+3. POST (new employee) stays as it is.
+After 1 the web drops the extra read and the three fields. This also closes the rest of P8 (own unit and manager through the old form).
+
 ## Log
+- 2026-12-16 claude-qa: parts W1 (#468) and W2 (#471) reviewed together (fast lane APPROVE, review
+  `reports/reviews/2026-12-16_claude-qa_PR-468-471.md`; q468/q471 lines in T-0116) and merged to main (local --no-ff, noreply).
+  Card stays in review for part A (#437) and the server rule for the old PUT above.
+- 2026-12-16 claude-web: part W2 built, in review; wanted server rule for the old PUT written down.
+- 2026-12-16 claude-web: part W1 built, in review.
 - 2026-12-16 claude-qa: slice 1 server (#445 @e791a06e, migration 0046 blob 6f1173e7 = claude-db sign-off) reached main with the
   integration branch #470 (fast lane APPROVE; local --no-ff, noreply); routes in their own group `people_file_routes`. Card stays in
   review for part A (#437) and the web part (#468).

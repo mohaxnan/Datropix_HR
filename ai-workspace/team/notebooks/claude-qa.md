@@ -1209,3 +1209,6 @@
   the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
   prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —
   only the conflict resolutions remain to read.
+- 2026-12-16: review #468 + #471 (T-0200 web W1/W2, stacked) → APPROVE, merged locally (noreply). Scope = trial `merge --no-commit` of the
+  stack head onto origin/main and `diff --cached` (three-dot showed main's own payroll files because of multiple merge bases). Lesson: for a
+  full-replace PUT, check both that every contract field is sent AND whether the base object is re-read before save (q468-1/2).

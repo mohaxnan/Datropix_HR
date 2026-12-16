@@ -22,7 +22,7 @@ import {
 import { NationalitySelect } from './NationalitySelect';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
-import type { Employee } from './peopleTypes';
+import type { Employee, EmployeeInput } from './peopleTypes';
 import { useBilingual } from './peopleUi';
 import { usePeopleLookups } from './usePeopleLookups';
 import { usePeopleTranslation } from './usePeopleTranslation';
@@ -79,6 +79,17 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   }
 
+  /**
+   * The PUT replaces everything and a field left out is emptied, so his place must go with it. It is
+   * read again right before: a dated change (T-0200) may have moved him while the form was open.
+   */
+  async function update(id: string, body: EmployeeInput) {
+    const now = await callApi(() => peopleApi.getEmployee(client, id));
+    if (!now.ok) return now;
+    const { org_unit_id, position_id, manager_id } = now.data;
+    return callApi(() => peopleApi.updateEmployee(client, id, { ...body, org_unit_id, position_id, manager_id }));
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setFailure(null);
@@ -90,9 +101,7 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
     }
     setSaving(true);
     const body = toInput(values, employee);
-    const outcome = await callApi(() =>
-      employee ? peopleApi.updateEmployee(client, employee.id, body) : peopleApi.createEmployee(client, body),
-    );
+    const outcome = employee ? await update(employee.id, body) : await callApi(() => peopleApi.createEmployee(client, body));
     setSaving(false);
     if (outcome.ok) {
       navigate(PEOPLE_PATHS.employee(outcome.data.id));
@@ -149,13 +158,8 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   const managerOptions =
     managers.state.status === 'ready'
       ? managers.state.data.items
-          .filter((m) => m.id !== employee?.id)
           .map((m) => ({ value: m.id, label: `${pick(m.full_name_ar, m.full_name_en)} (${m.employee_code})` }))
       : [];
-  // Keep the current manager selectable even when not on the first page of active employees.
-  if (employee?.manager_id && !managerOptions.some((o) => o.value === employee.manager_id)) {
-    managerOptions.unshift({ value: employee.manager_id, label: employee.manager_id });
-  }
 
   const title = employee ? t('form.titleEdit', { name: pick(employee.full_name_ar, employee.full_name_en) }) : t('form.titleNew');
 
@@ -232,9 +236,24 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
             lookups.entities.map((e) => ({ value: e.id, label: pick(e.name_ar, e.name_en) })),
             { required: true },
           )}
-          {select('org_unit_id', lookups.units.map((u) => ({ value: u.id, label: pick(u.name_ar, u.name_en) })))}
-          {select('position_id', lookups.positions.map((p) => ({ value: p.id, label: pick(p.title_ar, p.title_en) })))}
-          {select('manager_id', managerOptions)}
+          {employee ? (
+            // His place moves with a date and a reason (T-0200); what is stored goes back unchanged.
+            <p className="text-sm text-muted-foreground sm:col-span-2">
+              {t('form.jobElsewhere')}{' '}
+              <Link
+                href={PEOPLE_PATHS.employeeJob(employee.id)}
+                className="rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('form.jobElsewhereLink')}
+              </Link>
+            </p>
+          ) : (
+            <>
+              {select('org_unit_id', lookups.units.map((u) => ({ value: u.id, label: pick(u.name_ar, u.name_en) })))}
+              {select('position_id', lookups.positions.map((p) => ({ value: p.id, label: pick(p.title_ar, p.title_en) })))}
+              {select('manager_id', managerOptions)}
+            </>
+          )}
         </FormSection>
 
         <div className="flex flex-wrap gap-3">
