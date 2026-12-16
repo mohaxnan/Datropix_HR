@@ -563,6 +563,107 @@ async fn finish_pdf(
     Ok(rendered)
 }
 
+/// One file with the payslips of chosen employees or of the whole run was downloaded (T-0198): the
+/// run, how many and whose; never their content.
+pub const PAYSLIPS_DOWNLOADED: Action = Action::new("payroll.payslip.download_many");
+
+/// Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+/// TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+/// `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+/// payslip in this run. Nothing is printed then.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipsPdfInput {
+    /// 1–200 employees of the run; omit for everyone.
+    pub employee_ids: Option<Vec<Uuid>>,
+    /// Default AR.
+    pub language: Option<PayslipLanguage>,
+}
+
+/// Needs `payroll.run.read` (company-wide), as [`pdf`] for one person. The payslips of the chosen
+/// employees, or of the whole run, as one PDF by employee code: all of them or none. 404 unknown run;
+/// 409 `status` NOT_CALCULATED; 400 see [`PayslipsPdfInput`]. Audited once, with the employees' ids.
+pub async fn pdf_many(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &PayslipsPdfInput,
+) -> Result<PayslipPdf, AppError> {
+    let language = input.language.unwrap_or_default();
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    if let Some(chosen) = &input.employee_ids {
+        if chosen.is_empty() {
+            return Err(invalid("employee_ids", "REQUIRED"));
+        }
+        if chosen.len() > payslip_pdf::MAX_PAYSLIPS {
+            return Err(payslip_pdf::too_many());
+        }
+    }
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let mut payslips = payslips_of(&mut tx, run_id, None).await?;
+    if payslips.is_empty() {
+        return Err(crate::conflict(
+            "The run has no payslips yet: calculate it first.",
+            "status",
+            "NOT_CALCULATED",
+        ));
+    }
+    if let Some(chosen) = &input.employee_ids {
+        let in_run: BTreeSet<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+        let missing: Vec<_> = chosen
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| !in_run.contains(*id))
+            .map(|(index, _)| crate::field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
+            .collect();
+        if !missing.is_empty() {
+            return Err(AppError::validation(missing));
+        }
+        let chosen: BTreeSet<Uuid> = chosen.iter().copied().collect();
+        payslips.retain(|p| chosen.contains(&p.employee_id));
+    }
+    if payslips.len() > payslip_pdf::MAX_PAYSLIPS {
+        return Err(payslip_pdf::too_many());
+    }
+    // As for one payslip (T-0156): no connection is held while the file is rendered, and only a
+    // file that was produced is audited.
+    let prepared =
+        payslip_pdf::prepare_file(&mut tx, &payslips, &run, language, module.today()).await?;
+    tx.commit().await?;
+    let rendered = prepared.render().await?;
+    let employee_ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYSLIPS_DOWNLOADED,
+            entity_type: "payroll_run",
+            entity_id: Some(run.id),
+            before: None,
+            after: Some(json!({
+                "language": language, "whole_run": input.employee_ids.is_none(),
+                "payslip_count": employee_ids.len(), "employee_ids": employee_ids,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(rendered)
+}
+
 // --- comparison ---------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
