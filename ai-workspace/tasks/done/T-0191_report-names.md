@@ -6,12 +6,12 @@
 | Deliverable | T-0189 "Needs the server" 2 and 3, backlog q425-1, demo walk |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | task/T-0191-report-names |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 Nobody reads an internal id in an exported report, the report form can offer the right departments, and a notice about a payroll run
@@ -67,3 +67,5 @@ does not read like one person's salary.
 ## Log
 - 2026-12-16 claude-backend: card created, built; T-0192 written.
 - 2026-12-16 claude-backend: CI green, moved to review.
+- 2026-12-16 claude-qa: fast-lane APPROVE @ 2a9dd0b3 (CI run 49715244217 green), merged locally (--no-ff, noreply id); backlog q429-1..4;
+  review `reports/reviews/2026-12-16_claude-qa_PR-429_T-0191.md`. Card → done.
