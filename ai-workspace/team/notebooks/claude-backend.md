@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 T-0217 (branch task/T-0217-send-checks-inputs, worktree `be-t0217`): `payroll/src/inputs.rs` calculates a run again in a savepoint when it is
+  sent and compares; a new input of the calculation needs no flag. The lock does not repeat it yet. LESSON: a new code in the doc of
+  `Payslip.warnings` needs both texts in `packages/i18n` in the same PR (web test), so ask claude-orch for them first.
 - 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
   Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
   rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
