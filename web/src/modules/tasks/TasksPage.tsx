@@ -1,4 +1,4 @@
-import { LayoutGridIcon, ListIcon, ListTodoIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { LayoutGridIcon, ListIcon, ListTodoIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon, WorkflowIcon } from 'lucide-react';
 import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -8,13 +8,14 @@ import { Dialog, DrawerContent, DialogTitle } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { usePermissions } from '@/lib/permissions';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useDateFormatters } from '@/lib/date';
 import { LoadMore, TableRegion, tdClasses, thClasses } from '@/modules/approvals/approvalsUi';
 import { MemberField } from '@/modules/approvals/pickers';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
+import { RULES_PATH } from './admin/ruleModel';
 import { NewTaskDialog } from './NewTaskDialog';
 import { type BoardMessage, TaskBoard } from './TaskBoard';
 import { BulkBar, BulkDialog, BulkResultMessage } from './TaskBulk';
@@ -108,6 +109,7 @@ export function TasksPage() {
 
   const canReadAll = permissions.can(PERM_READ_ALL);
   const canCreate = permissions.can(PERM_CREATE);
+  const canManageRules = permissions.can(PERMISSION.taskRuleManage);
   const canBulk = filters.tab !== 'MINE' || permissions.can(PERM_MANAGE);
   const tabs = TASK_VIEWS.filter((tab) => tab !== 'ALL' || canReadAll || filters.tab === 'ALL');
 
@@ -274,11 +276,23 @@ export function TasksPage() {
         title={t('page.title')}
         subtitle={t('page.subtitle')}
         actions={
-          canCreate && wide ? (
-            <Button type="button" onClick={() => setCreating(true)}>
-              <PlusIcon aria-hidden="true" />
-              {t('new.button')}
-            </Button>
+          (canCreate && wide) || canManageRules ? (
+            <div className="flex flex-wrap gap-2">
+              {canManageRules ? (
+                <Button asChild variant="outline">
+                  <Link href={RULES_PATH}>
+                    <WorkflowIcon aria-hidden="true" />
+                    {t('rule.open_page')}
+                  </Link>
+                </Button>
+              ) : null}
+              {canCreate && wide ? (
+                <Button type="button" onClick={() => setCreating(true)}>
+                  <PlusIcon aria-hidden="true" />
+                  {t('new.button')}
+                </Button>
+              ) : null}
+            </div>
           ) : undefined
         }
       />

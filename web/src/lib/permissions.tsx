@@ -107,4 +107,7 @@ export const PERMISSION = {
   lettersRevoke: 'letters.letter.revoke',
   lettersTemplateRead: 'letters.template.read',
   lettersTemplateManage: 'letters.template.manage',
+  // Tasks (T-0148 contract).
+  taskRead: 'tasks.task.read',
+  taskRuleManage: 'tasks.rule.manage',
 } as const;
