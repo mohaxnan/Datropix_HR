@@ -176,6 +176,9 @@ pub const ALERT_CUSTODY_ACK_DAYS: &str = "alerts.custody_ack_days";
 pub const ALERT_APPROVAL_PENDING_DAYS: &str = "alerts.approval_pending_days";
 /// Range of both day counts above.
 pub const ALERT_WAIT_DAYS_RANGE: (i64, i64) = (1, 90);
+/// The approver is reminded this many days before the time limit of his step (T-0206); 0 = off.
+pub const APPROVAL_REMIND_BEFORE_DAYS: &str = "approvals.remind_before_days";
+pub const APPROVAL_REMIND_BEFORE_DAYS_RANGE: (i64, i64) = (0, 14);
 /// Daily-scan alert kinds the company switched off (T-0130, orch addition); default none.
 pub const ALERT_DISABLED_KINDS: &str = "alerts.disabled_kinds";
 /// The kinds that may be switched off: the daily-scan alerts only.
@@ -255,7 +258,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 49] = [
+pub const SETTINGS: [SettingDef; 50] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -485,6 +488,16 @@ pub const SETTINGS: [SettingDef; 49] = [
         default: || json!(3),
         check: |v| {
             let (min, max) = ALERT_WAIT_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: APPROVAL_REMIND_BEFORE_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(1),
+        check: |v| {
+            let (min, max) = APPROVAL_REMIND_BEFORE_DAYS_RANGE;
             int_in(v, min, max)
         },
     },
@@ -768,6 +781,8 @@ pub struct CompanySettings {
     pub alert_custody_ack_days: u16,
     /// Days a request may wait before its approvers are reminded (T-0130).
     pub alert_approval_pending_days: u16,
+    /// Days before the time limit of a step at which its approver is reminded; 0 = off (T-0206).
+    pub approval_remind_before_days: u16,
     /// Daily-scan alert kinds switched off (codes, T-0130).
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
@@ -1001,6 +1016,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
         alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
         alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
+        approval_remind_before_days: u16::try_from(int(APPROVAL_REMIND_BEFORE_DAYS)).unwrap_or(1),
         alert_disabled_kinds: get(ALERT_DISABLED_KINDS)
             .as_array()
             .map(|kinds| {

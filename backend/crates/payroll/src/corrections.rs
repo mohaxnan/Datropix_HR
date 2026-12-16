@@ -10,7 +10,7 @@
 //! on the payslips of the other runs: there is no counter that could disagree with them. A run locks the
 //! correction's row before it reads them, so two runs never take the same money.
 //!
-//! Lock order: the corrected run, the open later runs by month, the correction. A calculation holds its own
+//! Lock order: the corrected run, the open later runs by id, the correction. A calculation holds its own
 //! run and then the correction.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -51,6 +51,7 @@ macro_rules! correction_columns {
     () => {
         "c.id, c.run_id, c.employee_id, c.seq, c.wrong_lines, c.right_lines, c.by_hand, c.monthly_wage, \
          c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
+         c.cancel_reason, \
          r.period_start \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
@@ -115,6 +116,42 @@ pub struct PayslipCorrectionInput {
     pub consent_on: Option<CivilDate>,
 }
 
+/// Why a correction is closed without a run (T-0203).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipCorrectionCancelReason {
+    /// It should not have been made: it never counted.
+    Mistake,
+    /// It is right, and HR entered what was still owed in the final settlement of an employee who left. No run
+    /// pays or takes it any more, also when he is in a later run again.
+    FinalSettlement,
+}
+
+impl PayslipCorrectionCancelReason {
+    const fn db_value(self) -> &'static str {
+        match self {
+            PayslipCorrectionCancelReason::Mistake => "MISTAKE",
+            PayslipCorrectionCancelReason::FinalSettlement => "FINAL_SETTLEMENT",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "MISTAKE" => Some(PayslipCorrectionCancelReason::Mistake),
+            "FINAL_SETTLEMENT" => Some(PayslipCorrectionCancelReason::FinalSettlement),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayslipCorrectionCancelInput {
+    pub reason: PayslipCorrectionCancelReason,
+}
+
 // --- what goes out --------------------------------------------------------------------------------
 
 /// One line code: paid, right, difference.
@@ -165,7 +202,8 @@ pub struct PayslipCorrectionFigures {
 pub enum PayslipCorrectionWaitsFor {
     /// The next calculation of an open run of a later month that covers him.
     NextRun,
-    /// He left and no later run covers him: HR enters it in his final settlement.
+    /// He left and no later run covers him: HR enters it in his final settlement and then closes the correction
+    /// with FINAL_SETTLEMENT. Until it is closed, a later run that covers him again pays or takes it.
     FinalSettlement,
 }
 
@@ -196,8 +234,9 @@ pub enum PayslipCorrectionStatus {
     Waiting,
     /// A run that is not locked yet has it, or a part of it.
     InRun,
-    /// Nothing is owed: locked runs settled it, or it moved no money.
+    /// Nothing is owed: locked runs or the final settlement settled it, or it moved no money.
     Settled,
+    /// Taken back as a mistake.
     Cancelled,
 }
 
@@ -242,6 +281,9 @@ pub struct PayslipCorrection {
     pub created_at: Timestamp,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancelled_at: Option<Timestamp>,
+    /// Null while it is not closed by hand.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub cancel_reason: Option<PayslipCorrectionCancelReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -269,6 +311,14 @@ struct Stored {
     created_by: Uuid,
     created_at: DateTime<Utc>,
     cancelled_at: Option<DateTime<Utc>>,
+    cancel_reason: Option<PayslipCorrectionCancelReason>,
+}
+
+impl Stored {
+    /// Its right values hold: the next correction starts from them.
+    fn stands(&self) -> bool {
+        self.cancel_reason != Some(PayslipCorrectionCancelReason::Mistake)
+    }
 }
 
 fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
@@ -277,7 +327,15 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
         serde_json::from_value(stored)
             .map_err(|_| sqlx::Error::Decode("bad correction lines".into()))
     };
+    let closed: Option<String> = row.try_get("cancel_reason")?;
+    let cancel_reason = closed
+        .map(|reason| {
+            PayslipCorrectionCancelReason::from_db(&reason)
+                .ok_or_else(|| sqlx::Error::Decode("unknown cancel reason".into()))
+        })
+        .transpose()?;
     Ok(Stored {
+        cancel_reason,
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
@@ -861,7 +919,7 @@ async fn build(
 ) -> Result<Built, AppError> {
     let before = of_payslip(tx, run.id, payslip.employee_id).await?;
     let seq = before.last().map_or(1, |c| c.seq + 1);
-    let standing = before.iter().rfind(|c| c.cancelled_at.is_none());
+    let standing = before.iter().rfind(|c| c.stands());
     let base: &[PayLine] = standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice());
     let (typed, mut by_hand) = read_draft(draft, base)?;
     by_hand.extend(standing.into_iter().flat_map(|c| c.by_hand.iter().cloned()));
@@ -1084,9 +1142,11 @@ pub async fn create(
     if let Some(code) = consent_problem {
         return Err(invalid("consent_on", code));
     }
+    // Held before the row is written: its time is then after the sending of every run that was sent without it.
+    let later_runs = lock_later_open(&mut tx, run.period_start.as_naive()).await?;
     let id = insert(&mut tx, caller, (run_id, employee_id), &built, input).await?;
     if difference != 0 {
-        for later in lock_later_open(&mut tx, run.period_start.as_naive()).await? {
+        for later in later_runs {
             if covers(&mut tx, later.id, employee_id).await? {
                 mark_stale(&mut tx, &later).await?;
             }
@@ -1168,14 +1228,17 @@ async fn covers(tx: &mut TenantTx, run_id: Uuid, employee_id: Uuid) -> Result<bo
     .map_err(query_failed("check for a payslip in a run"))
 }
 
-/// Needs `payroll.run.manage`. Takes back the last correction of a payslip while no sent, approved or locked run has
-/// a part of it. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED / IN_SENT_RUN, `seq` LATER_CORRECTION. A
-/// calculated run that has it is marked `needs_recalculation`. Audited.
+/// Needs `payroll.run.manage`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
+/// while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: only when he has left and something is
+/// still owed; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
+/// (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. A calculated run that
+/// has it is marked `needs_recalculation`. Audited.
 pub async fn cancel(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     id: Uuid,
+    reason: PayslipCorrectionCancelReason,
 ) -> Result<PayslipCorrection, AppError> {
     let mut tx = module
         .database()
@@ -1194,13 +1257,14 @@ pub async fn cancel(
         .ok_or_else(AppError::not_found)?;
     if now.cancelled_at.is_some() {
         return Err(conflict(
-            "This correction is cancelled already.",
+            "This correction is closed already.",
             "status",
             "CANCELLED",
         ));
     }
-    let stands_on_it = |c: &Stored| c.seq > now.seq && c.cancelled_at.is_none();
-    if all.iter().any(stands_on_it) {
+    let mistake = reason == PayslipCorrectionCancelReason::Mistake;
+    let starts_from_it = |c: &Stored| c.seq > now.seq && c.stands();
+    if mistake && all.iter().any(starts_from_it) {
         return Err(conflict(
             "A later correction starts from this one: take that one back first.",
             "seq",
@@ -1211,12 +1275,36 @@ pub async fn cancel(
         .await?
         .remove(&id)
         .unwrap_or_default();
-    if held.iter().any(|s| !s.run_status.is_open()) {
+    // A locked run is final: a mistake cannot undo it, and a final settlement adds the rest to it.
+    let in_the_way = |s: &PayslipCorrectionSettlement| match s.run_status {
+        RunStatus::Draft | RunStatus::Calculated => false,
+        RunStatus::Reviewed | RunStatus::Approved => true,
+        RunStatus::Locked => mistake,
+    };
+    if held.iter().any(in_the_way) {
         return Err(conflict(
             "A payroll run that was sent, approved or locked has a part of this correction. Make a new correction instead.",
             "status",
             "IN_SENT_RUN",
         ));
+    }
+    if !mistake {
+        let waits = waits_for(&mut tx, &[found.employee_id]).await?;
+        let left = waits.get(&found.employee_id);
+        if left != Some(&PayslipCorrectionWaitsFor::FinalSettlement) {
+            return Err(conflict(
+                "This employee has not left: the next payroll run settles the difference.",
+                "reason",
+                "NOT_LEFT",
+            ));
+        }
+        if status_of(now.net_difference, None, &held).1 == 0 {
+            return Err(conflict(
+                "Nothing of this correction is owed any more.",
+                "reason",
+                "NOTHING_OWED",
+            ));
+        }
     }
     for run in &later {
         if held.iter().any(|s| s.run_id == run.id) {
@@ -1224,10 +1312,12 @@ pub async fn cancel(
         }
     }
     sqlx::query(
-        "UPDATE payroll_payslip_corrections SET cancelled_at = now() WHERE tenant_id = $1 AND id = $2",
+        "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = $3 \
+         WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
+    .bind(reason.db_value())
     .execute(&mut *tx)
     .await
     .map_err(query_failed("cancel payslip correction"))?;
@@ -1240,7 +1330,9 @@ pub async fn cancel(
             entity_type: "payroll_payslip_correction",
             entity_id: Some(id),
             before: Some(json!({ "cancelled": false })),
-            after: Some(json!({ "cancelled": true, "net_difference": found.net_difference })),
+            after: Some(json!({
+                "cancelled": true, "reason": reason, "net_difference": found.net_difference,
+            })),
         },
     )
     .await?;
@@ -1343,8 +1435,7 @@ async fn views(
         .into_iter()
         .map(|c| {
             let settlements = settlements.remove(&c.id).unwrap_or_default();
-            let cancelled = c.cancelled_at.is_some();
-            let (status, owed) = status_of(c.net_difference, cancelled, &settlements);
+            let (status, owed) = status_of(c.net_difference, c.cancel_reason, &settlements);
             let employee = people.get(&c.employee_id).cloned();
             Ok(PayslipCorrection {
                 id: c.id,
@@ -1362,6 +1453,7 @@ async fn views(
                 created_by: people.get(&c.created_by).cloned(),
                 created_at: Timestamp::from_datetime(c.created_at),
                 cancelled_at: c.cancelled_at.map(Timestamp::from_datetime),
+                cancel_reason: c.cancel_reason,
             })
         })
         .collect()
@@ -1370,11 +1462,17 @@ async fn views(
 /// (status, what locked runs have not settled).
 fn status_of(
     net_difference: i64,
-    cancelled: bool,
+    closed: Option<PayslipCorrectionCancelReason>,
     settlements: &[PayslipCorrectionSettlement],
 ) -> (PayslipCorrectionStatus, i64) {
-    if cancelled {
-        return (PayslipCorrectionStatus::Cancelled, 0);
+    match closed {
+        Some(PayslipCorrectionCancelReason::Mistake) => {
+            return (PayslipCorrectionStatus::Cancelled, 0);
+        }
+        Some(PayslipCorrectionCancelReason::FinalSettlement) => {
+            return (PayslipCorrectionStatus::Settled, 0);
+        }
+        None => {}
     }
     let is_locked = |s: &PayslipCorrectionSettlement| s.run_status == RunStatus::Locked;
     let locked: i64 = settlements
@@ -1642,17 +1740,22 @@ mod tests {
             amount: Money::from_halalas(amount),
         };
         use PayslipCorrectionStatus::{Cancelled, InRun, Settled, Waiting};
-        assert_eq!(status_of(-100, false, &[]), (Waiting, 100));
+        assert_eq!(status_of(-100, None, &[]), (Waiting, 100));
         let calculated = part(RunStatus::Calculated, 100);
-        assert_eq!(status_of(-100, false, &[calculated]), (InRun, 100));
+        assert_eq!(status_of(-100, None, &[calculated]), (InRun, 100));
         let locked = part(RunStatus::Locked, 60);
         assert_eq!(
-            status_of(-100, false, std::slice::from_ref(&locked)),
+            status_of(-100, None, std::slice::from_ref(&locked)),
             (Waiting, 40)
         );
         let rest = part(RunStatus::Locked, 40);
-        assert_eq!(status_of(-100, false, &[locked, rest]), (Settled, 0));
-        assert_eq!(status_of(0, false, &[]), (Settled, 0));
-        assert_eq!(status_of(100, true, &[]), (Cancelled, 0));
+        assert_eq!(status_of(-100, None, &[locked, rest]), (Settled, 0));
+        assert_eq!(status_of(0, None, &[]), (Settled, 0));
+        assert_eq!(
+            status_of(100, Some(PayslipCorrectionCancelReason::Mistake), &[]),
+            (Cancelled, 0)
+        );
+        let settled_by_hand = Some(PayslipCorrectionCancelReason::FinalSettlement);
+        assert_eq!(status_of(100, settled_by_hand, &[]), (Settled, 0));
     }
 }

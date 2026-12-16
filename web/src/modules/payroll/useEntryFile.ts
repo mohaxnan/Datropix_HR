@@ -46,8 +46,8 @@ export function useEntryFile(run: PayrollRun) {
   const [downloaded, setDownloaded] = useState<'template' | 'refused' | null>(null);
   const [refusal, setRefusal] = useState<FileRefusal | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  /** The rows changed between the check and the save, so they are shown again. */
-  const [changed, setChanged] = useState(false);
+  /** The rows changed between the check and the save, so they are shown again; `changedUnsure` = an earlier save got no answer. */
+  const [changed, setChanged] = useState<false | 'changed' | 'changedUnsure'>(false);
   /** A save got no answer: it may have gone through. */
   const [unsure, setUnsure] = useState(false);
   /** The same, kept until the dialog closes: the page must read the items again. */
@@ -122,7 +122,7 @@ export function useEntryFile(run: PayrollRun) {
     }
     if (has(outcome.failure, 'check', 'CHANGED') || has(outcome.failure, 'file', 'NOTHING_TO_SAVE')) {
       setUnsure(false);
-      if (await runCheck(file)) setChanged(true);
+      if (await runCheck(file)) setChanged(unsure ? 'changedUnsure' : 'changed');
       return;
     }
     setBusy(null);

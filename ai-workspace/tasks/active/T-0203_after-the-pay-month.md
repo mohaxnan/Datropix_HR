@@ -56,13 +56,30 @@ difference is one line of the next run that is still open, and that line names t
 | No later run yet | The correction waits and stands in the list of open corrections. The first calculation of a later month that covers him takes it by itself. |
 | A later run was already sent or approved | It is not disturbed: a correction made after the run was sent goes into the run after it. |
 | A later run is calculated, not sent | It is marked "calculate again", as after a changed entry. |
-| Employee has left | No later run covers him: the correction waits with "final settlement" and stays in the open list. Putting it into the settlement by itself is T-0152; until then HR enters it there by hand. |
+| Employee has left | No later run covers him: the correction waits with `FINAL_SETTLEMENT` and stays in the open list. Putting it into the settlement by itself is T-0152. Until then HR enters it there by hand **and closes the correction** with the reason `FINAL_SETTLEMENT`: it then counts as settled, and no run pays it again if he ever comes back. While it is not closed, a later run that covers him again would pay it a second time (d516-5). |
 | Moved to another legal entity | The next run that covers him pays, as for a loan. The old month cannot be calculated again for him; HR types. |
 | Who makes it | `payroll.run.manage` (HR admin, owner). Never for oneself. A person does it: nothing creates, or pays, a correction by itself. |
 | Who approves it | The approver of the run that pays it. No money moves before that run is approved and locked, and the one who sends a run never approves it. A second approval for the same amount would be a click without a new question. |
-| Taking it back | With `payroll.run.manage`, while no sent, approved or locked run holds a part of it. It stays in the list as cancelled. |
+| Taking it back | A mistake: with `payroll.run.manage`, while no sent, approved or locked run holds a part of it. It stays in the list as cancelled. |
 | Never twice | What is still owed = the difference less what stands on the payslips of other runs. There is no second counter that could disagree. The correction row is locked while a run takes it. |
 | The paper | PDF, Arabic or English: the changed lines with paid, right and difference, the three totals, the reason, the run that pays, signatures. It says when the amount is not paid yet. Every download is audited. |
+
+**Closing a correction by hand** (`POST …/payslip-corrections/{id}/cancel` with `reason`): `MISTAKE` = it never counted, status CANCELLED;
+`FINAL_SETTLEMENT` = it is right and HR settled the rest, status SETTLED, only for somebody who left. The next correction of the same payslip
+starts from the second kind, never from the first.
+
+**Words for the web (d516-5), ar / en:**
+| Where | Arabic | English |
+|-------|--------|---------|
+| Correction with `waits_for` FINAL_SETTLEMENT | انتهت خدمة الموظف، فلن يدخل هذا الفرق في مسير قادم. أدخله في مخالصته النهائية، ثم سجّل هنا أنه سُوّي. إن لم تسجّله فقد يُصرف مرة ثانية إذا عاد الموظف إلى مسير لاحق. | This employee has left, so no coming payroll run settles this difference. Enter it in the final settlement, then record here that it is settled. If you do not, it may be paid a second time when the employee is in a later run again. |
+| Its button | سُوّي في المخالصة النهائية | Settled in the final settlement |
+| Question before it | هل أدخلت {المبلغ} ريال في المخالصة النهائية؟ بعد التسجيل لن يصرفه أو يحسمه أي مسير. | Did you enter SAR {amount} in the final settlement? After this no payroll run pays or deducts it. |
+| Button for a mistake | إلغاء التصحيح | Cancel the correction |
+| `reason` NOT_LEFT | الموظف ما زال على رأس العمل: يُسوّى الفرق في المسير القادم. | The employee has not left: the next payroll run settles the difference. |
+| `reason` NOTHING_OWED | لا يوجد مبلغ متبقٍ لتسويته. | Nothing is left to settle. |
+
+**For whoever builds "paid now" (T-0150):** an amount paid that way must count in `corrections::settlements_of`, like a line of a locked run.
+Otherwise the next run pays the same difference again. The test for it belongs in `corrections_db.rs`.
 
 **Not in slice 1:** "paid now" (waits for T-0150); the employee's own view of the paper (he sees the line with its month on his next payslip); an
 extra fact about corrections in the approver's request.

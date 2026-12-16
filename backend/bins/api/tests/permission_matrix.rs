@@ -38,7 +38,12 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 12] = [
+const SELF_LINKED: [(&str, &str); 14] = [
+    // T-0154 B2: one's OWN request for an item or its return, and one's OWN objection to a hand-over
+    // (403 for anyone else's); tested with a linked employee in crates/custody
+    // tests/custody_lifecycle_db.rs.
+    ("POST", "/v1/custody/requests"),
+    ("POST", "/v1/custody/assignments/{assignment_id}/dispute"),
     // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
     // linked employee in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/change-requests"),
@@ -117,6 +122,10 @@ const TASK_OWNED: [(&str, &str); 24] = [
     // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
     ("GET", "/v1/task-progress"),
 ];
+
+/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
+/// is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
@@ -429,6 +438,13 @@ struct CustodyIds {
     assignment: Uuid,
     /// PENDING_APPROVAL violation of the fixture employee.
     violation: Uuid,
+    /// T-0154 B2: a company type and an APPROVED request of the fixture employee.
+    custody_type: Uuid,
+    custody_request: Uuid,
+    /// T-0154 B2: his disputed hand-overs (correct, cancel) and one that moves to another employee.
+    disputed: Uuid,
+    disputed_too: Uuid,
+    to_transfer: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -1298,6 +1314,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
             ADMINS,
         ),
+        // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
+        case(
+            "GET",
+            "/v1/payroll/months/check",
+            format!("/v1/payroll/months/check?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/months/state",
+            format!("/v1/payroll/months/state?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}",
@@ -1483,7 +1514,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/payroll/payslip-corrections/{correction_id}/cancel",
             format!("/v1/payroll/payslip-corrections/{correction}/cancel"),
-            None,
+            Some(json!({ "reason": "MISTAKE" })),
             ADMINS,
         ),
     ]
@@ -2118,7 +2149,13 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         free_asset,
         assignment,
         violation,
+        custody_type,
+        custody_request,
+        disputed,
+        disputed_too,
+        to_transfer,
     } = fixture.custody;
+    let free_employee = fixture.eos.free_employee;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -2165,6 +2202,115 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
         case(
+            "GET",
+            "/v1/custody/types",
+            "/v1/custody/types".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/custody/types",
+            "/v1/custody/types".into(),
+            Some(json!({
+                "category": "TOOL", "name_ar": "نوع المصفوفة", "name_en": "Matrix type", "number_kind": "SERIAL",
+                "accessories": ["Case"]
+            })),
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/custody/types/{type_id}",
+            format!("/v1/custody/types/{custody_type}"),
+            Some(json!({
+                "name_ar": "نوع معدل", "name_en": "Edited type", "number_kind": "NONE", "undertaking_required": true,
+                "accessories": [], "active": false
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/undertaking",
+            "/v1/custody/undertaking".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "PUT",
+            "/v1/custody/undertaking",
+            "/v1/custody/undertaking".into(),
+            Some(json!({
+                "text_ar": "تعهد تجريبي للمصفوفة", "text_en": "Synthetic matrix undertaking"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/summary",
+            "/v1/custody/summary".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/requests",
+            "/v1/custody/requests?kind=ISSUE&status=APPROVED".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/requests/{request_id}",
+            format!("/v1/custody/requests/{custody_request}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/requests/{request_id}/cancel",
+            format!("/v1/custody/requests/{custody_request}/cancel"),
+            None,
+            HR,
+        ),
+        // The free employee holds nothing until the transfer below.
+        case(
+            "GET",
+            "/v1/custody/employees/{employee_id}/clearance/pdf",
+            format!("/v1/custody/employees/{free_employee}/clearance/pdf?language=EN"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/assignments/{assignment_id}/correct",
+            format!("/v1/custody/assignments/{disputed}/correct"),
+            Some(json!({"condition": "FAIR", "accessories": ["Charger"]})),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/assignments/{assignment_id}/cancel",
+            format!("/v1/custody/assignments/{disputed_too}/cancel"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/assignments/{assignment_id}/transfer",
+            format!("/v1/custody/assignments/{to_transfer}/transfer"),
+            Some(json!({
+                "to_employee_id": free_employee, "transferred_on": today.to_string(), "condition": "GOOD"
+            })),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/assets/{asset_id}/maintenance",
+            format!("/v1/custody/assets/{asset}/maintenance"),
+            Some(json!({"in_maintenance": true})),
+            HR,
+        ),
+        case(
             "POST",
             "/v1/custody/assets/{asset_id}/retire",
             format!("/v1/custody/assets/{asset}/retire"),
@@ -2199,6 +2345,20 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/custody/assignments/{assignment_id}/acknowledge",
             format!("/v1/custody/assignments/{assignment}/acknowledge"),
             None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/custody/assignments/{assignment_id}/receipt/pdf",
+            format!("/v1/custody/assignments/{assignment}/receipt/pdf?kind=HANDOVER"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/custody/assignments/{assignment_id}/expected-return",
+            format!("/v1/custody/assignments/{assignment}/expected-return"),
+            Some(json!({"expected_return_on": (today + chrono::Duration::days(30)).to_string()})),
             HR,
         ),
         case(
@@ -2325,9 +2485,62 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
         .execute(&mut *tx)
         .await
         .unwrap();
+    // T-0154 B2: a company type, an approved request, two disputed hand-overs and one to move on.
+    let custody_type: Uuid = sqlx::query_scalar(
+        "INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+         VALUES ($1, 'LAPTOP', 'نوع المثبت', 'Fixture type') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let mut held = Vec::new();
+    for (code, disputed) in [("MX-4", true), ("MX-5", true), ("MX-6", false)] {
+        let id: Uuid = sqlx::query_scalar(
+            "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                        VALUES ($1, $2, 'PHONE', 'Matrix phone') RETURNING id) \
+             INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+             SELECT $1, a.id, $3, DATE '2026-02-01', 'GOOD' FROM a RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(employee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE custody_assignments SET disputed_at = now(), dispute_reason = 'OTHER' WHERE id = $1 AND $2",
+        )
+        .bind(id)
+        .bind(disputed)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        held.push(id);
+    }
+    sqlx::query(
+        "UPDATE custody_assets SET status = 'ASSIGNED' WHERE asset_code IN ('MX-4', 'MX-5', 'MX-6')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     static ACCESS: access::RoleAccess = access::RoleAccess;
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let custody_request: Uuid = sqlx::query_scalar(
+        "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, status, \
+         requested_by_membership_id, decided_at) \
+         VALUES ($1, $2, 'ISSUE', $3, DATE '2027-01-01', 'APPROVED', $4, now()) RETURNING id",
+    )
+    .bind(t)
+    .bind(employee_id)
+    .bind(custody_type)
+    .bind(owner.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let as_owner = access::Caller {
         principal: owner,
         access: &ACCESS,
@@ -2356,6 +2569,11 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
         free_asset: assets[1],
         assignment,
         violation: violation.id,
+        custody_type,
+        custody_request,
+        disputed: held[0],
+        disputed_too: held[1],
+        to_transfer: held[2],
     }
 }
 
@@ -2411,6 +2629,12 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/xlsx",
+            "/v1/people/employees/xlsx?nationality=SAU&columns=NAME_AR,CONTRACT_END".into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
@@ -2427,6 +2651,14 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}",
             format!("/v1/people/employees/{employee}"),
             Some(employee_body("SEED-1")),
+        ),
+        // T-0210: the page opens with the right to the file; its parts follow their own rights
+        // (crates/today tests/person_db.rs).
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/overview",
+            format!("/v1/people/employees/{employee}/overview"),
+            None,
         ),
         case(
             "GET",
@@ -3080,11 +3312,33 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
         ),
+        // T-0206: every request of the people in the reader's reach.
+        case(
+            "GET",
+            "/v1/approvals/all-requests",
+            "/v1/approvals/all-requests?status=IN_APPROVAL&overdue=false&from=2026-01-01".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/xlsx",
+            "/v1/approvals/all-requests/xlsx?q=synthetic".into(),
+            None,
+            HR,
+        ),
         // `target`'s request: HR scope reads it, the `owner` role pool also may decide it.
         case(
             "GET",
             "/v1/approvals/requests/{request_id}",
             format!("/v1/approvals/requests/{decide}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/pdf",
+            format!("/v1/approvals/requests/{decide}/pdf?language=EN"),
             None,
             HR,
         ),
@@ -3746,6 +4000,11 @@ fn the_matrix_lists_every_documented_operation() {
             free_asset: Uuid::nil(),
             assignment: Uuid::nil(),
             violation: Uuid::nil(),
+            custody_type: Uuid::nil(),
+            custody_request: Uuid::nil(),
+            disputed: Uuid::nil(),
+            disputed_too: Uuid::nil(),
+            to_transfer: Uuid::nil(),
         },
         file: FileIds::default(),
         target: Principal {
@@ -3763,6 +4022,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
+        .chain(REMIND_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .copied()
@@ -3972,6 +4232,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 loans::change_approval_type(),
                 eos::approval_type(),
                 letters::approval_type(),
+                custody::approval_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -3995,9 +4256,10 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             request.id
         }
     };
-    // The fixture's modules wrote payroll, leave, attendance and discipline; the other four here,
+    // The fixture's modules wrote payroll, leave, attendance and discipline; the others here,
     // with the values that are not compared (request day, extra field).
     let (loan, change, letter) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let custody_record = Uuid::now_v7();
     let loan_request = send(
         "loan",
         loan,
@@ -4015,6 +4277,12 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "letter",
         letter,
         json!({"letter_type": "EXPERIENCE", "language": "EN", "f1": "extra"}),
+    )
+    .await;
+    let custody_request = send(
+        "custody_request",
+        custody_record,
+        json!({"kind": "ISSUE", "category": "LAPTOP"}),
     )
     .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
@@ -4067,6 +4335,20 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .bind(t)
     .bind(fixture.employee_id)
     .bind(letter_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH t AS (INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                    VALUES ($2, 'LAPTOP', 'نوع الفحص', 'Check type') RETURNING id) \
+         INSERT INTO custody_requests (id, tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id, \
+           approval_request_id) SELECT $1, $2, $3, 'ISSUE', t.id, DATE '2027-01-01', $4, $5 FROM t",
+    )
+    .bind(custody_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(custody_request)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -4127,6 +4409,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [
         ("attendance_correction", json!({"work_date": "2020-01-01"})),
+        ("custody_request", json!({"category": "PHONE"})),
         ("discipline_penalty", json!({"deduction_amount": 1})),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),

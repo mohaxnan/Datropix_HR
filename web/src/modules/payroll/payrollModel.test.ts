@@ -316,6 +316,24 @@ describe('warning texts (T-0182)', () => {
   });
 });
 
+describe('names of payslip lines (q398-3)', () => {
+  it('are the same on the screen and on the printed payslip, and both offer the same types', () => {
+    const source = readFileSync(resolve(__dirname, '../../../../backend/crates/payroll/src/payslip_pdf.rs'), 'utf8').replaceAll('\r\n', '\n');
+    const printed = (list: string) =>
+      [...new RegExp(`const ${list}: [^=]*= &\\[\\n([\\s\\S]*?)\\n\\];`).exec(source)![1]!.matchAll(/\(\s*"([A-Z_]+)",\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(
+        ([, code, ar, en]) => ({ code: code!, ar: ar!, en: en! }),
+      );
+    const entries = printed('ENTRY_LABELS');
+    const system = printed('SYSTEM_LABELS');
+    expect(system.length).toBeGreaterThanOrEqual(19);
+    // The recovery of an advance is a line of the loans module too, so the server has it among its own.
+    expect([...entries.map(({ code }) => code), 'ADVANCE_RECOVERY'].sort()).toEqual([...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].sort());
+    const screen = { ar: payrollResources.ar.line as Record<string, string>, en: payrollResources.en.line as Record<string, string> };
+    const all = [...entries, ...system];
+    expect(all.map(({ code }) => ({ code, ar: screen.ar[code], en: screen.en[code] }))).toEqual(all);
+  });
+});
+
 describe('recurring component form', () => {
   const ok = { code: 'transport', name_ar: 'بدل النقل', name_en: 'Transport', amount: '500', effective_from: '2026-12-01', effective_to: '' };
   it('builds the body', () => {
@@ -341,9 +359,13 @@ describe('paths', () => {
     expect(readPayrollPath(`/payroll/runs/${RUN}/payslips/${EMP}/`)).toEqual({ runId: RUN, employeeId: EMP });
     expect(readPayrollPath('/payroll/runs/not-an-id')).toBeNull();
   });
-  it('keeps only a valid entity id from the query', () => {
-    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN });
-    expect(readRunsQuery('?entity=x')).toEqual({ entity: null });
+  it('keeps only a valid entity id and a valid month from the query', () => {
+    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN, newMonth: null });
+    expect(readRunsQuery('?entity=x')).toEqual({ entity: null, newMonth: null });
+    expect(readRunsQuery('?new=2026-12')).toEqual({ entity: null, newMonth: '2026-12' });
+    for (const month of ['2026-13', '2026-00', '2026-1', '12-2026', '2026-12-01', 'x', '']) {
+      expect(readRunsQuery(`?entity=${RUN}&new=${month}`)).toEqual({ entity: RUN, newMonth: null });
+    }
   });
 });
 

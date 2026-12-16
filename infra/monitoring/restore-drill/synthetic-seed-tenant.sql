@@ -331,6 +331,16 @@ SELECT e.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD'
 FROM employees AS e JOIN custody_assets AS a ON a.tenant_id = e.tenant_id AND a.asset_code = 'LT-' || e.employee_code
 WHERE e.tenant_id = :'tenant'::uuid;
 UPDATE custody_assets SET status = 'ASSIGNED' WHERE tenant_id = :'tenant'::uuid;
+-- T-0154 B2 custody lifecycle (migration 0049): one type, the undertaking and a request for an item per employee.
+INSERT INTO custody_types (tenant_id, category, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'PHONE', 'هاتف جوال', 'Phone');
+INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en)
+VALUES (:'tenant'::uuid, 1, 'أتعهّد بالمحافظة على العهدة وإعادتها عند الطلب.', 'I undertake to look after this item and return it on request.');
+INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, requested_by_membership_id)
+SELECT e.tenant_id, e.id, 'ISSUE', t.id, DATE '2027-01-10',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN custody_types AS t ON t.tenant_id = e.tenant_id
+WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties)
 VALUES (:'tenant'::uuid, 'late_15_no_impact', 'WORK_HOURS', 'تأخر لغاية 15 دقيقة', 'Late up to 15 minutes',
         '[{"kind": "WRITTEN_WARNING"}, {"kind": "DEDUCTION", "deduction_bp": 500},

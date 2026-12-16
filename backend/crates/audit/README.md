@@ -13,6 +13,10 @@ Public interface:
 - `Actor::from_principal` (the actor comes from authentication, never from request input), `Action`
   (`module.resource.verb`), `SECURITY_ALERT` category (`security_alert.*` actions until the alerts module exists).
 
+- `record_decision(tx, action, entity, before, after)` (T-0223): the row of a worker job that applied a decided approval.
+- `trail::committed_by_others(tx, except)` (T-0223): a number that moves when another transaction of the company commits an
+  audited change; compare two calls in one transaction. The payroll lock uses it, so a change without its audit row is not seen there.
+
 - `pii::record_with_pii(tx, cipher, actor, meta, event, pii)` / `pii::read_pii(tx, cipher, event_id)` (T-0109) —
   PII before/after values in `before_pii_enc` / `after_pii_enc`, sealed by a `pii::PiiCipher` (the port; the
   `secrets` crate's `Keyring` implements it). Same rules as plain values (changed fields only, credentials

@@ -4,8 +4,8 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use payroll::corrections::{
-    self, PayslipCorrection, PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionList,
-    PayslipCorrectionPreview,
+    self, PayslipCorrection, PayslipCorrectionCancelInput, PayslipCorrectionDraft,
+    PayslipCorrectionInput, PayslipCorrectionList, PayslipCorrectionPreview,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -128,8 +128,9 @@ pub async fn list_open_payslip_corrections(
     tag = "payroll",
     operation_id = "cancelPayslipCorrection",
     params(PayslipCorrectionPath),
+    request_body = PayslipCorrectionCancelInput,
     responses(
-        (status = 200, description = "The correction, taken back; it stays in the list. Only the last one of a payslip, and only while no sent, approved or locked run has a part of it. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED / IN_SENT_RUN, `seq` LATER_CORRECTION. Audited.", body = PayslipCorrection),
+        (status = 200, description = "The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited.", body = PayslipCorrection),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -138,10 +139,18 @@ pub async fn cancel_payslip_correction(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayslipCorrectionPath>,
+    ApiJson(input): ApiJson<PayslipCorrectionCancelInput>,
 ) -> Result<ApiJson<PayslipCorrection>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        corrections::cancel(&module(&state), &caller, &meta, path.correction_id).await?,
+        corrections::cancel(
+            &module(&state),
+            &caller,
+            &meta,
+            path.correction_id,
+            input.reason,
+        )
+        .await?,
     ))
 }
 

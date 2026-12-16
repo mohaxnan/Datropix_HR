@@ -35,11 +35,15 @@ CREATE TABLE payroll_payslip_corrections (
     -- The date of the employee's written consent to the deduction (R-DD-01).
     consent_on                date,
     created_by_membership_id  uuid        NOT NULL,
-    created_at                timestamptz NOT NULL DEFAULT now(),
+    -- The moment of the insert, not of the transaction: it is compared with the moment a later run was sent.
+    created_at                timestamptz NOT NULL DEFAULT clock_timestamp(),
     cancelled_at              timestamptz,
+    -- MISTAKE: it never counted. FINAL_SETTLEMENT: right, and HR settled the rest by hand when the employee left.
+    cancel_reason             text        CHECK (cancel_reason IN ('MISTAKE', 'FINAL_SETTLEMENT')),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, run_id, employee_id, seq),
     CHECK ((net_difference < 0) = (consent_on IS NOT NULL)),
+    CHECK ((cancelled_at IS NULL) = (cancel_reason IS NULL)),
     CONSTRAINT payroll_payslip_corrections_payslip_fk FOREIGN KEY (tenant_id, run_id, employee_id)
         REFERENCES payroll_payslips (tenant_id, run_id, employee_id),
     CONSTRAINT payroll_payslip_corrections_created_by_fk FOREIGN KEY (tenant_id, created_by_membership_id)
@@ -47,7 +51,7 @@ CREATE TABLE payroll_payslip_corrections (
 );
 CREATE INDEX payroll_payslip_corrections_employee ON payroll_payslip_corrections (tenant_id, employee_id);
 COMMENT ON TABLE payroll_payslip_corrections IS
-    'Tenant-owned. Corrections of locked payslips: paid, right, difference, reason; insert-only but for cancelled_at (T-0203).';
+    'Tenant-owned. Corrections of locked payslips: paid, right, difference, reason; insert-only but for closing it once (T-0203).';
 
 -- Cancelled once, and never brought back. Every other column has no UPDATE grant.
 CREATE FUNCTION payroll_payslip_corrections_check_cancel() RETURNS trigger
@@ -76,4 +80,4 @@ GRANT SELECT ON payroll_payslip_corrections TO app_user, app_worker;
 GRANT INSERT (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, by_hand, monthly_wage, net_difference,
               employer_difference, reason, consent_on, created_by_membership_id)
     ON payroll_payslip_corrections TO app_user, app_worker;
-GRANT UPDATE (cancelled_at) ON payroll_payslip_corrections TO app_user, app_worker;
+GRANT UPDATE (cancelled_at, cancel_reason) ON payroll_payslip_corrections TO app_user, app_worker;

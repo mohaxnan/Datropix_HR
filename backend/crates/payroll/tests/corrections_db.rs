@@ -13,9 +13,9 @@ use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
 use payroll::corrections::{
-    self, PayslipCorrectedLine, PayslipCorrection, PayslipCorrectionDraft, PayslipCorrectionInput,
-    PayslipCorrectionPreview, PayslipCorrectionStart, PayslipCorrectionStatus,
-    PayslipCorrectionWaitsFor,
+    self, PayslipCorrectedLine, PayslipCorrection, PayslipCorrectionCancelReason,
+    PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionPreview,
+    PayslipCorrectionStart, PayslipCorrectionStatus, PayslipCorrectionWaitsFor,
 };
 use payroll::payslip_pdf::PayslipLanguage;
 use payroll::payslips::Payslip;
@@ -260,8 +260,16 @@ async fn correct(
     save(w, run, &input).await
 }
 
+async fn close(
+    w: &World,
+    id: Uuid,
+    reason: PayslipCorrectionCancelReason,
+) -> Result<PayslipCorrection, AppError> {
+    corrections::cancel(&w.module, &caller(&w.hr), &meta(), id, reason).await
+}
+
 async fn take_back(w: &World, id: Uuid) -> Result<PayslipCorrection, AppError> {
-    corrections::cancel(&w.module, &caller(&w.hr), &meta(), id).await
+    close(w, id, PayslipCorrectionCancelReason::Mistake).await
 }
 
 /// The correction `id` of the payslip in `run`, as it stands now.
@@ -579,9 +587,15 @@ async fn corrections_need_a_locked_payslip_the_right_and_somebody_else() {
         corrections::list(&w.module, &stranger, october, w.person)
             .await
             .map(drop),
-        corrections::cancel(&w.module, &stranger, &meta(), made.id)
-            .await
-            .map(drop),
+        corrections::cancel(
+            &w.module,
+            &stranger,
+            &meta(),
+            made.id,
+            PayslipCorrectionCancelReason::Mistake,
+        )
+        .await
+        .map(drop),
         corrections::pdf(&w.module, &stranger, &meta(), made.id, PayslipLanguage::Ar)
             .await
             .map(drop),
@@ -613,5 +627,130 @@ async fn the_difference_of_somebody_who_left_waits_for_his_final_settlement() {
     let waiting = open(&w).await;
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].still_owed.halalas(), 20_000);
+
+    // d516-5: HR settled it by hand and says so. Back in a later run, he is not paid again.
+    let settled = close(&w, made.id, PayslipCorrectionCancelReason::FinalSettlement)
+        .await
+        .unwrap();
+    assert_eq!(settled.status, PayslipCorrectionStatus::Settled);
+    assert_eq!((settled.still_owed.halalas(), settled.waits_for), (0, None));
+    assert!(open(&w).await.is_empty());
+    // The right values still hold: a new correction starts from them.
+    let same = preview(&w, october, &PayslipCorrectionDraft::default())
+        .await
+        .unwrap();
+    assert!(!same.changed);
+    elsewhere(
+        &w,
+        "UPDATE employees SET status = 'ACTIVE', end_date = NULL WHERE tenant_id = $1 AND id = $2",
+    )
+    .await;
+    let december = calculated(&w, "2026-12").await;
+    assert_eq!(amount(&slip(&w, december).await, "CORRECTION_ADDED"), None);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn only_somebody_who_left_is_settled_by_hand() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let draft = typed(PayslipCorrectionStart::Paid, halalas("BONUS", 10_000));
+    let made = correct(&w, october, draft, None).await.unwrap();
+    let refusal = refused(close(&w, made.id, PayslipCorrectionCancelReason::FinalSettlement).await);
+    assert_eq!(refusal, conflict("reason", "NOT_LEFT"));
+    assert_eq!(open(&w).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// Waits until two sessions of this database stand in front of a lock.
+async fn two_wait(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 2 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the two sessions never met at the lock");
+}
+
+/// d516-1: the test holds the correction until both calculations stand in front of it.
+#[tokio::test]
+async fn two_runs_calculated_at_the_same_moment_take_the_difference_once() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let november = calculated(&w, "2026-11").await;
+    let december = calculated(&w, "2026-12").await;
+    let draft = typed(PayslipCorrectionStart::Paid, halalas("BONUS", 10_000));
+    let made = correct(&w, october, draft, None).await.unwrap();
+
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "SELECT id FROM payroll_payslip_corrections WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(made.id)
+    .execute(&mut *gate)
+    .await
+    .unwrap();
+    tokio::join!(calculate(&w, november), calculate(&w, december), async {
+        two_wait(&w).await;
+        gate.commit().await.unwrap();
+    });
+    let taken = [slip(&w, november).await, slip(&w, december).await]
+        .iter()
+        .filter_map(|slip| amount(slip, "CORRECTION_ADDED"))
+        .collect::<Vec<_>>();
+    assert_eq!(taken, [10_000], "one run, the whole difference");
+    let stands = now(&w, october, made.id).await;
+    assert_eq!(stands.settlements.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// d516-1: the test holds the locked run until both saves stand in front of it.
+#[tokio::test]
+async fn two_saves_at_the_same_moment_are_one_correction() {
+    let w = world().await;
+    let october = locked(&w, "2026-10").await;
+    let draft = typed(PayslipCorrectionStart::Paid, halalas("BONUS", 10_000));
+    let input = PayslipCorrectionInput {
+        check: preview(&w, october, &draft).await.unwrap().check,
+        draft,
+        reason: "Synthetic reason".into(),
+        consent_on: None,
+    };
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(october)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (one, other, ()) = tokio::join!(
+        save(&w, october, &input),
+        save(&w, october, &input),
+        async {
+            two_wait(&w).await;
+            gate.commit().await.unwrap();
+        }
+    );
+    assert!(one.is_ok() != other.is_ok(), "exactly one save");
+    let refusal = refused(if one.is_ok() { other } else { one });
+    assert_eq!(refusal, conflict("check", "CHANGED"));
+    let november = calculated(&w, "2026-11").await;
+    let paid = amount(&slip(&w, november).await, "CORRECTION_ADDED");
+    assert_eq!(paid, Some(10_000));
     w.db.drop_database().await;
 }

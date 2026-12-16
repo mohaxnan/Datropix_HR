@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit};
 use crate::corrections::{
-    PayslipCorrection, PayslipCorrectionFigures, PayslipCorrectionLine, PayslipCorrectionStatus,
-    PayslipCorrectionWaitsFor,
+    PayslipCorrection, PayslipCorrectionCancelReason, PayslipCorrectionFigures,
+    PayslipCorrectionLine, PayslipCorrectionStatus, PayslipCorrectionWaitsFor,
 };
 use crate::payslip_pdf::{self, PayslipHeader, PayslipLanguage, month_name};
 use crate::runs::RunStatus;
@@ -129,6 +129,14 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
         }
     };
     notes.extend(rest.map(str::to_owned));
+    if correction.cancel_reason == Some(PayslipCorrectionCancelReason::FinalSettlement) {
+        notes.push(if ar {
+            "انتهت خدمة الموظف، وسُوّي المتبقي من الفرق في المخالصة النهائية.".to_owned()
+        } else {
+            "The employee has left, and the rest of the difference was settled in the final settlement."
+                .to_owned()
+        });
+    }
     if let Some(day) = correction.consent_on {
         let day = format_date(day.as_naive());
         notes.push(if ar {
@@ -315,6 +323,7 @@ mod tests {
                 chrono::DateTime::from_timestamp(1_767_220_200, 0).unwrap(),
             ),
             cancelled_at: None,
+            cancel_reason: None,
         }
     }
 

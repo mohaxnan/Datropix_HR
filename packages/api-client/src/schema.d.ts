@@ -355,6 +355,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/all-requests/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -660,6 +692,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/requests/{request_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadRequestPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["remindRequestApprover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/requests/{request_id}/resubmit": {
         parameters: {
             query?: never;
@@ -866,6 +930,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assets/{asset_id}/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setCustodyAssetMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/assets/{asset_id}/retire": {
         parameters: {
             query?: never;
@@ -930,6 +1010,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assignments/{assignment_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelCustodyHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctCustodyHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disputeCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/expected-return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setCustodyExpectedReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/receipt/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadCustodyReceiptPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/assignments/{assignment_id}/return": {
         parameters: {
             query?: never;
@@ -946,6 +1106,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assignments/{assignment_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["transferCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/custody/employees/{employee_id}/clearance": {
         parameters: {
             query?: never;
@@ -955,6 +1131,134 @@ export interface paths {
         };
         get: operations["getCustodyClearance"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/employees/{employee_id}/clearance/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadCustodyClearancePdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyRequests"];
+        put?: never;
+        post: operations["createCustodyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/requests/{request_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelCustodyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyTypes"];
+        put?: never;
+        post: operations["createCustodyType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/types/{type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCustodyType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/undertaking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyUndertaking"];
+        put: operations["updateCustodyUndertaking"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1241,10 +1545,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. */
+        /** @description The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns the record does not let the caller see its files, or no module answers for `owner_type`. `unsent`: the caller's own files under that id. `approval_request`: all files of a request's file fields, for the people who see its answers; the answers say which file belongs to which field. */
         get: operations["listFiles"];
         put?: never;
-        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. */
+        /** @description Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG); 413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME / EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the module that owns the record refuses; 503 when file storage is not set up. Audited. For a request that is not sent yet: `owner_type` `unsent` and a new random `owner_id` per field; only the sender sees the file, the request takes it over when it is sent, and it is removed after 24 hours if none does. At most 30 such files per person (409 `owner_id` TOO_MANY_UNSENT). */
         post: operations["registerFile"];
         delete?: never;
         options?: never;
@@ -1279,7 +1583,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
+        /** @description Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down. The module that owns the record decides who may ask: payroll as for attaching, while the run is open (409 RUN_NOT_OPEN); a request, whoever sees its answers. The file stays closed until it is CLEAN. Pressed again while it is being checked or after it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED. */
         post: operations["checkFileAgain"];
         delete?: never;
         options?: never;
@@ -2273,6 +2577,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/months/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/months/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-components/{component_id}": {
         parameters: {
             query?: never;
@@ -2975,6 +3311,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The first page of a person's file: where he is today, his job, what is missing, what ends within 90
+         *     days, and the requests and tasks that wait. Needs `people.employee.read` for the whole company.
+         *     Every other part needs the right of its own screen on this person (`time.attendance.read`,
+         *     `leave.request.read`, `approvals.request.read`, `tasks.task.read`, `people.personal.read`): without it
+         *     its `state` is CLOSED and the part is empty, whether or not something is there. FAILED = it could not
+         *     be loaded; the rest of the page is still right.
+         */
+        get: operations["getEmployeeOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/qualifications": {
         parameters: {
             query?: never;
@@ -3016,6 +3376,28 @@ export interface paths {
         };
         get?: never;
         put: operations["linkEmployeeUser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The employee list as an Excel workbook: exactly the people `listEmployees` finds with the same filters, with
+         *     the columns you chose, in your order. Needs `people.employee.read`. At most 10,000 people (400
+         *     `TOO_MANY_ROWS` on `columns` above that). Audited with the filters, the columns and the number of
+         *     people; of a search only that there was one.
+         */
+        get: operations["exportEmployees"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4167,7 +4549,7 @@ export interface paths {
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-         *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -5127,6 +5509,14 @@ export interface components {
          * @enum {string}
          */
         AcknowledgedVia: "EMPLOYEE" | "SIGNED_FORM";
+        /** @description The employee confirms the receipt. */
+        AcknowledgeInput: {
+            /**
+             * Format: uuid
+             * @description The undertaking he read and accepts (`GET /v1/custody/undertaking`): the one in force.
+             */
+            undertaking_id?: string | null;
+        };
         /**
          * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
          * @enum {string}
@@ -5274,12 +5664,15 @@ export interface components {
             current_assignment_id: string | null;
             /** Format: uuid */
             current_employee_id: string | null;
+            custody_type?: components["schemas"]["AssetTypeRef"] | null;
             /** Format: uuid */
             id: string;
             name: string;
             note: string | null;
             retired_at: components["schemas"]["Timestamp"] | null;
             serial_number: string | null;
+            state?: components["schemas"]["AssetState"];
+            /** @description Coarse; `state` says whether a RETIRED item is in maintenance, lost or written off. */
             status: components["schemas"]["AssetStatus"];
             updated_at: components["schemas"]["Timestamp"];
             value: components["schemas"]["Money"] | null;
@@ -5297,24 +5690,56 @@ export interface components {
             note?: string | null;
             /** @description Up to 100 characters. */
             serial_number?: string | null;
+            /**
+             * Format: uuid
+             * @description A company type of the same category; omit for the built-in type of the category.
+             */
+            type_id?: string | null;
             value?: components["schemas"]["Money"] | null;
         };
+        /**
+         * @description What the number of an item (`serial_number`) is.
+         * @enum {string}
+         */
+        AssetNumberKind: "SERIAL" | "PLATE" | "IMEI" | "CARD_NUMBER" | "NONE";
         AssetPage: {
             items: components["schemas"]["Asset"][];
             page: components["schemas"]["PageInfo"];
         };
+        /**
+         * @description Where an asset is now (T-0154).
+         * @enum {string}
+         */
+        AssetState: "AVAILABLE" | "ASSIGNED" | "MAINTENANCE" | "LOST" | "RETIRED";
         /** @enum {string} */
         AssetStatus: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+        /** @description The type of an asset, with what its number is. */
+        AssetTypeRef: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+        };
         /** @description The editable details of an asset (full replacement; the code and the status do not change here). */
         AssetUpdate: {
             category: components["schemas"]["AssetCategory"];
             name: string;
             note?: string | null;
             serial_number?: string | null;
+            /**
+             * Format: uuid
+             * @description A company type of the same category; omit to keep the type (or, with another category, for the built-in type of that category).
+             */
+            type_id?: string | null;
             value?: components["schemas"]["Money"] | null;
         };
         /** @description An asset handed to an employee. */
         Assignment: {
+            /** @description What was handed over with the item. */
+            accessories?: string[];
+            /** @description Accessories that did not come back with it. */
+            accessories_missing?: string[];
             /** @description The signed acknowledgement of receipt. */
             acknowledged: boolean;
             acknowledged_at: components["schemas"]["Timestamp"] | null;
@@ -5328,19 +5753,40 @@ export interface components {
             condition_in: components["schemas"]["Condition"] | null;
             condition_out: components["schemas"]["Condition"];
             created_at: components["schemas"]["Timestamp"];
+            custody_type?: components["schemas"]["AssetTypeRef"] | null;
+            dispute?: components["schemas"]["CustodyDispute"] | null;
             /** Format: uuid */
             employee_id: string;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             note: string | null;
+            /** @description OPEN after the expected day. */
+            overdue?: boolean;
+            /**
+             * Format: uuid
+             * @description The custody request this hand-over answers.
+             */
+            request_id?: string | null;
             return_note: string | null;
             returned_on: components["schemas"]["CivilDate"] | null;
             serial_number: string | null;
+            /** @description Derived by the server. */
+            stage?: components["schemas"]["CustodyStage"];
             status: components["schemas"]["AssignmentStatus"];
+            /**
+             * Format: uuid
+             * @description The wording of the undertaking accepted with the receipt.
+             */
+            undertaking_id?: string | null;
+            /** @description The undertaking must be accepted to confirm the receipt in the app. */
+            undertaking_required?: boolean;
             value: components["schemas"]["Money"] | null;
         };
         /** @description Hand an asset to an employee. */
         AssignmentInput: {
+            /** @description What goes with the item: at most 20 names of 1–60 characters. */
+            accessories?: string[] | null;
             /** Format: uuid */
             asset_id: string;
             /** @description Today or up to a year back; not after today. */
@@ -5349,8 +5795,14 @@ export interface components {
             condition: components["schemas"]["Condition"];
             /** Format: uuid */
             employee_id: string;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
             /** @description Up to 500 characters. */
             note?: string | null;
+            /**
+             * Format: uuid
+             * @description The employee's APPROVED request for an item: it becomes COMPLETED.
+             */
+            request_id?: string | null;
             /** @description The employee signed the paper acknowledgement form (otherwise he acknowledges in the app). */
             signed_form?: boolean;
         };
@@ -5376,7 +5828,7 @@ export interface components {
             scope: components["schemas"]["ScopeKind"];
         };
         /** @enum {string} */
-        AssignmentStatus: "OPEN" | "RETURNED";
+        AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -6018,6 +6470,35 @@ export interface components {
              */
             assignment_id: string;
         };
+        /** @description HR corrects a disputed hand-over and asks the employee to confirm again. */
+        CustodyCorrectionInput: {
+            /** @description What was really handed over with the item. */
+            accessories: string[];
+            /** @description The condition handed over (not LOST). */
+            condition: components["schemas"]["Condition"];
+        };
+        /** @description The employee's last objection to a hand-over. */
+        CustodyDispute: {
+            disputed_at: components["schemas"]["Timestamp"];
+            note: string | null;
+            reason: components["schemas"]["CustodyDisputeReason"];
+            resolved_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description The employee reports a problem with a hand-over instead of confirming it. */
+        CustodyDisputeInput: {
+            /** @description Up to 300 characters. */
+            note?: string | null;
+            reason: components["schemas"]["CustodyDisputeReason"];
+        };
+        /**
+         * @description Why the employee does not confirm the receipt.
+         * @enum {string}
+         */
+        CustodyDisputeReason: "NOT_RECEIVED" | "CONDITION_DIFFERS" | "MISSING_ACCESSORIES" | "OTHER";
+        /** @description A new expected return of an item that is with the employee. */
+        CustodyExpectedReturnInput: {
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+        };
         /** @description One un-returned custody item of the employee on the settlement (T-0125). */
         CustodyItem: {
             asset_code: string;
@@ -6034,6 +6515,212 @@ export interface components {
             /** @description `LAPTOP`, `VEHICLE` … */
             category: string;
             charge: components["schemas"]["Money"] | null;
+        };
+        /** @description Where an asset goes: to maintenance, or back into stock. */
+        CustodyMaintenanceInput: {
+            /** @description `true` = an item in stock goes to maintenance; `false` = back in stock (repaired, or a lost item that was found). */
+            in_maintenance: boolean;
+        };
+        /** @description A custody request. */
+        CustodyRequest: {
+            /**
+             * Format: uuid
+             * @description ISSUE: the approval request that decides it.
+             */
+            approval_request_id: string | null;
+            /** @description RETURN: the item. */
+            asset_code: string | null;
+            /** @description RETURN: the item. */
+            asset_name: string | null;
+            /**
+             * Format: uuid
+             * @description RETURN: the assignment to give back.
+             */
+            assignment_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            custody_type: components["schemas"]["AssetTypeRef"] | null;
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            expected_return_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CustodyRequestKind"];
+            reason: string | null;
+            status: components["schemas"]["CustodyRequestStatus"];
+            /** @description ISSUE: needed from; RETURN: the proposed day. */
+            wanted_on: components["schemas"]["CivilDate"];
+        };
+        /** @description Ask for an item, or to give one back (for oneself). */
+        CustodyRequestInput: {
+            /**
+             * Format: uuid
+             * @description RETURN (required): an OPEN assignment of one's own.
+             */
+            assignment_id?: string | null;
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+            kind: components["schemas"]["CustodyRequestKind"];
+            /** @description Up to 300 characters. */
+            reason?: string | null;
+            /**
+             * Format: uuid
+             * @description ISSUE (required): an active type.
+             */
+            type_id?: string | null;
+            /** @description Today or later, at most a year ahead. */
+            wanted_on: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description What the employee asks for.
+         * @enum {string}
+         */
+        CustodyRequestKind: "ISSUE" | "RETURN";
+        CustodyRequestPage: {
+            items: components["schemas"]["CustodyRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        CustodyRequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
+        /**
+         * @description Where an assignment stands today (spec 13 §10), derived by the server.
+         * @enum {string}
+         */
+        CustodyStage: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
+        /** @description What waits in the company's custody today. */
+        CustodySummary: {
+            /**
+             * Format: int64
+             * @description Hand-overs the employee has not confirmed.
+             */
+            awaiting_receipt: number;
+            /**
+             * Format: int64
+             * @description Hand-overs the employee disputes.
+             */
+            disputed: number;
+            /**
+             * Format: int64
+             * @description Items with employees (OPEN assignments).
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Items not back after their expected day.
+             */
+            overdue: number;
+            /**
+             * Format: int64
+             * @description Requests to give an item back that wait for the collection.
+             */
+            requests_to_collect: number;
+            /**
+             * Format: int64
+             * @description Approved requests for an item that wait for the hand-over.
+             */
+            requests_to_hand_over: number;
+        };
+        /** @description Both sides of a transfer. */
+        CustodyTransfer: {
+            /** @description The new employee's OPEN assignment, waiting for his confirmation. */
+            opened: components["schemas"]["Assignment"];
+            /** @description The first employee's assignment, now RETURNED. */
+            returned: components["schemas"]["Assignment"];
+        };
+        /** @description Move an item to another employee in one step. */
+        CustodyTransferInput: {
+            /** @description Accessories the first employee did not give back; the others go on with the item. */
+            accessories_missing?: string[] | null;
+            /** @description The condition now (not DAMAGED or LOST: record a return instead). */
+            condition: components["schemas"]["Condition"];
+            expected_return_on?: components["schemas"]["CivilDate"] | null;
+            /** @description Up to 500 characters, kept on both sides. */
+            note?: string | null;
+            /** Format: uuid */
+            to_employee_id: string;
+            /** @description On or after the assignment date, not after today. */
+            transferred_on: components["schemas"]["CivilDate"];
+        };
+        /** @description A type of custody item. */
+        CustodyType: {
+            /** @description What normally goes with the item (a checklist for the hand-over). */
+            accessories: string[];
+            /** @description `false` = archived: no new item or request uses it, existing items keep it. */
+            active: boolean;
+            /** @description One of the 9 built-in types: it can be renamed and archived like any other. */
+            built_in: boolean;
+            /** @description The built-in category the type belongs to (it never changes). */
+            category: components["schemas"]["AssetCategory"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description Normal time with the employee in months: the form proposes the return date from it.
+             */
+            return_months: number | null;
+            /** @description The employee can only confirm the receipt together with the undertaking. */
+            undertaking_required: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new type of custody item. */
+        CustodyTypeInput: {
+            /** @description At most 20 names of 1–60 characters, without repeats. */
+            accessories?: string[];
+            category: components["schemas"]["AssetCategory"];
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description 1–120.
+             */
+            return_months?: number | null;
+            undertaking_required?: boolean;
+        };
+        CustodyTypeList: {
+            items: components["schemas"]["CustodyType"][];
+        };
+        /** @description The editable fields of a type (full replacement). */
+        CustodyTypeUpdate: {
+            /** @description At most 20 names of 1–60 characters, without repeats. */
+            accessories: string[];
+            /** @description `false` archives the type. */
+            active: boolean;
+            /** @description 1–100 characters, unique in the company. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            number_kind: components["schemas"]["AssetNumberKind"];
+            /**
+             * Format: int32
+             * @description 1–120.
+             */
+            return_months?: number | null;
+            undertaking_required: boolean;
+        };
+        /** @description One wording of the custody undertaking. */
+        CustodyUndertaking: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description What an acknowledgement points at.
+             */
+            id: string;
+            text_ar: string;
+            text_en: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new wording of the undertaking. */
+        CustodyUndertakingInput: {
+            /** @description 10–2000 characters. */
+            text_ar: string;
+            /** @description 10–2000 characters. */
+            text_en: string;
         };
         CustomPeriodInput: {
             end_time: string;
@@ -6504,6 +7191,21 @@ export interface components {
              */
             work_location_id?: string | null;
         };
+        /** @description The first page of a person's file. */
+        EmployeeOverview: {
+            /** @description Today (Asia/Riyadh). */
+            as_of: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            end_date: null | components["schemas"]["CivilDate"];
+            ending: components["schemas"]["OverviewEnding"];
+            hire_date: components["schemas"]["CivilDate"];
+            job: components["schemas"]["OverviewJob"];
+            missing: components["schemas"]["OverviewMissing"];
+            requests: components["schemas"]["OverviewRequests"];
+            status: components["schemas"]["EmployeeStatus"];
+            tasks: components["schemas"]["OverviewTasks"];
+            today: components["schemas"]["OverviewToday"];
+        };
         /** @description A page of employees, by employee code. */
         EmployeePage: {
             items: components["schemas"]["EmployeeSummary"][];
@@ -6576,6 +7278,8 @@ export interface components {
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
         EmployeeSummary: {
+            contract_end_date?: null | components["schemas"]["CivilDate"];
+            contract_type?: null | components["schemas"]["ContractType"];
             employee_code: string;
             end_date: components["schemas"]["CivilDate"] | null;
             full_name_ar: string;
@@ -6588,6 +7292,9 @@ export interface components {
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
+            /** @description Always sent. */
+            manager_name_ar?: string | null;
+            manager_name_en?: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
@@ -6598,6 +7305,11 @@ export interface components {
             position_title_ar: string | null;
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
+            work_email?: string | null;
+            /** Format: uuid */
+            work_location_id?: string | null;
+            work_location_name_ar?: string | null;
+            work_location_name_en?: string | null;
         };
         /** @description The employment inside the month and the full wage, as the calculation used them. */
         Employment: {
@@ -6714,6 +7426,29 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /** @description One thing that ends soon or has ended. */
+        EndingItem: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Days from today (Asia/Riyadh); negative = already ended.
+             */
+            days_left: number;
+            document_type: null | components["schemas"]["DocumentType"];
+            kind: components["schemas"]["EndingKind"];
+            /** @description The subject of a QUALIFICATION, as entered. */
+            qualification_subject: string | null;
+            /**
+             * Format: uuid
+             * @description The document, qualification or contract.
+             */
+            record_id: string;
+        };
+        /**
+         * @description What ends.
+         * @enum {string}
+         */
+        EndingKind: "IDENTITY_DOCUMENT" | "QUALIFICATION" | "CONTRACT_END" | "PROBATION_END";
         /** @description What saving this file would do now. */
         EntryFileCheck: {
             /** Format: int64 */
@@ -7003,15 +7738,20 @@ export interface components {
             label_en: string;
         };
         /**
-         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`.
+         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`. ATTACHMENT only in a company-defined type (400 `fields[i].field_type` NOT_ALLOWED in a built-in one and in the result of a task).
          * @enum {string}
          */
-        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
+        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE" | "ATTACHMENT";
         /**
          * Format: binary
          * @description The bytes of a file.
          */
         FileContent: string;
+        /**
+         * @description Something the file should have and does not. `NATIONAL_ID`: The national ID of a Saudi. `IQAMA_NUMBER`: The iqama number of a resident (citizens of the other Gulf states need none). `IDENTITY_DOCUMENT`: The identity card or iqama with its expiry date, so nobody is warned before it ends. `CONTRACT`: No contract that is valid today or starts later (ACTIVE employees only). `MANAGER_INACTIVE`: The manager has left. `WORK_LOCATION`: Only in a company that has work locations. `EMERGENCY_CONTACT`: Only for a reader with `people.personal.read`. `NATIONAL_ADDRESS`: Only for a reader with `people.personal.read`.
+         * @enum {string}
+         */
+        FileGap: "NATIONAL_ID" | "IQAMA_NUMBER" | "IDENTITY_DOCUMENT" | "CONTRACT" | "IBAN" | "MOBILE" | "BIRTH_DATE" | "ORG_UNIT" | "POSITION" | "MANAGER" | "MANAGER_INACTIVE" | "WORK_LOCATION" | "EMERGENCY_CONTACT" | "NATIONAL_ADDRESS";
         FileLink: {
             expires_at: components["schemas"]["Timestamp"];
             /** @description Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it. */
@@ -7062,7 +7802,8 @@ export interface components {
         /**
          * @description One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
          *     AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
-         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id; ATTACHMENT a list of file ids,
+         *     sent before as `unsent` files.
          */
         FormField: {
             /**
@@ -7102,6 +7843,11 @@ export interface components {
              * @description DATE only: latest allowed date relative to the submit day.
              */
             max_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description ATTACHMENT only: the largest number of files, 1–10 (default 1); all fields of a form together at most 10.
+             */
+            max_files?: number | null;
             /**
              * Format: int32
              * @description SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000).
@@ -8506,7 +9252,7 @@ export interface components {
             file_name: string;
             /** Format: uuid */
             owner_id: string;
-            /** @description Code of the kind of record the file belongs to. */
+            /** @description Code of the kind of record the file belongs to; `unsent` while the record does not exist yet. */
             owner_type: string;
             /** @description SHA-256 of the bytes, 64 lower-case hex characters. */
             sha256: string;
@@ -8571,12 +9317,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the direct manager).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -8594,7 +9340,7 @@ export interface components {
             decision: string | null;
             /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …). */
             document_type: string | null;
-            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over. */
+            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return. */
             due_date: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
@@ -8880,6 +9626,139 @@ export interface components {
         OvertimeDayRule: "EIGHT_OR_CONTRACT" | "CONTRACT";
         /** @enum {string} */
         OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
+        /** @description Today's check-in and check-out (`time.attendance.read`). */
+        OverviewAttendance: {
+            check_in: null | components["schemas"]["Timestamp"];
+            check_out: null | components["schemas"]["Timestamp"];
+            shift_end: null | components["schemas"]["Timestamp"];
+            shift_start: null | components["schemas"]["Timestamp"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description The latest contract, without pay. */
+        OverviewContract: {
+            contract_type: components["schemas"]["ContractType"];
+            end_date: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            probation_end_date: null | components["schemas"]["CivilDate"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description What ends soon or has ended, soonest first. */
+        OverviewEnding: {
+            items: components["schemas"]["EndingItem"][];
+            state: components["schemas"]["OverviewPartState"];
+            /**
+             * Format: int32
+             * @description Days ahead that are looked at.
+             */
+            within_days: number;
+        };
+        /** @description The job and who he reports to. */
+        OverviewJob: {
+            contract: null | components["schemas"]["OverviewContract"];
+            legal_entity: components["schemas"]["OverviewName"];
+            manager: null | components["schemas"]["EmployeeRef"];
+            next_change: null | components["schemas"]["OverviewNextChange"];
+            org_unit: null | components["schemas"]["OverviewName"];
+            position: null | components["schemas"]["OverviewName"];
+            work_location: null | components["schemas"]["OverviewName"];
+        };
+        /** @description Approved leave (`leave.request.read`). */
+        OverviewLeave: {
+            current: null | components["schemas"]["OverviewLeaveItem"];
+            next: null | components["schemas"]["OverviewLeaveItem"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description One approved leave. */
+        OverviewLeaveItem: {
+            end_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description What the file lacks, most important first. */
+        OverviewMissing: {
+            items: components["schemas"]["FileGap"][];
+            /** @description Whether emergency contact and national address were looked at (`people.personal.read`). */
+            personal: components["schemas"]["OverviewPartState"];
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description A unit, position, work location or legal entity with its present name. */
+        OverviewName: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description The next job change that waits for its date. */
+        OverviewNextChange: {
+            effective_date: components["schemas"]["CivilDate"];
+            fields: components["schemas"]["EmploymentField"][];
+            /** Format: uuid */
+            id: string;
+        };
+        /**
+         * @description Whether a part of the page could be read. `CLOSED`: The reader has no right to it. The part is empty and tells nothing. `FAILED`: It could not be loaded. The part is empty.
+         * @enum {string}
+         */
+        OverviewPartState: "OPEN" | "CLOSED" | "FAILED";
+        /** @description A request about the person that waits, without its content. */
+        OverviewRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @description The step that waits is past its due time. */
+            overdue: boolean;
+            request_type_code: string;
+            /** @description Sent back: the requester must correct it and send it again. */
+            returned: boolean;
+            submitted_at: components["schemas"]["Timestamp"];
+            type_name_ar: string;
+            type_name_en: string;
+            waits_for: null | components["schemas"]["EmployeeRef"];
+            waits_for_role_code: string | null;
+        };
+        /** @description Open requests about the person, oldest first (`approvals.request.read`). */
+        OverviewRequests: {
+            /** @description At most 20. */
+            items: components["schemas"]["OverviewRequest"][];
+            /** @description There are more than the ones shown. */
+            more: boolean;
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /** @description An open task about the person. */
+        OverviewTask: {
+            assignee: null | components["schemas"]["EmployeeRef"];
+            due_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: int32 */
+            overdue_days: number | null;
+            state: components["schemas"]["OverviewTaskState"];
+            title: string;
+            /** @description The text key of an automatic task, as in the task list. */
+            title_key: string | null;
+        };
+        /** @description Open tasks about the person, newest first (`tasks.task.read`). */
+        OverviewTasks: {
+            /** @description At most 20. */
+            items: components["schemas"]["OverviewTask"][];
+            /** @description There are more than the ones shown. */
+            more: boolean;
+            state: components["schemas"]["OverviewPartState"];
+        };
+        /**
+         * @description OverviewTaskState
+         * @enum {string}
+         */
+        OverviewTaskState: "OPEN" | "IN_PROGRESS" | "WAITING";
+        /** @description Where the person is today. */
+        OverviewToday: {
+            attendance: components["schemas"]["OverviewAttendance"];
+            leave: components["schemas"]["OverviewLeave"];
+            status: null | components["schemas"]["PresenceStatus"];
+        };
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -9095,6 +9974,43 @@ export interface components {
             gross: components["schemas"]["Money"];
             net: components["schemas"]["Money"];
         };
+        /**
+         * @description STOPS = he is not paid, or the bank file leaves him out. CHANGES = he is paid, but the amount may be wrong or still change.
+         * @enum {string}
+         */
+        PayrollCheckEffect: "STOPS" | "CHANGES";
+        /** @description One person with everything found about him. */
+        PayrollCheckPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description What stops the salary first. Never empty. */
+            reasons: components["schemas"]["PayrollCheckReason"][];
+        };
+        /**
+         * @description Where a reason is repaired: the contracts, the bank account or the identity number of the employee; the leave request, the attendance correction or the loan in `record_id`; his attendance of the month; the payroll run (entries and payslip).
+         * @enum {string}
+         */
+        PayrollCheckPlace: "CONTRACT" | "BANK_ACCOUNT" | "IDENTITY" | "LEAVE_REQUEST" | "ATTENDANCE_CORRECTION" | "LOAN" | "ATTENDANCE" | "RUN";
+        /** @description One thing that stops or spoils a salary. */
+        PayrollCheckReason: {
+            /**
+             * Format: uuid
+             * @description The approval request that waits; null when nothing is waiting in approvals.
+             */
+            approval_request_id: string | null;
+            /** @description NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person. */
+            code: string;
+            effect: components["schemas"]["PayrollCheckEffect"];
+            /** @description First day of a waiting leave; the day of a waiting correction. */
+            from: components["schemas"]["CivilDate"] | null;
+            place: components["schemas"]["PayrollCheckPlace"];
+            /**
+             * Format: uuid
+             * @description The record to open; null when `place` is about the employee or the run.
+             */
+            record_id: string | null;
+            /** @description Last day of a waiting leave; the day of a waiting correction; the last day of a contract. */
+            until: components["schemas"]["CivilDate"] | null;
+        };
         PayrollDepartmentTotal: {
             amounts: components["schemas"]["PayrollAmounts"];
             name_ar: string | null;
@@ -9105,6 +10021,82 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description What stops or spoils a salary of one legal entity and month, as of now. */
+        PayrollMonthCheck: {
+            /**
+             * Format: int64
+             * @description Everyone the run covers.
+             */
+            employee_count: number;
+            /** @description By employee code; empty = nothing found, the month can start. */
+            items: components["schemas"]["PayrollCheckPerson"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay). */
+            month_notes: string[];
+            /**
+             * Format: uuid
+             * @description The run of the month; null when nobody created it yet.
+             */
+            run_id: string | null;
+            /** @description From REVIEWED on, the calculation's warnings are those of the stored payslips. */
+            run_status: components["schemas"]["RunStatus"] | null;
+            /**
+             * Format: int64
+             * @description People with at least one reason that STOPS the salary.
+             */
+            stopped_count: number;
+        };
+        /** @description Where the payroll month of one legal entity stands. */
+        PayrollMonthState: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The last day of the month is over. */
+            month_over: boolean;
+            /** @description The step with state NOW; null when the run is locked. */
+            next_step: components["schemas"]["PayrollMonthStepCode"] | null;
+            /** @description Null when nobody created it yet. */
+            run: components["schemas"]["PayrollRun"] | null;
+            /** @description All six, in order. */
+            steps: components["schemas"]["PayrollMonthStep"][];
+        };
+        /** @description One step of a payroll month. */
+        PayrollMonthStep: {
+            /** @description Null when it is not done, and always for REQUESTS. */
+            done_at: components["schemas"]["Timestamp"] | null;
+            /** @description False: the server lets the run go on without this step. */
+            required: boolean;
+            state: components["schemas"]["PayrollMonthStepState"];
+            step: components["schemas"]["PayrollMonthStepCode"];
+            /**
+             * Format: int64
+             * @description REQUESTS: how many wait. 0 for the other steps.
+             */
+            waiting_count: number;
+            /** @description Who can do it: the approvers of what waits, else those who hold the right. By employee code, at most 10. Empty when it is done or passed, when the approver is not known before the run is sent, and for users without an employee record. */
+            waits_for: components["schemas"]["EmployeeRef"][];
+            /**
+             * Format: int64
+             * @description All of them, also those not named in `waits_for`.
+             */
+            waits_for_count: number;
+            /** @description The caller is one of them. */
+            waits_for_you: boolean;
+        };
+        /**
+         * @description In this order. ATTENDANCE = the sheet of the month is confirmed. REQUESTS = no leave, attendance correction or loan change that touches the month waits. CALCULATE = calculated, and nothing asks for a new calculation. SEND = sent for approval.
+         * @enum {string}
+         */
+        PayrollMonthStepCode: "ATTENDANCE" | "REQUESTS" | "CALCULATE" | "SEND" | "APPROVE" | "LOCK";
+        /**
+         * @description NOW = the one thing to do now. LATER = its turn comes later. PASSED = the run was sent without it.
+         * @enum {string}
+         */
+        PayrollMonthStepState: "DONE" | "NOW" | "LATER" | "PASSED";
         PayrollReport: {
             /** @description Largest amount first. */
             by_component: components["schemas"]["ComponentTotal"][];
@@ -9252,6 +10244,8 @@ export interface components {
         };
         /** @description The correction of a locked payslip. The payslip and its run never change. */
         PayslipCorrection: {
+            /** @description Null while it is not closed by hand. */
+            cancel_reason: components["schemas"]["PayslipCorrectionCancelReason"] | null;
             cancelled_at: components["schemas"]["Timestamp"] | null;
             /** @description The date of the employee's written consent; only when the difference is against him. */
             consent_on: components["schemas"]["CivilDate"] | null;
@@ -9283,6 +10277,15 @@ export interface components {
             /** @description Null when nothing is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
         };
+        /** @description Why a correction is closed without a run. */
+        PayslipCorrectionCancelInput: {
+            reason: components["schemas"]["PayslipCorrectionCancelReason"];
+        };
+        /**
+         * @description MISTAKE = it should not have been made and never counted. FINAL_SETTLEMENT = it is right, and HR entered what was still owed in the final settlement of an employee who left: no run pays or takes it any more, also when he is in a later run again.
+         * @enum {string}
+         */
+        PayslipCorrectionCancelReason: "MISTAKE" | "FINAL_SETTLEMENT";
         /** @description How the right values are found. */
         PayslipCorrectionDraft: {
             /** @description Codes of lines the new calculation must leave as they were paid. At most 50. */
@@ -9374,12 +10377,12 @@ export interface components {
          */
         PayslipCorrectionStart: "DATA" | "PAID";
         /**
-         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed.
+         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. CANCELLED = taken back as a mistake.
          * @enum {string}
          */
         PayslipCorrectionStatus: "WAITING" | "IN_RUN" | "SETTLED" | "CANCELLED";
         /**
-         * @description Who settles what is still owed. NEXT_RUN = the next calculation of an open run of a later month that covers him. FINAL_SETTLEMENT = he left and no later run covers him: HR enters it in his final settlement.
+         * @description Who settles what is still owed. NEXT_RUN = the next calculation of an open run of a later month that covers him. FINAL_SETTLEMENT = he left and no later run covers him: HR enters it in his final settlement and then closes the correction with FINAL_SETTLEMENT; until it is closed, a later run that covers him again pays or takes it.
          * @enum {string}
          */
         PayslipCorrectionWaitsFor: "NEXT_RUN" | "FINAL_SETTLEMENT";
@@ -9644,6 +10647,11 @@ export interface components {
              */
             schedule_version: number;
         };
+        /**
+         * @description Where an employee is today. `AT_WORK`: Checked in and not out again, also on a day off. `CHECKED_OUT`: Was at work today and checked out. `NOT_CHECKED_IN`: A work day without a check-in, and the working hours are not over. `ABSENT`: The working hours are over without a check-in. `ON_LEAVE`: Approved leave. `HOLIDAY`: A public holiday. `DAY_OFF`: Not a work day of his pattern. `NOT_SCHEDULED`: No work pattern applies, or it names no days. `EXEMPT`: Does not have to check in. `NOT_EMPLOYED`: Before the first or after the last day of employment.
+         * @enum {string}
+         */
+        PresenceStatus: "AT_WORK" | "CHECKED_OUT" | "NOT_CHECKED_IN" | "ABSENT" | "ON_LEAVE" | "HOLIDAY" | "DAY_OFF" | "NOT_SCHEDULED" | "EXEMPT" | "NOT_EMPLOYED";
         PreviewCount: {
             code: string;
             /**
@@ -9816,6 +10824,21 @@ export interface components {
              *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
              */
             answers: Record<string, never> | null;
+            /**
+             * @description The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
+             *     are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+             */
+            can_decide?: boolean;
+            /**
+             * @description You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
+             *     request waits for somebody else and no reminder went out today.
+             */
+            can_remind?: boolean;
+            /**
+             * @description Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+             *     right to see pay, loans or penalties (T-0206).
+             */
+            facts_withheld?: boolean;
             /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
             form_fields: components["schemas"]["FormField"][];
             /**
@@ -9824,6 +10847,8 @@ export interface components {
              */
             form_version: number | null;
             history: components["schemas"]["HistoryEntry"][];
+            /** @description When the approver was last reminded; null = never (T-0206). */
+            last_reminded_at?: null | components["schemas"]["Timestamp"];
             request: components["schemas"]["ApprovalRequest"];
             steps: components["schemas"]["StepSpec"][];
         };
@@ -9842,9 +10867,70 @@ export interface components {
         RequestFormInput: {
             fields: components["schemas"]["FormField"][];
         };
+        /** @description One request of the list of all requests. No facts and no answers: amounts are read on the request itself. */
+        RequestOverviewItem: {
+            /** @description The person it waits for; null when it waits for a role, for nobody, or he has no employee record. */
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            /** @description The role it waits for, with its name. */
+            assignee_role_code: string | null;
+            assignee_role_name_ar: string | null;
+            assignee_role_name_en: string | null;
+            /** @description You may remind him now: it waits for somebody else and no reminder went out today. */
+            can_remind?: boolean;
+            /**
+             * Format: int32
+             * @description The active step (1-based) while IN_APPROVAL, of `step_count`.
+             */
+            current_step: number | null;
+            decided_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description When the approver was last reminded; null = never (T-0206). */
+            last_reminded_at?: null | components["schemas"]["Timestamp"];
+            /** @description It still waits and the time limit has passed. */
+            overdue: boolean;
+            request_type_code: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
+            /** @description Who sent it; null when he has no employee record. */
+            requester: null | components["schemas"]["EmployeeRef"];
+            status: components["schemas"]["RequestStatus"];
+            /** Format: int32 */
+            step_count: number;
+            /** @description The time limit of this step; null without one. */
+            step_due_at: null | components["schemas"]["Timestamp"];
+            /** @description The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description Since when it waits for this person or role; null when it waits for nobody. */
+            waiting_since: null | components["schemas"]["Timestamp"];
+        };
+        RequestOverviewPage: {
+            /** @description Newest first. */
+            items: components["schemas"]["RequestOverviewItem"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many requests fit the filter, all pages together: only those the reader may see.
+             */
+            total: number;
+        };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description A reminder that was sent. */
+        RequestReminder: {
+            /**
+             * Format: int64
+             * @description How many people were told: 1 for a person, more when the request waits for a role.
+             */
+            recipient_count: number;
+            /** Format: uuid */
+            request_id: string;
+            sent_at: components["schemas"]["Timestamp"];
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
@@ -9998,7 +11084,7 @@ export interface components {
             expected_version: number;
         };
         ResubmitInput: {
-            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. Files: name those that stay and the new `unsent` ones; the others are removed. */
             answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
@@ -10007,7 +11093,9 @@ export interface components {
         };
         /** @description Record the return of an assignment. */
         ReturnInput: {
-            /** @description LOST = not given back (the asset is then retired by HR). */
+            /** @description Which of the accessories handed over did not come back. */
+            accessories_missing?: string[] | null;
+            /** @description LOST = not given back; DAMAGED = the asset goes to maintenance. */
             condition: components["schemas"]["Condition"];
             /** @description Up to 500 characters. */
             note?: string | null;
@@ -11516,6 +12604,8 @@ export interface components {
              * @description Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
              *     REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
              *     A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+             *     A file that cannot go along: 400 `answers.{key}` NOT_FOUND (not the caller's, removed, already sent),
+             *     NOT_UPLOADED, HARMFUL or CHECK_FAILED; one still being checked may. Nothing is sent then, and the files stay.
              */
             answers?: Record<string, never> | null;
             /**
@@ -13495,6 +14585,90 @@ export interface operations {
             };
         };
     };
+    listAllRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOverviewPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     updateApprovalChain: {
         parameters: {
             query?: never;
@@ -14390,6 +15564,71 @@ export interface operations {
             };
         };
     };
+    downloadRequestPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One request with its details and decisions as an A4 PDF (Arabic or English; attachment, not cached), for whoever may open it and with what he sees there. 400 `request_id` TOO_LONG when the file would be too large. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remindRequestApprover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestReminder"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     resubmitRequest: {
         parameters: {
             query?: never;
@@ -14667,7 +15906,12 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the asset code, the number or the name (at most 100 characters). */
+                q?: string;
+                /** @description Finer than `status`: tells maintenance, lost and written off apart. */
+                state?: "AVAILABLE" | "ASSIGNED" | "MAINTENANCE" | "LOST" | "RETIRED";
                 status?: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+                type_id?: string;
             };
             header?: never;
             path?: never;
@@ -14794,6 +16038,41 @@ export interface operations {
             };
         };
     };
+    setCustodyAssetMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyMaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description The asset in maintenance, or back in stock (repaired, or a lost one that was found). Needs `custody.asset.manage`; 409 `state` NOT_AVAILABLE / NOT_IN_MAINTENANCE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     retireCustodyAsset: {
         parameters: {
             query?: never;
@@ -14834,9 +16113,15 @@ export interface operations {
                 cursor?: string;
                 /** @description One employee's custody (needs read on him); omit for the whole company (scope ALL). */
                 employee_id?: string;
+                /** @description OPEN and expected back on or before this day (`YYYY-MM-DD`). */
+                expected_before?: string;
+                /** @description Employees of one legal entity. */
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "OPEN" | "RETURNED";
+                stage?: "AWAITING_RECEIPT" | "DISPUTED" | "HELD" | "RETURN_DUE" | "RETURNED" | "CANCELLED";
+                status?: "OPEN" | "RETURNED" | "CANCELLED";
+                type_id?: string;
             };
             header?: never;
             path?: never;
@@ -14937,15 +16222,191 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcknowledgeInput"] | null;
+            };
+        };
         responses: {
-            /** @description Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). */
+            /** @description Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). The body names the undertaking he accepted; it must be the one in force (409 `undertaking_id` STALE) and may be left out unless `undertaking_required` (400 REQUIRED). 409 `status` DISPUTED. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCustodyHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR cancels a disputed hand-over that did not take place: the asset is AVAILABLE again and the request it answered waits again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctCustodyHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyCorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description HR corrects the condition and the accessories of a disputed hand-over; the employee is asked to confirm again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disputeCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyDisputeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee himself reports a problem with a hand-over instead of confirming it; the custody officers are told (CUSTODY_DISPUTED). 409 `acknowledged` ALREADY_ACKNOWLEDGED, `status` DISPUTED / NOT_OPEN. Audited without the note. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCustodyExpectedReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyExpectedReturnInput"];
+            };
+        };
+        responses: {
+            /** @description HR moves or removes the expected return of an OPEN assignment; the employee is told about a new day (CUSTODY_RETURN_DUE). Never one's own item (400 OWN_CUSTODY). Audited with the day before. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadCustodyReceiptPdf: {
+        parameters: {
+            query?: {
+                /** @description Which receipt (default `HANDOVER`). */
+                kind?: "HANDOVER" | "RETURN";
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hand-over or return receipt as a PDF, rendered on demand, never stored; notes are not printed. 409 `status` DISPUTED / CANCELLED (hand-over), NOT_RETURNED / LOST (return). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -14974,13 +16435,48 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The RETURNED assignment; the asset is AVAILABLE again. */
+            /** @description The RETURNED assignment; the asset is AVAILABLE again, in maintenance when it came back DAMAGED, and lost when LOST. Never one's own item (400 OWN_CUSTODY). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transferCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTransfer"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -15012,6 +16508,361 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Clearance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadCustodyClearancePdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's requests (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                kind?: "ISSUE" | "RETURN";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Custody requests in every status, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's own request. ISSUE: an item of a type, PENDING in the approvals engine (type `custody_request`). RETURN: to give back an item he holds, waits for the collection at once. Needs `custody.request.submit`. 409 `assignment_id` ALREADY_REQUESTED. Audited without the reason. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The custody request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCustodyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What waits in the company's custody today. Needs `custody.assignment.read` company-wide. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodySummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every type of custody item, archived ones last; the 9 built-in ones are written on first use. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustodyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new type. Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated type (`active: false` archives it; its items keep it). Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyUndertaking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The custody undertaking in force: what the employee reads before he confirms a receipt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyUndertaking"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyUndertaking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyUndertakingInput"];
+            };
+        };
+        responses: {
+            /** @description A new version of the undertaking; earlier confirmations keep the wording they accepted. Needs `custody.asset.manage`. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyUndertaking"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -18126,6 +19977,72 @@ export interface operations {
             };
         };
     };
+    getPayrollMonthCheck: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everyone whose salary would not be paid, or not rightly, with all reasons and where each is repaired. Needs payroll.run.read. Uses the calculation itself and keeps nothing, with or without a run; takes as long as a calculation. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMonthState: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The steps of the month, whom each waits for, and the next one. Needs payroll.run.read. Calculates nothing. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthState"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     deletePayComponent: {
         parameters: {
             query?: never;
@@ -18193,9 +20110,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayslipCorrectionCancelInput"];
+            };
+        };
         responses: {
-            /** @description The correction, taken back; it stays in the list. Only the last one of a payslip, and only while no sent, approved or locked run has a part of it. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED / IN_SENT_RUN, `seq` LATER_CORRECTION. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18759,7 +20680,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19032,7 +20953,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19125,14 +21046,24 @@ export interface operations {
     listEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description Only employees of this legal entity. */
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
                 /** @description Only employees of this org unit or any unit below it. */
                 org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
                 /**
                  * @description Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
                  *     national ID or iqama number matches that employee exactly.
@@ -19140,6 +21071,8 @@ export interface operations {
                 q?: string;
                 /** @description Only employees with this status. */
                 status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -20060,6 +21993,37 @@ export interface operations {
             };
         };
     };
+    getEmployeeOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The first page of the employee's file. A part you may not read is CLOSED and empty. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOverview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listQualifications: {
         parameters: {
             query?: never;
@@ -20214,6 +22178,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserLink"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployees: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
+                 *     `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
+                 *     `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
+                 *     `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
+                 *     repeated one 400 `DUPLICATE`.
+                 */
+                columns?: string;
+                /** @description Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`). */
+                contract_end_from?: string;
+                /** @description Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`). */
+                contract_end_to?: string;
+                legal_entity_id?: string;
+                /** @description Only employees who report directly to this employee. */
+                manager_id?: string;
+                /** @description Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`). */
+                nationality?: string;
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description Only employees with this position. */
+                position_id?: string;
+                /** @description Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly. */
+                q?: string;
+                status?: "ACTIVE" | "INACTIVE";
+                /** @description Only employees of this work location. */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The filtered employee list as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

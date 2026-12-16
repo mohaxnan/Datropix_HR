@@ -189,6 +189,7 @@ async fn assign(w: &World, code: &str, value: Option<i64>) -> Uuid {
         &AssetInput {
             asset_code: code.into(),
             category: AssetCategory::Laptop,
+            type_id: None,
             name: "Synthetic laptop".into(),
             serial_number: None,
             value: value.map(Money::from_halalas),
@@ -208,6 +209,9 @@ async fn assign(w: &World, code: &str, value: Option<i64>) -> Uuid {
             condition: Condition::Good,
             signed_form: true,
             note: None,
+            expected_return_on: None,
+            accessories: None,
+            request_id: None,
         },
     )
     .await
@@ -432,6 +436,7 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
             returned_on: day(2026, 12, 10),
             condition: Condition::Good,
             note: None,
+            accessories_missing: None,
         },
     )
     .await

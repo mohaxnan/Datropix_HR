@@ -21,6 +21,7 @@
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
 //!   open run as a line that names its month (T-0203);
+//! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
@@ -47,6 +48,7 @@ pub mod entry_names;
 pub mod gosi;
 pub mod history;
 mod inputs;
+pub mod month;
 mod overtime;
 pub mod payslip_pdf;
 pub mod payslips;
