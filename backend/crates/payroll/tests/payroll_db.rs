@@ -3212,7 +3212,7 @@ async fn a_stopped_name_takes_no_new_entries() {
     assert_eq!(entries(&w, run).await.len(), 1);
     let offered = suggested(&w, &w.hr, EntryKind::Deduction, "عجز").await;
     assert!(remembered(&offered).is_empty());
-    assert_eq!(company_names(&w).await, [stopped.clone()]);
+    assert_eq!(company_names(&w).await, std::slice::from_ref(&stopped));
     for (input, field) in [
         (item.clone(), "name_ar"),
         (entry(w.saudi, EntryKind::Deduction, &code, 100, 0), "code"),
