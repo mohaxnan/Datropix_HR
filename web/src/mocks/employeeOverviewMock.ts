@@ -74,7 +74,7 @@ export function overviewOf(db: PeopleDb, employee: Employee): EmployeeOverview {
   const legal = MOCK_LEGAL_ENTITIES.find((item) => item.id === employee.legal_entity_id)!;
   const contract = (db.contracts.get(employee.id) ?? []).at(-1);
   const next = db.job.changes
-    .filter((change) => change.employee_id === employee.id && change.status === 'SCHEDULED')
+    .filter((change) => change.employee.id === employee.id && change.status === 'SCHEDULED')
     .sort((a, b) => a.effective_date.localeCompare(b.effective_date))[0];
   const named = (item: { id: string; name_ar: string; name_en: string } | undefined) =>
     item ? { id: item.id, name_ar: item.name_ar, name_en: item.name_en } : null;

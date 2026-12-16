@@ -271,7 +271,7 @@ export function EmployeesPage() {
               <thead className="bg-muted text-muted-foreground">
                 <tr>
                   {/* With many columns the table scrolls sideways: the name stays in view where there is room. */}
-                  <th scope="col" className={cn(thClasses, 'bg-muted md:sticky md:start-0')}>
+                  <th scope="col" className={cn(thClasses, 'min-w-40 bg-muted md:sticky md:start-0')}>
                     {t('list.col.NAME')}
                   </th>
                   {columns.map((column) => (

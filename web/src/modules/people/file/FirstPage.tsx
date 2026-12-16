@@ -143,6 +143,8 @@ function Today({ data, again }: PartProps) {
   const look = status ? (STATUS_LOOK[status] ?? STATUS_LOOK.NOT_SCHEDULED) : null;
   const arrived = [useArrived(again, 'attendance', attendance.state), useArrived(again, 'leave', leave.state)].find(Boolean) ?? null;
   const employed = status !== 'NOT_EMPLOYED';
+  /** Nobody expects a check-in, so a missing one is not said. */
+  const free = status === 'ON_LEAVE' || status === 'HOLIDAY' || status === 'DAY_OFF' || status === 'EXEMPT';
   return (
     <FilePart title={t('first.today.title')} description={dates.civil(data.as_of)} notice={arrived}>
       {look ? (
@@ -162,6 +164,8 @@ function Today({ data, again }: PartProps) {
                 <span>
                   {t('first.today.in')} <Clock instant={attendance.check_in} />
                 </span>
+              ) : free ? (
+                <span>{t('first.today.attendance')}</span>
               ) : (
                 <span>{t('first.today.noCheckIn')}</span>
               )}
@@ -285,7 +289,8 @@ function Missing({ data, again, onOpen, mayWrite }: PartProps & { mayWrite: bool
     // Whoever has left is not moved any more.
     if (!mayWrite || (place === 'job' && data.status !== 'ACTIVE')) return null;
     const name = t(`first.missing.item.${gap}`);
-    if (place !== 'form') return <OpenButton label={t(gap === 'MANAGER' ? 'first.missing.setManager' : 'first.missing.add')} name={gap === 'MANAGER' ? undefined : name} onClick={() => onOpen(place)} />;
+    if (gap === 'MANAGER' || gap === 'MANAGER_INACTIVE') return <OpenButton label={t('first.missing.setManager')} onClick={() => onOpen('job')} />;
+    if (place !== 'form') return <OpenButton label={t('first.missing.add')} name={name} onClick={() => onOpen(place)} />;
     return (
       <Button asChild variant="outline" size="sm" className="max-sm:h-11">
         <Link href={PEOPLE_PATHS.editEmployee(data.employee.id)}>

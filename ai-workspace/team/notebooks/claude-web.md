@@ -818,3 +818,11 @@
 - `npx` prints nothing and returns 0 here: run `node ../node_modules/<tool>/...` or the check did not happen.
 - `contracts/tools check` starts cargo; `generate` does not.
 - `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.
+
+## 52. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
+- `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
+- `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
+- `people/listModel.ts`: filters from the address (checked), columns kept per membership. A new filter goes into `NO_FILTERS` and `VALID`.
+- `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
+- The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
+- A date field sends 0002, 0020, … while the year is typed: check before asking the server.

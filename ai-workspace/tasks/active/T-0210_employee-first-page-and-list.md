@@ -76,6 +76,20 @@ Decided here (routine, the safest simple answer):
   follow a person to another computer.
 - Nationality stands as its three-letter code in the file, because the server has no country names yet.
 
+## Web of slices 1 and 2 (claude-web, 2026-12-17): decisions
+- W1 The first page is the first tab of the file. It takes the place of the two parts the web worked out by itself (place in the company,
+  what is missing); the list "what does this file hold" stays below it. Work contact and qualifications no longer count as missing: the server's
+  list is the only one. The work contact still says above the tabs that it is empty.
+- W2 CLOSED: the name of the part and "closed to you". FAILED: says so, with "try again". The server has one call for the page, so a new try asks
+  for all of it; a part that was there before and fails this time stays as it was. Today's status, attendance and leave stay together.
+- W3 No manager is a grey sentence below the list, with a button, and not counted as missing. A manager who has left is a gap.
+- W4 "Add" leads to the tab or the form where it is filled in. Who may not write sees no button, and nobody who has left is moved.
+- W5 The filters stand in the address (links lead to them) and are never stored. Six more are behind "more filters", with their number on
+  the button. Two days that do not fit together are not sent.
+- W6 The chooser of columns is the one of the salary table (T-0201), now shared: `components/common/ColumnPanel.tsx`, `lib/columnOrder.ts`.
+  Kept per membership (one person in one company), as column codes only.
+- W7 The name is always the first column, in both languages, so the file begins with both names and then the shown columns in their order.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -103,6 +117,8 @@ Decided here (routine, the safest simple answer):
   `tasks_db.rs::the_open_tasks_about_a_person_need_the_right_on_him`, unit tests in `people::overview` and `attendance::now`, the permission
   matrix and the contract check. The speed with 1,000 people is NOT measured.
 - Slice 2, server: same; `reports_db.rs::the_employee_list_downloads_the_filtered_people_and_the_chosen_columns`, unit tests in `employee_list.rs`.
+- Web of slices 1 and 2: `file/firstPage.test.tsx` (9), `employeeList.test.tsx` (8), and the neighbours `employeeFile`, `people`, `jobChanges`, `tableView`;
+  looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
 - Test command + result:
 - Screenshots / logs:
 
@@ -111,3 +127,4 @@ Decided here (routine, the safest simple answer):
 - 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
   `approvals` and `tasks` each got one read function for the page; no active card holds them.
 - 2026-12-16 claude-backend: spec and server of slice 2 (branch …-s2, on top of s1). Also locked: `backend/crates/reports` (new file `employee_list.rs`).
+- 2026-12-17 claude-web: web of slices 1 and 2 on branch task/T-0210-web (stands on …-s2 and on T-0201's branch, #493); decisions W1 to W7.

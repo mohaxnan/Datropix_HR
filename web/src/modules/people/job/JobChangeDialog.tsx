@@ -1,18 +1,17 @@
 import { addDays } from '@datropix/date-utils';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, controlClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { ChoiceField, TextField } from '../file/fileFields';
 import { useRecordForm } from '../file/useRecordForm';
 import { FormDialog } from '../FormDialog';
-import { peopleApi } from '../peopleApi';
 import { PEOPLE_PATHS } from '../paths';
 import { useBilingual } from '../peopleUi';
+import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { type EmploymentChange, type EmploymentPlacement, jobApi } from './jobApi';
 import {
