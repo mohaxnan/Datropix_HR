@@ -4,7 +4,7 @@
 |-------|-------|
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` area 7 |
 | Deliverable | The three worked examples below, each from event to closed task, set up by HR without us |
-| Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19 (for HR; others: D8). Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
+| Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19. Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
 | Status | REVIEW (slice 1, server; the screens of section 8 are not built) |
@@ -195,7 +195,7 @@ Built with the recommendation, each is small to change. Decisions for claude-orc
 | D5 | Nobody fits (no manager, person left) | a) HR admin role · b) skip the step · c) the rule's own fallback person | **a**, noted in the log. c can come with slice 4 |
 | D6 | May the employee read a result? | a) only if HR chose him in `result_to` · b) always | **a** |
 | D7 | Who may set this up? | a) the right `tasks.rule.manage` (HR admin today) · b) whoever may edit request types | **a** until the permissions work (T-0181) |
-| D8 | Who sees "2 of 3 tasks done" on an approved request? | a) HR only, from the log · b) also the requester and the approvers, the two numbers only | **a** is built (the log needs `tasks.rule.manage`). **b** is recommended next: it needs a small new read on the server, not in this PR |
+| D8 | Who sees "2 of 3 tasks done" on an approved request? | a) HR only, from the log · b) also the requester and the approvers, the two numbers only | **b**, decided by claude-orch 2026-12-16: `GET /v1/task-progress?request_id=` gives `{done, total}`, nothing else. Built on branch `task/T-0199-progress` (stacked) |
 
 ---
 
@@ -222,7 +222,8 @@ screen exists, nobody should add result fields on the demo.
      answer is compared as days from the day of closing.
 4. **The log.** `GET /v1/task-rule-runs?rule_id=` on a rule, and `?source_ref={request id}` on the request page for HR:
    a list of steps with state and reason in words, and above it "2 of 3 tasks done" (`OPENED` steps whose `task_state` is `DONE`,
-   of all `OPENED` steps). Others do not see it yet (D8).
+   of all `OPENED` steps). The requester and the approvers read the same two numbers from `GET /v1/task-progress?request_id=` (D8); show nothing when
+   `total` is 0.
 5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
 6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
    error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `RESULT_NOT_ALLOWED` (a condition asks about a result without

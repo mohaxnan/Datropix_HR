@@ -9559,6 +9559,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-progress:
+    get:
+      tags: [tasks]
+      operationId: getTaskProgress
+      description: >-
+        How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in
+        deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer.
+      parameters:
+        - name: request_id
+          in: query
+          description: The approval request.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The two numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskProgress"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   # --- files (T-0111) ------------------------------------------------------------------------
   /v1/files:
     get:
@@ -22527,6 +22555,19 @@ components:
             $ref: "#/components/schemas/TaskRuleRun"
         page:
           $ref: "#/components/schemas/PageInfo"
+    TaskProgress:
+      type: object
+      description: How far the tasks of an approved request are (T-0199).
+      required: [done, total]
+      properties:
+        done:
+          type: integer
+          format: int64
+          description: The opened tasks that are done.
+        total:
+          type: integer
+          format: int64
+          description: The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
     TaskSourceAverage:
       type: object
       required: [source, closed, average_hours]

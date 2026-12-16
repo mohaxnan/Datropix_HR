@@ -72,7 +72,7 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
 /// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
-const TASK_OWNED: [(&str, &str); 23] = [
+const TASK_OWNED: [(&str, &str); 24] = [
     ("POST", "/v1/tasks"),
     ("GET", "/v1/tasks/{task_id}"),
     ("PATCH", "/v1/tasks/{task_id}"),
@@ -96,6 +96,8 @@ const TASK_OWNED: [(&str, &str); 23] = [
     ("PUT", "/v1/task-templates/{template_id}"),
     ("POST", "/v1/task-templates/{template_id}/archive"),
     ("PUT", "/v1/task-rules/{rule_id}"),
+    // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
+    ("GET", "/v1/task-progress"),
 ];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so

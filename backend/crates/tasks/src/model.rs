@@ -1284,6 +1284,16 @@ pub struct TaskRuleRunPage {
     pub page: PageInfo,
 }
 
+/// How far the tasks of an approved request are: two numbers and nothing else (T-0199 D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskProgress {
+    /// The opened tasks that are done.
+    pub done: i64,
+    /// The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+    pub total: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TaskSourceAverage {

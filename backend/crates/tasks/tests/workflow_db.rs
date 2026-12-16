@@ -157,8 +157,8 @@ fn pair(field: &str, code: &str) -> (String, String) {
     (field.to_owned(), code.to_owned())
 }
 
-/// Runs the engine until the queue is empty.
-async fn drain(w: &World) {
+/// A worker process of the engine that claims `batch` jobs at a time.
+fn worker(w: &World, id: &str, batch: u8) -> Worker {
     let mut registry = JobRegistry::new();
     registry
         .register_job(
@@ -176,12 +176,16 @@ async fn drain(w: &World) {
             .subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(3))
             .unwrap();
     }
-    let worker = Worker::new(
-        w.db.app_worker().clone(),
-        registry,
-        WorkerConfig::new("workflow-test"),
-    )
-    .unwrap();
+    let config = WorkerConfig {
+        batch_size: batch,
+        ..WorkerConfig::new(id)
+    };
+    Worker::new(w.db.app_worker().clone(), registry, config).unwrap()
+}
+
+/// Runs the engine until the queue is empty.
+async fn drain(w: &World) {
+    let worker = worker(w, "workflow-test", 10);
     for _ in 0..40 {
         if worker.run_once().await.unwrap() == 0 {
             return;
@@ -882,5 +886,190 @@ async fn a_task_type_of_the_company_asks_its_own_questions() {
     let refused = done(&w, &w.staff, plain.id, result).await.unwrap_err();
     assert_eq!(details(&refused), vec![pair("result", "NOT_ALLOWED")]);
     done(&w, &w.staff, plain.id, None).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// Waits until two sessions of this database stand in front of a lock.
+async fn two_wait(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 2 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the two sessions never met at the lock");
+}
+
+#[tokio::test]
+async fn two_closings_at_the_same_moment_open_the_next_step_once() {
+    let w = world().await;
+    let mut plan = cover_plan(&w);
+    // Without receivers the two jobs below meet at the new task itself, not earlier.
+    plan[0].as_object_mut().unwrap().remove("result_to");
+    rule(&w, &["leave"], plan).await.unwrap();
+    let source = leave(&w, 12).await;
+    let task = list(&w, &w.manager, TaskView::Mine).await[0].id;
+    let t = *w.tenant.tenant_id.as_uuid();
+
+    // Two windows close the task with opposite answers. The test holds the row until both wait.
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM tasks WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(t)
+        .bind(task)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (yes, no, ()) = tokio::join!(
+        done(&w, &w.manager, task, Some(json!({"f1": true}))),
+        done(&w, &w.manager, task, Some(json!({"f1": false}))),
+        async {
+            two_wait(&w).await;
+            gate.commit().await.unwrap();
+        }
+    );
+    assert!(yes.is_ok() != no.is_ok(), "exactly one closing");
+    let said_yes = yes.is_ok();
+    let refused = if said_yes { no } else { yes }.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(details(&refused), vec![pair("task", "STATE_CHANGED")]);
+    let closed = tasks::tasks::get(&w.module, &caller(&w.manager), task)
+        .await
+        .unwrap();
+    assert_eq!(closed.result, Some(json!({"f1": said_yes})));
+
+    // The closing is delivered twice, to two workers that decide the next step side by side.
+    publish(
+        &w,
+        DomainEvent::new(tasks::engine::TASK_CLOSED, json!({"task_id": task})),
+    )
+    .await;
+    let dispatched = worker(&w, "dispatch", 10).run_once().await.unwrap();
+    assert_eq!(dispatched, 2, "one event of the closing, one repeated");
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    // Both stop at the number of the new task: each has already found the step undecided.
+    sqlx::query("SELECT last_value FROM task_counters WHERE tenant_id = $1 FOR UPDATE")
+        .bind(t)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (first, second) = (worker(&w, "first", 1), worker(&w, "second", 1));
+    let (one, two, ()) = tokio::join!(first.run_once(), second.run_once(), async {
+        two_wait(&w).await;
+        gate.commit().await.unwrap();
+    });
+    assert_eq!((one.unwrap(), two.unwrap()), (1, 1));
+    drain(&w).await;
+
+    // One next task, on the branch of the answer that was kept.
+    let officers = list(&w, &w.officer, TaskView::Mine).await.len();
+    let admins = list(&w, &w.admin, TaskView::Mine).await.len();
+    assert_eq!(
+        (officers, admins),
+        if said_yes { (1, 0) } else { (0, 1) },
+        "the next step opens once"
+    );
+    let runs = log(&w, source).await;
+    assert_eq!(runs.len(), 1);
+    let opened = |step: &TaskRuleStepOutcome| *step == TaskRuleStepOutcome::Opened;
+    assert_eq!(outcomes(&runs[0]).iter().filter(|s| opened(s)).count(), 2);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_requester_and_the_approvers_see_two_numbers_and_nobody_else_does() {
+    let w = world().await;
+    rule(&w, &["leave"], cover_plan(&w)).await.unwrap();
+    let short = leave(&w, 3).await;
+    let source = leave(&w, 12).await;
+    let of = async |who: &Principal, request: Uuid| {
+        tasks::runs::progress(&w.module, &caller(who), request).await
+    };
+    let numbers = |progress| serde_json::to_value::<tasks::model::TaskProgress>(progress).unwrap();
+
+    // No task opened: 0 of 0.
+    let none = of(&w.staff, short).await.unwrap();
+    assert_eq!(numbers(none), json!({"done": 0, "total": 0}));
+    let start = of(&w.staff, source).await.unwrap();
+    assert_eq!(numbers(start), json!({"done": 0, "total": 1}));
+    let task = list(&w, &w.manager, TaskView::Mine).await[0].id;
+    done(&w, &w.manager, task, Some(json!({"f1": true})))
+        .await
+        .unwrap();
+    drain(&w).await;
+    // The whole answer is the two numbers; the requester and the rule manager read the same.
+    for who in [&w.staff, &w.admin] {
+        let now = of(who, source).await.unwrap();
+        assert_eq!(numbers(now), json!({"done": 1, "total": 2}));
+    }
+
+    // A colleague, HR without the right, and the doer of a task are no party to the request.
+    for who in [&w.other, &w.officer, &w.manager] {
+        let refused = of(who, source).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+    // Once he has approved it, the colleague sees the numbers of this request and of no other.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO approval_history (tenant_id, request_id, round, step, event, actor_membership_id) \
+         VALUES ($1, $2, 1, 1, 'APPROVE', $3)",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(source)
+    .bind(w.other.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let approver = of(&w.other, source).await.unwrap();
+    assert_eq!(numbers(approver), json!({"done": 1, "total": 2}));
+    let refused = of(&w.other, short).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // The person a request is about, when someone else sent it, is no party by that alone.
+    let about = request(
+        &w,
+        "leave",
+        Some("leave"),
+        "APPROVED",
+        w.manager_employee,
+        json!({"days": 3}),
+    )
+    .await;
+    let refused = of(&w.manager, about).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // An unknown request looks like someone else's, except to who may read every run.
+    let unknown = Uuid::now_v7();
+    let refused = of(&w.staff, unknown).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let missing = of(&w.admin, unknown).await.unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+
+    // Another company: not even its HR admin finds this request.
+    let tenant = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let foreign = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let hidden = of(&foreign, source).await.unwrap_err();
+    assert_eq!(hidden.code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }

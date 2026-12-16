@@ -3004,6 +3004,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/task-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer. */
+        get: operations["getTaskProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-rule-runs": {
         parameters: {
             query?: never;
@@ -10017,6 +10034,19 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /** @description How far the tasks of an approved request are (T-0199). */
+        TaskProgress: {
+            /**
+             * Format: int64
+             * @description The opened tasks that are done.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+             */
+            total: number;
+        };
         /**
          * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
          * @enum {string}
@@ -18054,6 +18084,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSetup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTaskProgress: {
+        parameters: {
+            query: {
+                /** @description The approval request. */
+                request_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The two numbers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskProgress"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -14,8 +14,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::model::{
-    TaskRecordLink, TaskRuleLine, TaskRuleMismatch, TaskRuleRef, TaskRuleRun, TaskRuleRunOutcome,
-    TaskRuleRunPage, TaskRuleStep, TaskRuleStepNote, TaskRuleStepOutcome, TaskState,
+    TaskProgress, TaskRecordLink, TaskRuleLine, TaskRuleMismatch, TaskRuleRef, TaskRuleRun,
+    TaskRuleRunOutcome, TaskRuleRunPage, TaskRuleStep, TaskRuleStepNote, TaskRuleStepOutcome,
+    TaskState,
 };
 use crate::store::TaskRow;
 use crate::tasks::decode_cursor;
@@ -395,6 +396,43 @@ pub async fn list(
         None => PageInfo::last(),
     };
     Ok(TaskRuleRunPage { items, page })
+}
+
+/// «2 of 3 done» of the tasks the rules opened for a request (card D8): for its requester, for who
+/// took part in deciding it, and for `tasks.rule.manage`. Anyone else gets 403, whether or not the
+/// request exists. No title, person or answer. Counted as in the log: every opened step.
+pub async fn progress(
+    module: &Tasks,
+    caller: &Caller<'_>,
+    request_id: Uuid,
+) -> Result<TaskProgress, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::gate(&mut tx, caller).await?;
+    let party =
+        approvals::requests::is_party(&mut tx, request_id, caller.principal.membership_id).await?;
+    if party != Some(true) {
+        caller.require(&mut tx, RULE_MANAGE).await?;
+    }
+    if party.is_none() {
+        return Err(AppError::not_found());
+    }
+    let (done, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE t.state = 'DONE'), count(*) \
+         FROM task_rule_runs r \
+         JOIN task_rule_steps s ON s.tenant_id = r.tenant_id AND s.run_id = r.id AND s.outcome = 'OPENED' \
+         JOIN tasks t ON t.tenant_id = s.tenant_id AND t.id = s.task_id \
+         WHERE r.tenant_id = $1 AND r.source_ref = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("count request tasks"))?;
+    tx.commit().await?;
+    Ok(TaskProgress { done, total })
 }
 
 /// Every line of the plan with what was decided; an undecided line waits while the task before it
