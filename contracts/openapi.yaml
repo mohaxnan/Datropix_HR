@@ -6163,6 +6163,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/pdf:
+    post:
+      tags:
+        - payroll
+      operationId: createPayslipsPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipsPdfInput"
+        required: true
+      responses:
+        "200":
+          description: "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/payslips/{employee_id}:
     get:
       tags:
@@ -18385,6 +18416,28 @@ components:
           description: By employee code.
         page:
           $ref: "#/components/schemas/PageInfo"
+    PayslipsPdfInput:
+      type: object
+      description: |-
+        Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+        TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+        `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+        payslip in this run. Nothing is printed then.
+      properties:
+        employee_ids:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+            format: uuid
+          description: 1–200 employees of the run; omit for everyone.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: Default AR.
+            - type: "null"
+      additionalProperties: false
     RunColumn:
       type: object
       description: One item of a run over all its payslips.

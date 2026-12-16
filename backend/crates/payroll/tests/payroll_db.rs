@@ -3073,3 +3073,183 @@ async fn the_worker_changes_no_names_and_no_keys() {
     }
     w.db.drop_database().await;
 }
+
+// --- T-0198: the payslips of a run in one file -----------------------------------------------------
+
+async fn payslips_file(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    employee_ids: Option<Vec<Uuid>>,
+) -> Result<payroll::payslip_pdf::PayslipPdf, kernel::AppError> {
+    payroll::payslips::pdf_many(
+        &w.module,
+        &caller(who),
+        &meta(),
+        run,
+        &payroll::payslips::PayslipsPdfInput {
+            employee_ids,
+            language: None,
+        },
+    )
+    .await
+}
+
+/// The audit rows of payslip files: (how many payslips, the whole run?, the employees).
+async fn file_audits(w: &World, run: Uuid) -> Vec<(i64, bool, Vec<Uuid>)> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE action = 'payroll.payslip.download_many' AND entity_id = $1 \
+         ORDER BY occurred_at, id",
+    )
+    .bind(run)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows.into_iter()
+        .map(|row| {
+            (
+                row["payslip_count"].as_i64().unwrap(),
+                row["whole_run"].as_bool().unwrap(),
+                serde_json::from_value(row["employee_ids"].clone()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_payslips_of_a_run_print_in_one_file_for_everyone_or_a_selection() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let in_order: Vec<Uuid> = payroll::payslips::list(
+        &w.module,
+        &caller(&w.hr),
+        run,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items
+    .iter()
+    .map(|slip| slip.employee_id)
+    .collect();
+    assert!(in_order.len() > 2);
+
+    let all = payslips_file(&w, &w.hr, run, None).await.unwrap();
+    assert!(all.bytes.starts_with(b"%PDF-"));
+    assert_eq!(
+        all.file_name,
+        format!("payslips-2026-11-{}.pdf", in_order.len())
+    );
+    // A repeated person is printed once; the order is that of the run, not of the request.
+    let two = payslips_file(&w, &w.officer, run, Some(vec![w.saudi, w.expat, w.saudi]))
+        .await
+        .unwrap();
+    assert_eq!(two.file_name, "payslips-2026-11-2.pdf");
+    let one = payslips_file(&w, &w.hr, run, Some(vec![w.expat]))
+        .await
+        .unwrap();
+    assert!(one.file_name.starts_with("payslip-2026-11-PS-"));
+    let chosen = |ids: &[Uuid]| -> Vec<Uuid> {
+        in_order
+            .iter()
+            .copied()
+            .filter(|id| ids.contains(id))
+            .collect()
+    };
+    assert_eq!(
+        file_audits(&w, run).await,
+        [
+            (
+                i64::try_from(in_order.len()).unwrap(),
+                true,
+                in_order.clone()
+            ),
+            (2, false, chosen(&[w.saudi, w.expat])),
+            (1, false, vec![w.expat]),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_file_of_payslips_is_all_or_nothing_and_needs_the_right() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let refusal = |error: kernel::AppError| -> Vec<(String, String)> {
+        error
+            .details
+            .into_iter()
+            .map(|detail| (detail.field, detail.code))
+            .collect()
+    };
+    let pair = |field: &str, code: &str| (field.to_owned(), code.to_owned());
+
+    // Every person without a payslip in this run is named by his place in the list.
+    let elsewhere: Uuid = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id = sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = 'OTH01'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        id
+    };
+    let error = payslips_file(
+        &w,
+        &w.hr,
+        run,
+        Some(vec![w.saudi, elsewhere, w.expat, Uuid::now_v7()]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        refusal(error),
+        [
+            pair("employee_ids[1]", "NOT_IN_RUN"),
+            pair("employee_ids[3]", "NOT_IN_RUN")
+        ]
+    );
+    let error = payslips_file(&w, &w.hr, run, Some(vec![]))
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(error), [pair("employee_ids", "REQUIRED")]);
+    let many = (0..=payroll::payslip_pdf::MAX_PAYSLIPS)
+        .map(|_| Uuid::now_v7())
+        .collect();
+    let error = payslips_file(&w, &w.hr, run, Some(many)).await.unwrap_err();
+    assert_eq!(refusal(error), [pair("employee_ids", "TOO_MANY")]);
+
+    // A run without payslips yet.
+    let draft = payroll::runs::create(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-10".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let error = payslips_file(&w, &w.hr, draft.id, None).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(refusal(error), [pair("status", "NOT_CALCULATED")]);
+
+    // No right: not even for one's own payslip. Another company: the run does not exist.
+    let error = payslips_file(&w, &w.staff, run, Some(vec![w.saudi]))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    for ids in [None, Some(vec![w.saudi])] {
+        let error = payslips_file(&w, &stranger, run, ids).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    assert!(file_audits(&w, run).await.is_empty());
+    w.db.drop_database().await;
+}

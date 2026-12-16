@@ -1258,6 +1258,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0198: several payslips in one file, with the right of a single one.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/payslips/pdf",
+            format!("/v1/payroll/runs/{calculated}/payslips/pdf"),
+            Some(json!({"employee_ids": [employee], "language": "EN"})),
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/entry-names",
