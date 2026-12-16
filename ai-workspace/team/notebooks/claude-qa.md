@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17: demo walk 8 (build b8fb9ba5): all sums exact, send and lock refuse late changes; M1 the bank file of an approved run downloads with
+  old amounts. Steps 7-9 open. Report `reports/reviews/2026-12-17_claude-qa_demo-walk-8.md`. Riyadh August 2026 is locked, an unpaid leave stays on EMP-0018.
+  Lesson: after "is the lock refused", ask what can already leave the system before the lock (bank file, hand-over sheet).
 - 2026-12-17 (newest): worktree qa-495 (detached 77742f7d) + merge-495. #495 T-0218 web part (setting, payslip explanation, PAYROLL_BUSY words)
   fast lane APPROVE + merged --no-ff (noreply); only the card conflicted (moved to done, both logs kept). q495-1..3. Review
   `reports/reviews/2026-12-17_claude-qa_PR-495_T-0218-web.md`. No node_modules: PR CI was the proof. No BOARD row existed for T-0218.
