@@ -944,6 +944,9 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             (settings::MISSING_PUNCH_DEDUCTION, false),
             (settings::SHEET_OPEN_EXCEPTIONS, true),
             (settings::LATE_ROUNDING_MINUTES, false),
+            // They limit what may be asked for; each request is still approved by a person (T-0207).
+            (settings::SHORT_ABSENCE_MONTH_MINUTES, true),
+            (settings::SHORT_ABSENCE_OVER_LIMIT, true),
             (settings::NOTIFY_ON_PUBLISH, true),
         ]
     );
