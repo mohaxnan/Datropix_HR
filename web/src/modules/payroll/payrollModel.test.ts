@@ -130,8 +130,8 @@ describe('run status → actions', () => {
     expect(actionsFor('DRAFT')).toEqual(['calculate', 'entries']);
     expect(actionsFor('CALCULATED')).toEqual(['calculate', 'review', 'entries']);
     expect(actionsFor('REVIEWED')).toEqual([]);
-    expect(actionsFor('APPROVED')).toEqual(['lock', 'handover', 'wps']);
-    expect(actionsFor('LOCKED')).toEqual(['handover', 'wps']);
+    expect(actionsFor('APPROVED')).toEqual(['lock', 'handover']);
+    expect(actionsFor('LOCKED')).toEqual(['payments', 'handover', 'wps']);
   });
 
   it('marks a row changed when new, changed or the net moved', () => {

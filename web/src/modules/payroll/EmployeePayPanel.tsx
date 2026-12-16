@@ -9,6 +9,7 @@ import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
+import { PaymentBlock } from './payments/PaymentBlock';
 import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
@@ -102,6 +103,7 @@ export function EmployeePayPanel({
               <Lines title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} entries={calculated} lineLabel={lineLabel} />
             </>
           ) : null}
+          {payslip && run.status === 'LOCKED' ? <PaymentBlock run={run} payslipId={payslip.id} name={name} /> : null}
           <Section title={t('panel.entered')}>
             {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
             {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}

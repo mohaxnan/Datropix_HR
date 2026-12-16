@@ -35,6 +35,14 @@
     "open": "My requests"
   },
   "payslips": {
+    "paid": "Your salary was recorded as paid on {{date}}, {{method}}.",
+    "due": "This salary is not recorded as paid yet. Ask HR if you have a question.",
+    "nothingToPay": "Nothing to pay this month.",
+    "method": {
+      "BANK_TRANSFER": "bank transfer",
+      "CASH": "cash",
+      "CHEQUE": "cheque"
+    },
     "title": "Payslips",
     "latest": "Latest payslip: {{month}}",
     "net": "Net pay",

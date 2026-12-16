@@ -14,6 +14,7 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
+import { PaymentBlock } from './payments/PaymentBlock';
 import { payrollApi } from './payrollApi';
 import { CarriedForwardSection } from './CarriedForward';
 import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
@@ -208,6 +209,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <Sar halalas={slip.net_amount} unit />
           </span>
         </div>
+
+        {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} name={name} /> : null}
 
         <section className="break-inside-avoid">
           <h2 className="mb-2 text-sm font-semibold">{t('payslip.facts')}</h2>

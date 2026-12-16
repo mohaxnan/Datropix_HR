@@ -1,0 +1,402 @@
+import { ClipboardListIcon, DownloadIcon, ListFilterIcon, UsersIcon } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, navigate, useLocationSearch } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage, Input } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { callApi, useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { useIsWide } from '@/lib/useIsWide';
+import { cn } from '@/lib/utils';
+import { FilterTabs, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { leaveHandoverPick } from '../handoverPick';
+import { PAYROLL_PATHS } from '../paths';
+import { payrollApi } from '../payrollApi';
+import type { PayrollRun } from '../payrollTypes';
+import { Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from '../payrollUi';
+import { PickBox, SelectionBar } from '../RunSelection';
+import { factText } from '../runSelectionModel';
+import { FilterFields } from '../RunTableView';
+import { FILTER_FACTS, type FilterFact, type FilterOption, type Filters, filterOptions, passes, validFilters } from '../tableView';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { RecordPaymentDialog, UndoPaymentDialog } from './PaymentDialogs';
+import { PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, readTab, sumOf, withChanged } from './paymentsModel';
+import { BankFileResult, PaymentBadge, PaymentFact, useBankFile } from './paymentsUi';
+
+const linkClasses = 'text-primary underline-offset-4 hover:underline';
+
+/** `/payroll/runs/<run>/payments` — who was paid from a locked run, who is still due and how much (T-0150). */
+export function PaymentsPage({ runId }: { runId: string }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const monthLabel = useMonthLabel();
+  const entities = useLegalEntities();
+  const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  if (run.state.status === 'loading') return <LoadingState lines={8} />;
+  if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
+  const current = run.state.data;
+  return (
+    <>
+      <PageHeader title={t('payments.title', { month: monthLabel(current.month) })} subtitle={entities.name(current.legal_entity_id)} />
+      <p className="mb-4 text-sm">
+        <Link href={PAYROLL_PATHS.run(runId)} className={linkClasses}>
+          {t('hs.openRun')}
+        </Link>
+      </p>
+      {current.status === 'LOCKED' ? (
+        <Payments run={current} />
+      ) : (
+        <InlineMessage tone="info" role="status">
+          {t('payments.refused.RUN_NOT_LOCKED')}
+        </InlineMessage>
+      )}
+    </>
+  );
+}
+
+function Payments({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const { state, reload, setData } = useApiLoad(() => payrollApi.payments(client, run.id), [client, run.id]);
+  if (state.status === 'loading') return <LoadingState lines={8} />;
+  if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
+  // Nobody is called unpaid in a month that nobody followed.
+  if (state.data.summary.state === 'NOT_TRACKED') {
+    return (
+      <InlineMessage tone="info" role="status">
+        {t('payments.notTracked')}
+      </InlineMessage>
+    );
+  }
+  return (
+    <PaymentList
+      run={run}
+      list={state.data}
+      onList={setData}
+      onReread={async () => {
+        const fresh = await callApi(() => payrollApi.payments(client, run.id));
+        if (fresh.ok) setData(fresh.data);
+      }}
+    />
+  );
+}
+
+function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: RunPayments; onList: (next: RunPayments) => void; onReread: () => Promise<void> }) {
+  const { t } = usePayrollTranslation();
+  const { i18n } = useTranslation();
+  const pick = usePick();
+  const wide = useIsWide();
+  const permissions = usePermissions();
+  const mayExport = permissions.can(PERMISSION.payrollRunExport);
+  const maySheet = permissions.can(PERMISSION.payrollReportRead);
+  const directory = useEmployeeDirectory();
+  const tab = readTab(useLocationSearch());
+  const [query, setQuery] = useState('');
+  const [wanted, setWanted] = useState<Filters>({});
+  const [filtering, setFiltering] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<{ what: 'record' | 'undo'; ids: readonly string[] } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  const bank = useBankFile(run);
+
+  const { items, summary } = list;
+  const nameOf = (item: RunPaymentItem) => {
+    const person = directory.byId.get(item.employee.employee_id);
+    return person ? pick(person.full_name_ar, person.full_name_en) : t('common.unknownEmployee');
+  };
+  const fact = (item: RunPaymentItem, which: FilterFact) => factText(item.employee, which, pick, t);
+  const options = Object.fromEntries(
+    FILTER_FACTS.map((which) => [
+      which,
+      filterOptions(
+        items.map((item) => item.employee),
+        which,
+        (person) => factText(person, which, pick, t),
+        { notRecorded: t('view.notRecorded'), nonSaudi: t('view.nonSaudi') },
+        i18n.language,
+      ),
+    ]),
+  ) as Record<FilterFact, FilterOption[]>;
+  const filters = validFilters(wanted, options);
+  const active = FILTER_FACTS.filter((which) => filters[which]).length;
+  const needle = query.trim().toLowerCase();
+  const matching = items.filter(
+    (item) =>
+      passes(item.employee, filters) &&
+      (!needle || [nameOf(item), item.employee.employee_code, fact(item, 'department'), fact(item, 'jobTitle')].some((text) => text?.toLowerCase().includes(needle))),
+  );
+  const rows = matching.filter((item) => inTab(item, tab));
+  const pickable = rows.filter((item) => item.allowed_actions.length > 0);
+  const picked = items.filter((item) => chosen.has(item.payslip_id));
+  const toRecord = picked.filter((item) => may(item, 'RECORD'));
+  const toUndo = picked.filter((item) => may(item, 'UNDO'));
+  const noAccount = toRecord.filter((item) => item.employee.payment_method === 'NO_BANK_ACCOUNT').length;
+
+  function choose(ids: readonly string[], on: boolean) {
+    bank.reset();
+    setChosen((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  /** Another list of people: a choice made in the last one would act out of sight. */
+  function show(next: PayTab) {
+    choose([...chosen], false);
+    navigate(PAYROLL_PATHS.payments(run.id, next === 'due' ? undefined : next), { replace: true });
+  }
+
+  function saved(answer: RunPayments, count: number) {
+    const undo = open?.what === 'undo';
+    onList(withChanged(list, answer));
+    setOpen(null);
+    setChosen(new Set());
+    setDone(t(undo ? 'payments.undo.doneMany' : 'payments.record.done', { n: count, still: answer.summary.due.people }));
+    requestAnimationFrame(() => doneRef.current?.focus());
+  }
+
+  const action = (item: RunPaymentItem) =>
+    may(item, 'RECORD') ? (
+      <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'record', ids: [item.payslip_id] })}>
+        {t('payments.record.open')} <span className="sr-only">{nameOf(item)}</span>
+      </Button>
+    ) : may(item, 'UNDO') ? (
+      <Button type="button" size="sm" variant="ghost" className="max-md:h-11" onClick={() => setOpen({ what: 'undo', ids: [item.payslip_id] })}>
+        {t('payments.undo.short')} <span className="sr-only">{nameOf(item)}</span>
+      </Button>
+    ) : null;
+  const box = (item: RunPaymentItem) =>
+    item.allowed_actions.length > 0 ? (
+      <PickBox label={t('pick.one', { name: nameOf(item) })} checked={chosen.has(item.payslip_id)} onChange={(on) => choose([item.payslip_id], on)} />
+    ) : null;
+  const person = (item: RunPaymentItem) => (
+    <Link href={PAYROLL_PATHS.payslip(run.id, item.employee.employee_id)} className={cn(linkClasses, 'font-medium')}>
+      {nameOf(item)}
+    </Link>
+  );
+  const all = (
+    <PickBox
+      label={t('pick.all', { n: pickable.length })}
+      checked={pickable.length > 0 && pickable.every((item) => chosen.has(item.payslip_id))}
+      some={pickable.some((item) => chosen.has(item.payslip_id))}
+      onChange={(on) => choose(pickable.map((item) => item.payslip_id), on)}
+    />
+  );
+  const dialogItems = open ? items.filter((item) => open.ids.includes(item.payslip_id)) : [];
+  const Dialog = open?.what === 'undo' ? UndoPaymentDialog : RecordPaymentDialog;
+  const caption = t(`payments.tab.${tab}`);
+
+  return (
+    <>
+      <p className="mb-4 text-sm">{t('payments.lead')}</p>
+      <div ref={doneRef} tabIndex={-1} role="status" className="outline-none">
+        {done ? (
+          <InlineMessage tone="success" className="mb-4">
+            {done}
+          </InlineMessage>
+        ) : null}
+      </div>
+      <Tiles summary={summary} tab={tab} onTab={show} />
+      <FilterTabs<PayTab>
+        label={t('payments.tabs')}
+        value={tab}
+        onChange={show}
+        tabs={PAY_TABS.map((key) => ({ key, label: `${t(`payments.tab.${key}`)} (${items.filter((item) => inTab(item, key)).length})` }))}
+      />
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <Field label={t('facts.search')} className="w-72 max-md:w-full">
+          {(control) => <Input {...control} type="search" value={query} onChange={({ target }) => setQuery(target.value)} />}
+        </Field>
+        <Button type="button" variant="outline" className="max-md:h-11" aria-expanded={filtering} onClick={() => setFiltering((was) => !was)}>
+          <ListFilterIcon aria-hidden="true" />
+          {t('view.filter')}
+          {active > 0 ? ` (${active})` : null}
+        </Button>
+        {filtering ? <FilterFields filters={filters} options={options} onFilters={setWanted} /> : null}
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={UsersIcon}
+          title={t(tab === 'due' && summary.due.people === 0 ? 'payments.dueEmpty' : 'table.emptyTitle')}
+          description={tab === 'due' && summary.due.people === 0 ? undefined : t('table.empty')}
+        />
+      ) : wide ? (
+        <TableRegion label={caption}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{caption}</caption>
+            <thead className="bg-muted text-muted-foreground">
+              <tr>
+                {pickable.length > 0 ? <td className="ps-2">{all}</td> : null}
+                <th scope="col" className={thClasses}>{t('col.employee')}</th>
+                <th scope="col" className={thClasses}>{t('facts.department')}</th>
+                <th scope="col" className={moneyClasses}>{t('col.net')}</th>
+                <th scope="col" className={thClasses}>{t('payments.statusLabel')}</th>
+                <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item) => (
+                <tr key={item.payslip_id} className="border-t border-border">
+                  {pickable.length > 0 ? <td className="ps-2">{box(item)}</td> : null}
+                  <th scope="row" className={thClasses}>
+                    {person(item)}
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      <bdi dir="ltr" className="font-mono">{item.employee.employee_code}</bdi>
+                    </span>
+                  </th>
+                  <td className={tdClasses}>{fact(item, 'department') ?? '—'}</td>
+                  <td className={cn(moneyClasses, 'font-semibold')}>
+                    <Sar halalas={item.amount} />
+                  </td>
+                  <td className={tdClasses}>
+                    <PaymentBadge status={item.status} />
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      <PaymentFact item={item} />
+                    </span>
+                  </td>
+                  <td className={tdClasses}>{action(item)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t-2 border-border font-semibold">
+              <tr>
+                {pickable.length > 0 ? <td /> : null}
+                <th scope="row" colSpan={2} className={thClasses}>
+                  {t('table.totalShown', { n: rows.length })}
+                </th>
+                <td className={moneyClasses}>
+                  <Sar halalas={sumOf(rows)} />
+                </td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
+        </TableRegion>
+      ) : (
+        <>
+          {pickable.length > 0 ? (
+            <div className="mb-2 flex items-center gap-1 text-sm">
+              {all}
+              <span aria-hidden="true">{t('payments.pickAll')}</span>
+            </div>
+          ) : null}
+          <ul aria-label={caption} className="flex flex-col gap-3">
+            {rows.map((item) => (
+              <li key={item.payslip_id} className="flex items-start gap-1 rounded-card border border-border bg-card p-3 text-sm">
+                {box(item)}
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-baseline justify-between gap-2">
+                    {person(item)}
+                    <span className="text-base font-semibold">
+                      <Sar halalas={item.amount} unit />
+                    </span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <bdi dir="ltr" className="font-mono">{item.employee.employee_code}</bdi>
+                    {fact(item, 'department') ? ` · ${fact(item, 'department')}` : null}
+                  </p>
+                  <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <PaymentBadge status={item.status} />
+                    <span className="text-xs text-muted-foreground">
+                      <PaymentFact item={item} />
+                    </span>
+                  </p>
+                  <div className="mt-2 empty:hidden">{action(item)}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <SelectionBar
+        chosen={new Map(picked.map((item) => [item.payslip_id, nameOf(item)]))}
+        hidden={picked.filter((item) => !rows.includes(item)).length}
+        onClear={() => choose([...chosen], false)}
+        onAdd={null}
+      >
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="me-auto font-semibold">
+            {t('payments.chosenSum')} <Sar halalas={sumOf(picked)} unit />
+          </span>
+          {toRecord.length > 0 ? (
+            <Button type="button" size="sm" className="max-md:h-11 max-md:w-full" onClick={() => setOpen({ what: 'record', ids: toRecord.map((item) => item.payslip_id) })}>
+              {t('payments.record.open')}
+            </Button>
+          ) : null}
+          {toUndo.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => setOpen({ what: 'undo', ids: toUndo.map((item) => item.payslip_id) })}>
+              {t('payments.undo.open')}
+            </Button>
+          ) : null}
+          {maySheet ? (
+            <Button asChild size="sm" variant="outline" className="max-md:h-11">
+              <Link href={PAYROLL_PATHS.handover(run.id)} onClick={() => leaveHandoverPick(run.id, picked.map((item) => item.employee.employee_id))}>
+                <ClipboardListIcon aria-hidden="true" />
+                {t('hs.title')}
+              </Link>
+            </Button>
+          ) : null}
+          {mayExport && toRecord.length > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="max-md:h-11" aria-disabled={bank.busy} onClick={() => void bank.download(toRecord.map((item) => item.employee.employee_id))}>
+              <DownloadIcon aria-hidden="true" />
+              {t(bank.busy ? 'run.preparing' : 'payments.bankFile')}
+            </Button>
+          ) : null}
+        </div>
+        {mayExport && noAccount > 0 ? <p className="mt-2 text-xs text-muted-foreground">{t('payments.noAccount', { n: noAccount })}</p> : null}
+        {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
+        {bank.file ? <BankFileResult file={bank.file} /> : null}
+      </SelectionBar>
+      {open ? <Dialog run={run} items={dialogItems} nameOf={nameOf} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
+    </>
+  );
+}
+
+/** Two numbers before everything else: still due and paid. Each leads to its people. */
+function Tiles({ summary, tab, onTab }: { summary: RunPaymentSummary; tab: PayTab; onTab: (tab: PayTab) => void }) {
+  const { t } = usePayrollTranslation();
+  const tiles = [
+    { key: 'due' as const, sum: summary.due, look: summary.due.people > 0 ? 'border-warning-border bg-warning-bg text-warning-fg' : 'border-success-border bg-success-bg text-success-fg' },
+    { key: 'paid' as const, sum: summary.paid, look: 'border-border bg-card' },
+  ];
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="grid grid-cols-2 gap-3 max-sm:w-full">
+        {tiles.map(({ key, sum, look }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={tab === key}
+            onClick={() => onTab(key)}
+            className={cn('cursor-pointer rounded-card border p-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-48', look)}
+          >
+            <span className="block text-sm">{t(`payments.tab.${key}`)}</span>{' '}
+            <span className="block text-lg font-bold">
+              <Sar halalas={sum.amount} unit />
+            </span>{' '}
+            <span className="block text-sm">{t('hs.count', { count: sum.people })}</span>
+          </button>
+        ))}
+      </div>
+      <div className="min-w-0 flex-1 basis-60 text-sm">
+        <p>
+          {t('payments.toPay')} <Sar halalas={summary.to_pay.amount} unit /> · {t('hs.count', { count: summary.to_pay.people })}
+        </p>
+        {summary.below_zero.people > 0 ? (
+          <p className="text-muted-foreground">
+            {t('payments.belowSum', { n: summary.below_zero.people })} <Sar halalas={summary.below_zero.amount} unit />
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
