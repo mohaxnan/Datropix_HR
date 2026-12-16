@@ -18,7 +18,7 @@ import {
   fileApi,
 } from './fileApi';
 import { contactLinkClasses, mailHref, telHref } from './links';
-import { AddButton, FilePart, MissingLine, OpenedPart, PartState, PrivatePart, RowActions } from './fileUi';
+import { AddButton, FilePart, JoinedParts, MissingLine, OpenedPart, PartState, PrivatePart, RowActions } from './fileUi';
 import { DeleteRecordDialog, DependantDialog, EmergencyDialog } from './recordDialogs';
 
 /**
@@ -56,12 +56,14 @@ interface PartProps {
   mayWrite: boolean;
 }
 
-/** `8228 King Street, Al Olaya, Riyadh 12345`, as far as it is known. */
-function addressLine(address: NationalAddress, separator: string): string {
+/** Building and street, district, then city and codes, as far as they are known. */
+function addressParts(address: NationalAddress): string[] {
   const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' ');
-  return [join(address.building_no, address.street), address.district, join(address.city, address.postal_code, address.additional_no && `- ${address.additional_no}`)]
-    .filter(Boolean)
-    .join(separator);
+  return [
+    join(address.building_no, address.street),
+    address.district ?? '',
+    join(address.city, address.postal_code, address.additional_no && `- ${address.additional_no}`),
+  ];
 }
 
 function HomePart({ employeeId, mayWrite }: PartProps) {
@@ -71,7 +73,6 @@ function HomePart({ employeeId, mayWrite }: PartProps) {
   const { state, reload, setData } = useApiLoad(() => fileApi.getHome(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState<'email' | 'national' | 'abroad' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const separator = locale === 'ar' ? '، ' : ', ';
   const saved = (home: EmployeeHome) => {
     setData(home);
     setEditing(null);
@@ -101,7 +102,7 @@ function HomePart({ employeeId, mayWrite }: PartProps) {
                         <Ltr>{home.national_address.short_address}</Ltr>
                       </span>
                     ) : null}
-                    <bdi>{addressLine(home.national_address, separator)}</bdi>
+                    <JoinedParts parts={addressParts(home.national_address)} />
                   </>
                 ) : null}
               </HomeRow>
@@ -117,15 +118,13 @@ function HomePart({ employeeId, mayWrite }: PartProps) {
               </HomeRow>
               <HomeRow label={t('file.home.abroad')} missing={t('file.home.abroadMissing')} onEdit={mayWrite ? () => setEditing('abroad') : undefined}>
                 {home.home_country_address ? (
-                  <bdi>
-                    {[
+                  <JoinedParts
+                    parts={[
                       home.home_country_address.address,
                       home.home_country_address.city,
                       nationalityName(home.home_country_address.country, locale),
-                    ]
-                      .filter(Boolean)
-                      .join(separator)}
-                  </bdi>
+                    ]}
+                  />
                 ) : null}
               </HomeRow>
             </dl>

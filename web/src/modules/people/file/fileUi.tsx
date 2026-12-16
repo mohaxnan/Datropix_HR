@@ -1,10 +1,11 @@
 import { LockIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import type { ApiFailure, LoadState } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
+import { useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 
 /** A titled part of the file: what it is for, its action, and the result of the last one. */
@@ -49,6 +50,17 @@ export function FilePart({
       {children}
     </section>
   );
+}
+
+/** `Example Institute, Saudi Arabia`: each part keeps its own direction, the empty ones are left out. */
+export function JoinedParts({ parts }: { parts: ReadonlyArray<string | null | undefined> }) {
+  const { locale } = useBilingual();
+  return parts.filter(Boolean).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 ? (locale === 'ar' ? '، ' : ', ') : null}
+      <bdi>{part}</bdi>
+    </Fragment>
+  ));
 }
 
 /** What is not filled in yet, said in words, with the one thing to do about it. */

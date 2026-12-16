@@ -6,7 +6,7 @@ import { nationalityName } from '../nationalities';
 import { ExpiryBadge, useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { MAX_QUALIFICATIONS, type Qualification, fileApi } from './fileApi';
-import { AddButton, FilePart, MissingLine, PartState, RowActions } from './fileUi';
+import { AddButton, FilePart, JoinedParts, MissingLine, PartState, RowActions } from './fileUi';
 import { DeleteRecordDialog, QualificationDialog } from './recordDialogs';
 
 /** Degrees, professional licences and courses. The page loads the list: the summary counts it too. */
@@ -58,11 +58,7 @@ export function QualificationsTab({
                     </span>
                     <span className="text-sm text-muted-foreground">
                       {item.institution || item.country ? (
-                        <bdi>
-                          {[item.institution, item.country ? nationalityName(item.country, locale) : null]
-                            .filter(Boolean)
-                            .join(locale === 'ar' ? '، ' : ', ')}
-                        </bdi>
+                        <JoinedParts parts={[item.institution, item.country ? nationalityName(item.country, locale) : null]} />
                       ) : (
                         t('file.qualification.noInstitution')
                       )}
