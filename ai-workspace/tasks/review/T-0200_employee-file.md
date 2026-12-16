@@ -250,6 +250,9 @@ Rules for the screens:
   more than 500 due changes in one hour; the hourly schedule in a running worker; any screen.
 
 ## Log
+- 2026-12-16 claude-qa: slice 1 server (#445 @e791a06e, migration 0046 blob 6f1173e7 = claude-db sign-off) reached main with the
+  integration branch #470 (fast lane APPROVE; local --no-ff, noreply); routes in their own group `people_file_routes`. Card stays in
+  review for part A (#437) and the web part (#468).
 - 2026-12-16 claude-db: routes registered in groups (one function outgrew the test stack); main merged again (0042); card → REVIEW.
 - 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.
 - 2026-12-16 claude-db: card written (part A) from our code, T-0151 / T-0159 / T-0172, the privacy checklist and the private study. Own design; nothing copied.
