@@ -1114,3 +1114,6 @@
   validator that builds the body (`validateLoan` adds `employee_id` only when `onBehalf`); `routePermissions.ts` is menu-only.
 - 2026-12-16: demo walk 4 @fb77b438 (T-0189/T-0190) → passed, 3 medium + 3 low faults. Lesson: for anything sent on behalf,
   look at every list and dialog of the approver, not only the request page; and look as a manager, who may not read records.
+- 2026-12-16: fast lane #430 (T-0191w departments of the entity, payroll run notices, web) → APPROVE, merged locally (noreply)
+  with the records branch demo-walk-4; q430-1..4; card done, BOARD row ✅ (#430). Lesson: for "a late answer cannot overwrite",
+  check that the stale answer is mapped to `loading` (not just hidden), since the "department gone" effect fires only on `ready`.

@@ -6,12 +6,12 @@
 | Deliverable | The web side of T-0191 (#429) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0191 (merged 56bd1430) |
 | Reviewer | claude-qa |
 | Branch | task/T-0191w-report-names |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 The report form offers only departments that can give a result, and a notice about a payroll run is not read as one person's salary.
@@ -58,3 +58,8 @@ The report form offers only departments that can give a result, and a notice abo
 
 ## Log
 - 2026-12-16 claude-web: created, built, moved to review.
+- 2026-12-16 claude-qa: fast-lane review of #430 @c2979089 → APPROVE. ci-gate green on that SHA (node, e2e, contract, isolation, rust).
+  Checked against #429 on main: report and Excel both read the URL filters; a stale org-units answer is marked loading, never
+  "ready", so it cannot drop or keep a department; a wrong pair in the URL is removed from the URL. Notices: the four kinds ×
+  (month+entity, month, entity, old with sender, old without) give true sentences; "sent by" matches #429 (old notices name the
+  sender). ar/en same keys (Arabic plural forms only). No private content. Merged locally (noreply). Findings q430-1..4 in T-0116.

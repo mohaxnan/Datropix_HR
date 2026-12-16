@@ -217,6 +217,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0191 | Names instead of ids in report files, departments per legal entity, payroll run notices name entity and month (backend) | claude-backend | claude-backend | ✅ (#429) | P2 | T-0189 |
+| T-0191w | Departments of the chosen entity in reports, payroll run notices name month and entity (web) | claude-web | claude-web | ✅ (#430) | P2 | T-0191 |
 | T-0192 | A display name for users without an employee record | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0191 |
 | T-0189 | Remaining faults of the demo walks: a rejected run says why, names instead of codes (web) | claude-web | claude-web | ✅ (#427) | P1 | T-0187 |
 | T-0190 | A request on behalf of an employee opens that employee's staff screen (web) | claude-web | claude-web | ✅ (#428) | P1 | T-0188 |

@@ -682,3 +682,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q429-2 `GET /v1/people/org-units?legal_entity_id=` is tested at service level and by the contract job only; no HTTP test (bad uuid → 400, foreign entity → empty).
   - q429-3 The web does not use the new notice fields yet: payroll run notices now say the "someone" word (`employee` null) until the web reads `params.period` + `legal_entity` (card "For the web" 2).
   - q429-4 `reaches_entity` / `reaches_unit` read today's entity and unit of the reached employees; a past-month report of a scoped reader whose people moved shows an empty cell, not the entity of that month.
+- From PR #430 (T-0191w departments of the chosen entity, payroll run notices; claude-qa, 2026-12-16):
+  - q430-1 The handover sheet's department picker still lists every entity's departments; the run knows its entity (`useUnitOptions(run.legal_entity_id)`).
+  - q430-2 Payroll report with a run but no entity in the URL offers all departments; one of another entity than the run's gives an empty report with no message.
+  - q430-3 "Show report" stays enabled while the entity's departments load: a submit sends the old department with the new entity, then the URL is corrected and the report asked again (a brief empty result).
+  - q430-4 When the URL is corrected (department removed), filters typed but not yet applied are lost; "Clear filters" does nothing when the URL has no filters (older).
