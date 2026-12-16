@@ -367,7 +367,7 @@ pub async fn list_custody_assignments(
     operation_id = "assignCustody",
     request_body = AssignmentInput,
     responses(
-        (status = 201, description = "The OPEN assignment; the asset is now ASSIGNED.", body = Assignment),
+        (status = 201, description = "The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY).", body = Assignment),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -583,7 +583,7 @@ pub async fn set_custody_expected_return(
     params(AssignmentPath),
     request_body = CustodyTransferInput,
     responses(
-        (status = 200, description = "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited.", body = CustodyTransfer),
+        (status = 200, description = "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited.", body = CustodyTransfer),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
