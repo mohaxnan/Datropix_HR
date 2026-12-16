@@ -16898,7 +16898,7 @@ components:
       type: object
       description: "One person's judged days. A minute is counted once: an absent day has only the absence, a day with a missing punch has no early leave and no short hours."
       required: [scheduled_days, present_days, absent_days, excused_days, leave_days, late_minutes,
-        early_leave_minutes, short_minutes, waived_minutes, missing_punch_days, overtime_accepted_minutes,
+        early_leave_minutes, short_minutes, waived_minutes, excused_minutes, missing_punch_days, overtime_accepted_minutes,
         overtime_refused_minutes, overtime_waiting_minutes]
       properties:
         scheduled_days:

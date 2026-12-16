@@ -102,15 +102,15 @@ async fn approve(w: &World, absence: &ShortAbsence) {
 
 async fn drain(w: &World) {
     let mut registry = JobRegistry::new();
-    let job = attendance::decision::DECISION_JOB;
+    let job = || attendance::decision::DECISION_JOB;
     let handler = attendance::decision::DecisionHandler {
         calendar: w.calendar.clone(),
     };
     registry
-        .register_job(job, handler, jobs::JobOptions::default())
+        .register_job(job(), handler, jobs::JobOptions::default())
         .unwrap();
     for event in [approvals::REQUEST_APPROVED, approvals::REQUEST_CANCELLED] {
-        registry.subscribe(event, job, Retry::UpTo(3)).unwrap();
+        registry.subscribe(event, job(), Retry::UpTo(3)).unwrap();
     }
     let config = WorkerConfig::new("short-absence-test");
     let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();

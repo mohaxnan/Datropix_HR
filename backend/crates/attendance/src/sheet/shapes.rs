@@ -213,8 +213,7 @@ pub struct SheetTotals {
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
     pub waived_minutes: i64,
-    /// Covered by approved short absences; in none of the minutes above (T-0207). Always sent.
-    #[cfg_attr(feature = "openapi", schema(required = false))]
+    /// Covered by approved short absences; in none of the minutes above (T-0207).
     pub excused_minutes: i64,
     pub missing_punch_days: i64,
     /// Accepted by a decision or by the work pattern.

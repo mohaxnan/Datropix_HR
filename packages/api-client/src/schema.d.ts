@@ -11227,7 +11227,7 @@ export interface components {
              * Format: int64
              * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
              */
-            excused_minutes?: number;
+            excused_minutes: number;
             /**
              * Format: int64
              * @description Without the waived days; the same for early leave and short hours.

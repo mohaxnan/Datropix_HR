@@ -465,7 +465,7 @@ function personOf(db: SheetDb, scope: Scope, employee: Employee): SheetEmployee 
   };
   const totals: SheetTotals = {
     scheduled_days: 0, present_days: 0, absent_days: 0, excused_days: 0, leave_days: 0, late_minutes: 0, early_leave_minutes: 0,
-    short_minutes: 0, waived_minutes: 0, missing_punch_days: 0, overtime_accepted_minutes: 0, overtime_refused_minutes: 0,
+    short_minutes: 0, waived_minutes: 0, excused_minutes: 0, missing_punch_days: 0, overtime_accepted_minutes: 0, overtime_refused_minutes: 0,
     overtime_waiting_minutes: 0,
   };
   for (const day of days) {
