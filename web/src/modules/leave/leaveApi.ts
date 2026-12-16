@@ -37,6 +37,12 @@ export const leaveApi = {
   getRequest: (client: ApiClient, id: string) =>
     client.GET('/v1/leave/requests/{leave_request_id}', { params: { path: { leave_request_id: id } } }),
   submitRequest: (client: ApiClient, body: LeaveRequestInput) => client.POST('/v1/leave/requests', { body }),
+  /** T-0221: the effect of taking back an approved leave. Changes nothing. */
+  previewCancellation: (client: ApiClient, id: string) =>
+    client.GET('/v1/leave/requests/{leave_request_id}/cancellation', { params: { path: { leave_request_id: id } } }),
+  /** Takes it back. Pressed again: the same answer, nothing happens twice. */
+  cancelApproved: (client: ApiClient, id: string, reason: string) =>
+    client.POST('/v1/leave/requests/{leave_request_id}/cancellation', { params: { path: { leave_request_id: id } }, body: { reason } }),
   listHolidays: (client: ApiClient, year: number) => client.GET('/v1/leave/holidays', { params: { query: { year } } }),
   createHoliday: (client: ApiClient, body: HolidayInput) => client.POST('/v1/leave/holidays', { body }),
   deleteHoliday: (client: ApiClient, id: string) =>

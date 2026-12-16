@@ -15,9 +15,10 @@ import { peopleApi } from '@/modules/people/peopleApi';
 import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import type { EmployeeStatus } from '@/modules/people/peopleTypes';
 import { AdjustBalanceDialog } from './AdjustBalanceDialog';
+import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
 import { formatDaysX100, requestableTypes } from './leaveModel';
 import { LEAVE_PAGE_SIZE, leaveApi } from './leaveApi';
-import type { LeaveStatus } from './leaveTypes';
+import type { LeaveRequest, LeaveStatus } from './leaveTypes';
 import { BalanceCards, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { LeaveRequestTable } from './MyLeavePage';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
@@ -239,7 +240,7 @@ function EmployeeRow({ employee, onOpen }: { employee: DirectoryEmployee; onOpen
   );
 }
 
-/** One employee: balances, their requests, "Adjust balance", "Request leave for them". */
+/** One employee: balances, their requests, "Adjust balance", "Request leave for them", taking back an approved leave. */
 function EmployeeLeaveDrawer({
   employee,
   leaveTypes,
@@ -257,14 +258,17 @@ function EmployeeLeaveDrawer({
   const balances = useApiLoad(() => leaveApi.balances(client, employee.id), [client, employee.id]);
   const requests = useApiLoad(() => leaveApi.listRequests(client, { employee_id: employee.id }), [client, employee.id]);
   const [dialog, setDialog] = useState<'adjust' | 'request' | null>(null);
+  const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
+  const mayCancel = useMayCancelLeave();
+  const covered = dialog !== null || cancelling !== null;
   const [notice, setNotice] = useState<string | null>(null);
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
   const offered = requestableTypes(leaveTypes.list, employee.gender);
 
   return (
     <>
-      <Dialog open={dialog === null} onOpenChange={(isOpen) => (!isOpen && dialog === null ? onClose() : undefined)}>
-        <DrawerContent closeLabel={t('common.close')}>
+      <Dialog open={!covered} onOpenChange={(isOpen) => (!isOpen && !covered ? onClose() : undefined)}>
+        <DrawerContent closeLabel={t('common.close')} className="max-w-2xl overflow-y-auto p-6">
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription>{t('hr.drawerDescription')}</DialogDescription>
           <Notice text={notice} />
@@ -293,15 +297,36 @@ function EmployeeLeaveDrawer({
           ) : requests.state.status === 'failed' ? (
             <ApiFailureState failure={requests.state.failure} onRetry={requests.reload} />
           ) : (
-            <LeaveRequestTable
-              requests={requests.state.data.items}
-              typeName={leaveTypes.name}
-              caption={t('hr.requestsOf')}
-              emptyText={t('my.noRequests')}
-            />
+            // Never squeezed: a scroll region in a flex column gives way before the drawer scrolls.
+            <div className="shrink-0">
+              <LeaveRequestTable
+                requests={requests.state.data.items}
+                typeName={leaveTypes.name}
+                caption={t('hr.requestsOf')}
+                emptyText={t('my.noRequests')}
+                cancel={{ offered: mayCancel, open: setCancelling }}
+              />
+            </div>
           )}
         </DrawerContent>
       </Dialog>
+      {cancelling ? (
+        <CancelLeaveDialog
+          request={cancelling}
+          employeeName={name}
+          leaveTypes={leaveTypes}
+          onClose={(stale) => {
+            setCancelling(null);
+            if (stale) requests.reload();
+          }}
+          onCancelled={(message) => {
+            setCancelling(null);
+            setNotice(message);
+            balances.reload();
+            requests.reload();
+          }}
+        />
+      ) : null}
       {dialog === 'adjust' ? (
         <AdjustBalanceDialog
           employeeId={employee.id}

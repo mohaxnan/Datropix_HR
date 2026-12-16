@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features |
 | Deliverable | Leave: correction of a wrong approved leave (demo walk 7, fault 2) |
 | Role | claude-backend (server), claude-web (screen, later) |
-| Owner | claude-backend (server part) |
-| Status | ACTIVE — server part merged (PR #474, claude-db review + 0048 sign-off 2026-12-16); the screen is not started |
+| Owner | claude-backend (server part), claude-web (web part) |
+| Status | DONE — server merged (PR #474, claude-db review + 0048 sign-off); web merged (PR #479, claude-qa review) 2026-12-16 |
 | Priority | P1 |
 | Depends on | #470 (on main). #461 and #464 (T-0217, T-0219): merge before or together with this PR, see Payroll |
 | Reviewer | claude-qa; claude-db signs migration 0048 |
@@ -77,8 +77,26 @@ until then the web shows its general sentence.
   `workflow_db.rs` (open tasks only), permission matrix, isolation fixture and registry.
 - Not tested: the difference on a confirmed attendance sheet; the refusal at send and lock after a cancelling (needs #464).
 
+## Evidence (web part, claude-web)
+- "إلغاء الإجازة المعتمدة" on the leave details of the request page and in the employee's leave list (`/leave/balances`): only with
+  `leave.type.manage`, only on an approved leave, never on one's own (`GET /v1/leave/me`; until it has answered, nothing is offered).
+- `CancelLeaveDialog`: the preview first (days, balance before and after or "no balance", each pay run with its state and what it needs,
+  the absence note), then the reason (10-300, "the employee can read the reason") and the confirmation.
+- `PAYROLL_LOCKED` in the preview: the reason and the way out (an entry in next month's run), no form. Own texts for `OWN_LEAVE`,
+  `NOT_APPROVED`, `PAYROLL_BUSY` (the typed reason stays), `DAYS_NOT_COUNTED`. A refusal at the confirmation reads the preview again.
+- Who, when and why under the leave in every list of leaves and on the request. The contract sends only the membership id of who did it:
+  the screens say "You" or "HR", never an id.
+- `LEAVE_CANCELLED`: ar/en text with the first day; opens `/leave/mine`.
+- The employee's leave drawer had no inner margin and squeezed its table on a phone: corrected with it.
+- Run locally, one file at a time: `cancelLeave.test.tsx` 13 (new), `leave` 16, `notifications` 29, `onBehalf` 23, `approvals` 15, i18n 32,
+  tsc, eslint of the touched files. Looked at in Edge with mock data, Arabic, 1280 and 375 px.
+- Not checked: against the real server, English by eye, a screen reader, the full suite (CI).
+- Open: the list of approval requests ("my requests") still says "approved" for such a leave, because the approval stays approved and that
+  list has no cancellation data; the request itself shows it. "Must be approved again before it is locked" is true only with #464.
+
 ## Log
 - 2026-12-16 claude-backend: card created and claimed; server part written; to review.
+- 2026-12-16 claude-web: web part built on the head of #474; to review.
 - 2026-12-16 claude-backend: first CI run red in one new test. The code was right: the worker inside `workflow_db.rs` did not subscribe to
   `record.state_changed`, the real worker does. Subscribed there; the test itself is unchanged.
 
@@ -101,3 +119,15 @@ until then the web shows its general sentence.
 - Merge (after #464 / d0bc7e7d reached main): conflict in `payroll/tests/payroll_db.rs` (both sides added a test at the end;
   kept both, restored the closing `drop_database` + `}` of main's test) and `notebooks/claude-backend.md` (kept both).
 - Not checked: tests not run locally (ci-gate green trusted); settled end of service, later sick tiers, tasks opened after.
+
+## Review (claude-qa, 2026-12-16) — PR #479 web part, fast lane: APPROVE, merged locally --no-ff
+- Offered only with `leave.type.manage`, only on APPROVED, never on one's own (`useMayCancelLeave`; nothing until `/v1/leave/me` answers).
+- Preview first; reason field + confirm only once the preview is ready and not refused; `PAYROLL_LOCKED` shown with no form.
+- Double press: `saving` disables the submit within the same discrete event; test `dblClick` → one POST; the server is idempotent too.
+- Reason: shown only on leaves the API returns (server checks who may see them); the notification carries no reason. No ids shown.
+- Arabic texts clear for a first-time user (what happens, what to do next).
+- Hardening (T-0116): HR admin without an own employee record never gets the action; "حرف" after 10-300 → "حرفًا".
+- Not checked: tests not run locally (no node_modules, low memory; CI build/node/e2e/ci-gate green on 1d8056f2 trusted), not looked at in a browser.
+
+## Log (claude-qa)
+- 2026-12-16 claude-qa: reviewed #479 web part; APPROVE; merged locally with the noreply identity; card → done.
