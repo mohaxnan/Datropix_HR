@@ -27,8 +27,8 @@ export function hasSomethingToEdit(request: Pick<ApprovalRequest, 'form_version'
 
 /**
  * What to do after the request is cancelled, per type. Checked against each module's decision job and
- * the screens that exist: a cancelled settlement is a draft again, the others are entered anew, and no
- * screen sends a loan change yet. A type that is not here gets no promise.
+ * the screens that exist: a cancelled settlement is a draft again, the others are entered anew. A type
+ * that is not here gets no promise.
  */
 const AFTER_CANCEL = [
   'leave',
@@ -57,8 +57,7 @@ export function RecordFacts({ request, mayCancel }: { request: ApprovalRequest; 
         <p>{t('resubmit.fromRecord')}</p>
         {after ? (
           <p className="mt-2">
-            {after === 'loan_change' ? null : `${t(mayCancel ? 'resubmit.cancelFirst' : 'resubmit.askToCancel')} `}
-            {t(`resubmit.after.${after}`)}
+            {t(mayCancel ? 'resubmit.cancelFirst' : 'resubmit.askToCancel')} {t(`resubmit.after.${after}`)}
           </p>
         ) : null}
       </InlineMessage>

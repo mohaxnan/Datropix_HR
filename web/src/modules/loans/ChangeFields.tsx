@@ -1,0 +1,110 @@
+import { useId } from 'react';
+import { Field, InlineMessage, Input } from '@/components/ui/field';
+import { REASON_MAX, freeInstallments } from './loansModel';
+import { Money, useMonthLabel } from './loansUi';
+import type { Loan } from './loanTypes';
+import { useLoansTranslation } from './useLoansTranslation';
+
+/** One choice of a few, as radio buttons. */
+export function Choice<K extends string>({
+  label,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  options: ReadonlyArray<{ key: K; label: string }>;
+  value: K;
+  onChange: (key: K) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">{label}</legend>
+      {options.map((option) => (
+        <label key={option.key} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+          <input type="radio" name={name} className="size-4 accent-primary" checked={value === option.key} onChange={() => onChange(option.key)} />
+          {option.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Why the loan is changed. HR must say it; the employee may. */
+export function ReasonField({
+  value,
+  error,
+  required,
+  onChange,
+}: {
+  value: string;
+  error?: string;
+  required: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useLoansTranslation();
+  return (
+    <Field
+      label={t('change.reason')}
+      hint={required ? t('change.reasonHint', { max: REASON_MAX }) : t('payment.noteHint', { max: REASON_MAX })}
+      required={required}
+      error={error ? t(error) : undefined}
+    >
+      {(control) => <Input {...control} name="reason" value={value} onChange={(event) => onChange(event.target.value)} />}
+    </Field>
+  );
+}
+
+/** The installments that no payroll run holds, to choose from. */
+export function InstallmentPicker({
+  loan,
+  value,
+  error,
+  onChange,
+}: {
+  loan: Loan;
+  value: readonly number[];
+  error?: string;
+  onChange: (seqs: number[]) => void;
+}) {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  const errorId = useId();
+  return (
+    <fieldset className="flex flex-col gap-1" aria-describedby={error ? errorId : undefined}>
+      <legend className="mb-1 text-sm font-medium">{t('postpone.pick')}</legend>
+      {freeInstallments(loan).map((item) => (
+        <label key={item.seq} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="installment_seqs"
+            className="size-4 accent-primary"
+            aria-invalid={error ? true : undefined}
+            checked={value.includes(item.seq)}
+            onChange={(event) => onChange(event.target.checked ? [...value, item.seq] : value.filter((seq) => seq !== item.seq))}
+          />
+          <span>
+            {t('postpone.item', { seq: item.seq, month: monthLabel(item.due_month) })} · <Money halalas={item.amount} unit />
+          </span>
+        </label>
+      ))}
+      {error ? (
+        <p id={errorId} className="text-xs font-medium text-danger-fg">
+          {t(error)}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/** The sentence of a refusal (`useLoanSave`), said at once. */
+export function Refused({ text }: { text: string | null }) {
+  const { t } = useLoansTranslation();
+  return text ? (
+    <InlineMessage tone="warning" role="alert">
+      {t(text)}
+    </InlineMessage>
+  ) : null;
+}

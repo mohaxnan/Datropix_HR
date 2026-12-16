@@ -2,7 +2,8 @@
   "common": {
     "sar": "SAR",
     "repaid": "{{percent}}% repaid",
-    "unknownEmployee": "Unknown employee"
+    "unknownEmployee": "Unknown employee",
+    "listSeparator": ", "
   },
   "form": {
     "required": "This field is required.",
@@ -17,39 +18,27 @@
     "LOAN": "An amount repaid in monthly installments from salary.",
     "ADVANCE": "Part of the salary paid early, usually recovered in one month."
   },
-  "status": {
-    "PENDING": "Waiting for approval",
-    "ACTIVE": "Active",
-    "COMPLETED": "Repaid",
-    "REJECTED": "Rejected",
-    "CANCELLED": "Cancelled"
-  },
   "via": {
     "PAYROLL": "through payroll",
     "EARLY_SETTLEMENT": "by early settlement",
     "EOS": "by the end-of-service settlement"
-  },
-  "installment": {
-    "SCHEDULED": "Due",
-    "DEDUCTED": "Deducted from salary",
-    "SETTLED": "Paid",
-    "CANCELLED": "Cancelled",
-    "inRun": "In a calculated payroll run"
   },
   "col": {
     "employee": "Employee",
     "loan": "Type",
     "requestedOn": "Requested {{month}}",
     "amount": "Amount",
-    "installment": "Monthly installment",
-    "start": "First installment",
+    "installment": "Installment",
     "status": "Status",
     "repaid": "Repaid",
     "outstanding": "Outstanding",
-    "times": "{{n}} ×",
-    "totalOutstanding": "Total outstanding on active loans",
+    "times_one": "{{count}} ×",
+    "times_other": "{{count}} ×",
+    "totalOutstanding": "Total outstanding",
     "seq": "No.",
-    "month": "Month"
+    "month": "Month",
+    "totalIncludesUnpaid_one": "Includes one approved loan whose payout is not recorded yet",
+    "totalIncludesUnpaid_other": "Includes {{count}} approved loans whose payout is not recorded yet"
   },
   "mine": {
     "title": "My loans",
@@ -65,11 +54,13 @@
     "subtitle": "Employee loans and what is left on them. Installments are deducted in the payroll run.",
     "caption": "Employee loans",
     "new": "Loan for an employee",
-    "filter": "Filter by status",
+    "filter": "Filter by stage",
     "all": "All",
     "emptyTitle": "No loans yet",
-    "emptyFiltered": "No loans with this status",
-    "empty": "When an employee requests a loan, or you record one, it shows here."
+    "emptyFiltered": "No loans at this stage",
+    "empty": "When an employee requests a loan, or you record one, it shows here.",
+    "awaitingCount": "Approved, awaiting payout ({{n}})",
+    "fileOnly": "You can request a loan for an employee here, but you do not have permission to see all of the company's loans."
   },
   "request": {
     "title": "Request a loan",
@@ -107,26 +98,262 @@
     "openRequest": "Open the approval request",
     "status": "Status",
     "amount": "Amount",
-    "plan": "Installments",
+    "plan": "Plan as requested",
     "from": "from {{month}}",
     "outstanding": "Outstanding",
     "paid": "Repaid",
     "note": "Note",
     "completedOn": "Fully repaid on",
-    "schedule": "Installment schedule"
+    "schedule": "Installment schedule",
+    "stage": "Stage",
+    "backMine": "Back to my loans",
+    "inPayroll": "Of it, in a calculated payroll run",
+    "next": "Next installment",
+    "movedFrom": "Was due in {{month}}",
+    "replaced": "Installments replaced by a new plan"
   },
   "settle": {
     "open": "Early settlement",
     "title": "Settle the loan early",
-    "hint": "The due installments close and are not deducted from salary. Amount to pay:",
+    "hint": "Installments that are not in a calculated payroll run are closed and are no longer deducted from salary.",
+    "hintPart": "What is left goes down by the amount paid: fewer installments or lower ones, as you choose below. The installments that remain are still deducted from salary.",
     "outside": "The employee pays this outside payroll. Installments already in a calculated payroll run are deducted by that run.",
     "confirm": "Record payment",
     "done": "Early settlement recorded; the remaining installments are closed.",
     "donePartial": "Early settlement recorded. {{remaining}} SAR stays in a calculated payroll run and is deducted there.",
-    "nothing": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
+    "howMuch": "Amount paid",
+    "amount": "Amount in SAR",
+    "effectLabel": "What should the part payment change?",
+    "answers": "This payment closes the employee's approved request of {{date}}.",
+    "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAgain": "Read the requests again",
+    "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the schedule below shows.",
+    "part": {
+      "all": "All that is left outside calculated payroll runs",
+      "part": "A part of it"
+    },
+    "effect": {
+      "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
+      "SMALLER_INSTALLMENTS": "The same number at a lower amount"
+    }
   },
   "conflict": {
     "PAYROLL_BUSY": "A payroll run for this month is being processed right now, so nothing was saved. Wait a moment, then try again.",
     "LOCKED_MONTH": "This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."
+  },
+  "stage": {
+    "AWAITING_APPROVAL": "Waiting for approval",
+    "AWAITING_PAYOUT": "Approved, awaiting payout",
+    "REPAYING": "Repaying",
+    "REPAID": "Repaid",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled"
+  },
+  "state": {
+    "SCHEDULED": "Scheduled",
+    "IN_RUN": "In a calculated payroll run",
+    "DEDUCTED": "Deducted from salary",
+    "CARRIED": "Month passed, not deducted",
+    "POSTPONED": "Postponed",
+    "SETTLED_EARLY": "Paid early",
+    "SETTLED_EOS": "Paid from the end-of-service settlement",
+    "CANCELLED": "Cancelled",
+    "RESCHEDULED": "Replaced by a new plan"
+  },
+  "method": {
+    "BANK_TRANSFER": "Bank transfer",
+    "CASH": "Cash",
+    "CHEQUE": "Cheque"
+  },
+  "payment": {
+    "date": "Payment date",
+    "method": "Payment method",
+    "pickMethod": "Choose a method",
+    "reference": "Reference number",
+    "referenceHint": "The transfer or cheque number. Required for a bank transfer, up to 60 characters.",
+    "referenceRequired": "Enter the reference number of the bank transfer.",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters."
+  },
+  "payout": {
+    "open": "Record payout",
+    "title": "Record the loan payout",
+    "hint": "Record here that this amount was paid to {{name}}:",
+    "recordOnly": "This is a record only: the system does not transfer any money. Pay the employee first, outside the system, then record the payment here. The record cannot be changed after it is saved, and installments are deducted from salary from then on.",
+    "confirm": "Save the payout record",
+    "done": "The payout is recorded. Installments are deducted from salary as scheduled.",
+    "doneMoved": "The payout is recorded. The first installment moved from {{from}} to {{to}}, and the others moved with it.",
+    "section": "Payout",
+    "recordedAt": "Recorded at",
+    "noRecord": "There is no payout record for this loan."
+  },
+  "awaitingPayout": {
+    "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
+    "reader": "The loan is approved but its payout is not recorded yet. No installment is deducted until someone with permission to record loan payouts does so.",
+    "own": "Your loan is approved but its payout is not recorded yet. Nothing is deducted from your salary before the payout is recorded.",
+    "ownStaff": "Your loan is approved but its payout is not recorded yet. Because it is your own loan, someone else with permission must record its payout or cancel it."
+  },
+  "repaying": {
+    "ownStaff": "This is your own loan, so you cannot change it or record its settlement yourself. Someone else with permission does that.",
+    "allInRun": "Every remaining installment is in a calculated payroll run, so nothing can be changed now."
+  },
+  "error": {
+    "IN_THE_FUTURE": "The date cannot be after today.",
+    "BEFORE_APPROVAL": "The date cannot be before the loan was approved.",
+    "LENGTH": "Write a reason of 10 to 300 characters.",
+    "AMOUNT": "Enter a valid amount with at most two decimals.",
+    "ABOVE_MAX": "This is more installments than the loan settings allow.",
+    "TOO_SMALL": "This amount is too small: it needs more installments than the loan settings allow.",
+    "DAY_PAST": "The date cannot be before today.",
+    "ABOVE_FREE_BALANCE": "This is more than what is left outside calculated payroll runs.",
+    "BELOW_ONE_INSTALLMENT": "This is less than one installment."
+  },
+  "refused": {
+    "OWN_LOAN": "This is your own loan. Someone else with permission must do this.",
+    "ALREADY_DISBURSED": "The payout of this loan is already recorded, so nothing new was saved.",
+    "NO_PAYOUT_NEEDED": "This loan does not need a payout record.",
+    "NOT_APPROVED": "A payout can only be recorded for an approved loan.",
+    "NOT_ACTIVE": "The loan is no longer being repaid, so nothing was saved.",
+    "NOT_DISBURSED": "The payout of this loan is not recorded yet. Record it first.",
+    "NOTHING_TO_SETTLE": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now.",
+    "STALE": "The loan schedule changed after you opened it, so nothing was saved. You now see the latest version. Check it, then try again.",
+    "NOT_AWAITING_PAYOUT": "A loan can only be cancelled here after approval and before its payout is recorded.",
+    "NOT_OPEN": "One of the chosen installments is no longer open, so nothing was saved. Choose from the installments shown now.",
+    "UNKNOWN": "One of the chosen installments is no longer in the schedule, so nothing was saved. Choose from the installments shown now.",
+    "IN_PAYROLL": "One of the installments is now in a calculated payroll run, so nothing was saved. It cannot change while it is in the run.",
+    "POSTPONE_LIMIT": "This goes over the yearly postponement limit for this loan in the loan settings.",
+    "AFTER_EXIT": "No installment may fall after the employee's end of service date.",
+    "NOTHING_TO_RESCHEDULE": "Every remaining installment is in a calculated payroll run, so there is nothing to reschedule now.",
+    "TOO_MANY_CHANGES": "This loan has been changed too many times and accepts no more changes.",
+    "NOT_REPAYING": "The loan is no longer being repaid, so no change can be requested.",
+    "PENDING_REQUEST": "A change request for this loan is already waiting for approval. Wait for its decision before you send another.",
+    "REQUEST_NOT_APPROVED": "The employee's request is no longer waiting for a payment, so nothing was saved."
+  },
+  "cancel": {
+    "open": "Cancel the loan",
+    "title": "Cancel an approved loan",
+    "hint": "The loan and all its installments are cancelled before payout. This cannot be undone; the employee needs a new request if they still want the loan later.",
+    "confirm": "Cancel this loan for good",
+    "done": "The loan is cancelled. No installment will be deducted.",
+    "keep": "Keep the loan"
+  },
+  "change": {
+    "reason": "Reason",
+    "reasonHint": "10 to {{max}} characters. The employee sees it in the loan history.",
+    "request": "Ask for a change",
+    "title": "Ask for a change to your loan",
+    "hint": "The request goes to approval. Your schedule and deductions do not change before it is approved.",
+    "kindLabel": "What do you need?",
+    "send": "Send request",
+    "sent": "Your request was sent for approval. Its state is shown below.",
+    "postponeHint": "Once approved, each installment you choose moves to after the last one in the schedule. Its amount does not change.",
+    "intendedOn": "When do you plan to pay?",
+    "intendedHint": "Optional. You pay outside the system, after approval.",
+    "intended": "planned for {{date}}",
+    "section": "Change requests",
+    "none": "You have not asked for any change to this loan.",
+    "sentAt": "Sent {{date}}",
+    "decidedAt": "Decided {{date}}",
+    "because": "Reason: {{reason}}",
+    "open": "Open the approval request",
+    "kind": {
+      "POSTPONE": "Postpone installments",
+      "RESCHEDULE": "Reschedule what is left",
+      "SETTLE": "Pay early"
+    },
+    "status": {
+      "PENDING": "Waiting for approval",
+      "APPROVED": "Approved, awaiting the payment record",
+      "APPLIED": "Applied",
+      "NOT_APPLIED": "Approved, not applied",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
+    },
+    "waiting": {
+      "own": "Pay the amount outside the system. The request is complete when HR records the payment.",
+      "staff": "The request is approved. Deductions continue as usual until the payment is recorded."
+    },
+    "outcome": {
+      "IN_PAYROLL": "The schedule did not change: one of the installments was in a calculated payroll run by the time of the decision.",
+      "POSTPONE_LIMIT": "The schedule did not change: the loan reached its yearly postponement limit.",
+      "AFTER_EXIT": "The schedule did not change: an installment would fall after the end of service date.",
+      "NOT_REPAYING": "Nothing changed: the loan was no longer being repaid.",
+      "LOCKED_MONTH": "The schedule did not change: the payroll of the requested month is approved or locked.",
+      "IN_THE_PAST": "The schedule did not change: the first month of the requested plan had passed by the time of the decision.",
+      "NOT_OPEN": "The schedule did not change: one of the requested installments was no longer open.",
+      "NOTHING_TO_RESCHEDULE": "The schedule did not change: every remaining installment was in a calculated payroll run.",
+      "PAYROLL_BUSY": "The schedule did not change: payroll was being processed when the decision was applied.",
+      "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR."
+    },
+    "what": {
+      "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",
+      "SETTLE_ALL": "Pay all that is left early",
+      "SETTLE_PART": "Pay {{amount}} SAR early",
+      "POSTPONE_one": "Postpone installment {{seqs}}",
+      "POSTPONE_other": "Postpone installments {{seqs}}",
+      "RESCHEDULE_one": "Reschedule to one installment in {{month}}",
+      "RESCHEDULE_other": "Reschedule to {{count}} installments from {{month}}"
+    }
+  },
+  "postpone": {
+    "open": "Postpone installments",
+    "title": "Postpone installments",
+    "hint": "Each installment you choose moves to after the last one in the schedule. Its amount and the total left do not change. The system sets the new month when you save and shows it to you then.",
+    "pick": "Installments to postpone",
+    "pickOne": "Choose at least one installment.",
+    "item": "Installment {{seq}}, {{month}}",
+    "confirm": "Postpone the chosen installments",
+    "done": "Postponed.",
+    "moved": "Installment {{seq}} moved to {{month}}."
+  },
+  "plan": {
+    "by": "Set the new plan by",
+    "count": "New number of installments",
+    "amount": "Monthly installment in SAR",
+    "amountHint": "The last installment may be less than this amount.",
+    "from": "First month of deduction",
+    "show": "Show the new plan",
+    "effect": "What the new plan changes",
+    "freeBalance": "Amount being rescheduled:",
+    "before": "Installments now",
+    "after": "Installments after the change",
+    "balanceAfter": "Left after it",
+    "mode": {
+      "count": "Number of installments",
+      "amount": "Monthly amount"
+    }
+  },
+  "reschedule": {
+    "open": "Reschedule",
+    "title": "Reschedule what is left",
+    "hint": "A new plan replaces the installments that are not deducted and not in a calculated payroll run. Show the plan first, then save it.",
+    "confirm": "Save the new plan",
+    "done": "The new plan is saved. The schedule below shows it."
+  },
+  "check": {
+    "INSTALLMENT_SHARE": "The largest installment is {{share}}% of the monthly wage; the limit in the loan settings is {{limit}}%. This is a warning and does not stop you.",
+    "WAGE_UNKNOWN": "There is no wage on the employee's contract, so the installment cannot be compared with it.",
+    "EXIT_DATE": "The last installment falls after the end of service date, so this plan is not possible. Choose fewer installments or an earlier month.",
+    "WARN": "The loan policy has a warning about this plan. It does not stop you.",
+    "FAIL": "The loan policy does not allow this plan."
+  },
+  "timeline": {
+    "title": "Loan history",
+    "REQUESTED": "The loan was requested.",
+    "APPROVED": "The loan was approved.",
+    "REJECTED": "The loan request was rejected.",
+    "CANCELLED": "The loan was cancelled.",
+    "DISBURSED": "A payout of {{amount}} SAR to the employee was recorded.",
+    "INSTALLMENT_DEDUCTED": "The {{month}} installment was deducted: {{amount}} SAR.",
+    "POSTPONED": "The {{month}} installment was postponed to {{to}}.",
+    "SETTLED_EARLY": "An early payment was recorded: {{amount}} SAR.",
+    "SETTLED_EOS": "The {{month}} installment was paid from the end-of-service settlement: {{amount}} SAR.",
+    "COMPLETED": "The loan was fully repaid.",
+    "CHANGE_REQUESTED": "The employee asked for a change.",
+    "CHANGE_DECIDED": "The change request was decided.",
+    "SHIFTED_one": "The schedule moved by one month: the first installment went from {{month}} to {{to}}.",
+    "SHIFTED_other": "The schedule moved by {{count}} months: the first installment went from {{month}} to {{to}}.",
+    "RESCHEDULED_one": "{{amount}} SAR was rescheduled to one installment in {{to}}.",
+    "RESCHEDULED_other": "{{amount}} SAR was rescheduled to {{count}} installments from {{to}}."
   }
 }

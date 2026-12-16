@@ -229,6 +229,7 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   submitVariant = 'default',
+  dismissLabel,
   wide = false,
   stickyActions = false,
   children,
@@ -243,6 +244,8 @@ export function FormDialog({
   onSubmit: () => Promise<boolean> | boolean;
   submitLabel?: string;
   submitVariant?: 'default' | 'destructive';
+  /** Names the first button where "Cancel" would read like the action itself. */
+  dismissLabel?: string;
   wide?: boolean;
   /** A long form: full height on a phone, with Save / Cancel always in view. */
   stickyActions?: boolean;
@@ -295,7 +298,7 @@ export function FormDialog({
           <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-                {t('common.cancel')}
+                {dismissLabel ?? t('common.cancel')}
               </Button>
               <Button type="submit" variant={submitVariant} disabled={saving}>
                 {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}

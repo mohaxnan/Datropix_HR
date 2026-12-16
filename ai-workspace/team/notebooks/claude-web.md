@@ -637,6 +637,18 @@
 - After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
 - The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
 
+## 37. 2026-12-16 — T-0154 W1, loan part (IN REVIEW, branch `task/T-0154-loan-screens`)
+- `loans/loansModel.ts` `loanActions(loan, { own, can })` is the one place that says what is offered; `useLoanSave` turns a refusal into field errors, a
+  sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
+- `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
+- `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- An early payment must carry the approved request's id (server gap G9): `LoanPage` offers it only once the requests are read, and `SettleDialog` sends
+  nothing unlinked while they are unread.
+- Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
+- Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
+- A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
+- Git Bash refuses a very long command: create files with Write and run a short command.
+
 ## 37. 2026-12-16 — T-0191w: departments of an entity, payroll notices (IN REVIEW, branch `task/T-0191w-report-names`)
 - Replaces the last line of section 35: the server now filters (`GET /v1/people/org-units?legal_entity_id=`). Use `useUnitOptions(entity)` from
   `reports/reportsUi.tsx`; it tells a list of an earlier entity from the present one. `useApiLoad` drops late answers, but for one render after
