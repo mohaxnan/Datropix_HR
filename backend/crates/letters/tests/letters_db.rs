@@ -433,6 +433,17 @@ async fn letters_end_to_end() {
     let noc = letters::letters::request(&w.letters, &officer, &meta(), &noc)
         .await
         .unwrap();
+    // T-0194: the purpose stays on the letter, for those who may read it.
+    let approval = noc.approval_request_id.unwrap();
+    let asked = approvals::requests::get(engine, &hr, approval)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(
+        asked.facts,
+        serde_json::json!({"letter_type": "NOC", "language": "EN"})
+    );
+    assert_eq!(noc.purpose.as_deref(), Some("a driving course"));
     decide_all(
         engine,
         &w,
