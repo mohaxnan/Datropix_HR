@@ -121,7 +121,7 @@ describe('Payroll run', () => {
     expect(within(raised).getByText('+300.00')).toBeInTheDocument();
     const withOvertime = within(table).getByRole('row', { name: new RegExp(first.full_name_ar) });
     expect(within(withOvertime).queryByText('0.00')).not.toBeNull(); // GOSI etc. columns render
-    expect(screen.getByText(/في المسير تنبيه واحد\. راجع/)).toBeInTheDocument();
+    expect(screen.getByText(/في المسير موظف واحد لديه تنبيهات\. راجعه/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
@@ -368,6 +368,8 @@ describe('Payroll run', () => {
       'يُرحَّل للشهر القادم 650.00 ر.س — حد الجزاءات الشهري (المادة 70)، حد نصف الأجر (المادة 93)',
     );
     expect(within(row).getByText('تنبيهان')).toBeInTheDocument();
+    // Three warnings, two people (he has two, a colleague has one): the run counts people (T-0187).
+    expect(screen.getByText(/في المسير موظفان لديهما تنبيهات/)).toBeInTheDocument();
     const other = within(table).getByRole('row', { name: new RegExp(people.employees[1]!.full_name_ar) });
     expect(within(other).queryByText(/يُرحَّل/)).toBeNull();
   });
@@ -389,7 +391,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
     locked.warning_count = 3;
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
-    expect(await screen.findByText('في المسير 3 تنبيهات، والموظفون معلَّمون في جدول المسير.')).toBeInTheDocument();
+    expect(await screen.findByText('في المسير 3 موظفين لديهم تنبيهات، وأسماؤهم معلَّمة في جدول المسير.')).toBeInTheDocument();
     expect(screen.queryByText(/قبل الإرسال/)).toBeNull();
   });
 

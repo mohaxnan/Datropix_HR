@@ -30,6 +30,7 @@ import { CarriedForwardNote } from './CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
+import { ReturnNotice, useRunReturn } from './ReturnedRun';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
   actionsFor,
@@ -169,7 +170,10 @@ function RunActions({
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
-  const actions = actionsFor(run.status);
+  const returned = useRunReturn(run);
+  // Returned, but the run did not open by itself: calculating opens it (T-0185).
+  const stuck = run.status === 'REVIEWED' && returned.kind === 'returned';
+  const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [confirmLock, setConfirmLock] = useState(false);
@@ -306,7 +310,8 @@ function RunActions({
 
   return (
     <section aria-label={t('run.actions')} className="mb-6 flex flex-col gap-3">
-      {run.status === 'REVIEWED' ? (
+      <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
+      {run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' ? (
         <InlineMessage tone="info" role="status">
           {t('run.waitingApproval')}{' '}
           {run.approval_request_id ? (

@@ -1,6 +1,6 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
-import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
+import { createApprovalsDb, createApprovalsHandlers, seedOnBehalf } from './approvalsHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
@@ -12,7 +12,7 @@ import { createLoansDb, createLoansHandlers } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
-import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
+import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
@@ -50,10 +50,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const approvals = createApprovalsDb();
   const files = createFilesDb();
   const payroll = createPayrollDb({ people, files });
+  linkPayrollApprovals(payroll, approvals);
   const loans = createLoansDb({ people });
   const custody = createCustodyDb({ people });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
+  seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   const handlers: RequestHandler[] = [

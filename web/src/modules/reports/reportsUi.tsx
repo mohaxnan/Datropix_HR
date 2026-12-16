@@ -1,6 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { DownloadIcon, PrinterIcon, TableIcon } from 'lucide-react';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { currentLocale } from '@/app/i18n';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -169,19 +169,48 @@ export function GroupTable({ caption, groups }: { caption: string; groups: reado
 
 // --- filters -------------------------------------------------------------------------------------
 
-/** Legal entities and departments for the filter selects (a failure leaves only "all"). */
-export function useFilterOptions() {
-  const client = useApiClient();
-  const pick = usePickName();
-  const entities = useApiLoad(() => reportsApi.legalEntities(client), [client]);
-  const units = useApiLoad(() => reportsApi.orgUnits(client), [client]);
-  const named = (items: ReadonlyArray<{ id: string; name_ar: string; name_en: string }>) =>
-    items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) ?? item.id })).sort((a, b) => a.name.localeCompare(b.name));
-  return {
-    entities: entities.state.status === 'ready' ? named(entities.state.data.items) : [],
-    units: units.state.status === 'ready' ? named(units.state.data.items) : [],
-  };
+interface NamedItem {
+  id: string;
+  name_ar: string;
+  name_en: string;
 }
+
+/** Items as select options: the name in the active language, sorted by it. */
+function useOptions() {
+  const pick = usePickName();
+  return (items: readonly NamedItem[]) =>
+    items.map((item) => ({ id: item.id, name: pick(item.name_ar, item.name_en) ?? item.id })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Legal entities for the filter selects (a failure leaves only "all"). */
+export function useEntityOptions() {
+  const client = useApiClient();
+  const options = useOptions();
+  const { state } = useApiLoad(() => reportsApi.legalEntities(client), [client]);
+  return state.status === 'ready' ? options(state.data.items) : [];
+}
+
+/**
+ * Departments for the filter selects: those of `entity`, or all of them without one. Every answer carries
+ * the entity it was asked for, so an answer (or a render) of an earlier entity never counts as the list of
+ * the present one. Until that list is here, `units` is the last one and `status` says so.
+ */
+export function useUnitOptions(entity?: string) {
+  const client = useApiClient();
+  const options = useOptions();
+  const { state } = useApiLoad(async () => {
+    const { data, ...rest } = await reportsApi.orgUnits(client, entity);
+    return { ...rest, data: data && { entity, items: data.items } };
+  }, [client, entity]);
+  const answer = state.status === 'ready' ? state.data : null;
+  const [last, setLast] = useState(answer);
+  if (answer && answer !== last) setLast(answer);
+  const status = state.status === 'ready' && state.data.entity !== entity ? 'loading' : state.status;
+  const shown = answer ?? last;
+  return { units: shown ? options(shown.items) : [], status };
+}
+
+type FormOptions = ReturnType<typeof useUnitOptions> & { entities: ReturnType<typeof useEntityOptions> };
 
 type FormValues = Partial<Record<FilterField, string>>;
 
@@ -214,16 +243,47 @@ const DEFAULT_HINTS: Partial<Record<ReportCode, Partial<Record<DateField, string
 };
 
 /** The filter form: applying it writes the filters into the URL (shareable, Back works). */
-function FilterForm({ code, path, fields, filters }: { code: ReportCode; path: string; fields: readonly FilterField[]; filters: ReportFilters }) {
+function FilterForm({
+  code,
+  path,
+  fields,
+  filters,
+  options,
+  entity,
+  onEntity,
+  onUnit,
+  onUnitGone,
+}: {
+  code: ReportCode;
+  path: string;
+  fields: readonly FilterField[];
+  filters: ReportFilters;
+  options: FormOptions;
+  /** The entity whose departments `options.units` are: chosen here, or outside the form (payroll). */
+  entity: string | undefined;
+  onEntity: (entity: string | undefined) => void;
+  onUnit: () => void;
+  /** The chosen department is not one of the entity's; `applied`: the URL itself holds that pair. */
+  onUnitGone: (applied: boolean) => void;
+}) {
   const { t } = useReportsTranslation();
-  const options = useFilterOptions();
   const [values, setValues] = useState<FormValues>(() => formValues(filters));
   const [errors, setErrors] = useState<FormValues>({});
-  // Values set outside this form (the payroll run picker) survive Apply and Clear.
+  // Values set outside this form (the payroll run picker) survive Apply and Clear. A field of this form is
+  // never a key here, not even as undefined: spread after the form's values, it would wipe the choice.
   const kept: ReportFilters = {
     run_id: filters.run_id,
-    legal_entity_id: fields.includes('legal_entity_id') ? undefined : filters.legal_entity_id,
+    ...(fields.includes('legal_entity_id') ? {} : { legal_entity_id: filters.legal_entity_id }),
   };
+  const unit = values.org_unit_id;
+  const unitGone = !!entity && !!unit && options.status === 'ready' && !options.units.some((item) => item.id === unit);
+  const applied = entity === filters.legal_entity_id && unit === filters.org_unit_id;
+  useEffect(() => {
+    if (!unitGone) return;
+    setValues((current) => ({ ...current, org_unit_id: '' }));
+    onUnitGone(applied);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per department that is gone
+  }, [unitGone]);
   const set = (field: FilterField) => (event: { target: { value: string } }) => setValues((current) => ({ ...current, [field]: event.target.value }));
 
   function submit(event: FormEvent) {
@@ -252,7 +312,14 @@ function FilterForm({ code, path, fields, filters }: { code: ReportCode; path: s
       {fields.includes('legal_entity_id') ? (
         <Field label={t('filters.entity')} className="w-56">
           {(control) => (
-            <Select {...control} value={values.legal_entity_id ?? ''} onChange={set('legal_entity_id')}>
+            <Select
+              {...control}
+              value={values.legal_entity_id ?? ''}
+              onChange={(event) => {
+                set('legal_entity_id')(event);
+                onEntity(event.target.value || undefined);
+              }}
+            >
               <option value="">{t('filters.allEntities')}</option>
               {options.entities.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
@@ -262,9 +329,17 @@ function FilterForm({ code, path, fields, filters }: { code: ReportCode; path: s
         </Field>
       ) : null}
       {fields.includes('org_unit_id') ? (
-        <Field label={t('filters.unit')} className="w-56">
+        <Field label={t('filters.unit')} hint={entity && options.status === 'failed' ? t('filters.unitsFailed') : undefined} className="w-56">
           {(control) => (
-            <Select {...control} value={values.org_unit_id ?? ''} onChange={set('org_unit_id')}>
+            <Select
+              {...control}
+              value={unit ?? ''}
+              disabled={options.status === 'loading'}
+              onChange={(event) => {
+                set('org_unit_id')(event);
+                onUnit();
+              }}
+            >
               <option value="">{t('filters.allUnits')}</option>
               {options.units.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
@@ -343,6 +418,27 @@ export function ReportScreen<T>({ code, fields, load, exportXlsx, isEmpty, child
   const search = useLocationSearch();
   const filters = useMemo(() => readFilters(search), [search]);
   const path = REPORT_PATHS.report(code);
+  // Kept here, not in the form: the form starts again on every change of the URL, the lists do not.
+  // `entity` is the one chosen in the form, applied or not; `unitRemoved` the URL its message belongs to.
+  const [chosen, setChosen] = useState({ search, entity: filters.legal_entity_id });
+  const [unitRemoved, setUnitRemoved] = useState<string | null>(null);
+  if (chosen.search !== search) {
+    setChosen({ search, entity: filters.legal_entity_id });
+    if (unitRemoved !== search) setUnitRemoved(null);
+  }
+  const entities = useEntityOptions();
+  const options = { ...useUnitOptions(chosen.entity), entities };
+
+  function unitGone(applied: boolean) {
+    if (!applied) {
+      setUnitRemoved(search);
+      return;
+    }
+    // The report on the page is asked with this department too: take it out of the URL.
+    const next = filtersQuery({ ...filters, org_unit_id: undefined });
+    setUnitRemoved(next);
+    navigate(`${path}${next}`, { replace: true });
+  }
 
   return (
     <>
@@ -369,10 +465,28 @@ export function ReportScreen<T>({ code, fields, load, exportXlsx, isEmpty, child
           </div>
         }
       />
-      <FilterForm key={search} code={code} path={path} fields={fields} filters={filters} />
+      {/* Siblings with the same key are not told apart: the old form would stay on the page. */}
+      <FilterForm
+        key={`form${search}`}
+        code={code}
+        path={path}
+        fields={fields}
+        filters={filters}
+        options={options}
+        entity={chosen.entity}
+        onEntity={(entity) => {
+          setChosen({ search, entity });
+          setUnitRemoved(null);
+        }}
+        onUnit={() => setUnitRemoved(null)}
+        onUnitGone={unitGone}
+      />
+      <div role="status" className="print:hidden">
+        {unitRemoved === search ? <InlineMessage className="mb-6">{t('filters.unitRemoved')}</InlineMessage> : null}
+      </div>
       {before}
       {load ? (
-        <ReportBody key={search} load={() => load(client, filters)} isEmpty={isEmpty}>
+        <ReportBody key={`body${search}`} load={() => load(client, filters)} isEmpty={isEmpty}>
           {(data) => children(data, filters)}
         </ReportBody>
       ) : (

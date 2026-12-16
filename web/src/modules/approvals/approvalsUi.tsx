@@ -47,11 +47,12 @@ export function useMemberLabel() {
   const { t } = useApprovalsTranslation();
   const me = useMyMembershipId();
   const person = usePersonLabel();
-  return (id: string | null | undefined, employee?: EmployeeRef | null): string => {
+  /** `unnamed`: what to say instead of the short reference (T-0189). */
+  return (id: string | null | undefined, employee?: EmployeeRef | null, unnamed?: string): string => {
     if (!id) return employee ? person(employee) : t('common.system');
     if (me && id === me) return t('common.you');
     if (employee) return person(employee);
-    return t('common.member', { ref: shortRef(id) });
+    return unnamed ?? t('common.member', { ref: shortRef(id) });
   };
 }
 
@@ -228,6 +229,7 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   submitVariant = 'default',
+  dismissLabel,
   wide = false,
   stickyActions = false,
   savingLabel,
@@ -244,6 +246,8 @@ export function FormDialog({
   onSubmit: () => Promise<boolean> | boolean;
   submitLabel?: string;
   submitVariant?: 'default' | 'destructive';
+  /** Names the first button where "Cancel" would read like the action itself. */
+  dismissLabel?: string;
   wide?: boolean;
   /** A long form: full height on a phone, with Save / Cancel always in view. */
   stickyActions?: boolean;
@@ -306,7 +310,7 @@ export function FormDialog({
             <DialogFooter>
               {hideCancel ? null : (
                 <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-                  {t('common.cancel')}
+                  {dismissLabel ?? t('common.cancel')}
                 </Button>
               )}
               <Button type="submit" variant={submitVariant} disabled={saving}>

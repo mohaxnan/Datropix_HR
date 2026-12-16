@@ -2,6 +2,8 @@
 export const LOANS_PATHS = {
   mine: '/loans/mine',
   manage: '/loans/manage',
+  /** The staff screen with a request for this employee open. */
+  manageFor: (employeeId: string) => `/loans/manage?for=${encodeURIComponent(employeeId)}`,
   loan: (id: string) => `/loans/${encodeURIComponent(id)}`,
 } as const;
 

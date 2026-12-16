@@ -2095,6 +2095,16 @@ paths:
       tags:
         - people
       operationId: listOrgUnits
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: |-
+            Only the units where this legal entity has employees (also former ones) and the units above
+            them. `active_employee_count` still counts the whole unit. Empty for an unknown entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Every org unit (flat; build the tree from parent_id).
@@ -3068,7 +3078,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The submitted request, waiting at step 1."
+          description: "The submitted request, waiting at step 1. Company-defined types only: 400 `request_type_code` STARTS_IN_MODULE for a built-in type (one with a `module`), which starts from its own module."
           content:
             application/json:
               schema:
@@ -12953,7 +12963,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "New facts; omit to keep the current ones."
+          description: "New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in type: its facts come from the record."
         answers:
           type:
             - "object"
@@ -16142,7 +16152,7 @@ components:
           description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
         period:
           type: [ string, "null" ]
-          description: "PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`."
+          description: "PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`."
         run_id:
           type: [ string, "null" ]
           format: uuid
@@ -16156,6 +16166,24 @@ components:
         task_number:
           type: [ string, "null" ]
           description: "TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here)."
+        legal_entity_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: |-
+            The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+            notification's `legal_entity`, read live.
+    NotificationLegalEntity:
+      type: object
+      description: The legal entity a notification is about, read live (T-0191).
+      required: [ id, name_ar, name_en ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
     NotificationEmployee:
       type: object
       description: The employee a notification is about, read live (no identity numbers).
@@ -16190,6 +16218,11 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/NotificationEmployee"
           description: The employee it is about; null when there is none (or he no longer exists).
+        legal_entity:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationLegalEntity"
+          description: The legal entity it is about (a payroll run, T-0191); left out when there is none.
         params:
           $ref: "#/components/schemas/NotificationParams"
         read:

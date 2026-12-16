@@ -604,3 +604,73 @@
   apply this yet" hints in `admin.json` (after part 3).
 - Trap: one decision in a call answers with its error, several answer 200 with a result per row. Both paths are in `saveBulk`.
 - Trap: jsdom `matchMedia` is false = phone width; a test of the table must set it.
+
+## 32. 2026-12-16 — T-0185 web: a payroll run returned for changes (IN REVIEW, branch `task/T-0185-web`, on top of T-0184)
+- `payroll/ReturnedRun.tsx`: `useRunReturn(run)` reads the run's request only while the run is CALCULATED or REVIEWED; `returnOf(history)` =
+  the last event that is not CANCEL is RETURN. `unreadable` (403/404) is not "returned": the web cannot know, so it does not say so.
+- Rule (QA blocker on #421): a request shows its OWN figures; its record may have moved on while it still carries the request id. Use the
+  record only when its state proves it is unchanged (`isAsSent` in `PayrollApprovalDetails`), and never compare one total alone.
+- `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
+- Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
+- Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
+
+## 33. 2026-12-16 — T-0187 report filters and demo walk 2 (IN REVIEW, branch `task/T-0187-report-filters`)
+- `{ ...values, ...kept }`: a key of `kept` that is `undefined` wipes the value. Leave the key out (`...(x ? {} : { key })`).
+- Two siblings with the same `key` both render the first time; on the next key React keeps the old one on the page. The report frame uses
+  `form${search}` and `body${search}`.
+- Report test rule: check the query of the report request AND of `/xlsx` after a click on "show report", not only from a ready URL. The old
+  tests started from `?entity=…` and so never saw the fault.
+- `warning_count` of a run = people with a warning, not warnings (contract).
+- Inbox: `useNarrow()` (below 640 px) shows cards, else the table; `about` / `due` / `buttons` are shared by both.
+- Look with mock data: `npx vite --mode mock --port <free>`, Playwright from a worktree that has `tests/e2e/node_modules`, `channel: 'msedge'`.
+  In Git Bash do not start node through `timeout`: the output was lost.
+
+## 34. 2026-12-16 — T-0186 web: request facts come from the record on resubmit (IN REVIEW, branch `task/T-0186-web`)
+- `approvals/resubmitFacts.tsx`: `factsSource(type, hasForm, loading)` decides what the resubmit dialog offers; built-in = `type.module !== null`.
+  A new built-in type needs a line in `AFTER_CANCEL` + `resubmit.after.*`, after checking what its decision job does on `request.cancelled`.
+- There is no web screen for a loan change request (`/v1/loans/{id}/change-requests`), nor for postpone or reschedule by HR.
+- T-0188 (same branch): `approvals/ownScreen.ts` says which screen starts a built-in type. A new one needs its module in `MODULE_SCREENS`, or a
+  line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
+- Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
+- Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
+
+## 35. 2026-12-16 — T-0189 rejected run and nameless people (IN REVIEW, branch `task/T-0189-walk-faults`)
+- `ReturnedRun.tsx`: `sentBackBy(history)` = last event that is not CANCEL, when it is RETURN or REJECT. Calculating opens a returned run that
+  is still REVIEWED, never a rejected one (server `reopen_returned`).
+- A user without an employee record has no name anywhere in the database (`users` has only the e-mail). In a history use
+  `member(id, employee, unnamed)` with `roleOfStep()`; it gives a role only when it is certain.
+- A department does not belong to a legal entity; only employees connect them. Do not filter departments by entity in the web.
+
+## 36. 2026-12-16 — T-0190: on behalf of an employee (IN REVIEW, branch `task/T-0190-on-behalf`)
+- `approvals/ownScreen.ts`: each module has `mine`, `forEmployee(id)` and the permission `onBehalf`. `startScreen(type, subject, can)` is the one
+  place that decides; with a subject it never returns `mine`.
+- `people/ForChosenEmployee.tsx`: wrap a staff screen's request dialog in it to open the screen with `?for=<employee>`. It renders nothing until the name is known.
+- After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
+- The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
+
+## 37. 2026-12-16 — T-0154 W1, loan part (IN REVIEW, branch `task/T-0154-loan-screens`)
+- `loans/loansModel.ts` `loanActions(loan, { own, can })` is the one place that says what is offered; `useLoanSave` turns a refusal into field errors, a
+  sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
+- `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
+- `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- An early payment must carry the approved request's id (server gap G9): `LoanPage` offers it only once the requests are read, and `SettleDialog` sends
+  nothing unlinked while they are unread.
+- Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
+- Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
+- A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
+- Git Bash refuses a very long command: create files with Write and run a short command.
+
+## 37. 2026-12-16 — T-0191w: departments of an entity, payroll notices (IN REVIEW, branch `task/T-0191w-report-names`)
+- Replaces the last line of section 35: the server now filters (`GET /v1/people/org-units?legal_entity_id=`). Use `useUnitOptions(entity)` from
+  `reports/reportsUi.tsx`; it tells a list of an earlier entity from the present one. `useApiLoad` drops late answers, but for one render after
+  its inputs change it still gives the old data.
+- The report form remounts on every URL change. What must outlive that (chosen entity, the "department removed" message) lives in `ReportScreen`.
+- Notices of a payroll run: `payrollRunKey()` picks the words. In one written before #429 `employee` is the sender, not whose pay it is.
+- Mock data: the second entity has people only in Operations and Riyadh Branch (count 8).
+
+## 38. 2026-12-16 — T-0194w: for whom and what the approver decides (IN REVIEW, branch `task/T-0194w-approver-sees`)
+- "Sent for somebody else" = `sentFor(request)` in `approvals/forWhom.tsx`. Never compare `subject_ref` with `requester_membership_id`.
+- Free text (loan note, letter purpose) is not in the facts on purpose. `useRecordDetails` in `requestFactsUi.tsx` reads it from the record; 403 and 404 are silent.
+- A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
+- `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
+- Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.

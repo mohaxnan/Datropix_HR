@@ -40,7 +40,7 @@
     "employees": "Employees",
     "grossSar": "Gross (SAR)",
     "netSar": "Net (SAR)",
-    "warnings": "Warnings",
+    "warnings": "Employees with warnings",
     "employee": "Employee",
     "basic": "Basic",
     "allowances": "Allowances and additions",
@@ -75,10 +75,10 @@
     "report": "Run report (names and net, print and Excel)",
     "lockedNote": "This run is locked: its numbers and payslips never change.",
     "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
-    "openWarnings_one": "This run has 1 warning. Check the marked employee before sending it.",
-    "openWarnings_other": "This run has {{count}} warnings. Check the marked employees before sending it.",
-    "keptWarnings_one": "This run has 1 warning. The employee is marked in the run's table.",
-    "keptWarnings_other": "This run has {{count}} warnings. The employees are marked in the run's table.",
+    "openWarnings_one": "1 employee in this run has warnings. Check the marked employee before sending it.",
+    "openWarnings_other": "{{count}} employees in this run have warnings. Check the marked employees before sending it.",
+    "keptWarnings_one": "1 employee in this run has warnings and is marked in the run's table.",
+    "keptWarnings_other": "{{count}} employees in this run have warnings and are marked in the run's table.",
     "notPriced": "Attendance recorded but not deducted. Employees: {{employees}}. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before sending the run for approval.",
     "sections": "Run sections",
     "tab": {
@@ -103,10 +103,26 @@
   },
   "send": {
     "title": "Send this run for approval?",
-    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected or cancelled.",
+    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
     "refused": "Its items changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+  },
+  "returned": {
+    "title": "The approver returned this run for changes.",
+    "rejectedTitle": "The approver rejected this run.",
+    "note": "Approver's note",
+    "noNote": "The approver didn't write a note.",
+    "stepsOpen": "Make the corrections, press “Recalculate” and check the numbers, then send it for approval. It goes out as a new request.",
+    "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
+    "stepsOpening": "The run opens for changes in a moment. Refresh the page, then correct it, recalculate, and send it for approval. It goes out as a new request.",
+    "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
+    "stepsSend": "The run was recalculated. Check the numbers, then send it for approval. It goes out as a new request.",
+    "waitForSend": "The run was recalculated and is waiting to be sent for approval as a new request.",
+    "openRequest": "Open the returned request",
+    "openRejected": "Open the rejected request",
+    "reopened": "This run was sent for approval before, then opened again without being locked. You don't have access to the request, so ask the person who sent it for the reason.",
+    "failed": "The approval request couldn't be loaded, so this page can't show whether the run was rejected or returned for changes."
   },
   "approval": {
     "title": "The payroll run to approve",
@@ -114,7 +130,9 @@
     "noAccess": "You don't have access to the run, so only the request's data shows here. Ask the requester about the legal entity and the total earnings and deductions.",
     "failed": "The run couldn't be loaded, so only the request's data shows here.",
     "retry": "Try again",
-    "changed": "The run changed after this request. The numbers here are the ones sent with the request."
+    "changed": "The run changed after this request. The numbers here are the ones sent with the request.",
+    "notInRequest": "The run was opened for changes after this request, so anything the request itself doesn't hold is not shown here. Open the run to see its current figures.",
+    "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept."
   },
   "totals": {
     "label": "Run totals",

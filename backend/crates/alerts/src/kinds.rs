@@ -245,7 +245,7 @@ pub struct NotificationParams {
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_days: Option<i32>,
-    /// PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`.
+    /// PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub period: Option<String>,
     /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
@@ -258,6 +258,10 @@ pub struct NotificationParams {
     /// TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_number: Option<String>,
+    /// The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+    /// notification's `legal_entity`, read live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_entity_id: Option<Uuid>,
 }
 
 impl NotificationParams {
@@ -356,7 +360,7 @@ fn is_task_number(value: &str) -> bool {
 }
 
 /// `YYYY-MM` with a month 01–12.
-fn is_period(value: &str) -> bool {
+pub fn is_period(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 7
         && bytes[4] == b'-'

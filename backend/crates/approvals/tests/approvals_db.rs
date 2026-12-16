@@ -74,6 +74,16 @@ impl OrgDirectory for FakeOrg {
     }
 }
 
+/// A request for oneself about a new record.
+fn new_request(code: &str, facts: serde_json::Value) -> SubmitInput {
+    SubmitInput {
+        request_type_code: code.into(),
+        subject_ref: None,
+        entity_ref: Some(Uuid::now_v7()),
+        facts: Some(facts),
+    }
+}
+
 struct World {
     db: TestDb,
     tenant: TenantContext,
@@ -131,9 +141,19 @@ impl World {
         }
     }
 
-    /// A request type `code` with the given chains (name, priority, condition, steps).
+    /// A module's request type `code` with the given chains (priority, condition, steps).
     async fn request_type(
         &self,
+        code: &str,
+        chains: Vec<(i32, Option<serde_json::Value>, Vec<StepSpec>)>,
+    ) -> Uuid {
+        self.request_type_of(Some("leave"), code, chains).await
+    }
+
+    /// [`Self::request_type`] of `module`; none = company-defined.
+    async fn request_type_of(
+        &self,
+        module: Option<&str>,
         code: &str,
         chains: Vec<(i32, Option<serde_json::Value>, Vec<StepSpec>)>,
     ) -> Uuid {
@@ -147,7 +167,7 @@ impl World {
                 code: Some(code.into()),
                 name_ar: "طلب تجريبي".into(),
                 name_en: "Synthetic request".into(),
-                module: Some("leave".into()),
+                module: module.map(Into::into),
                 enabled: Some(true),
                 submit_mode: Some(SubmitMode::Both),
                 ..RequestTypeInput::default()
@@ -175,22 +195,42 @@ impl World {
         created.id
     }
 
+    /// As the owning module does it: in the module's own transaction.
     async fn submit(
         &self,
         by: Principal,
         code: &str,
         facts: serde_json::Value,
     ) -> Result<approvals::requests::ApprovalRequest, AppError> {
+        self.submit_with(&self.engine(), by, &new_request(code, facts))
+            .await
+    }
+
+    async fn submit_with(
+        &self,
+        engine: &Approvals,
+        by: Principal,
+        input: &SubmitInput,
+    ) -> Result<approvals::requests::ApprovalRequest, AppError> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await?;
+        let meta = RequestMeta::default();
+        let request =
+            approvals::requests::submit_in(engine, &mut tx, &self.caller(by), &meta, input).await?;
+        tx.commit().await?;
+        Ok(request)
+    }
+
+    /// As a person does it through the API.
+    async fn submit_by_hand(
+        &self,
+        by: Principal,
+        input: &SubmitInput,
+    ) -> Result<approvals::requests::ApprovalRequest, AppError> {
         approvals::requests::submit(
             &self.engine(),
             &self.caller(by),
             &RequestMeta::default(),
-            &SubmitInput {
-                request_type_code: code.into(),
-                subject_ref: None,
-                entity_ref: Some(Uuid::now_v7()),
-                facts: Some(facts),
-            },
+            input,
         )
         .await
     }
@@ -487,19 +527,13 @@ async fn self_approval_is_impossible_and_a_missing_actor_falls_back_to_hr_admin(
         vec![(0, None, vec![manager_step(2, 0, OnTimeout::Escalate)])],
     )
     .await;
-    let submitted = approvals::requests::submit(
-        &plain,
-        &w.caller(w.employee),
-        &RequestMeta::default(),
-        &SubmitInput {
-            request_type_code: "permit".into(),
-            subject_ref: None,
-            entity_ref: None,
-            facts: None,
-        },
-    )
-    .await
-    .unwrap();
+    let permit = SubmitInput {
+        request_type_code: "permit".into(),
+        subject_ref: None,
+        entity_ref: None,
+        facts: None,
+    };
+    let submitted = w.submit_with(&plain, w.employee, &permit).await.unwrap();
     assert_eq!(submitted.assignee_role_code.as_deref(), Some("hr_admin"));
     let decided = approvals::requests::decide(
         &plain,
@@ -520,13 +554,24 @@ async fn self_approval_is_impossible_and_a_missing_actor_falls_back_to_hr_admin(
 #[tokio::test]
 async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     let w = World::new().await;
-    w.request_type(
-        "leave",
-        vec![(0, None, vec![manager_step(1, 0, OnTimeout::Escalate)])],
+    // Company-defined: what it says is typed by the requester, so he may correct it, and the path
+    // follows the corrected facts.
+    let long = json!({"field": "request.days", "op": "gte", "value": 10});
+    w.request_type_of(
+        None,
+        "parking",
+        vec![
+            (0, None, vec![manager_step(1, 0, OnTimeout::Escalate)]),
+            (
+                10,
+                Some(long),
+                vec![manager_step(1, 0, OnTimeout::Escalate)],
+            ),
+        ],
     )
     .await;
     let request = w
-        .submit(w.employee, "leave", json!({"days": 10}))
+        .submit_by_hand(w.employee, &new_request("parking", json!({"days": 10})))
         .await
         .unwrap();
     let returned = w
@@ -561,6 +606,7 @@ async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     .unwrap();
     assert_eq!((again.status, again.round), (RequestStatus::InApproval, 2));
     assert_eq!(again.facts, json!({"days": 4}));
+    assert_ne!(again.chain_id, request.chain_id);
     let approved = w
         .decide(w.manager, request.id, Decision::Approve, again.activation)
         .await
@@ -580,6 +626,179 @@ async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
         history.iter().map(|h| h.round).collect::<Vec<_>>(),
         [1, 1, 2, 2]
     );
+}
+
+/// What each built-in type's module sends (owning module, facts) and the fact its path depends on.
+fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) {
+    match code {
+        "leave" => (
+            "leave",
+            json!({"leave_type_code": "annual", "days": 20}),
+            "days",
+        ),
+        "attendance_correction" => ("time", json!({"work_date": "2026-12-01"}), "work_date"),
+        "letter" => (
+            "letters",
+            json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),
+            "letter_type",
+        ),
+        "discipline_penalty" => (
+            "discipline",
+            json!({"violation_code": "V01", "occurrence": 2, "penalty_kind": "DEDUCTION", "deduction_amount": 50_000}),
+            "deduction_amount",
+        ),
+        "loan" => (
+            "loans",
+            json!({"kind": "LOAN", "principal": 5_000_000, "installment_count": 10, "first_month": "2027-01", "warnings": "MAX_AMOUNT"}),
+            "principal",
+        ),
+        "loan_change" => (
+            "loans",
+            json!({"kind": "RESCHEDULE", "loan_id": Uuid::now_v7()}),
+            "kind",
+        ),
+        "eos_settlement" => (
+            "eos",
+            json!({"termination_type": "RESIGNATION", "service_days": 2_000, "net_amount": 9_000_000}),
+            "net_amount",
+        ),
+        "payroll_run" => (
+            "payroll",
+            json!({"month": "2026-11", "employee_count": 3, "net_total": 9_000_000}),
+            "net_total",
+        ),
+        other => panic!("new built-in type {other}: add the facts its module sends"),
+    }
+}
+
+/// T-0188: built-in requests start from their module. For EVERY built-in type, and for any other type
+/// a module owns, the API's submit refuses and writes nothing, for oneself and on behalf; the
+/// module's own submit works, and so does a company-defined type by hand.
+#[tokio::test]
+async fn a_builtin_request_starts_only_from_its_module() {
+    let w = World::new().await;
+    let step = || vec![(0, None, vec![role_step("owner")])];
+    let mut types = vec![("leave.other", "leave", json!({"days": 1}))];
+    for code in approvals::money::MONEY_TYPES
+        .iter()
+        .chain(approvals::money::OTHER_BUILTIN_TYPES)
+    {
+        let (module, facts, _) = builtin_facts(code);
+        types.push((*code, module, facts));
+    }
+    for (code, module, facts) in &types {
+        w.request_type_of(Some(*module), code, step()).await;
+        let for_himself = new_request(code, facts.clone());
+        let mut on_behalf = for_himself.clone();
+        on_behalf.subject_ref = Some(w.employee.membership_id);
+        let mut bare = for_himself.clone();
+        (bare.entity_ref, bare.facts) = (None, None);
+        for (by, input) in [
+            (w.employee, &for_himself),
+            (w.hr, &on_behalf),
+            (w.employee, &bare),
+        ] {
+            let refused = w.submit_by_hand(by, input).await.unwrap_err();
+            assert_eq!(refused.code, ErrorCode::ValidationFailed, "{code}");
+            assert_eq!(refused.details.len(), 1, "{code}");
+            assert_eq!(refused.details[0].field, "request_type_code", "{code}");
+            assert_eq!(refused.details[0].code, "STARTS_IN_MODULE", "{code}");
+        }
+    }
+    let count = || async {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM approval_requests WHERE tenant_id = $1")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!(count().await, 0);
+    for (code, _, facts) in &types {
+        let request = w.submit(w.employee, code, facts.clone()).await.unwrap();
+        assert_eq!(&request.facts, facts, "{code}");
+    }
+    w.request_type_of(None, "parking", step()).await;
+    let parking = new_request("parking", json!({"days": 2}));
+    let by_hand = w.submit_by_hand(w.employee, &parking).await.unwrap();
+    assert_eq!(by_hand.status, RequestStatus::InApproval);
+    assert_eq!(count().await, i64::try_from(types.len()).unwrap() + 1);
+}
+
+/// T-0186: for EVERY built-in type the facts stay those of the record, and the path is chosen from
+/// them, whatever the resubmit carries; the request goes on as usual. A payroll run is not
+/// resubmitted at all (T-0185).
+#[tokio::test]
+async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
+    let w = World::new().await;
+    for code in approvals::money::MONEY_TYPES
+        .iter()
+        .chain(approvals::money::OTHER_BUILTIN_TYPES)
+    {
+        let (module, facts, key) = builtin_facts(code);
+        // The true value goes to the owner, any other one to HR.
+        let exact = json!({"field": format!("request.{key}"), "op": "eq", "value": facts[key]});
+        w.request_type_of(
+            Some(module),
+            code,
+            vec![
+                (0, None, vec![role_step("hr_admin")]),
+                (10, Some(exact), vec![role_step("owner")]),
+            ],
+        )
+        .await;
+        let mut request = w.submit(w.employee, code, facts.clone()).await.unwrap();
+        assert_eq!(
+            request.assignee_role_code.as_deref(),
+            Some("owner"),
+            "{code}"
+        );
+        let chain = request.chain_id;
+
+        let other_value = if facts[key].is_string() {
+            json!("OTHER")
+        } else {
+            json!(1)
+        };
+        let mut typed = facts.clone();
+        typed[key] = other_value;
+        typed["amount"] = json!(1);
+        // Nothing typed, the same facts, other facts, no facts at all.
+        for input in [None, Some(facts.clone()), Some(typed), Some(json!({}))] {
+            w.decide(w.owner, request.id, Decision::Return, request.activation)
+                .await
+                .unwrap();
+            let sent = approvals::requests::resubmit(
+                &w.engine(),
+                &w.caller(w.employee),
+                &RequestMeta::default(),
+                request.id,
+                &ResubmitInput {
+                    facts: input.clone(),
+                    comment: None,
+                    answers: None,
+                },
+            )
+            .await;
+            if *code == "payroll_run" {
+                assert_eq!(sent.unwrap_err().details[0].code, "SENT_FROM_RECORD");
+                break;
+            }
+            let again = sent.unwrap();
+            assert_eq!(again.facts, facts, "{code} {input:?}");
+            assert_eq!(again.chain_id, chain, "{code} {input:?}");
+            assert_eq!(again.assignee_role_code.as_deref(), Some("owner"), "{code}");
+            assert_eq!(again.round, request.round + 1, "{code}");
+            request = again;
+        }
+        if *code != "payroll_run" {
+            let done = w
+                .decide(w.owner, request.id, Decision::Approve, request.activation)
+                .await
+                .unwrap();
+            assert_eq!(done.status, RequestStatus::Approved, "{code}");
+        }
+    }
 }
 
 #[tokio::test]

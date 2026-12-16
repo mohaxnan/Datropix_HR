@@ -26,6 +26,28 @@
   evidence from a scratch branch with the number filled; `python` is a store stub here and hangs, use node;
   isolation test sql7 runs every FK probe as app_user AND app_worker, so a new table needs those INSERT columns for both; a literal UUID
   beside a name like `…_key` trips gitleaks: generate it in the test.
+- 2026-12-16 PR #431: T-0194 the approver sees for whom and what he decides, server part (branch task/T-0194-approver-sees, worktree
+  `.claude/worktrees/be-t0194`). No migration. `subject` was already in the inbox, own list and detail: the web did not use it. New loan fact
+  `first_month`; a loan's note and a letter's purpose are NOT facts (readers of a request may lack the right to the record).
+  LESSONS: check what the answer already carries before building; a new fact of a built-in type needs the ops query `builtin_request_facts.sql`,
+  its test, and the web's `SPECS` first (else "one fact cannot be shown").
+- 2026-12-16 PR #429: T-0191 names in reports and payroll notices, departments of an entity (branch task/T-0191-report-names,
+  worktree `.claude/worktrees/be-t0191`). No migration. Workbooks: `filter_rows` / `unit_row` in `reports/src/lib.rs` name the filter;
+  an id that is unknown, foreign or out of reach = the same empty cell. Notices: `approvals::notices::subject_of` decides whom or what
+  a notice names; a `payroll_run` names entity + month. The entity is found by the names in the facts, a renamed one is not found.
+  Card T-0192 written, not built.
+  LESSONS: query text must be a literal or `concat!(…)` AT the `sqlx::query` call, a macro of ours alone fails the static scan; a test that
+  reads the inbox needs `alerts::PERMISSIONS` in its registry; cargo stops at the first failing test target, later crates did not run.
+- 2026-12-16 PR #423: T-0188 built-in requests start from their module (branch task/T-0188-builtin-create, worktree
+  `.claude/worktrees/be-t0188`). No migration. `approvals::requests::submit` (the API) refuses a type with a module or a built-in code
+  (STARTS_IN_MODULE); modules use `submit_in`, or `submit_in_with_answers` to pass on extra form fields (no module does yet,
+  b147-1). Engine tests of a module's type submit through `submit_in` + commit. Operator query `bins/api/ops/builtin_request_facts.sql`:
+  a new built-in type must be added to its `record` list, `the_builtin_request_fact_check_lists_only_what_differs` fails without it.
+  LESSON: Git Bash rewrites an argument that starts with `/v1/…` into a Windows path, so a search for it finds nothing: search `v1/…`.
+- 2026-12-16 PR #420: T-0186 request facts come from the record on resubmit (branch task/T-0186-resubmit-facts, worktree
+  `.claude/worktrees/be-t0186`). No migration. One rule in `approvals::requests::resubmit` (`facts_come_from_record`); only a
+  company-defined type takes new facts. A new built-in type must be added to `builtin_facts` in `approvals_db.rs`, else that
+  test panics. LESSON: a CI job can stay "in_progress" on GitHub after it succeeded; read the jobs of the run, do not wait on it.
 - 2026-12-16 PR #418: T-0185 returned payroll run (branch task/T-0185-returned-run, worktree `.claude/worktrees/be-t0185`). No
   migration. A return publishes `request.returned` (only payroll subscribes) → CALCULATED; a returned `payroll_run` request is
   final (`approvals::requests::return_is_final`), the run goes out as a new request; `calculate_run` reopens a run stuck in REVIEWED.

@@ -607,7 +607,7 @@ fn info_sheet(data: &Handover) -> Sheet {
         vec![Cell::text("التقرير"), Cell::text(TITLE_AR)],
         vec![Cell::text("تاريخ الإعداد"), Cell::Date(data.today)],
         vec![Cell::text("الشهر"), Cell::text(month)],
-        vec![Cell::text("الكيان القانوني"), Cell::text(&data.entity_ar)],
+        vec![Cell::text(crate::ENTITY_LABEL), Cell::text(&data.entity_ar)],
         vec![Cell::text("حالة المسير"), Cell::text(data.status(true))],
         vec![Cell::text("المرجع"), Cell::text(data.reference())],
         vec![Cell::text("يشمل"), Cell::text(data.covers(true))],

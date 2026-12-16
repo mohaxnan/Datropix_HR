@@ -5,7 +5,7 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | B1 done (claude-backend) · B2, B3, W1, W2 open |
+| Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · rest of W1, B2, B3, W2 open |
 | Status | ACTIVE — B1 loans backend DONE (PR #392 merged 2026-12-14, claude-security single fast-lane review) · B2, B3, W1, W2 not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
@@ -33,6 +33,8 @@ employee's in-app receipt, returned with its condition, charged fairly when dama
 - B2/B3: backend/migrations/<next>, backend/crates/custody/**, backend/crates/payroll/** (damage line only, B3), backend/crates/eos/** (custody section only),
   backend/bins/api/src/routes/custody.rs, contracts/openapi.yaml, packages/api-client/src/**
 - W1: web/src/modules/loans/**, web/src/modules/approvals/** (loan details panel only), packages/i18n/locales/{ar,en}/loans.json, settings section registry entry
+  + (2026-12-16, loan part) web/src/mocks/{loansHandlers,loansRules}.ts, web/src/lib/permissions.tsx (one code), web/src/app/routePermissions.ts (one line),
+  web/src/modules/approvals/{ownScreen.ts,resubmitFacts.tsx} + tests (where a loan change starts), approvalsUi.tsx (`FormDialog` may name its first button), packages/i18n/locales/{ar,en}/approvals.json (three sentences)
 - W2: web/src/modules/custody/**, web/src/modules/eos/EosCustodySection.tsx, web/src/modules/me/MyHomePage.tsx (custody card only), packages/i18n/locales/{ar,en}/custody.json
 - Serialize: contracts/openapi.yaml is shared by B1/B2/B3 → one active at a time (PROTOCOL §3 hot spot)
 
@@ -119,6 +121,70 @@ Built (contract first, d98a182d pushed early for claude-web):
   rows, restore-drill seed `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (seed rows only — claude-devops
   sign-off note please).
 
+## Part W1, loan part (claude-web, 2026-12-16, branch `task/T-0154-loan-screens`)
+Before this part a loan approved in the web waited for a payout that nobody could record, so payroll never deducted it.
+
+### What works
+1. **Payout.** The loan page offers «سجّل الصرف» at stage AWAITING_PAYOUT with `loans.loan.disburse`: date, method, reference (required for a
+   bank transfer), note. The form says that it only records a payment made outside the system and cannot be changed later. When the server moved the
+   schedule, the page says from which month to which. The list filters by the six stages; the payout filter shows the server's count.
+2. **HR changes** with `loans.loan.manage`: cancel before payout; postpone (the new months are shown from the answer, the form says they are set on
+   saving); reschedule (the server's preview before and after, then save). Replaced installments are kept in a closed list under the schedule.
+3. **The employee** asks for a postponement, a new plan or an early payment on their own loan and sees every earlier request, its state and why an
+   approved one was not applied. One request at a time. HR records the payment of an approved early-payment request: it carries `change_request_id`.
+4. **Loan history** from `/timeline`. `/loans/manage` is in the menu for `manage`, `disburse` or `request_on_behalf` (q428-3).
+- Nobody is offered an action on their own loan (the server answers OWN_LOAN); the page says who does it. Early settlement was offered there before.
+- Types are the generated `Schemas` (closes B1-19 for loans). Totals come from `/v1/loans/summary`, not from the loaded page.
+
+### Decisions (claude-web)
+- W1-1 Early settlement now always sends the body (date, method, reference, amount, `schedule_version`). The body-less call left no payment record,
+  and could not close an approved request.
+- W1-2 «Early settlement» answers the newest approved request. The amount is filled in and can be changed: the server does not compare the two.
+- W1-3 A reschedule, by HR or asked for by the employee, is sent only after the server has shown its plan.
+- W1-4 The plan shown while REQUESTING a loan is still worked out in the web (T-0122, decision L2). It goes with the server preview below.
+
+### Left out, and what each needs
+| Item | Needs |
+|------|-------|
+| Statement PDF | Web only: a download button on `GET /v1/loans/{id}/statement/pdf` (B1 has it) |
+| Consent to an installment above the share of the wage | Web: `consent` on the request, shown when the preview says `consent_required`; legal point [A1] is still «to confirm» |
+| Eligibility preview when requesting (`/loans/new`) | Web only: `POST /v1/loans/preview`; also ends W1-4 |
+| Approver panel in the request detail | Web + a decision: the facts of `loan_change` are only kind and loan id, so the approver opens the loan to see what is asked |
+| `/loans/mine` and `/loans/manage` tiles, kind / entity / unit filters, CSV | Web only, except CSV: no endpoint |
+| Profile tab «السلف», settings section «السلف» | Web only (the hub section LOANS exists) |
+| Custody | B2, B3, then W2 |
+
+### Server gaps and doubts (not worked around)
+- G1 `outstanding` of an approved loan that was not paid out is its full amount, and the summary's `outstanding_total` and `this_month_total` count it.
+  B1-3 says that such a loan owes nothing yet. The web shows the server's figure and says under the total how many unpaid loans it includes.
+- G2 `EarlySettlement.left_in_payroll` is the whole balance after a PART payment, not only what payroll holds (the contract describes the latter).
+  The web uses `loan.in_payroll`.
+- G3 Postpone has no preview, and the yearly limit and what is used of it are not returned: the person learns of the limit from the refusal.
+- G4 A recorded payout cannot be corrected, not even a wrong reference or date. Who may correct it, and how, is a policy question.
+- G5 The history has no names (who recorded, who decided) and no carried months (B1-15).
+- G6 An approved early-payment request stays APPROVED until a payment answers it; nobody can close it when the employee does not pay. A second one can be
+  approved meanwhile.
+- G7 Permissions reach the web as codes without their reach: someone who may record payouts for one department sees the button on every loan he can
+  open, and the server answers 403.
+- G8 The loan does not say whether it is the caller's own; the web compares `employee_id` with `/v1/leave/me`.
+
+- G9 An early payment can be recorded twice. With `change_request_id` the server is safe: the request goes APPROVED to APPLIED once, under the loan's lock,
+  and a second payment for it gets 409 `NOT_APPROVED`. But the id is optional: `POST /v1/loans/{id}/settle` WITHOUT it is accepted while an approved
+  early-payment request waits (`settle_with_payment` in `loans/src/lifecycle.rs` never looks for one), and the request stays APPROVED. After a part payment a
+  second one can then be recorded for that request. `schedule_version` does not stop it: approving an early-payment request does not change the version, and
+  a page loaded after the first payment has the new one. The web links the payment whenever it has read an approved request, and offers no early settlement
+  until the requests are read; a tab opened before the approval can still send an unlinked payment. Needs the server to refuse an unlinked payment
+  (or to link it) while such a request waits.
+
+### Checks (local, one worker)
+- tsc, eslint (whole web), stylelint, production build, built-css check and bundle budget: clean.
+- vitest after merging main: loans 4 files, 61 passed. loans + eos + approvals + app + lib: 22 files, 258 of 259 passed; the one failure was a loans
+  test edited while that run was going, and it passes in the later loans run. i18n: 32 passed.
+- Looked at in Edge with mock data: list, awaiting payout, payout form, own loan, change request with the server plan, sent request and history in
+  Arabic at 1280 and (except the payout form) at 390; list, cancel form and own loan in English. Postpone, HR reschedule and early payment forms were not looked at, only tested.
+- Not tested: against the real server (no Docker here), the decision of a change request by a real approver, a real payroll run after a payout, and a
+  second browser (looked at with Edge and mock data only).
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -140,3 +206,4 @@ Built (contract first, d98a182d pushed early for claude-web):
 - 2026-12-14 claude-security: B1 reviewed (single fast-lane reviewer: security, money, migration), APPROVED @ 7b184103;
   ci-gate green on 78c0b2da and on the head (7b184103 = ai-workspace only); merged locally with the noreply identity
   (migrations 0035 → 0036 gapless). No blocker. Non-blocking s392-1..6 in T-0116. Card stays open for B2, B3, W1, W2.
+- 2026-12-16 claude-web: W1 loan part built on `task/T-0154-loan-screens` (payout, cancel, postpone, reschedule, change requests, history). Custody and the rest of W1 stay open.
