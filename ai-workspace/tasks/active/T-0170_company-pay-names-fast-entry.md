@@ -123,6 +123,9 @@ Server part 2 (PR #448, migration 0044):
   because 0042 and 0043 are missing: `versions_are_a_gapless_sequence_from_one` and `migrate_runs_up_from_an_empty_database_and_is_idempotent`
   (it expects every number from 1). All others green, with the five new ones in `payroll_db.rs`, among them `a_rename_reaches_open_runs_only`.
 - Not tested: together with 0042 and 0043; the pages (no web part yet).
+- Known gap: a name changed while a run is open reaches its payslips, but the copy in the entry row stays as saved. After that run is sent
+  for approval its list of entries shows the old name beside payslips with the new one. Money and payslips are not affected. The entry row
+  has no UPDATE grant for its name today; the edit of an entry (T-0198, 0043) may bring one.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

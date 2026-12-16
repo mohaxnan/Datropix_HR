@@ -38,13 +38,16 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 10] = [
+const SELF_LINKED: [(&str, &str); 11] = [
     // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
     // linked employee in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/change-requests"),
     // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
     // crates/attendance tests/roster_db.rs.
     ("GET", "/v1/me/schedule"),
+    // T-0149: the caller's own attendance month (404 when not linked); tested with linked employees
+    // in crates/attendance tests/sheet_confirm_db.rs.
+    ("GET", "/v1/me/attendance-months/{month}"),
     ("GET", "/v1/me/payslips/{run_id}"),
     ("GET", "/v1/me/payslips/{run_id}/pdf"),
     // T-0142: one's OWN violation case (404 for anyone else's); tested with linked employees in
@@ -66,6 +69,16 @@ const SELF_LINKED: [(&str, &str); 10] = [
 const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("GET", "/v1/discipline/objections/{objection_id}"),
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
+];
+
+/// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
+/// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
+/// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs.
+const SHEET_ONCE: [(&str, &str); 4] = [
+    ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/confirm"),
+    ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/reopen"),
+    ("GET", "/v1/time/sheet-differences/{difference_id}"),
+    ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
 ];
 
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
@@ -902,6 +915,45 @@ fn sheet_cases(fixture: &Fixture) -> Vec<Case> {
             SHEET_READERS,
         ),
         case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/history",
+            "/history",
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/pdf",
+            "/pdf",
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/sheets/{legal_entity_id}/{month}/xlsx",
+            "/xlsx",
+            None,
+            HR,
+        ),
+        // Any of the three sheet rights; a manager who reaches nobody gets an empty list.
+        Case {
+            method: "GET",
+            template: "/v1/time/sheets",
+            uri: "/v1/time/sheets?month=2026-11".into(),
+            body: None,
+            allowed: SHEET_READERS,
+        },
+        Case {
+            method: "GET",
+            template: "/v1/time/sheet-differences",
+            uri: format!(
+                "/v1/time/sheet-differences?legal_entity_id={}",
+                fixture.legal_entity_id
+            ),
+            body: None,
+            allowed: SHEET_READERS,
+        },
+        case(
             "POST",
             "/v1/time/sheets/{legal_entity_id}/{month}/decisions",
             "/decisions",
@@ -1219,6 +1271,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs/{run_id}/entries",
             format!("/v1/payroll/runs/{draft}/entries"),
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
+        // T-0198: the same entry for several employees.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/entries/bulk",
+            format!("/v1/payroll/runs/{draft}/entries/bulk"),
+            Some(json!({"employee_ids": [employee], "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
         case(
@@ -3233,6 +3293,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SELF_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
+        .chain(SHEET_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .copied()

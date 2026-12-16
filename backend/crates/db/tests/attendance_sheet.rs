@@ -623,3 +623,276 @@ async fn a_decision_waits_for_a_running_confirmation_and_is_refused() {
     deciding.rollback().await.unwrap();
     db.drop_database().await;
 }
+
+// --- migration 0042 -------------------------------------------------------------------------------
+
+/// A version is written and confirmed in one transaction: left alone it would keep its number and
+/// block the month.
+#[tokio::test]
+async fn a_version_without_its_confirmation_is_refused_at_commit() {
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, REOPEN, &a).await;
+    tx.commit().await.unwrap();
+
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, VERSION_2, &a).await;
+    let state = sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| DbError::from(error).sqlstate().unwrap_or_default())
+        .unwrap_err();
+    assert_eq!(state, CHECK_VIOLATION);
+    tx.rollback().await.unwrap();
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, VERSION_2, &a).await;
+    assert!(tx.commit().await.is_err(), "the commit itself is refused");
+
+    // Written and confirmed together: kept.
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, VERSION_2, &a).await;
+    run(&mut tx, CONFIRM_VERSION_2, &a).await;
+    tx.commit().await.unwrap();
+    db.drop_database().await;
+}
+
+/// Another request never adds a day: it cannot see the version before the commit, and after it the
+/// version is confirmed.
+#[tokio::test]
+async fn no_day_enters_a_version_from_a_parallel_request() {
+    const DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, $2, id, DATE '2026-03-06', 'PRESENT' FROM employees";
+    async fn add(tx: &mut PgConnection, tenant: &Tenant, version: Uuid) -> String {
+        let error = sqlx::query(DAY)
+            .bind(tenant.id)
+            .bind(version)
+            .execute(tx)
+            .await
+            .unwrap_err();
+        DbError::from(error).sqlstate().unwrap_or_default()
+    }
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, REOPEN, &a).await;
+    tx.commit().await.unwrap();
+
+    let mut confirming = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut confirming, VERSION_2, &a).await;
+    let version: Uuid =
+        sqlx::query_scalar("SELECT id FROM time_sheet_versions WHERE version_no = 2")
+            .fetch_one(&mut *confirming)
+            .await
+            .unwrap();
+    let mut other = db.app_worker().begin_tenant(&a.context()).await.unwrap();
+    assert_eq!(add(&mut other, &a, version).await, FK_VIOLATION);
+    other.rollback().await.unwrap();
+    run(&mut confirming, CONFIRM_VERSION_2, &a).await;
+    confirming.commit().await.unwrap();
+    let mut other = db.app_worker().begin_tenant(&a.context()).await.unwrap();
+    assert_eq!(add(&mut other, &a, version).await, CHECK_VIOLATION);
+    other.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_history_says_only_what_happened() {
+    const CONFIRMED_1: &str = "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id) \
+         SELECT $1, sheet_id, 'CONFIRMED', id, $3 FROM time_sheet_versions WHERE version_no = 1";
+    const REOPENED_1: &str = "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id, \
+         reason) SELECT $1, sheet_id, 'REOPENED', id, $3, 'Synthetic reason' FROM time_sheet_versions WHERE version_no = 1";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    // The seed wrote the confirmation of version 1 already; the sheet was not reopened.
+    assert_refused(&mut tx, CONFIRMED_1, &a, UNIQUE_VIOLATION).await;
+    assert_refused(&mut tx, REOPENED_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, REOPEN, &a).await;
+    assert_refused(&mut tx, CONFIRMED_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, REOPENED_1, &a).await;
+    assert_refused(&mut tx, REOPENED_1, &a, UNIQUE_VIOLATION).await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_difference_is_added_only_to_a_sheet_of_the_same_legal_entity() {
+    const ADD: &str = "UPDATE time_sheet_differences SET status = 'ADDED', decided_by_membership_id = $3, \
+         decided_at = now(), settled_sheet_id = (SELECT id FROM time_sheets WHERE month = DATE '2026-04-01') \
+         WHERE tenant_id = $1";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(
+        &mut tx,
+        "WITH other AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+         VALUES ($1, 'منشأة', 'Synthetic other') RETURNING id) \
+         INSERT INTO time_sheets (tenant_id, legal_entity_id, month) SELECT $1, id, DATE '2026-04-01' FROM other",
+        &a,
+    )
+    .await;
+    assert_refused(&mut tx, ADD, &a, CHECK_VIOLATION).await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// d415-2: after a reopening nothing is settled or changed about the old version; closing is allowed.
+#[tokio::test]
+async fn a_difference_is_settled_only_while_its_version_is_in_force() {
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, APRIL, &a).await;
+    run(&mut tx, REOPEN, &a).await;
+    for sql in [
+        "UPDATE time_sheet_differences SET status = 'ADDED', decided_by_membership_id = $3, decided_at = now(), \
+         settled_sheet_id = (SELECT id FROM time_sheets WHERE month = DATE '2026-04-01') WHERE tenant_id = $1",
+        "UPDATE time_sheet_differences SET status = 'IGNORED', reason = 'Synthetic', decided_by_membership_id = $3, \
+         decided_at = now() WHERE tenant_id = $1",
+        "UPDATE time_sheet_differences SET day_after = '{}' WHERE tenant_id = $1",
+    ] {
+        assert_refused(&mut tx, sql, &a, CHECK_VIOLATION).await;
+    }
+    run(
+        &mut tx,
+        "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() WHERE tenant_id = $1",
+        &a,
+    )
+    .await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// d415-3: the mark of the judged later days is set only to the version in force.
+#[tokio::test]
+async fn the_mark_of_later_days_never_goes_back() {
+    const MARK: &str =
+        "UPDATE time_sheets SET later_days_version_id = current_version_id WHERE tenant_id = $1";
+    const EMPTY: &str = "UPDATE time_sheets SET later_days_version_id = NULL WHERE tenant_id = $1";
+    const MARK_1: &str = "UPDATE time_sheets SET later_days_version_id = \
+         (SELECT id FROM time_sheet_versions WHERE version_no = 1) WHERE tenant_id = $1";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    run(&mut tx, REOPEN, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, VERSION_2, &a).await;
+    run(&mut tx, CONFIRM_VERSION_2, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    run(&mut tx, MARK, &a).await;
+    assert_refused(&mut tx, MARK_1, &a, CHECK_VIOLATION).await;
+    assert_refused(&mut tx, EMPTY, &a, CHECK_VIOLATION).await;
+    // It stays on version 2 while the sheet is open again.
+    run(&mut tx, REOPEN, &a).await;
+    assert_refused(&mut tx, EMPTY, &a, CHECK_VIOLATION).await;
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// q415-1: two sheets of one month (somebody worked for two legal entities) never hold the same day
+/// of the same person in force.
+#[tokio::test]
+async fn a_day_of_a_person_is_in_force_on_one_sheet_only() {
+    const CONFIRM: &str = "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v, legal_entities l \
+         WHERE s.tenant_id = $1 AND v.sheet_id = s.id AND l.id = s.legal_entity_id AND l.name_en = 'Synthetic other'";
+    const SAME_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, d.work_date, 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE l.name_en = 'Synthetic other'";
+    const NEXT_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, d.work_date + 1, 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE l.name_en = 'Synthetic other'";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    for (day, expected) in [
+        (NEXT_DAY, Ok(1)),
+        (SAME_DAY, Err(CHECK_VIOLATION.to_owned())),
+    ] {
+        let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(
+            &mut tx,
+            "WITH other AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+             VALUES ($1, 'منشأة', 'Synthetic other') RETURNING id) \
+             INSERT INTO time_sheets (tenant_id, legal_entity_id, month) SELECT $1, id, DATE '2026-03-01' FROM other",
+            &a,
+        )
+        .await;
+        run(
+            &mut tx,
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-03-31', '{}', $3 FROM time_sheets s \
+             WHERE s.current_version_id IS NULL",
+            &a,
+        )
+        .await;
+        run(&mut tx, day, &a).await;
+        assert_eq!(attempt(&mut tx, CONFIRM, &a).await, expected);
+        tx.rollback().await.unwrap();
+    }
+    db.drop_database().await;
+}
+
+/// d415c-6: the same guard when the two sheets are confirmed at the same moment. The second waits for
+/// the first, then sees its days.
+#[tokio::test]
+async fn two_sheets_confirmed_at_once_never_share_a_day() {
+    const OTHER: &str = "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic other')";
+    const SHEETS: &str = "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
+         SELECT $1, id, DATE '2026-05-01' FROM legal_entities";
+    const VERSION: &str = "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-05-31', '{}', $3 FROM time_sheets s \
+         JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE s.month = DATE '2026-05-01' AND l.name_en IS DISTINCT FROM 'Synthetic other'";
+    const OTHER_VERSION: &str = "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+         confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-05-31', '{}', $3 FROM time_sheets s \
+         JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE s.month = DATE '2026-05-01' AND l.name_en = 'Synthetic other'";
+    // Each transaction sees only its own version. The person is the one of the seeded March day.
+    const DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, DATE '2026-05-04', 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id \
+         WHERE s.month = DATE '2026-05-01' AND d.work_date = DATE '2026-03-04'";
+    const NEXT_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, DATE '2026-05-05', 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id \
+         WHERE s.month = DATE '2026-05-01' AND d.work_date = DATE '2026-03-04'";
+    const CONFIRM: &str = "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v \
+         WHERE s.tenant_id = $1 AND v.sheet_id = s.id AND s.month = DATE '2026-05-01'";
+
+    for (day, expected) in [(DAY, Err(CHECK_VIOLATION.to_owned())), (NEXT_DAY, Ok(1))] {
+        let db = TestDb::create().await;
+        let a = seed_tenant(&db, "a").await;
+        let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(&mut tx, OTHER, &a).await;
+        assert_eq!(execute(&mut tx, SHEETS, &a).await, Ok(2));
+        tx.commit().await.unwrap();
+
+        let mut one = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        let mut two = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(&mut one, VERSION, &a).await;
+        run(&mut one, DAY, &a).await;
+        run(&mut two, OTHER_VERSION, &a).await;
+        run(&mut two, day, &a).await;
+        run(&mut one, CONFIRM, &a).await;
+        {
+            let mut second = Box::pin(execute(&mut two, CONFIRM, &a));
+            let early = tokio::time::timeout(Duration::from_millis(500), &mut second).await;
+            assert!(early.is_err(), "it waits for the first");
+            one.commit().await.unwrap();
+            assert_eq!(second.await, expected);
+        }
+        if expected.is_ok() {
+            two.commit().await.unwrap();
+        } else {
+            two.rollback().await.unwrap();
+        }
+        db.drop_database().await;
+    }
+}

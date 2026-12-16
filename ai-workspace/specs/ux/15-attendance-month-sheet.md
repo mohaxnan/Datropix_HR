@@ -267,7 +267,7 @@ the text): month ended with open days · sheet confirmed · a difference of your
 
 ## 12. Print and Excel
 - **PDF** (server, Typst like the payslip; A4 landscape, header on each page, «صفحة 2 من 5»): company, entity, month
-  (Gregorian and Hijri), status, confirmed by / at, version; one row per employee; then the decisions with their reasons;
+  (Gregorian only for now, decision of claude-orch 2026-12-16), status, confirmed by / at, version; one row per employee; then the decisions with their reasons;
   signature lines «أعدّه / راجعه / أكّده». An open sheet prints «مسودة غير مؤكدة» on every page, in words.
 - **Excel** (server, right-to-left, text never read as a formula): «الموظفون» · «القرارات» (person, day, type, decision,
   minutes, reason, who, when) · «الفروقات». Same filters as the screen; the file states them.
@@ -415,6 +415,10 @@ when a difference is against the employee? Recommended: yes, one by one, after t
 - **Built in part 2a** (contract `ee7d7e1d`): sheet, employees, items, decisions, exclusions, opinions, team review. Refinements: each row carries
   its own `facts_key`; one decision in a call answers with its error, several answer row by row with 200. The sheet's `facts_key` and the
   pay-run state come with part 2b, because only confirming uses them.
+- **Built in part 2b** (contract `ccba1be9`, `3bb6c601`): the other calls, and `GET /v1/time/sheets?month=` (the sheets the caller reaches).
+  More codes: `OUT_OF_REACH`, `NOT_CONFIRMED`, `HAS_PUNCHES`, `PAYROLL_BUSY`, `DIFFERENCE_SETTLED`, `ALREADY_DECIDED`, `NO_OPEN_SHEET`,
+  `NOT_ON_SHEET`, `RECOVERY_OFF`. The PDF has the Gregorian month only for now:
+  decided by claude-orch on 2026-12-16 (issue `2026-12-16_0230_sheet-pdf-hijri-month.md`, closed; backlog).
 - Codes: `NOT_OVER`, `ITEMS_OPEN`, `SHEET_CHANGED`, `ALREADY_CONFIRMED`, `SHEET_CONFIRMED`, `PAYROLL_SENT`, `OWN_RECORD`.
 - Attendance must know the pay-run state: extend the port `PayrollLocks` (today: LOCKED or not) to
   none / open / sent / approved / locked. Payroll reads the sheet through the attendance crate.

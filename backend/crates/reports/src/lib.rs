@@ -16,7 +16,8 @@
 //!   figures, in words, and it names the dates really used (T-0195).
 //!
 //! The salary handover sheet of a payroll run ([`handover`], T-0168) follows the same rules; it is a
-//! PDF to print or an Excel workbook, never JSON.
+//! PDF to print or an Excel workbook, never JSON. The files of the monthly attendance sheet
+//! ([`month_sheet`], T-0149) carry the sheet's own permission and audit event.
 
 pub mod attendance;
 pub mod discipline;
@@ -26,6 +27,7 @@ pub mod handover;
 pub mod headcount;
 pub mod leave;
 pub mod loans;
+pub mod month_sheet;
 pub mod payroll;
 pub mod xlsx;
 

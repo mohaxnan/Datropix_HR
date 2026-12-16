@@ -1,7 +1,7 @@
 # attendance (layer 3, module `time`) — T-0120, T-0144, T-0149
 
 Shifts and work patterns, punches, the judged day, corrections through the `approvals` engine, the monthly summary and the
-monthly attendance sheet. Migrations 0019, 0033 and 0039 (the sheet).
+monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 
 | Module | What |
 |--------|------|
@@ -30,9 +30,40 @@ monthly attendance sheet. Migrations 0019, 0033 and 0039 (the sheet).
 - Reach: reading needs `time.attendance.read` beyond oneself; deciding `time.sheet.manage`; the manager's answer `time.sheet.review`.
   Nobody decides his own record (403 `OWN_RECORD`), except the account owner. Another company's ids give 404.
 - Reasons and notes are under RLS and never in logs or in the audit log.
-- Not here yet: confirm, reopen, history, differences, PDF, Excel, the employee's month (part 2b); payroll reading the sheet (part 3).
+- Not here yet: payroll reading the sheet (part 3). Nothing here changes pay.
+
+### Confirm and reopen (`sheet/confirm.rs`)
+- One transaction: legal entity lock → sheet row → compute → checks → version → all days → pointer → event → notices → audit.
+  The sheet's `facts_key` covers every day value and every answer; another value gives 409 `SHEET_CHANGED`.
+- The confirmer must reach everyone of the sheet (403 `OUT_OF_REACH`); others read `facts_key` null.
+- A confirmed sheet is shown from the stored days, never computed again.
+- Reopening: refused from the pay run state SENT on, and when a difference of the month was settled. The run row is held through
+  `PayrollLocks::run_state` (`NOWAIT`; 409 `PAYROLL_BUSY`). Waiting differences become VOID: their days count in the sheet again.
+
+### Differences (`sheet/reconcile.rs`, `differences.rs`, `month_end.rs`)
+- **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
+  holidays. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
+- **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
+- **One day of a person belongs to one sheet**: the one of the legal entity that employed him on that day. It comes from the TRANSFER events
+  of the employment history (`people::entities`): the first move after the day tells whom he left, and without one it is his present entity.
+  A move counts from the day it is entered and only finished days are confirmed, so the owner of a confirmed day never changes. Somebody who
+  moved inside the month is on both sheets, each with its own days; for the reach of the caller he counts as one of the sheet's legal entity.
+  Behind it: trigger `time_sheets_one_sheet_a_day` (0042).
+- A changed hire date or end of service is a fact too, cause `EMPLOYMENT`: `people::employees::update` / `deactivate` call the port
+  `people::service_dates::ServiceDates`, implemented by `sheet::SheetDates`. Like a late punch it makes a difference only where the effect
+  changes: an absence outside his service is given back, an absence inside it counts. A present day stays silent; payroll counts the days of
+  service itself. NOT covered: somebody who is created late with a hire date inside a confirmed month.
+- `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
+- People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
+  them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
+- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity. The employee is not told until
+  payroll reads the sheet (part 3). Right and reach are checked before the lock of the legal entity and again under it.
+- `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
+- Not a difference by themselves: a changed org unit or Ramadan date.
+- `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
 
 ## Ports
 `AbsenceCalendar` (holidays, approved and waiting leave; implemented by `leave`) and `PayrollLocks` (implemented by `payroll`).
+It implements `people::service_dates::ServiceDates` (`sheet::SheetDates`, wired in the api).
 
 Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQL).

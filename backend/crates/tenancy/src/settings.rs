@@ -797,7 +797,7 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
 }
 
 /// Where payroll takes attendance from ([`ATTENDANCE_SOURCE`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetAttendanceSource {
@@ -807,7 +807,7 @@ pub enum SheetAttendanceSource {
 }
 
 /// What happens to minutes not worked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetDeductionRule {
@@ -819,7 +819,7 @@ pub enum SheetDeductionRule {
 }
 
 /// Open exceptions when the sheet is confirmed ([`SHEET_OPEN_EXCEPTIONS`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetOpenExceptionsRule {
@@ -828,7 +828,7 @@ pub enum SheetOpenExceptionsRule {
 }
 
 /// Money back for an attendance difference ([`ATTENDANCE_DIFFERENCE_RECOVERY`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetDifferenceRecovery {
@@ -837,7 +837,7 @@ pub enum SheetDifferenceRecovery {
 }
 
 /// The settings the monthly attendance sheet follows (T-0149, spec ux/15 §8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SheetPolicy {
     pub attendance_source: SheetAttendanceSource,
