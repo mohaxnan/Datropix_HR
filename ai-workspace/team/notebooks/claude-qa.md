@@ -11,7 +11,7 @@
 ## 2. Current state of my area (true today)
 - 2026-12-16 (newest): merge train on main 4c76450c in worktree qa-train-1216: #451 (redone), #442 (T-0198 item 5, row facts,
   server) and #452 (T-0197 part 2, web) fast lane APPROVE + merged, ONE push of main. Then #419 (T-0111 F3) as a second push after
-  main's release run. Backlog q442-1..4, q452-1..6. Review `reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md`.
+  main's release run: merged bf8fa96c (main merged into branch 21cfaf93, ci-gate green). Main CI on joined 63b3bb4b green. Backlog q442-1..4, q452-1..6, q419r-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md`.
   Lesson: for a bulk save, follow the key across every retry path (lost answer, changed content, dropped people) and check that a
   path which changes the body is one where nothing was stored.
 - 2026-12-16: #451 T-0197 small PR (cell mark opens that employee's entries with delete; q444-1..3) fast lane **APPROVE @
