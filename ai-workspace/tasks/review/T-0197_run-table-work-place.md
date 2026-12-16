@@ -18,9 +18,16 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 
 ## Scope
 - PR 1 (this one): the buttons in each row, what is not calculated yet, one bar to recalculate, why a closed run cannot be changed.
-- PR 2: a column per name used in the run, with its entries on a click (edit needs T-0198 item 3); the employee's side panel.
-- PR 3: choosing employees (same entry for all, payslips as one PDF: T-0198 items 1 and 2); optional columns (T-0198 item 5).
+- PR 2: a column per name used in the run, with its entries on a click; the employee's side panel.
+- PR 3: choosing employees; optional columns; filters; a download of what the table shows; who is not in the run and why.
 - Out: server and contract (T-0198, T-0198d), file on an entry (#419), `web/src/modules/loans`.
+
+## Server contract for PR 2 and PR 3 (full text: card T-0198)
+- Payslips of a selection or the whole run: `POST /v1/payroll/runs/{run_id}/payslips/pdf` (#440). At most 200 people a file; above that the user
+  chooses a part and the page says why.
+- The same entry for many: `POST /v1/payroll/runs/{run_id}/entries/bulk` (#441). All or nothing, a reason per person, one `idempotency_key` per opened form.
+- Facts per row: `employees[]` in `GET …/payslips` (#442): number, department, job title, payment method.
+- In progress: edit an entry (T-0198 item 3), entries in days (T-0198d). File on an entry: #419. Excel: T-0170.
 
 ## Files / areas locked
 - web/src/modules/payroll/{PayrollRunPage,RunTableEntries,EntryDialog}.tsx · runEntries.ts · runTable.test.tsx
