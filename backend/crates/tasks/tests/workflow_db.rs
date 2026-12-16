@@ -4,6 +4,8 @@
 //! and nothing more, the log shows no answers, and another company sees none of it. Synthetic data
 //! only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+// One test writes a whole task as one `json!` value.
+#![recursion_limit = "256"]
 
 use std::sync::Arc;
 
