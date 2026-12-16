@@ -341,7 +341,7 @@ async fn a_late_punch_becomes_one_difference_that_is_paid_once() {
     let now = person(&w, &w.owner, w.staff_employee).await.totals;
     assert_eq!(now, totals);
 
-    // Who may settle it. A limited caller is not told whether an id exists.
+    // Who may settle it. Nobody is told whether an id he does not reach exists.
     let officer = member(
         w.db.migrator(),
         w.db.app_user(),
@@ -350,10 +350,15 @@ async fn a_late_punch_becomes_one_difference_that_is_paid_once() {
     )
     .await;
     let add = action(difference, Add);
-    for who in [&w.manager, &w.staff, &officer] {
+    for (who, code) in [
+        (&w.manager, ErrorCode::Forbidden),
+        (&w.staff, ErrorCode::Forbidden),
+        (&officer, ErrorCode::NotFound),
+    ] {
         for id in [difference.id, Uuid::now_v7()] {
             let error = settle_difference(&w, who, id, &add).await.unwrap_err();
-            assert_eq!(error.code, ErrorCode::Forbidden);
+            assert_eq!(error.code, code);
+            assert!(error.details.is_empty(), "{error:?}");
         }
     }
     let error = settle_difference(&w, &w.hr, Uuid::now_v7(), &add)
@@ -798,156 +803,342 @@ async fn the_month_end_job_stops_one_legal_entity_at_a_time() {
 
 // --- people who move to another legal entity ------------------------------------------------------
 
-async fn move_to(tx: &mut db::TenantTx, employee: Uuid, entity: Uuid) {
+/// He moves on `day`, as `people::employees::update` writes it (there the day is always today).
+async fn moved(w: &World, employee: Uuid, entity: Uuid, day: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         SELECT tenant_id, id, 'TRANSFER', $4, jsonb_build_array(jsonb_build_object('field', 'legal_entity_id', \
+         'before', legal_entity_id, 'after', $3::uuid)) FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(entity)
+    .bind(day)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query("UPDATE employees SET legal_entity_id = $3 WHERE tenant_id = $1 AND id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(w.tenant.tenant_id.as_uuid())
         .bind(employee)
         .bind(entity)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn confirm_sheet(w: &World, entity: Uuid) {
+    let key = sheet_of(w, entity, MONTH).await.facts_key.unwrap();
+    confirm_input(w, &w.hr, entity, MONTH, &with_key(key))
         .await
         .unwrap();
 }
 
-async fn moved(w: &World, employee: Uuid, entity: Uuid) {
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    move_to(&mut tx, employee, entity).await;
-    tx.commit().await.unwrap();
+/// The confirmed days of MOVER in force: (on the sheet of the first legal entity, of the second).
+async fn mover_days(w: &World) -> (i64, i64) {
+    const FIRST: &str = "SELECT count(*) FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id AND e.employee_code = 'MOVER' \
+         JOIN legal_entities l ON l.tenant_id = s.tenant_id AND l.id = s.legal_entity_id \
+         WHERE s.tenant_id = $1 AND l.name_en = 'Synthetic one'";
+    const SECOND: &str = "SELECT count(*) FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id AND e.employee_code = 'MOVER' \
+         JOIN legal_entities l ON l.tenant_id = s.tenant_id AND l.id = s.legal_entity_id \
+         WHERE s.tenant_id = $1 AND l.name_en = 'Synthetic two'";
+    (count(w, FIRST).await, count(w, SECOND).await)
 }
 
-/// A whole day of punches as one fact of the open transaction.
-async fn late_day(w: &World, tx: &mut db::TenantTx, employee: Uuid, day: u32) {
-    let (start, end) = (instant(day, 8, 0), instant(day, 17, 0));
-    punch(tx, employee, PunchDirection::In, vec![start]).await;
-    punch(tx, employee, PunchDirection::Out, vec![end]).await;
-    sheet::fact_changed(
-        w.calendar.as_ref(),
-        tx,
-        &[FactDays::of_punch(employee, start)],
-        SheetDifferenceCause::Punch,
-    )
-    .await
-    .unwrap();
+/// The days that wait on the sheet of `entity`.
+async fn waiting_days(w: &World, entity: Uuid) -> Vec<NaiveDate> {
+    let filter = sheet::DifferenceFilter {
+        legal_entity_id: entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+    };
+    sheet::differences(&w.module, &caller(&w.owner), &filter, &page(50, None))
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .map(|difference| difference.work_date.as_naive())
+        .collect()
 }
 
-/// d415-1: the fact was first. The move, and so the confirmation of the new entity, waits for it.
+/// q415-1, q415-2, q415-7: both sheets hold him, each with the days he worked there, whichever is
+/// confirmed first. A late fact waits on the sheet of its own day, and he reads one month.
 #[tokio::test]
-async fn a_move_waits_for_a_fact_that_is_being_written() {
+async fn a_move_inside_the_month_splits_its_days_between_two_sheets() {
+    for new_first in [true, false] {
+        let w = world().await;
+        let mover = hire(&w, "MOVER", w.other_entity, &[]).await;
+        let own = [("employee", DataScope::OwnSelf)];
+        let user = member(w.db.migrator(), w.db.app_user(), w.tenant, &own).await;
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        people::directory::seed_user_link(&mut tx, mover, user.membership_id)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        moved(&w, mover, w.entity, nov(15)).await;
+
+        // The HR user of the entity he left still closes his days there.
+        let officer = member(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            &[("hr_officer", DataScope::LegalEntity(w.other_entity))],
+        )
+        .await;
+        let listed = sheet::sheets(&w.module, &caller(&officer), MONTH)
+            .await
+            .unwrap()
+            .items;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (listed[0].legal_entity_id, listed[0].employees),
+            (w.other_entity, 2)
+        );
+
+        settle(&w).await;
+        let here = person(&w, &w.owner, mover).await;
+        assert_eq!(
+            here.employed_from.map(|day| day.as_naive()),
+            Some(nov(15)),
+            "his days here begin with the move"
+        );
+        assert_eq!(here.totals.present_days, 12);
+        let (first, second) = if new_first {
+            (w.entity, w.other_entity)
+        } else {
+            (w.other_entity, w.entity)
+        };
+        let mine = async || {
+            sheet::my_month(&w.module, &caller(&user), MONTH)
+                .await
+                .unwrap()
+        };
+        confirm_sheet(&w, first).await;
+        assert_eq!(mine().await.status, SheetStatus::Open, "one part is open");
+        confirm_sheet(&w, second).await;
+        assert_eq!(mover_days(&w).await, (16, 14));
+        let month = mine().await;
+        assert_eq!(month.status, SheetStatus::Confirmed);
+        assert_eq!(month.totals.present_days, 22);
+
+        manual_punch(&w, mover, PunchDirection::Out, instant(8, 19, 0)).await;
+        manual_punch(&w, mover, PunchDirection::Out, instant(17, 19, 0)).await;
+        assert_eq!(waiting_days(&w, w.other_entity).await, [nov(8)]);
+        assert_eq!(waiting_days(&w, w.entity).await, [nov(17)]);
+        w.db.drop_database().await;
+    }
+}
+
+/// q415-1, q415-2: a move after the month, between the two confirmations, changes nothing about the
+/// month: every day stays with the entity of that day, none twice and none left out.
+#[tokio::test]
+async fn a_move_between_two_confirmations_leaves_no_day_out() {
+    let december = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    for new_first in [true, false] {
+        let w = world().await;
+        let mover = hire(&w, "MOVER", w.other_entity, &[]).await;
+        settle(&w).await;
+        let (first, second) = if new_first {
+            (w.entity, w.other_entity)
+        } else {
+            (w.other_entity, w.entity)
+        };
+        confirm_sheet(&w, first).await;
+        moved(&w, mover, w.entity, december).await;
+        confirm_sheet(&w, second).await;
+        assert_eq!(mover_days(&w).await, (0, 30));
+        manual_punch(&w, mover, PunchDirection::Out, instant(8, 19, 0)).await;
+        // Back on the same day: still the same sheet.
+        moved(&w, mover, w.other_entity, december).await;
+        manual_punch(&w, mover, PunchDirection::Out, instant(9, 19, 0)).await;
+        assert_eq!(waiting_days(&w, w.other_entity).await, [nov(8), nov(9)]);
+        assert!(waiting_days(&w, w.entity).await.is_empty());
+        w.db.drop_database().await;
+    }
+}
+
+// --- dates of service -----------------------------------------------------------------------------
+
+fn dates(w: &World) -> sheet::SheetDates {
+    sheet::SheetDates {
+        calendar: w.calendar.clone(),
+    }
+}
+
+/// Changes the hire date as the people module does.
+async fn hired_on(w: &World, employee: Uuid, day: NaiveDate) {
+    let who = caller(&w.owner);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &who,
+    };
+    let now = people::employees::get(&ctx, employee).await.unwrap();
+    let input = people::employees::EmployeeInput {
+        employee_code: now.employee_code,
+        first_name_ar: now.first_name_ar,
+        second_name_ar: None,
+        third_name_ar: None,
+        family_name_ar: now.family_name_ar,
+        first_name_en: now.first_name_en,
+        second_name_en: None,
+        third_name_en: None,
+        family_name_en: now.family_name_en,
+        national_id: None,
+        iqama_number: None,
+        passport_number: None,
+        iban: None,
+        nationality: now.nationality,
+        gender: now.gender,
+        birth_date: None,
+        mobile: None,
+        hire_date: CivilDate::from_naive(day),
+        legal_entity_id: now.legal_entity_id,
+        org_unit_id: now.org_unit_id,
+        position_id: None,
+        manager_id: now.manager_id,
+    };
+    people::employees::update(&ctx, &RequestMeta::default(), employee, &input, &dates(w))
+        .await
+        .unwrap();
+}
+
+/// q415-3: an absence of a day that is no longer in his service comes back, and an absence of a day
+/// that now is in it counts.
+#[tokio::test]
+async fn changed_dates_of_service_reach_a_confirmed_month() {
+    let long_ago = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
     let w = world().await;
-    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
-    let mut fact = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    late_day(&w, &mut fact, mover, 8).await;
-    let mut moving = Box::pin(moved(&w, mover, w.entity));
-    let early = tokio::time::timeout(Duration::from_millis(500), &mut moving).await;
-    assert!(early.is_err(), "nobody moves under a fact");
-    fact.commit().await.unwrap();
-    moving.await;
+    let late = hire(&w, "LATE1", w.entity, &[1, 2, 3, 4, 5, 8, 9]).await;
+    hired_on(&w, late, nov(10)).await;
     settle(&w).await;
     confirm(&w, &w.hr).await.unwrap();
-    let present = count(
-        &w,
-        "SELECT count(*) FROM time_sheet_days d \
-         JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id \
-         WHERE d.tenant_id = $1 AND e.employee_code = 'MOVER' AND d.work_date = DATE '2026-11-08' \
-           AND d.status = 'PRESENT'",
-    )
-    .await;
-    assert_eq!(present, 1, "the punch is in the version");
-    assert!(waiting(&w).await.is_empty());
-    w.db.drop_database().await;
-}
 
-/// d415-1: the move was first, and the new entity is confirmed before the fact is written.
-#[tokio::test]
-async fn a_fact_about_somebody_who_just_moved_reaches_his_new_sheet() {
-    let w = world().await;
-    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
-    let mut moving = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    move_to(&mut moving, mover, w.entity).await;
-    let mut fact = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    {
-        let mut writing = Box::pin(late_day(&w, &mut fact, mover, 8));
-        let early = tokio::time::timeout(Duration::from_millis(500), &mut writing).await;
-        assert!(early.is_err(), "it waits for the move");
-        moving.commit().await.unwrap();
-        // The punches are not committed, so the new sheet is confirmed with an absence.
-        settle(&w).await;
-        confirm(&w, &w.hr).await.unwrap();
-        writing.await;
-    }
-    fact.commit().await.unwrap();
+    // STAFF was absent on the 1st, and on the 5th.
+    hired_on(&w, w.staff_employee, nov(2)).await;
     let found = waiting(&w).await;
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].employee.id, mover);
-    assert_eq!(found[0].work_date.as_naive(), nov(8));
+    assert_eq!(found[0].cause, SheetDifferenceCause::Employment);
+    assert_eq!(found[0].work_date.as_naive(), nov(1));
     assert_eq!(
         found[0].before.as_ref().map(|day| day.status),
         Some(DayStatus::Absent)
     );
-    assert_eq!(found[0].after.status, DayStatus::Present);
-    w.db.drop_database().await;
-}
+    assert_eq!(found[0].after.status, DayStatus::NotEmployed);
+    assert!(!found[0].against_employee);
+    hired_on(&w, w.staff_employee, long_ago).await;
+    assert!(waiting(&w).await.is_empty(), "it was a mistake");
 
-/// d415-8: the sheets of two legal entities never hold a waiting difference of the same day.
-#[tokio::test]
-async fn somebody_who_moved_has_one_waiting_difference_a_day() {
-    const OF_OTHER: &str = "SELECT count(*) FROM time_sheet_differences d \
-         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
-         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
-         JOIN legal_entities l ON l.tenant_id = s.tenant_id AND l.id = s.legal_entity_id \
-         WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND l.name_en = 'Synthetic two'";
-    let w = world().await;
-    let mover = hire(&w, "MOVER", w.other_entity, &[8]).await;
-    // Left out of the first sheet: his absence of the 8th waits there.
-    sheet::exclude(
-        &w.module,
-        &caller(&w.hr),
+    let who = caller(&w.owner);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &who,
+    };
+    let end = people::employees::DeactivateInput {
+        end_date: CivilDate::from_naive(nov(4)),
+        reason: None,
+    };
+    people::employees::deactivate(
+        &ctx,
         &RequestMeta::default(),
-        w.other_entity,
-        MONTH,
-        mover,
-        &sheet::SheetExclusionInput {
-            reason: REASON.into(),
-        },
+        w.staff_employee,
+        &end,
+        &dates(&w),
     )
     .await
     .unwrap();
-    let key = sheet_of(&w, w.other_entity, MONTH).await.facts_key.unwrap();
-    confirm_input(&w, &w.hr, w.other_entity, MONTH, &with_key(key))
+    let days: Vec<_> = waiting(&w)
+        .await
+        .iter()
+        .map(|d| (d.work_date.as_naive(), d.after.status))
+        .collect();
+    assert_eq!(days, [(nov(5), DayStatus::NotEmployed)]);
+
+    // Employed earlier than the sheet knew, and not there on those seven work days.
+    hired_on(&w, late, nov(1)).await;
+    let found = waiting(&w).await;
+    let of_late: Vec<_> = found.iter().filter(|d| d.employee.id == late).collect();
+    assert_eq!(of_late.len(), 7);
+    assert!(of_late.iter().all(|d| {
+        d.against_employee && d.before.is_none() && d.after.status == DayStatus::Absent
+    }));
+    w.db.drop_database().await;
+}
+
+/// A changed hire date and a confirmation at the same moment: the confirmation waits and then sees
+/// other numbers.
+#[tokio::test]
+async fn a_confirmation_waits_for_a_changed_date_of_service() {
+    use people::service_dates::{ServiceDates, ServiceDaysChanged};
+    let w = world().await;
+    settle(&w).await;
+    let key = header(&w, &w.owner).await.facts_key.unwrap();
+    let dates = dates(&w);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    dates.before_change(&mut tx).await.unwrap();
+    sqlx::query("UPDATE employees SET hire_date = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.staff_employee)
+        .bind(nov(2))
+        .execute(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(count(&w, OF_OTHER).await, 1);
-
-    // He moves and is left out again: a clear answer, not a failure.
-    moved(&w, mover, w.entity).await;
-    exclude(&w, &w.hr, mover, REASON).await.unwrap();
-    settle(&w).await;
-    let error = confirm(&w, &w.hr).await.unwrap_err();
+    let input = with_key(key);
+    let mut confirming = Box::pin(confirm_input(&w, &w.hr, w.entity, MONTH, &input));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut confirming).await;
+    assert!(early.is_err(), "it waits for the change");
+    let days = ServiceDaysChanged {
+        employee_id: w.staff_employee,
+        from: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        to: Some(nov(1)),
+    };
+    dates.changed(&mut tx, days).await.unwrap();
+    tx.commit().await.unwrap();
+    let error = confirming.await.unwrap_err();
     assert_eq!(
         detail(&error),
-        (ErrorCode::Conflict, "differences", "ITEMS_OPEN")
+        (ErrorCode::Conflict, "facts_key", "SHEET_CHANGED")
     );
-    let filter = sheet::DifferenceFilter {
-        legal_entity_id: w.other_entity,
-        status: SheetDifferenceStatus::Pending,
-        month: None,
-    };
-    let there = sheet::differences(&w.module, &caller(&w.hr), &filter, &page(50, None))
-        .await
-        .unwrap()
-        .items;
-    let input = action(&there[0], SheetDifferenceAction::Ignore);
-    settle_difference(&w, &w.hr, there[0].id, &input)
-        .await
-        .unwrap();
     confirm(&w, &w.hr).await.unwrap();
-    assert_eq!(waiting(&w).await.len(), 1);
-
-    // Back in the first one, which answers for him again: overtime on that day moves the question.
-    moved(&w, mover, w.other_entity).await;
-    manual_punch(&w, mover, PunchDirection::In, instant(8, 8, 0)).await;
-    manual_punch(&w, mover, PunchDirection::Out, instant(8, 19, 0)).await;
-    assert_eq!(count(&w, OF_OTHER).await, 1);
     assert!(waiting(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// d415b-1: a difference left behind on a version that is no longer in force is refused, not a failure.
+#[tokio::test]
+async fn a_difference_of_a_reopened_sheet_is_not_settled() {
+    let w = confirmed().await;
+    manual_punch(&w, w.staff_employee, PunchDirection::In, instant(1, 8, 0)).await;
+    let difference = waiting(&w).await.remove(0);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = NULL WHERE tenant_id = $1 AND legal_entity_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for kind in [
+        SheetDifferenceAction::Add,
+        SheetDifferenceAction::Ignore,
+        SheetDifferenceAction::SettleOutside,
+    ] {
+        let error = settle_difference(&w, &w.hr, difference.id, &action(&difference, kind))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            detail(&error),
+            (ErrorCode::Conflict, "difference_id", "SHEET_REOPENED")
+        );
+    }
     w.db.drop_database().await;
 }
 

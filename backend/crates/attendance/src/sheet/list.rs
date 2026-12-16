@@ -4,9 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use access::{AccessDenied, Caller, DataScope, Grants, Target};
+use access::{AccessDenied, Caller, DataScope, Grants, Subject, Target};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode};
+use people::entities::entity_histories;
 use uuid::Uuid;
 
 use super::{SheetStatus, TimeSheetList, TimeSheetListItem, beyond_self, month_of, month_text};
@@ -28,7 +29,7 @@ pub async fn sheets(
         return Err(invalid("month", "IN_THE_FUTURE"));
     }
     // The people of each sheet, as `people_of` takes them: those it was confirmed with, else
-    // everyone employed there in the month.
+    // everyone employed there on some day of the month.
     type State = (Uuid, bool, bool);
     let states: Vec<State> = sqlx::query_as(
         "SELECT s.legal_entity_id, v.id IS NOT NULL, COALESCE(v.without_effect, false) FROM time_sheets s \
@@ -62,13 +63,21 @@ pub async fn sheets(
         .into_iter()
         .filter(|(entity, _)| frozen(entity))
         .collect();
-    members.extend(
-        people::directory::employees_employed_between(&mut tx, from, to)
-            .await?
-            .into_iter()
-            .filter(|person| !frozen(&person.legal_entity_id))
-            .map(|person| (person.legal_entity_id, person.id)),
-    );
+    let employed = people::directory::employees_employed_between(&mut tx, from, to).await?;
+    let histories = entity_histories(&mut tx, &employed).await?;
+    for person in &employed {
+        let Some(history) = histories.get(&person.id) else {
+            continue;
+        };
+        let last = person.end_date.map_or(to, |end| end.min(to));
+        let entities = history.between(from.max(person.hire_date), last);
+        members.extend(
+            entities
+                .into_iter()
+                .filter(|entity| !frozen(entity))
+                .map(|entity| (entity, person.id)),
+        );
+    }
     if !grants.has_all() {
         let ids: Vec<Uuid> = members
             .iter()
@@ -76,11 +85,16 @@ pub async fn sheets(
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let mut subjects = people::directory::subjects_of(&mut tx, &ids).await?;
-        subjects.retain(|_, subject| {
-            grants.covers(&caller.principal, &Target::Subject(subject.clone()))
+        let subjects = people::directory::subjects_of(&mut tx, &ids).await?;
+        members.retain(|(entity, employee)| {
+            subjects.get(employee).is_some_and(|subject| {
+                let subject = Subject {
+                    legal_entity_id: Some(*entity),
+                    ..subject.clone()
+                };
+                grants.covers(&caller.principal, &Target::Subject(subject))
+            })
         });
-        members.retain(|(_, employee)| subjects.contains_key(employee));
     }
     let mut counts: HashMap<Uuid, i64> = HashMap::new();
     for (entity, _) in members {

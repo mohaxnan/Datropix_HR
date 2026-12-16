@@ -143,12 +143,6 @@ pub async fn confirm(
     if !covers_all(&grants, caller, &people) {
         return Err(out_of_reach());
     }
-    // Nobody on the sheet moves to another legal entity until it is confirmed (d415-1).
-    let ids: Vec<Uuid> = people.iter().map(|person| person.facts.id).collect();
-    let held = people::directory::hold_facts_of(&mut tx, &ids).await?;
-    if held.iter().any(|facts| facts.legal_entity_id != entity) {
-        return Err(sheet_changed());
-    }
     let records = records_of(module, &mut tx, &scope, &people).await?;
     let punched = records.days.values().flatten().any(SheetDay::has_punch);
     if input.without_effect && punched {
@@ -196,6 +190,7 @@ pub async fn confirm(
         // Their salary takes nothing from attendance now; HR settles their days later.
         let left_out: Vec<EmployeeFacts> = excluded.iter().map(|p| p.facts.clone()).collect();
         let judged = Judged {
+            entity,
             people: &left_out,
             from: scope.from,
             to: version.closed_through,
@@ -299,29 +294,6 @@ async fn refuse_open(
             "differences",
             "ITEMS_OPEN",
             "Differences of earlier months wait for a decision.",
-        ));
-    }
-    // Somebody moved here in this month: his days still wait on the sheet that held him (d415-8).
-    let ids: Vec<Uuid> = people.iter().map(|person| person.facts.id).collect();
-    let elsewhere: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM time_sheet_differences d \
-         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
-         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
-         WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id <> $2 AND s.month = $3 \
-           AND d.employee_id = ANY($4))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(scope.entity)
-    .bind(scope.from)
-    .bind(ids)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("check differences of people who moved"))?;
-    if elsewhere {
-        return Err(conflict(
-            "differences",
-            "ITEMS_OPEN",
-            "Differences of this month wait on the sheet of another legal entity, about people who moved here.",
         ));
     }
     let counts = counts_of(people, records);

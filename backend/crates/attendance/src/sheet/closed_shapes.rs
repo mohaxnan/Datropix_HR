@@ -165,16 +165,19 @@ pub enum SheetDifferenceCause {
     AfterClose,
     /// A day of a person who was left out of the sheet.
     Exclusion,
+    /// His hire date or the end of his service changed.
+    Employment,
 }
 
 impl SheetDifferenceCause {
-    pub const ALL: [SheetDifferenceCause; 6] = [
+    pub const ALL: [SheetDifferenceCause; 7] = [
         SheetDifferenceCause::Punch,
         SheetDifferenceCause::Correction,
         SheetDifferenceCause::Leave,
         SheetDifferenceCause::Holiday,
         SheetDifferenceCause::AfterClose,
         SheetDifferenceCause::Exclusion,
+        SheetDifferenceCause::Employment,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -185,6 +188,7 @@ impl SheetDifferenceCause {
             SheetDifferenceCause::Holiday => "HOLIDAY",
             SheetDifferenceCause::AfterClose => "AFTER_CLOSE",
             SheetDifferenceCause::Exclusion => "EXCLUSION",
+            SheetDifferenceCause::Employment => "EMPLOYMENT",
         }
     }
 

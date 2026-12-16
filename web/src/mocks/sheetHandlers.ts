@@ -87,10 +87,9 @@ export interface SheetDb {
   /** The pay run of `entity|month`. */
   payRuns: Map<string, SheetPayRunState>;
   differences: StoredDifference[];
-  /** Cases a test switches on: a narrow reach, a pay run at work, a difference on another entity's sheet, too long a file. */
+  /** Cases a test switches on: a narrow reach, a pay run at work, too long a file. */
   narrowReach: boolean;
   payrollBusy: boolean;
-  differenceElsewhere: boolean;
   tooManyRows: boolean;
   now: () => string;
   seq: number;
@@ -126,7 +125,6 @@ export function createSheetDb(time: TimeDb, { owner = false, seed = false }: { o
     differences: [],
     narrowReach: false,
     payrollBusy: false,
-    differenceElsewhere: false,
     tooManyRows: false,
     now: () => new Date().toISOString(),
     seq: 0,
@@ -766,6 +764,7 @@ const DECIDED_AS = { ADD: 'ADDED', IGNORE: 'IGNORED', SETTLE_OUTSIDE: 'SETTLED_O
 
 function decideDifference(db: SheetDb, row: StoredDifference, input: SheetDifferenceInput): SheetDifference {
   if (row.person === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'difference_id', code: 'OWN_RECORD' }]);
+  if (!db.records.get(`${row.legal_entity_id}|${row.month}`)?.confirmed) throw conflict('difference_id', 'SHEET_REOPENED');
   if (row.status !== 'PENDING') throw conflict('difference_id', 'ALREADY_DECIDED');
   if (row.facts_key !== input.facts_key) throw conflict('facts_key', 'DAY_CHANGED');
   const invalid = (field: string, code: string) => new Refused(400, 'VALIDATION_FAILED', [{ field, code }]);
@@ -971,7 +970,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
         if (input.without_effect && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
         if (input.facts_key !== sheet.facts_key) throw conflict('facts_key', 'SHEET_CHANGED');
-        if (sheet.differences.earlier > 0 || db.differenceElsewhere) throw conflict('differences', 'ITEMS_OPEN');
+        if (sheet.differences.earlier > 0) throw conflict('differences', 'ITEMS_OPEN');
         const open = db.policy.open_exceptions === 'STOP' ? sheet.counts.open_items : sheet.counts.must_items;
         if (!input.without_effect && open > 0) throw conflict('items', 'ITEMS_OPEN');
         const event = confirmSheet(db, current, Boolean(input.without_effect), reason);

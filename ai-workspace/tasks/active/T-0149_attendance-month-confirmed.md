@@ -95,8 +95,11 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - Part 2b (claude-backend): contract commits `ccba1be9`, `3bb6c601`; migration `0042_attendance_sheet_confirm.sql`; DB tests
   `attendance/tests/sheet_confirm_db.rs`, `reports/tests/month_sheet_db.rs`, `db/tests/attendance_sheet.rs`; permission matrix rows. CI result: run 49676504375 on `7f6c465c`: isolation, contract,
   restore-drill, e2e green; `rust` stops at the gap in the migration numbers (0041 = T-0180), `node` at the web mock (issue `2026-12-16_0235`).
-  To run every test: run 49677911373 on the same code plus the branch of T-0180 (throwaway branch, deleted): `rust` green, 988 tests passed, 0 failed, 5 ignored.
-  After the review of 0042 (d415), the same way: run 49682640714, `rust` green, 996 passed, 0 failed, 5 ignored; every other job green except `node` (web mock).
+  **The next three runs are not on the head of the PR.** Each is on a throwaway merge commit: the code of this branch plus the branch of T-0180
+  (#412), so that migration 0041 exists. On the PR itself `rust` stays red until #412 is merged.
+  - Run 49677911373, code of the first build: `rust` green, 988 tests passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Run 49682640714 on `bfd51e53`, code of `e3ca5027`: `rust` green, 996 passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Second round (q415, d415b): run 49691898326 on `e778a3a5`, code of this branch with the web mock: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
   Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
@@ -165,3 +168,14 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     same moment: 409 `facts_key` SHEET_CHANGED.
 - **Open from that review:** d415-4 (next change of `time_sheet_days`: NOT VALID, then VALIDATE), d415-5 (page the differences in SQL),
   d415-6 (a holiday change reads only the sheets of its month), d415-9 (a confirmation holds the pay run; belongs to part 3).
+  They are in T-0116 now, with d415b-2, q415-4 and q415-8.
+- 2026-12-16 claude-db (0042) and claude-qa approved `e3ca5027`. claude-backend then fixed what would give wrong pay in part 3:
+  - B15 One rule (q415-1, 2, 7): a day of a person belongs to the sheet of the legal entity that employed him on that day. Source: the TRANSFER
+    events of `employment_events`; a move is effective on the day it is entered. Only finished days are confirmed, so the owner of a confirmed
+    day never changes and no day is on two sheets or on none. Behind it a trigger in 0042. This replaces the employee lock of a confirmation
+    (d415-1; a fact still holds the employee rows, now against a change of his service dates) and the check of d415-8. For the reach of the caller a person counts as one of the sheet's legal entity, also after he left it.
+  - B16 The own month puts both parts together; it is confirmed when both are.
+  - B17 (q415-3) A changed hire date or end of service makes a difference (cause `EMPLOYMENT`) through a port of `people`, in the same
+    transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
+  - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
+    one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.

@@ -394,7 +394,6 @@
     "block": {
       "NOT_OVER": "The days of this sheet are not over yet. You can confirm from {{date}}.",
       "REACH": "To confirm, your access must cover every employee on the sheet. Ask someone who manages the whole legal entity to confirm it, or ask for wider access.",
-      "ELSEWHERE": "An employee moved to this legal entity during the month and has a difference waiting on the sheet of the earlier entity for the same month. Open that sheet and decide the difference first.",
       "ITEMS": "Some rows of the sheet still need a decision.",
       "DIFFERENCES_one": "{{count}} difference from an earlier month waits for a decision.",
       "DIFFERENCES_other": "{{count}} differences from earlier months wait for a decision.",
@@ -472,7 +471,7 @@
     "none": "No differences with this status.",
     "was": "Was: {{value}}",
     "now": "Now: {{value}}",
-    "nothing": "No effect from attendance was counted",
+    "nothing": "The day was not on the confirmed sheet",
     "cause": {
       "PUNCH": "A punch arrived late",
       "CORRECTION": "A correction was approved late",
@@ -480,7 +479,8 @@
       "HOLIDAY": "A public holiday changed",
       "AFTER_CLOSE": "A day after the sheet closed",
       "EXCLUSION": "Was left out of the sheet",
-      "other": "The day changed after the confirmation"
+      "other": "The day changed after the confirmation",
+      "EMPLOYMENT": "The hire date or the end of service changed"
     },
     "status": {
       "PENDING": "Waits for a decision",
@@ -531,7 +531,8 @@
       "NOT_ON_SHEET": "The employee is not on the sheet of the next salary and may have left or moved. Choose \"Settled outside payroll\" once it is settled with the employee.",
       "RECOVERY_OFF": "This difference is against the employee, and the company chose not to take back attendance differences. Choose \"Do not count\" or \"Settled outside payroll\".",
       "PAYROLL_BUSY": "The pay run of that month is being processed. Wait a moment, then try again.",
-      "OUT_OF_REACH": "This person is outside your access."
+      "OUT_OF_REACH": "This person is outside your access.",
+      "SHEET_REOPENED": "The sheet of this day was reopened, so the day counts there again and the difference no longer waits. The list is updated."
     }
   },
   "me": {

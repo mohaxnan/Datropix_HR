@@ -154,10 +154,10 @@ pub struct SheetEmployee {
     pub employee: EmployeeRef,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_id: Option<Uuid>,
-    /// Set when he joined inside the month.
+    /// Set when his days here begin inside the month: he was hired, or moved from another legal entity.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employed_from: Option<CivilDate>,
-    /// Set when he left inside the month.
+    /// Set when his days here end inside the month: he left, or moved to another legal entity.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employed_to: Option<CivilDate>,
     pub state: SheetEmployeeState,
@@ -218,6 +218,25 @@ pub struct SheetTotals {
     pub overtime_accepted_minutes: i64,
     pub overtime_refused_minutes: i64,
     pub overtime_waiting_minutes: i64,
+}
+
+impl SheetTotals {
+    /// Both parts of a month (the person moved to another legal entity in it).
+    pub(super) fn add(&mut self, other: &SheetTotals) {
+        self.scheduled_days += other.scheduled_days;
+        self.present_days += other.present_days;
+        self.absent_days += other.absent_days;
+        self.excused_days += other.excused_days;
+        self.leave_days += other.leave_days;
+        self.late_minutes += other.late_minutes;
+        self.early_leave_minutes += other.early_leave_minutes;
+        self.short_minutes += other.short_minutes;
+        self.waived_minutes += other.waived_minutes;
+        self.missing_punch_days += other.missing_punch_days;
+        self.overtime_accepted_minutes += other.overtime_accepted_minutes;
+        self.overtime_refused_minutes += other.overtime_refused_minutes;
+        self.overtime_waiting_minutes += other.overtime_waiting_minutes;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

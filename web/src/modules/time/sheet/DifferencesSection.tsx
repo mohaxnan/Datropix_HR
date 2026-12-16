@@ -117,7 +117,7 @@ export function DifferencesSection() {
             setDialog(null);
             focusRow(dialog.item.id);
           }}
-          onGone={(code) => settled(dialog.item, { tone: 'warning', text: t(code === 'ALREADY_DECIDED' ? 'diff.refusal.ALREADY_DECIDED' : 'diff.gone') })}
+          onGone={(code) => settled(dialog.item, { tone: 'warning', text: t(code === 'ALREADY_DECIDED' || code === 'SHEET_REOPENED' ? `diff.refusal.${code}` : 'diff.gone') })}
           onSaved={(saved) => {
             const salary = saved.added_to_month ?? dialog.item.target_month;
             settled(dialog.item, {
@@ -236,7 +236,7 @@ function DifferenceDialog({
   item: SheetDifference;
   action: SheetDifferenceAction;
   onSaved: (saved: SheetDifference) => void;
-  /** It no longer waits: somebody decided it, or the day went back to what it was. */
+  /** It no longer waits: somebody decided it, its sheet was reopened, or the day went back to what it was. */
   onGone: (code: string) => void;
   onClose: () => void;
 }) {
@@ -281,7 +281,7 @@ function DifferenceDialog({
       return false;
     }
     const code = outcome.failure.details[0]?.code;
-    if (code === 'ALREADY_DECIDED' || outcome.failure.code === 'NOT_FOUND') {
+    if (code === 'ALREADY_DECIDED' || code === 'SHEET_REOPENED' || outcome.failure.code === 'NOT_FOUND') {
       onGone(code ?? 'NOT_FOUND');
       return false;
     }

@@ -17,12 +17,13 @@ use jobs::{
     ScheduleSpec,
 };
 use kernel::{AppError, Clock};
-use people::directory::EmployeeFacts;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::days::{Decidable, SheetDay};
-use super::{Records, ensure_sheet, last_day, month_text, reconcile, records_with, scope_of};
+use super::{
+    Records, ensure_sheet, last_day, members_of, month_text, reconcile, records_with, scope_of,
+};
 use crate::AbsenceCalendar;
 
 pub const MONTH_END_JOB: JobKind = JobKind::from_static("time.sheet.month_end");
@@ -163,9 +164,7 @@ async fn announce(
     if scope.version().is_some() {
         return Ok(0);
     }
-    let mut people: Vec<EmployeeFacts> =
-        people::directory::employees_employed_between(tx, scope.from, scope.to).await?;
-    people.retain(|person| person.legal_entity_id == entity);
+    let people = members_of(tx, entity, (scope.from, scope.to)).await?;
     let records = records_with(calendar, tx, &scope, &people).await?;
     if !records.days.values().flatten().any(SheetDay::has_punch) {
         return Ok(0);

@@ -4,7 +4,7 @@ Date:      2026-12-16   Time: 02:35
 Severity:  P1 (blocks the CI job `node` of PR #415)
 Phase:     Phase 4 — Core HR features
 Related:   T-0149 parts 2b and 4a, for claude-web
-Status:    OPEN
+Status:    CLOSED 2026-12-16 (claude-web added the fields to the mock, commit on `task/T-0149-sheet-confirm`)
 
 ## Description
 Part 4a (#413) reached main while part 2b was built. Part 2b adds four always-present fields to `TimeSheet`.

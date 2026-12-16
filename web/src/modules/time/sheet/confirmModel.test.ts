@@ -41,7 +41,7 @@ describe('confirmBlockers', () => {
 
   it('a refusal the sheet does not explain still gives its reason', () => {
     const of = (field: string, code: string) => refusedBlockers(sheet(), '2026-12-01', { field, code }).map((blocker) => blocker.code);
-    expect(of('differences', 'ITEMS_OPEN')).toEqual(['ELSEWHERE']);
+    expect(of('differences', 'ITEMS_OPEN')).toEqual([]);
     expect(of('items', 'ITEMS_OPEN')).toEqual(['ITEMS']);
     expect(of('month', 'NOT_OVER')).toEqual(['NOT_OVER']);
     expect(of('employees', 'OUT_OF_REACH')).toEqual(['REACH']);

@@ -163,7 +163,7 @@ describe('confirming the month', () => {
     expect(await screen.findByText(/· version 1$/)).toBeInTheDocument();
   });
 
-  it('waits for a pay run that is being processed, and for a difference on another sheet', async () => {
+  it('waits for a pay run that is being processed', async () => {
     const setup = setUp();
     setup.sheet.payrollBusy = true;
     const { user } = await open(setup);
@@ -171,10 +171,33 @@ describe('confirming the month', () => {
     await within(dialog).findByText('0 days');
     await send(user, dialog);
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('The pay run of this month is being processed.');
-    setup.sheet.payrollBusy = false;
-    setup.sheet.differenceElsewhere = true;
+  });
+
+  it.each([
+    ['differences', /^1 difference from an earlier month/],
+    ['items', /^1 row changes pay/],
+  ])('lists what became open after the summary was read: %s', async (field, words) => {
+    let refuse = true;
+    const setup = setUp({
+      extra: [
+        http.post('*/v1/time/sheets/:entity/:month/confirm', () => {
+          if (!refuse) return undefined;
+          refuse = false;
+          return HttpResponse.json({ error: { code: 'CONFLICT', message: '', request_id: null, details: [{ field, code: 'ITEMS_OPEN' }] } }, { status: 409 });
+        }),
+        http.get('*/v1/time/sheets/:entity/:month', async () => {
+          if (refuse || field === 'items') return undefined;
+          const sheet = await sheetApi.get(setUp().client, KEY);
+          return HttpResponse.json({ ...sheet.data!, differences: { earlier: 1, since_confirmed: 0, added: 0 } });
+        }),
+      ],
+    });
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    if (field === 'items') setup.drop(1, DAYS[2]!);
     await send(user, dialog);
-    expect(await within(dialog).findByText(/has a difference waiting on the sheet of the earlier entity/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(words)).toBeInTheDocument();
   });
 
   it('a failure that is not a refusal keeps the summary and can be sent again', async () => {
@@ -462,6 +485,18 @@ describe('differences after the confirmation', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(setup.sheet.differences.at(-1)!.status).toBe('VOID');
+  });
+
+  it('says so when the sheet was reopened while the dialog was open', async () => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Do not count: /);
+    await sheetApi.reopen(setup.client, KEY, 'A late correction');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await screen.findByText(/^The sheet of this day was reopened/)).toBeInTheDocument();
+    expect(await screen.findByText('Open · reopened')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('stops the next month until it is decided there', async () => {

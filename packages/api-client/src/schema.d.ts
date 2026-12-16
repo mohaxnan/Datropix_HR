@@ -1810,7 +1810,8 @@ export interface paths {
         };
         /**
          * @description The caller's own month (the person comes from the session, never from the address): whether the sheet is confirmed, his
-         *     totals, his days that need something or were decided with the reason, and the differences added to a later salary.
+         *     totals, his days that need something or were decided with the reason, and the differences added to a later salary. When
+         *     he moved to another legal entity in the month, both parts count as one and it is confirmed when both are.
          *     Needs `time.attendance.read`. Never a manager's opinion, another person or the company's policy. 404 when the user is
          *     not linked to an employee; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
          */
@@ -3940,8 +3941,9 @@ export interface paths {
         /**
          * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
          *     the difference into the salary of `target_month` and tells the employee; IGNORE and SETTLE_OUTSIDE need a reason. It is
-         *     final: a later change of the same day makes a new difference. 409 `difference_id` ALREADY_DECIDED; 409 `facts_key`
-         *     DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+         *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
+         *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
+         *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
          *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
          *     not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
          *     INVALID_LENGTH. Audited without the reason.
@@ -4011,8 +4013,7 @@ export interface paths {
          *     records who and when, and tells the employees. Refusals, in this order: 403 `employees` OUT_OF_REACH; 409 `month`
          *     ALREADY_CONFIRMED (the sheet says by whom and when); 409 `month` NOT_OVER (possible from the day after `closes_on`);
          *     409 `without_effect` HAS_PUNCHES; 409 `facts_key` SHEET_CHANGED (the numbers changed since they were read: show the new
-         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait, or differences of this month on the
-         *     sheet of another legal entity about a person who moved here: settle them there first) or `items` (a row that
+         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
          *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
          *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
          */
@@ -7202,7 +7203,7 @@ export interface components {
             /** @description `YYYY-MM`. */
             added_to_month: string;
             after: components["schemas"]["SheetDayValue"];
-            /** @description Null when the day was paid with no effect from attendance. */
+            /** @description Null when the day did not enter the confirmed sheet. */
             before: components["schemas"]["SheetDayValue"] | null;
             work_date: components["schemas"]["CivilDate"];
         };
@@ -9373,7 +9374,7 @@ export interface components {
             after: components["schemas"]["SheetDayValue"];
             /** @description More is deducted, or less overtime is paid, than before. Never select it in bulk. */
             against_employee: boolean;
-            /** @description What was paid; null when the day was paid with no effect from attendance. */
+            /** @description The day as it was confirmed or settled last; null when it did not enter the confirmed sheet. */
             before: components["schemas"]["SheetDayValue"] | null;
             cause: components["schemas"]["SheetDifferenceCause"];
             created_at: components["schemas"]["Timestamp"];
@@ -9400,10 +9401,10 @@ export interface components {
         /** @enum {string} */
         SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
         /**
-         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet.
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
          * @enum {string}
          */
-        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION";
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT";
         /** @description Differences about people in reach. */
         SheetDifferenceCounts: {
             /**
@@ -9457,9 +9458,9 @@ export interface components {
         SheetDifferenceStatus: "PENDING" | "ADDED" | "IGNORED" | "SETTLED_OUTSIDE" | "VOID";
         /** @description One person on the sheet. */
         SheetEmployee: {
-            /** @description Set when he joined inside the month. */
+            /** @description Set when his days here begin inside the month (he was hired, or moved from another legal entity). */
             employed_from: components["schemas"]["CivilDate"] | null;
-            /** @description Set when he left inside the month. */
+            /** @description Set when his days here end inside the month (he left, or moved to another legal entity). */
             employed_to: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             exclusion: components["schemas"]["SheetExclusion"] | null;

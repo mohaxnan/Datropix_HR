@@ -179,7 +179,7 @@ fn state_ar(person: &SheetEmployee) -> String {
         (SheetEmployeeState::NeedsDecision, None) => {
             format!("يحتاج قرارًا ({})", person.open_items)
         }
-        _ => "مكتمل".to_owned(),
+        _ => "جاهز".to_owned(),
     }
 }
 
@@ -227,6 +227,7 @@ const fn cause_ar(cause: SheetDifferenceCause) -> &'static str {
         SheetDifferenceCause::Holiday => "عطلة رسمية",
         SheetDifferenceCause::AfterClose => "أيام بعد إغلاق الكشف",
         SheetDifferenceCause::Exclusion => "كان خارج الكشف",
+        SheetDifferenceCause::Employment => "تغيّر مدة الخدمة",
     }
 }
 
@@ -243,7 +244,7 @@ const fn difference_ar(status: SheetDifferenceStatus) -> &'static str {
 /// A day of a difference in words: «حاضر · تأخير 20 د · إضافي مقبول 60 د».
 fn value_ar(value: Option<&SheetDayValue>) -> String {
     let Some(day) = value else {
-        return "صُرف بلا أثر للحضور".to_owned();
+        return "لم يدخل الكشف المؤكد".to_owned();
     };
     let mut parts = vec![if day.absence_excused {
         "غياب بعذر".to_owned()
@@ -822,7 +823,7 @@ mod tests {
         assert_eq!(book[3].rows[0][5], Cell::text("غياب"));
         assert_eq!(book[3].rows[0][6], Cell::text("حاضر · تأخير 20 د"));
         assert!(render(&book).is_ok());
-        assert_eq!(value_ar(None), "صُرف بلا أثر للحضور");
+        assert_eq!(value_ar(None), "لم يدخل الكشف المؤكد");
     }
 
     /// Draft and confirmed, with and without decisions, over a page break, with and without tags.

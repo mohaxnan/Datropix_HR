@@ -793,3 +793,48 @@ async fn the_mark_of_later_days_never_goes_back() {
     tx.rollback().await.unwrap();
     db.drop_database().await;
 }
+
+/// q415-1: two sheets of one month (somebody worked for two legal entities) never hold the same day
+/// of the same person in force.
+#[tokio::test]
+async fn a_day_of_a_person_is_in_force_on_one_sheet_only() {
+    const CONFIRM: &str = "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v, legal_entities l \
+         WHERE s.tenant_id = $1 AND v.sheet_id = s.id AND l.id = s.legal_entity_id AND l.name_en = 'Synthetic other'";
+    const SAME_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, d.work_date, 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE l.name_en = 'Synthetic other'";
+    const NEXT_DAY: &str = "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status) \
+         SELECT $1, v.id, d.employee_id, d.work_date + 1, 'PRESENT' FROM time_sheet_days d, time_sheet_versions v \
+         JOIN time_sheets s ON s.id = v.sheet_id JOIN legal_entities l ON l.id = s.legal_entity_id \
+         WHERE l.name_en = 'Synthetic other'";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    for (day, expected) in [
+        (NEXT_DAY, Ok(1)),
+        (SAME_DAY, Err(CHECK_VIOLATION.to_owned())),
+    ] {
+        let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+        run(
+            &mut tx,
+            "WITH other AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+             VALUES ($1, 'منشأة', 'Synthetic other') RETURNING id) \
+             INSERT INTO time_sheets (tenant_id, legal_entity_id, month) SELECT $1, id, DATE '2026-03-01' FROM other",
+            &a,
+        )
+        .await;
+        run(
+            &mut tx,
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id) SELECT $1, s.id, 1, DATE '2026-03-31', '{}', $3 FROM time_sheets s \
+             WHERE s.current_version_id IS NULL",
+            &a,
+        )
+        .await;
+        run(&mut tx, day, &a).await;
+        assert_eq!(attempt(&mut tx, CONFIRM, &a).await, expected);
+        tx.rollback().await.unwrap();
+    }
+    db.drop_database().await;
+}

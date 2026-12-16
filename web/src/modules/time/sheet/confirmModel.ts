@@ -4,7 +4,7 @@ import type { SheetEmployee, SheetPayRunState, TimeSheet } from './sheetTypes';
 
 /** Something that stops the confirmation. The codes are also the words: `confirm.block.<code>`. */
 export type Blocker =
-  | { readonly code: 'NOT_OVER' | 'REACH' | 'ELSEWHERE' | 'ITEMS' }
+  | { readonly code: 'NOT_OVER' | 'REACH' | 'ITEMS' }
   | { readonly code: 'DIFFERENCES' | 'MUST' | 'STOP'; readonly count: number };
 
 /** A month without any punch: the sheet offers only the confirmation with no effect on pay. */
@@ -32,17 +32,14 @@ export function confirmBlockers(sheet: TimeSheet, today: string): Blocker[] {
 
 /**
  * After a refused confirmation and a new read of the sheet: the reasons to show. A reason the sheet
- * itself does not show comes from the refusal: the difference waits on another entity's sheet.
+ * itself does not show comes from the refusal. Empty = it was settled in between.
  */
 export function refusedBlockers(sheet: TimeSheet, today: string, refusal: { field: string; code: string }): Blocker[] {
   const known = confirmBlockers(sheet, today);
   const missing = (code: Blocker['code']) => !known.some((blocker) => blocker.code === code);
   if (refusal.code === 'OUT_OF_REACH' && missing('REACH')) return [{ code: 'REACH' }, ...known];
   if (refusal.code === 'NOT_OVER' && missing('NOT_OVER')) return [{ code: 'NOT_OVER' }, ...known];
-  if (refusal.code === 'ITEMS_OPEN') {
-    if (refusal.field === 'differences' && missing('DIFFERENCES')) return [{ code: 'ELSEWHERE' }, ...known];
-    if (refusal.field === 'items' && missing('MUST') && missing('STOP')) return [{ code: 'ITEMS' }, ...known];
-  }
+  if (refusal.code === 'ITEMS_OPEN' && refusal.field === 'items' && missing('MUST') && missing('STOP')) return [{ code: 'ITEMS' }, ...known];
   return known;
 }
 

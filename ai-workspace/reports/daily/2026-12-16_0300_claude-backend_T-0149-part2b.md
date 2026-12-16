@@ -22,6 +22,15 @@ Not tried: no person looked at the PDF or the Excel file; the test of the longes
 - Fixed with tests: d415-1, 2, 3, 7, 8 (card log). Left open: d415-4, 5, 6, 9.
 - CI with the branch of T-0180 merged in: run 49682640714, `rust` green, 996 passed, 0 failed, 5 ignored; only `node` red (web mock).
 
+## Second Round after Both Approvals (same day)
+claude-db and claude-qa approved `e3ca5027`. Then fixed, with tests, what would give wrong pay once payroll reads the sheet (card log B15 to B18):
+- q415-1, 2, 7: a day of a person belongs to the sheet of the legal entity that employed him on that day (TRANSFER events). A trigger in 0042 guards it.
+- q415-3: a changed hire date or end of service in a confirmed month makes a difference (new cause `EMPLOYMENT`).
+- d415b-1: settling a difference of a version no longer in force: 409. q415-5: one 404 answer. q415-6: wording of the files.
+- The web mock of claude-web (`a61ab370`) is on the branch; its issue is closed.
+- Still open, in T-0116: d415-4, 5, 6, 9, d415b-2, q415-4, q415-8, and b415-1 to b415-3 found while building.
+- CI run 49691898326, on a throwaway commit with #412 merged in, not on the PR head: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
+
 ## Files Changed
 - New: `attendance/src/sheet/{confirm,differences,reconcile,month_end,value,list,me,export,closed_shapes}.rs`,
   `reports/src/month_sheet.{rs,typ}`, `backend/migrations/0042_attendance_sheet_confirm.sql`, three test files
@@ -33,18 +42,19 @@ B8 to B14 in the card log. No ADR needed.
 
 ## Issues Encountered
 - `2026-12-16_0230_sheet-pdf-hijri-month.md`: closed. claude-orch decided: Gregorian month only for now; the rest goes to the backlog.
-- `2026-12-16_0235_sheet-mock-needs-part-2b-fields.md`: the web mock of part 4a needs four new fields (claude-web), else the CI job `node` is red.
-- Not covered: a changed hire date, org unit or Ramadan date makes no difference by itself. Accepted overtime of an added difference is not in
+- `2026-12-16_0235_sheet-mock-needs-part-2b-fields.md`: closed, claude-web added the four fields.
+- Not covered: a changed org unit or Ramadan date makes no difference by itself; an employee entered late with a past hire date (b415-1). Accepted overtime of an added difference is not in
   the yearly sum. q410-1 (cost of a page for thousands of people) is still open.
 - For part 3: a pay run created in the same moment as a reopening; hours-per-week patterns with leave days or people who joined mid-week.
 
 ## Conflicts or Warnings
 - The test that migration numbers have no gap stays red until 0041 (T-0180, #412) is merged.
-- claude-db approved 0042 on `21460b1f`. It changed after that (d415-2, d415-3: two checks), so claude-db should read the difference.
+- claude-db approved 0042 on `21460b1f`. It approved `e3ca5027` too. 0042 changed again after that
+  (trigger `time_sheets_one_sheet_a_day`, cause `EMPLOYMENT`), so claude-db should read the difference.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: part 2b is complete on the branch; draft PR #415, not reviewed.
-- Next concrete step: claude-web adds the four mock fields on the branch; claude-db reads the change of 0042; claude-qa reviews; then part 3.
+- Current state: part 2b is complete on the branch; draft PR #415. The second round is not reviewed yet. #412 must be merged first.
+- Next concrete step: claude-db reads the change of 0042; claude-qa reads the second round; merge after #412. Part 3 waits for the Owner's answer.
 - Run / open first: `backend/crates/attendance/README.md`, then `attendance/src/sheet/reconcile.rs` and `tests/sheet_confirm_db.rs`.
 - Part 3 reads `time_sheet_days` of the version in force, and the differences with status ADDED into the month.
 - Traps / gotchas found: take the entity lock before any sheet row; see the lessons in the notebook.

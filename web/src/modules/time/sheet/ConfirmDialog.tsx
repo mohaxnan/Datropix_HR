@@ -167,7 +167,8 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       case 'ITEMS_OPEN':
       case 'OUT_OF_REACH':
         changed('confirm');
-        await read({ refusal });
+        // Settled in between: the summary comes back with a note, and asks again.
+        await read({ refusal, before: step.summary, changed: true });
         break;
       default:
         setFailure(outcome.failure);
@@ -194,7 +195,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   }
 
   function blockerLink({ code }: Blocker): ReactNode {
-    if (code === 'NOT_OVER' || code === 'REACH' || code === 'ELSEWHERE') return null;
+    if (code === 'NOT_OVER' || code === 'REACH') return null;
     const differences = code === 'DIFFERENCES';
     return (
       <Button

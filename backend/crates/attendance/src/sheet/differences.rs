@@ -7,12 +7,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use access::{AccessDenied, Caller, Grants};
+use access::{Caller, Grants};
 use audit::{Action, RequestMeta};
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, ErrorCode, PageInfo, PageRequest, Timestamp};
-use people::directory::EmployeeFacts;
 use serde_json::{Value, json};
 use sqlx::Row;
 use tenancy::settings::{SheetDifferenceRecovery, SheetPolicy};
@@ -25,7 +24,7 @@ use super::{
     Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction, SheetDifferenceCause,
     SheetDifferenceCounts, SheetDifferenceInput, SheetDifferencePage, SheetDifferenceStatus,
     covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, people_from,
-    read_grants, reconcile, refusal, unknown,
+    read_grants, reconcile, refusal,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid, query_failed};
 
@@ -59,6 +58,8 @@ struct Stored {
     /// The policy of the confirmed sheet.
     policy: SheetPolicy,
     added_to: Option<NaiveDate>,
+    /// The sheet is still confirmed by the version this difference is measured against.
+    in_force: bool,
 }
 
 impl Stored {
@@ -78,7 +79,8 @@ macro_rules! select_differences {
     () => {
         "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
          d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
-         v.policy, t.month AS added_to FROM time_sheet_differences d \
+         v.policy, t.month AS added_to, \
+         s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id "
@@ -113,6 +115,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         month: row.try_get("month").map_err(read())?,
         policy: serde_json::from_value(policy).map_err(broken)?,
         added_to: row.try_get("added_to").map_err(read())?,
+        in_force: row.try_get("in_force").map_err(read())?,
     })
 }
 
@@ -141,7 +144,8 @@ pub(super) async fn counts(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("count attendance differences"))?;
-    let people = persons(tx, caller, rows.iter().map(|row| row.0).collect()).await?;
+    let ids = rows.iter().map(|row| row.0).collect();
+    let people = persons(tx, caller, scope.entity, ids).await?;
     let mut counts = SheetDifferenceCounts::default();
     for (employee, earlier, since, added) in rows {
         if people
@@ -156,9 +160,11 @@ pub(super) async fn counts(
     Ok(counts)
 }
 
+/// The people behind differences of `entity`.
 async fn persons(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
+    entity: Uuid,
     employees: Vec<Uuid>,
 ) -> Result<HashMap<Uuid, Person>, AppError> {
     let ids: Vec<Uuid> = employees
@@ -170,7 +176,7 @@ async fn persons(
         return Ok(HashMap::new());
     }
     let facts = people::directory::employee_facts_of(tx, &ids).await?;
-    Ok(people_from(tx, caller, facts)
+    Ok(people_from(tx, caller, entity, facts)
         .await?
         .into_iter()
         .map(|person| (person.facts.id, person))
@@ -209,12 +215,8 @@ pub async fn differences(
     .await
     .map_err(query_failed("list attendance differences"))?;
     let mut rows = rows.iter().map(to_stored).collect::<Result<Vec<_>, _>>()?;
-    let people = persons(
-        &mut tx,
-        caller,
-        rows.iter().map(|row| row.employee).collect(),
-    )
-    .await?;
+    let ids = rows.iter().map(|row| row.employee).collect();
+    let people = persons(&mut tx, caller, entity, ids).await?;
     rows.retain(|row| {
         people
             .get(&row.employee)
@@ -265,7 +267,8 @@ pub(super) async fn of_sheet(
     .await
     .map_err(query_failed("read the differences of a sheet"))?;
     let mut rows = rows.iter().map(to_stored).collect::<Result<Vec<_>, _>>()?;
-    let mut people = persons(tx, caller, rows.iter().map(|row| row.employee).collect()).await?;
+    let ids = rows.iter().map(|row| row.employee).collect();
+    let mut people = persons(tx, caller, scope.entity, ids).await?;
     people.retain(|_, person| covers(grants, caller, person));
     rows.retain(|row| people.contains_key(&row.employee));
     let wires = wires(module, tx, &rows, &people).await?;
@@ -302,7 +305,7 @@ async fn wires(
                     found
                 }
             }
-            .filter(|month| on_sheet(&person.facts, row.entity, *month));
+            .filter(|month| on_sheet(person, row.entity, *month));
         }
         items.push(wire(row, person, &names, target));
     }
@@ -374,11 +377,9 @@ async fn target_of(
 }
 
 /// He is employed in `entity` on some day of `month`, so its sheet holds him.
-fn on_sheet(person: &EmployeeFacts, entity: Uuid, month: NaiveDate) -> bool {
-    person.legal_entity_id == entity
-        && person.hire_date <= last_day(month)
-        && person.end_date.is_none_or(|end| end >= month)
-        && (person.active || person.end_date.is_some())
+fn on_sheet(person: &Person, entity: Uuid, month: NaiveDate) -> bool {
+    (person.facts.active || person.facts.end_date.is_some())
+        && person.days_in(entity, month, last_day(month)).is_some()
 }
 
 // --- settling -------------------------------------------------------------------------------------
@@ -409,7 +410,8 @@ fn check_fields(
     Ok((accepted, reason))
 }
 
-/// Settles one difference, finally (`time.sheet.manage` covering the person; nobody his own).
+/// Settles one difference, finally (`time.sheet.manage` covering the person; nobody his own). 404 for
+/// an unknown id and for one outside the caller's reach, so the answer never tells which it is.
 pub async fn decide_difference(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -423,17 +425,19 @@ pub async fn decide_difference(
         .await?;
     let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let missing = || unknown(&grants);
-    let entity = load(&mut tx, difference).await?.ok_or_else(missing)?.entity;
+    let found = load(&mut tx, difference).await?;
+    let entity = found.ok_or_else(AppError::not_found)?.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: it may have been settled or closed while this call waited.
-    let mut row = load(&mut tx, difference).await?.ok_or_else(missing)?;
-    let mut people = persons(&mut tx, caller, vec![row.employee]).await?;
+    let mut row = load(&mut tx, difference)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let mut people = persons(&mut tx, caller, entity, vec![row.employee]).await?;
     let person = people
         .remove(&row.employee)
         .ok_or_else(AppError::internal)?;
     if !covers(&grants, caller, &person) {
-        return Err(AccessDenied.into());
+        return Err(AppError::not_found());
     }
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
@@ -443,6 +447,14 @@ pub async fn decide_difference(
             "difference_id",
             "ALREADY_DECIDED",
             "This difference is already settled.",
+        ));
+    }
+    // Reopening closes what waits, so this is a difference left behind by something else (d415b-1).
+    if !row.in_force {
+        return Err(conflict(
+            "difference_id",
+            "SHEET_REOPENED",
+            "The attendance sheet of this day was opened again, so the day counts there.",
         ));
     }
     if row.after.key() != input.facts_key {
@@ -556,7 +568,7 @@ async fn salary_month(
                 "No later month has an open attendance sheet.",
             )
         })?;
-    if !on_sheet(&person.facts, row.entity, month) {
+    if !on_sheet(person, row.entity, month) {
         return Err(conflict(
             "action",
             "NOT_ON_SHEET",
