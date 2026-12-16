@@ -171,6 +171,24 @@ describe('what the loan and the letter say (T-0194)', () => {
     expect(box.queryByText(/لا تظهر هنا/)).toBeNull();
   });
 
+  it('a request for custody: the company\'s own type, when, and why come from the custody request (T-0154)', async () => {
+    const { client, db } = setup([
+      http.get('*/v1/custody/requests/:id', () =>
+        HttpResponse.json({ custody_type: { name_ar: 'حاسب للتصميم', name_en: 'Design laptop' }, wanted_on: '2027-01-10', expected_return_on: null, reason: 'مشروع جديد' }),
+      ),
+    ]);
+    const request = submitMockRequest(db, MOCK_COLLEAGUE, { request_type_code: 'loan', facts: asApiObject({}) }, '2026-12-10T08:00:00Z');
+    // The mock's catalogue has no such type.
+    Object.assign(request, { request_type_code: 'custody_request', facts: asApiObject({ kind: 'ISSUE', category: 'LAPTOP' }), entity_ref: LOAN.id });
+    renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: grantedPermissions([PERMISSION.custodyAssignmentRead]) });
+    const box = await details();
+    expect(await box.findByText('مشروع جديد')).toBeInTheDocument();
+    expect(value(box, 'النوع المطلوب')).toHaveTextContent('حاسب للتصميم');
+    expect(value(box, 'مطلوب من')).toHaveTextContent('10 يناير 2027');
+    expect(value(box, 'الفئة')).toHaveTextContent('حاسب محمول');
+    expect(box.queryByText('موعد الإعادة المتوقع')).toBeNull();
+  });
+
   it('an older one has no first month in its facts: it comes from the loan', async () => {
     const { client, oldLoan } = setup();
     renderScreen(<RequestDetailPage id={oldLoan.id} />, { client, permissions: READS, locale: 'en' });

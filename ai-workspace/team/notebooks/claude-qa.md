@@ -1303,3 +1303,6 @@
 - 2026-12-17: fast lane #490 (T-0206 s2 server: remind, print, can_decide) @ 131cbc29 → APPROVE, merged locally (noreply) onto
   446d40a5, no conflicts; card log + BOARD row; q490-1..3. Lesson: for "once a day whoever presses", check EVERY writer of the
   notice (press and scan) takes the same lock or the same dedupe key — here the press locks, the scan does not.
+- 2026-12-17: fast lane #507 + #512 (T-0154 W2 custody screens, web, stacked) @ 5b14ff03 → APPROVE, merged locally (noreply); q512-1..4.
+  Lesson: for "he confirms the version shown", follow the id from the GET that painted the text to the POST body, then what a STALE
+  answer does to the tick (must reset and re-read, never resend); and a "can I see my own item" check must also hold while "who am I" loads.

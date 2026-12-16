@@ -1042,3 +1042,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d516-3 If HR saves a correction at the moment a later run is being sent, the correction can carry an earlier time than the sending without being in that run. The run is then refused at its lock and must be returned. Lock the later runs before the insert and stamp the row with `clock_timestamp()`.
   - d516-4 Later runs are locked by month here and by id when two names are joined (0054). Both at once can deadlock; one of them fails and must be repeated. Use one order.
   - d516-5 A difference that HR enters by hand in a final settlement stays open here. If that person is ever in a later run again, it is paid a second time. T-0152 must close it.
+- 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
+  - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
+  - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
+  - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
+  - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.
