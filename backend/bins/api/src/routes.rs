@@ -99,8 +99,23 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
+///
+/// In groups: each `.routes(…)` of one chain takes its own stack in a debug build, and one chain of all
+/// routes came close to the 2 MiB of a test thread (T-0170). `tests/routes.rs` fails by name when a group
+/// gets too long again.
 pub fn documented() -> OpenApiRouter<AppState> {
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    let router = company_routes(OpenApiRouter::with_openapi(ApiDoc::openapi()));
+    let router = people_routes(router);
+    let router = time_routes(router);
+    let router = payroll_routes(router);
+    let router = benefit_routes(router);
+    let router = workplace_routes(router);
+    let router = report_routes(router);
+    task_routes(router)
+}
+
+fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(health::health))
         .routes(routes!(openapi::openapi_json))
         .routes(routes!(
@@ -179,6 +194,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             approvals::create_delegation
         ))
         .routes(routes!(approvals::revoke_delegation))
+}
+
+fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(people::list_employees, people::create_employee))
         .routes(routes!(people::get_employee, people::update_employee))
         .routes(routes!(people::deactivate_employee))
@@ -217,6 +236,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             leave::submit_leave_request
         ))
         .routes(routes!(leave::get_leave_request))
+}
+
+fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(time::list_shifts, time::create_shift))
         .routes(routes!(time::update_shift))
         .routes(routes!(
@@ -273,6 +296,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             time::update_employee_rule,
             time::delete_employee_rule
         ))
+}
+
+fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(
             payroll::get_employee_pay,
             payroll::create_pay_component
@@ -305,6 +332,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
+}
+
+fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(loans::list_loans, loans::request_loan))
         .routes(routes!(loans::get_loan))
         .routes(routes!(loans::settle_loan_early))
@@ -361,6 +392,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(custody::acknowledge_custody))
         .routes(routes!(custody::return_custody))
         .routes(routes!(custody::get_custody_clearance))
+}
+
+fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(
             discipline::list_violation_types,
             discipline::create_violation_type
@@ -406,6 +441,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(me::file_my_objection))
         .routes(routes!(me::withdraw_my_objection))
         .routes(routes!(me::get_my_violation_timeline))
+}
+
+fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))
@@ -425,6 +464,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::export_loans_report))
         .routes(routes!(reports::get_discipline_report))
         .routes(routes!(reports::export_discipline_report))
+}
+
+fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(tasks::list_tasks, tasks::create_task))
         .routes(routes!(tasks::get_task_summary))
         .routes(routes!(tasks::list_task_assignees))
