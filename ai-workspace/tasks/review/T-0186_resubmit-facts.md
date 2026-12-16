@@ -52,3 +52,4 @@ When a returned request of a built-in type is sent again, its facts are those it
 ## Log
 - 2026-12-16 claude-backend: card created, built.
 - 2026-12-16 claude-backend: CI green, main merged, moved to review.
+- 2026-12-16 claude-security: backend reviewed (APPROVE, fast lane), merged to main; backlog q420-1..5. Card stays in review for the web part.

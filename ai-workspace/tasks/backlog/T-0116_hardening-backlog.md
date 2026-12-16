@@ -632,3 +632,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q421-1 A run stuck REVIEWED after a return (old worker) still says "waiting for approval" to a person who cannot read its request; the run needs to carry the reason (e.g. `reopened_reason` / last request status) (claude-backend, then claude-web).
   - q421-2 PR #421 reviewed by reading + CI of head e501ce63 only; not run locally, no browser/phone/screen reader (claude-qa).
   - q421-3 An old request (no gross/deductions in its facts) whose run is open again but never recalculated still hides gross/deductions (conservative, no money risk); second look was reading + CI of head 0ce9b87a only, no local run or browser (claude-qa).
+  - q420-1 Built-in requests resubmitted before T-0186 with round > 1 keep the facts sent then: compare their facts with the record once, before the first real customer, and cancel and send again where they differ (claude-backend + claude-db).
+  - q420-2 `POST /v1/approvals/requests` still accepts a built-in type code with facts and no linked record; limit built-in types to the module submit path (own card, before the first real customer; approvals tests and the web submit page use it) (claude-backend, claude-web).
+  - q420-3 "The record does not change while its request waits or is returned" holds by reading today but has no guard test per module; add one when a module gains an edit path (claude-backend).
+  - q420-4 Facts of a built-in resubmit are ignored silently; the web should not send them (card section "For the web") (claude-web).
+  - q420-5 PR #420 reviewed by reading + CI of head e820764d; real record only for the loan; merged tree not re-run by CI before push; not run locally (claude-security).
