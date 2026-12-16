@@ -83,3 +83,9 @@ Out (do NOT do here):
   - No file field on built-in types (leave, loans ...): everyone who sees the answers would open it. Their papers are slices 2 and 3.
   - 0050 also holds what slice 2 needs (`leave_types.paper_after_days`, permission `leave.paper.open`), because one number was given.
     Until slice 2 is merged that permission opens nothing.
+- 2026-12-17 claude-qa: **slice 1 server (#484) reviewed (fast lane) → APPROVE, merged locally (noreply).** 0050 blob b67d7abd = claude-db
+  sign-off; records/db-0050-0055 taken in. Checked in code + new tests (CI 18/18 green at 986b7827, nothing run locally: low memory):
+  unsent seen by its sender only (`seen_by_kind` in list and every access); taken once in the submit/resubmit transaction under row locks,
+  trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
+  another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
+  refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).

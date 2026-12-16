@@ -1004,4 +1004,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d496-1 The company-wide list sorts by `work_date`, but the index starts with the employee. Add `(tenant_id, work_date DESC, id DESC)` when the table grows.
   - d496-2 `decided_at` and `approval_request_id` can still be updated after the decision; only the code prevents it.
   - d496-3 The next check on `time_sheet_days`: add it NOT VALID and VALIDATE it in a later migration file (both in one file would keep the lock anyway).
+  - q484-1 `set_of_record` removes a returned request's dropped files without checking a legal hold (same as `remove_of_record`); bytes stay, but the file closes.
+  - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
+  - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
   - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.
