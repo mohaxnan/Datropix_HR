@@ -1,6 +1,13 @@
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
+  /** The runs page with the dialog of a new run open (nothing is created before it is confirmed). */
+  newRun: (entity: string, month: string) => `/payroll/runs?${new URLSearchParams({ entity, new: month }).toString()}`,
+  /** Before and around the run of one month (T-0202). */
+  month: (entity?: string | null, month?: string | null) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
+    return query ? `/payroll/month?${query}` : '/payroll/month';
+  },
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   payslip: (runId: string, employeeId: string) =>
     `/payroll/runs/${encodeURIComponent(runId)}/payslips/${encodeURIComponent(employeeId)}`,
@@ -25,8 +32,18 @@ export function readPayrollPath(pathname: string): { runId: string; employeeId: 
   return run ? { runId: run[1]!, employeeId: null } : null;
 }
 
-/** `?entity=<id>` of the runs list (the chosen legal entity stays in the URL). */
-export function readRunsQuery(search: string): { entity: string | null } {
-  const entity = new URLSearchParams(search).get('entity');
-  return { entity: entity && new RegExp(`^${ID}$`, 'i').test(entity) ? entity : null };
+export const isMonth = (value: string): boolean => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+
+/** `?entity=<id>&month=YYYY-MM` (invalid values are ignored). */
+export function readMonthQuery(search: string): { entity: string | null; month: string | null } {
+  const params = new URLSearchParams(search);
+  const entity = params.get('entity') ?? '';
+  const month = params.get('month') ?? '';
+  return { entity: new RegExp(`^${ID}$`, 'i').test(entity) ? entity : null, month: isMonth(month) ? month : null };
+}
+
+/** `?entity=<id>` of the runs list (the chosen legal entity stays in the URL); `?new=YYYY-MM` opens the dialog of a new run. */
+export function readRunsQuery(search: string): { entity: string | null; newMonth: string | null } {
+  const month = new URLSearchParams(search).get('new') ?? '';
+  return { entity: readMonthQuery(search).entity, newMonth: isMonth(month) ? month : null };
 }

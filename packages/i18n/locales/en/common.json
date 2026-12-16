@@ -59,6 +59,7 @@
     },
     "payroll": {
       "group": "Payroll",
+      "month": "Payroll month",
       "runs": "Payroll runs",
       "loans": "Loans",
       "eos": "End of service"

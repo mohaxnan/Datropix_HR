@@ -31,6 +31,7 @@ import {
   KeyRoundIcon,
   UserRoundIcon,
   CalendarRangeIcon,
+  ListChecksIcon,
   ListTodoIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -175,6 +176,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.payroll.group',
     items: [
+      { href: '/payroll/month', labelKey: 'nav.payroll.month', icon: ListChecksIcon },
       { href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon },
       { href: '/loans/manage', labelKey: 'nav.payroll.loans', icon: HandCoinsIcon },
       { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },
