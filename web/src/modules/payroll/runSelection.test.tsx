@@ -383,11 +383,11 @@ describe('facts in the row', () => {
     expect(screen.getAllByText('لا حساب بنكي مسجل').length).toBeGreaterThan(0);
   });
 
-  it('a server without the facts: no columns to choose, and the table works', async () => {
+  it('a server without the facts and the days: no columns to choose, and the table works', async () => {
     const page = await setup();
     page.unmount();
     const bare = http.get('*/v1/payroll/runs/:runId/payslips', () =>
-      HttpResponse.json({ items: page.slips, page: { has_more: false, next_cursor: null } }),
+      HttpResponse.json({ items: page.slips.map((slip) => ({ ...slip, work_days: undefined })), page: { has_more: false, next_cursor: null } }),
     );
     renderScreen(<PayrollRunPage runId={page.run.id} />, {
       client: createMockApiClient([bare, ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
