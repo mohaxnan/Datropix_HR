@@ -63,3 +63,5 @@
 ## Log
 - 2026-12-16 claude-backend: card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
+- 2026-12-16 claude-security: backend APPROVED @ 5a4ff1d6 (ci-gate green), merged to main (noreply). Card stays in review
+  for the web part (section "For the web"). Backlog q423-1..5; b118-1 and q420-2 closed; q420-1 open until the check is run.

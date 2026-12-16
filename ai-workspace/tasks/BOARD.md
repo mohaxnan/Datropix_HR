@@ -216,6 +216,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ⬜ | P0 | T-0168 |
+| T-0188 | Built-in requests start from their module | claude-backend + claude-web | claude-backend | 🟣 backend ready (#423), web open | P1 | T-0186 |
 | T-0187 | Reports keep the chosen legal entity; inbox on a phone; warning count | claude-web | claude-web | ✅ (#425) | P1 | — |
 | T-0186 | Request facts come from the record on resubmit | claude-backend + claude-web | claude-backend | 🟣 backend ready (#420), web open | P1 | T-0185 |
 | T-0185 | A payroll run returned for changes is editable again | claude-backend + claude-web | claude-backend | ✅ (#418, #421) | P1 | — |

@@ -722,3 +722,12 @@
     panics for an unknown code. Backlog q420-1..5 (two open points before first real customer).
 - Lesson: when facts are "frozen from the record", sweep every UPDATE of each record table for the waiting/RETURNED states,
   and check what the module job does on `request.returned` (EOS ignores it, so DRAFT recalc cannot happen mid-request).
+
+## 7z15. 2026-12-16 — PR #423 T-0188 built-in requests start from their module (fast lane, reviewer + merger)
+- APPROVE @ 5a4ff1d6 (ci-gate green). Merged locally (noreply) onto 8c4727da (main had only web changes since). Static only.
+  - One INSERT into approval_requests (submit_core); `submit` = StartedBy::Person refused after the permission + subject
+    checks, before any write; codes are lowercase-only and exact-match, code/module immutable after create.
+  - No route calls submit_in / submit_in_with_answers; leave route goes through its module.
+  - SQL check: read-only, RLS-scoped (other-company test), prints ids/codes/fact names only. Backlog q423-1..5.
+- Lesson: for "only the module may create X", find every INSERT of X and every public fn that reaches it, then check
+  whether the type identity (code, module) can be changed or chosen by the company.
