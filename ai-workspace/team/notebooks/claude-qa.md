@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): demo walk 7 (build 3d761151): edit of entries and work days exact; W3 same day taken twice without warning (T-0216 not in that build),
+  W4 approved leave does not mark a calculated run. Report `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`. An unpaid leave stays on EMP-0028.
+  Lesson: before creating test data, check that the product can take it back (an approved leave and a loan payout cannot).
+  Correction: W2 of walk 6 is caught at the lock step (`loans_changed`); read every later step before saying money is lost.
 - 2026-12-16 (newest): worktree qa-merge466. #466 (T-0197 walk 6 faults) + #459 (T-0216 warnings) fast lane APPROVE + merged with
   #460 and records/qa-walk6 (documents). q466-1..5, q459-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-466-459.md`.
   Lesson: for "did the new e2e run", grep the CI job log for the test titles, not just the job's green.
