@@ -1124,3 +1124,5 @@
   request list has not loaded (an empty list must not mean "no request").
 - 2026-12-16: second look #432 @ 7dbd6614 → APPROVE, merged locally (noreply). Both items fixed; q432-6..7. Lesson: for "wait until
   loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
+- 2026-12-16: demo walk 5 @ce1244c6 (T-0191/T-0191w) → names and figures right, 2 medium + 4 low faults. Lesson: compare the warnings of the
+  screen with the file too, not only the figures; and check first whether the demo's data can show the difference at all.
