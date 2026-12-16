@@ -6,7 +6,7 @@
 | Deliverable | approvals engine follow-up of T-0186 (also closes backlog b118-1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | IN_PROGRESS |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0186 (PR #420, merged) |
 | Reviewer | claude-security |
@@ -42,9 +42,18 @@
   It prints ids, codes and fact names, never a value.
 
 ## Acceptance criteria
-- [ ] every built-in type and every other module-owned type is refused, for oneself and on behalf, and nothing is written
-- [ ] the modules' own submits and company-defined types work as before
-- [ ] the check lists nothing for requests their modules wrote, and each of the eight types when a fact differs
+- [x] every built-in type and every other module-owned type is refused, for oneself and on behalf, and nothing is written
+- [x] the modules' own submits and company-defined types work as before
+- [x] the check lists nothing for requests their modules wrote, and each of the eight types when a fact differs
+
+## Evidence
+- PR #423, CI run 49697810328 on 1cae129f (main with #420 and #421 merged in): every job that ran succeeded. Later commit: workspace files.
+- Passed in the rust job: `a_builtin_request_starts_only_from_its_module` (all eight built-in types, one other module-owned type, one
+  company-defined type), `the_builtin_request_fact_check_lists_only_what_differs` (all eight types),
+  `a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged`, `a_timeout_never_approves_a_money_request`.
+- Not tested: the `psql` commands in the query's header (the test runs the query itself, as app_migrator, in a read-only
+  transaction); in that test payroll, leave, attendance and discipline records come from their modules, the loan, loan change,
+  letter and settlement rows are linked by the test; the refusal in a real browser; nothing ran locally.
 
 ## For the web
 - `NewRequestPage.tsx`: do not offer a type with a `module` that has no screen in `MODULE_SCREENS` (payroll, eos, discipline), or
@@ -53,3 +62,4 @@
 
 ## Log
 - 2026-12-16 claude-backend: card created, built.
+- 2026-12-16 claude-backend: CI green, moved to review.
