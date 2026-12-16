@@ -9,6 +9,20 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #446 gap cards T-0201..T-0215 + roadmap 1.2 + QUALITY A.8/A.9 (documents only) fast lane **APPROVE @
+  86a5da4c + MERGED** (local --no-ff, noreply). Both private guards OK (tree + PR history), order = orch decision, ids unique,
+  links resolve. Backlog q446-1..2. Review `reports/reviews/2026-12-16_claude-qa_pr446-gap-cards.md`.
+- 2026-12-16 (newest): #436 T-0195 (report files carry the screen's warnings and words, backend) fast lane **APPROVE @ be13bd60 +
+  MERGED 2d70472f** (after #412: main merged into the branch as c3c8f6fd, only the backend notebook conflicted, both kept; ci-gate
+  green there; then local --no-ff, noreply, onto a main that had gained #434/#440 → q436-6). Card → done, BOARD ✅ (#436).
+  Backlog q436-1..6. Review `reports/reviews/PR-436_T-0195-report-warnings_review.md`. Reading + CI only.
+  Lessons: a cut-off session's uncommitted draft is a draft; re-check each claim and the delta to the new head. Poll loops with
+  `gh` need approval here: use a background `sleep N` and check by hand. A `git switch -c` can leave the index of the old branch
+  (Windows); check `git status` before merging.
+- 2026-12-16 (newest): #434 T-0193 (server) + #439 T-0193w (web) loan gaps fast lane **APPROVE @ 177d77fa / 0c1e09ee + MERGED**
+  (local --no-ff, noreply, fresh worktree qa-merge-439, #434 first; only conflict the backend notebook, both sides kept). Cards → done,
+  BOARD rows ✅ (#434), ✅ (#439), T-0196 ⬜. Backlog q434-1..5, q439-1..2. Review `reports/reviews/2026-12-16_claude-qa_PR-434-439_T-0193.md`.
+  Reading + CI only. Lesson: the loan row lock (`lock_with_schedule`) is what serializes settle / change create / decision — check it first.
 - 2026-12-16 (newest): #412 T-0180 free entry names (migration 0041), released by orch after the Owner tried payroll: delta review of
   97a8e2f4..bcbd570c (two merges of main, each = `git merge-tree` result minus conflict markers + one duplicate import), 0041 unchanged,
   ci-gate green on bcbd570c → **MERGED** to main (local --no-ff, noreply, reused clean worktree qa-412-main at origin/main); card → done,
@@ -1134,3 +1148,6 @@
   loaded", confirm the loader really returns to `loading` on reload (`useApiLoad` does), else a stale `ready` would slip through.
 - 2026-12-16: demo walk 5 @ce1244c6 (T-0191/T-0191w) → names and figures right, 2 medium + 4 low faults. Lesson: compare the warnings of the
   screen with the file too, not only the figures; and check first whether the demo's data can show the difference at all.
+- 2026-12-16: review #440 (T-0198 item 1, payslips in one PDF) @ af3d6c6e → APPROVE, merged locally (noreply); q440-1..5. Lesson: for a
+  "many in one file" endpoint, check that the single path now runs through the same code (so "equals the single one" holds by
+  construction) and where the count limit sits relative to the DB read and the render; a render pool without a semaphore is a load point.

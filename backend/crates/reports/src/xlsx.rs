@@ -1,6 +1,8 @@
 //! The Excel writer of every report (card T-0129), on `rust_xlsxwriter`. A report describes its
 //! sheets as typed cells; this module is the ONLY place that turns them into a workbook:
 //! - every sheet is right-to-left, with a bold, frozen Arabic header row and an autofilter;
+//! - what a reader must know before he trusts the figures stands above the header of every sheet of
+//!   figures ([`render_book`]), frozen with it;
 //! - numbers, money, days and dates are real number / date cells with a display format;
 //! - text is ALWAYS written as a string cell (`write_string`): a value starting with `=`, `+`, `-`
 //!   or `@` is shown as text and never evaluated as a formula;
@@ -70,12 +72,26 @@ pub struct PrintedSheet {
 
 /// The workbook as `.xlsx` bytes.
 pub fn render(sheets: &[Sheet]) -> Result<Vec<u8>, AppError> {
-    finish(build(sheets, None))
+    finish(build(&without_notes(sheets), None))
+}
+
+/// [`render`] of a report: the information sheet, then the sheets of figures, each with `notes` in
+/// bold above its header (T-0195).
+pub fn render_book(info: &Sheet, notes: &[String], sheets: &[Sheet]) -> Result<Vec<u8>, AppError> {
+    let none: &[String] = &[];
+    let mut all = vec![(info, none)];
+    all.extend(sheets.iter().map(|sheet| (sheet, notes)));
+    finish(build(&all, None))
 }
 
 /// [`render`] with a sheet to print after `sheets`.
 pub fn render_printed(sheets: &[Sheet], printed: &PrintedSheet) -> Result<Vec<u8>, AppError> {
-    finish(build(sheets, Some(printed)))
+    finish(build(&without_notes(sheets), Some(printed)))
+}
+
+fn without_notes(sheets: &[Sheet]) -> Vec<(&Sheet, &[String])> {
+    let none: &[String] = &[];
+    sheets.iter().map(|sheet| (sheet, none)).collect()
 }
 
 fn finish(result: Result<Vec<u8>, XlsxError>) -> Result<Vec<u8>, AppError> {
@@ -86,12 +102,15 @@ fn finish(result: Result<Vec<u8>, XlsxError>) -> Result<Vec<u8>, AppError> {
     })
 }
 
-fn build(sheets: &[Sheet], printed: Option<&PrintedSheet>) -> Result<Vec<u8>, XlsxError> {
+fn build(
+    sheets: &[(&Sheet, &[String])],
+    printed: Option<&PrintedSheet>,
+) -> Result<Vec<u8>, XlsxError> {
     let formats = Formats::new();
     let mut workbook = Workbook::new();
-    for sheet in sheets {
+    for (sheet, notes) in sheets {
         let worksheet = workbook.add_worksheet();
-        write_sheet(worksheet, sheet, &formats)?;
+        write_sheet(worksheet, sheet, notes, &formats)?;
     }
     if let Some(printed) = printed {
         write_printed(workbook.add_worksheet(), printed, &formats)?;
@@ -129,26 +148,31 @@ impl Formats {
 fn write_sheet(
     worksheet: &mut Worksheet,
     sheet: &Sheet,
+    notes: &[String],
     formats: &Formats,
 ) -> Result<(), XlsxError> {
     worksheet.set_name(sheet.name)?;
     worksheet.set_right_to_left(true);
+    // One note per row, not wrapped: the text runs over the empty cells beside it.
+    for (index, note) in notes.iter().enumerate() {
+        worksheet.write_string_with_format(row_num(index)?, 0, note, &formats.total)?;
+    }
+    let header = row_num(notes.len())?;
     for (index, column) in sheet.columns.iter().enumerate() {
         let col = col_num(index)?;
-        worksheet.write_string_with_format(0, col, column.header, &formats.header)?;
+        worksheet.write_string_with_format(header, col, column.header, &formats.header)?;
         worksheet.set_column_width(col, column.width)?;
     }
-    worksheet.set_freeze_panes(1, 0)?;
+    worksheet.set_freeze_panes(header + 1, 0)?;
     for (r, row) in sheet.rows.iter().enumerate() {
-        let row_num = u32::try_from(r + 1).map_err(|_| XlsxError::RowColumnLimitError)?;
+        let row_at = header + row_num(r + 1)?;
         for (c, cell) in row.iter().enumerate() {
-            write_cell(worksheet, row_num, col_num(c)?, cell, formats)?;
+            write_cell(worksheet, row_at, col_num(c)?, cell, formats)?;
         }
     }
     if !sheet.rows.is_empty() && !sheet.columns.is_empty() {
-        let last_row =
-            u32::try_from(sheet.rows.len()).map_err(|_| XlsxError::RowColumnLimitError)?;
-        worksheet.autofilter(0, 0, last_row, col_num(sheet.columns.len() - 1)?)?;
+        let last_row = header + row_num(sheet.rows.len())?;
+        worksheet.autofilter(header, 0, last_row, col_num(sheet.columns.len() - 1)?)?;
     }
     Ok(())
 }
@@ -163,9 +187,8 @@ fn write_printed(
     printed: &PrintedSheet,
     formats: &Formats,
 ) -> Result<(), XlsxError> {
-    write_sheet(worksheet, &printed.sheet, formats)?;
-    let total_row =
-        u32::try_from(printed.sheet.rows.len() + 1).map_err(|_| XlsxError::RowColumnLimitError)?;
+    write_sheet(worksheet, &printed.sheet, &[], formats)?;
+    let total_row = row_num(printed.sheet.rows.len() + 1)?;
     for row in 1..=total_row {
         worksheet.set_row_height(row, SIGNING_ROW)?;
     }
@@ -230,6 +253,10 @@ fn excel_date(date: NaiveDate) -> Result<ExcelDateTime, XlsxError> {
     let day =
         u8::try_from(date.day()).map_err(|_| XlsxError::DateTimeRangeError(date.to_string()))?;
     ExcelDateTime::from_ymd(year, month, day)
+}
+
+fn row_num(index: usize) -> Result<u32, XlsxError> {
+    u32::try_from(index).map_err(|_| XlsxError::RowColumnLimitError)
 }
 
 fn col_num(index: usize) -> Result<u16, XlsxError> {
@@ -328,6 +355,30 @@ mod tests {
         let styles = part(&parts, "xl/styles.xml");
         assert!(styles.contains("#,##0.00"));
         assert!(styles.contains("0.00%"));
+    }
+
+    /// T-0195: the notes stand above the header of the figures, and freeze with it. The filter
+    /// starts at the header. The information sheet has none.
+    #[test]
+    fn notes_stand_above_the_figures() {
+        let info = Sheet {
+            name: "معلومات",
+            columns: vec![column("البند", 5.0)],
+            rows: vec![vec![Cell::text("أ")]],
+        };
+        let notes = ["=حالة".to_owned(), "تنبيه".to_owned()];
+        let parts = parts(&render_book(&info, &notes, &[sample()]).unwrap());
+        let figures = part(&parts, "xl/worksheets/sheet2.xml");
+        assert!(figures.contains("<autoFilter ref=\"A3:F5\"/>"));
+        assert!(figures.contains("ySplit=\"3\""));
+        assert!(figures.contains("<c r=\"A1\"") && figures.contains("<c r=\"A2\""));
+        assert!(!figures.contains("<c r=\"B1\"") && !figures.contains("<f>"));
+        // The first row of figures: 12345.67 riyals.
+        assert!(figures.contains("<c r=\"B4\""));
+        let strings = part(&parts, "xl/sharedStrings.xml");
+        assert!(strings.contains("<t>=حالة</t>") && strings.contains("<t>تنبيه</t>"));
+        let first = part(&parts, "xl/worksheets/sheet1.xml");
+        assert!(first.contains("<autoFilter ref=\"A1:A2\"/>") && first.contains("ySplit=\"1\""));
     }
 
     /// T-0168: the total is bold, under the filtered rows, and the sheet is set up for A4.

@@ -21,7 +21,7 @@ use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
-use payroll::payslips::{Payslip, PayslipPage, RunComparison};
+use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList,
     RunFilter, RunStatus,
@@ -754,6 +754,31 @@ pub async fn download_payslip_pdf(
         query.language.unwrap_or_default(),
     )
     .await?;
+    crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/payslips/pdf",
+    tag = "payroll",
+    operation_id = "createPayslipsPdf",
+    params(PayrollRunPath),
+    request_body = PayslipsPdfInput,
+    responses(
+        (status = 200, description = "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited.", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payslips_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<PayslipsPdfInput>,
+) -> Result<axum::response::Response, ApiError> {
+    let caller = caller(&state, principal);
+    let pdf =
+        payroll::payslips::pdf_many(&module(&state), &caller, &meta, path.run_id, &input).await?;
     crate::routes::me::pdf_response(pdf)
 }
 

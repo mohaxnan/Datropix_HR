@@ -39,6 +39,8 @@ function useFactText() {
         return <bdi dir="ltr">{value.percent}%</bdi>;
       case 'month':
         return monthLabel(value.month);
+      case 'months':
+        return value.months.map(monthLabel).join(t('fact.separator'));
       case 'date':
         return dates.civil(value.date);
       case 'name':

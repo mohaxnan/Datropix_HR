@@ -25,6 +25,7 @@
 -- request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
+-- A loan change keeps what its approver was shown in its own record (`payload.facts`, T-0193; older ones have none).
 -- A new built-in type must be added to `record` (test: permission_matrix.rs).
 WITH record AS (
     SELECT 'loan' AS type_code, id, approval_request_id,
@@ -32,7 +33,8 @@ WITH record AS (
                               'first_month', to_char(first_month, 'YYYY-MM')) AS facts
     FROM loans
     UNION ALL
-    SELECT 'loan_change', id, approval_request_id, jsonb_build_object('kind', kind, 'loan_id', loan_id)
+    SELECT 'loan_change', id, approval_request_id,
+           coalesce(payload -> 'facts', '{}'::jsonb) || jsonb_build_object('kind', kind, 'loan_id', loan_id)
     FROM loan_change_requests
     UNION ALL
     SELECT 'eos_settlement', id, approval_request_id,
