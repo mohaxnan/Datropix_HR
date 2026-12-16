@@ -874,3 +874,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q462-1 A company seeded before the fix keeps the old Arabic/English name of `absence_day` ("…يحسم أجر يوم الغياب أيضاً"); only the penalties of `absence_11_14_days` are corrected on use.
   - q462-2 `correct_absence_11_14` runs one UPDATE on every `seed_defaults` call (every list/record) for ever; harmless, but a one-off migration or a done-flag would stop it.
   - q462-3 Row 14's 2nd step stores "defer promotion" only; the dismissal warning under Art. 80 is HR's own letter (comment says so); no reminder in the product to write it.
+- 2026-12-16 claude-qa, PR #468 + #471 (T-0200 web W1/W2), fast lane APPROVE:
+  - q468-1 Home PUT (full replace) spreads the home data read when the part was opened, not re-read before save: a second HR user's edit of another home part in between is overwritten (lost update). Re-read before PUT, or an ETag/version on `/home`.
+  - q468-2 Employee edit form re-reads only unit/position/manager before the full-replace PUT; other fields are still last-writer-wins. Server rule in the T-0200 card (missing = keep, change = 409) is the real fix.
+  - q468-3 Dependant `identity_number` comes back in full and is masked only on screen (last 4); consider masking in the API response unless the full value is needed.
+  - q471-1 `useRecordForm.onSubmit` has no in-flight guard: Enter pressed twice before re-render can POST a job change twice; server refuses the second (ALREADY_WAITING / NO_CHANGE), but a guard (or idempotency key) avoids the confusing error.
+  - q471-2 Manager picker loads 200 active employees on every dialog open; search box only after `has_more`. Fine now; watch for large companies.
