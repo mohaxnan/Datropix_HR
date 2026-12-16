@@ -217,6 +217,11 @@ joining plan, 4 the report. This part = 1 + 2.
 - Tests: see the daily report of this part.
 
 ## Log
+- 2026-12-16 claude-qa: PR #449 (W2 part 1, rule screens) fast lane APPROVE @ 1922918f, merged to main --no-ff (noreply; only the web
+  notebook conflicted, both kept). First-time check: "request approved → task for that person, due in 3 days" can be built alone
+  (event «يُعتمد طلب نهائيًا», «لمن» = «الموظف المعني نفسه», days 3); page and hub card need `tasks.rule.manage`; Arabic and English
+  texts for every event, choice and error, no codes shown except the `{employee}` token. Backlog q449-1..7. Card stays in review
+  (W2 parts 2 and 3).
 - 2026-12-16 claude-web: W2 part 1 (task rules, tasks after an approval) built; evidence above; PR #449.
 - 2026-12-14 claude-security: PR #389 (A1 + A2 + W1, incl. #390) fast-lane review APPROVE, no blocker; merged locally
   to main (noreply, --no-ff). A1 DONE, A2 DONE, W1 DONE — ci-gate green on 3f4fbfa4. Card stays open for A3 and W2.
