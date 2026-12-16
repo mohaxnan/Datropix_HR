@@ -999,3 +999,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q480-5 Writers that reach pay without an audit row in the same transaction are not seen (card limit). Spot-checked attendance (reconcile runs in the fact's tx), leave, people contracts: audited. Not checked: imports, GOSI rates/settings, connector punch ingestion, every payroll/loans/discipline writer. A test that each pay-input writer writes an audit row would make the rule enforceable.
   - q480-6 The refusal after three attempts has no test (card says so).
   - q480-7 Not checked by qa: no cargo/DB run (low memory); CI ci-gate at 0dc09671 is the proof. Merge onto origin/main auto-merged runs.rs (main added `insert_run`/`run_of_month`, disjoint from review/lock), payroll_db.rs, openapi.yaml, schema.d.ts; not compiled, main CI tests it. Conflicts: this file and the claude-backend notebook, both sides kept.
+- 2026-12-17 claude-db, migrations of #508 (0053) and #509 (0056), signed off by reading:
+  - d508-1 `app_worker` may read, insert and update drafts, but the job only deletes. Narrow it when the worker's rights are revisited (with d445-1).
+  - d508-2 The end date has no upper limit in the database; only the code sets 30 days. A check against `updated_at` would make the promise hold for every writer.
+  - d508-3 A row without content (`payload_enc` NULL) is possible in the database, and one such row makes the whole list answer with an error. Skip it in the list, or refuse it at commit.
+  - d509-1 The database does not enforce one RECORDED event per open row. Two would show the person twice and double his amount in the sums. A partial unique index on `place_id` for RECORDED closes it; add it with slice 2.
+  - d509-2 The same key used in two different runs at the same moment is stored in both, because each waits for its own run only. No double payment; two saves share one key.
+  - d509-3 The bank file reads who is paid without the lock. A payment recorded during the export can still be in the file. The person's own order of work covers this today; slice 4 (lists) should close it.
