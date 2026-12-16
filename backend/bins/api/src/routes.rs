@@ -22,6 +22,7 @@ pub mod letters;
 pub mod loans;
 pub mod me;
 pub mod payroll;
+pub mod payroll_month;
 pub mod people;
 pub mod people_file;
 pub mod reports;
@@ -365,6 +366,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::list_payroll_runs,
             payroll::create_payroll_run
         ))
+        .routes(routes!(payroll_month::get_payroll_month_check))
+        .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll::get_payroll_run))
         .routes(routes!(
             payroll::list_payroll_entries,

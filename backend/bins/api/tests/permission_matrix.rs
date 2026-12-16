@@ -1295,6 +1295,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
             ADMINS,
         ),
+        // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
+        case(
+            "GET",
+            "/v1/payroll/months/check",
+            format!("/v1/payroll/months/check?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/months/state",
+            format!("/v1/payroll/months/state?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}",
