@@ -20,6 +20,9 @@ use people::documents::{self, DocumentType, IdentityDocumentInput};
 use people::employees::{
     self, DeactivateInput, EmployeeFilter, EmployeeInput, EmployeeStatus, Gender,
 };
+use people::employment_changes::{
+    self, EmploymentChangeInput, EmploymentField, EmploymentFieldRequest,
+};
 use people::events::{self, EmploymentEventType};
 use people::org_units::{self, OrgUnitInput};
 use people::positions::{self, PositionInput};
@@ -136,6 +139,7 @@ fn employee(code: &str, legal_entity: Uuid) -> EmployeeInput {
         org_unit_id: None,
         position_id: None,
         manager_id: None,
+        work_location_id: None,
     }
 }
 
@@ -207,7 +211,7 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     .unwrap();
 
     let mut input = employee("EMP-0001", a.legal_entity);
-    input.org_unit_id = Some(it.id);
+    input.org_unit_id = Some(Some(it.id));
     let created = employees::create(&ctx, &meta(), &input).await.unwrap();
     assert_eq!(created.national_id.as_deref(), Some("1000000001"));
     assert_eq!(created.iban.as_deref(), Some("SA0000000000000000000001"));
@@ -274,15 +278,42 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     assert_eq!(by_unit.items.len(), 1);
     assert_eq!(by_unit.items[0].org_unit_name_en.as_deref(), Some("IT"));
 
-    // Transfer + position change → history events.
+    // Transfer + position change → history events; the replace keeps what it leaves out.
+    employment_changes::create(
+        &ctx,
+        &meta(),
+        created.id,
+        &EmploymentChangeInput {
+            effective_date: CivilDate::from_naive(
+                sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
+                    .fetch_one(db.migrator())
+                    .await
+                    .unwrap(),
+            ),
+            reason: "New post".into(),
+            changes: vec![
+                EmploymentFieldRequest {
+                    field: EmploymentField::OrgUnit,
+                    value: Some(hq.id),
+                },
+                EmploymentFieldRequest {
+                    field: EmploymentField::Position,
+                    value: Some(engineer.id),
+                },
+            ],
+        },
+    )
+    .await
+    .unwrap();
     let mut moved = input.clone();
-    moved.org_unit_id = Some(hq.id);
-    moved.position_id = Some(engineer.id);
+    moved.org_unit_id = None;
     moved.national_id = Some("1000000009".into());
     let updated = employees::update(&ctx, &meta(), created.id, &moved, &NothingFollows)
         .await
         .unwrap();
     assert_eq!(updated.national_id.as_deref(), Some("1000000009"));
+    assert_eq!(updated.org_unit_id, Some(hq.id));
+    assert_eq!(updated.position_id, Some(engineer.id));
     let history = events::list(&ctx, created.id).await.unwrap();
     let kinds: Vec<_> = history.items.iter().map(|e| e.event_type).collect();
     assert!(kinds.contains(&EmploymentEventType::Hire));

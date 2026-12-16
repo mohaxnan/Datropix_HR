@@ -187,15 +187,37 @@ impl EmploymentPlacement {
     }
 }
 
-/// One field of a change. `before` = the value it replaced (APPLIED) or today's value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The present name of a unit, position, manager or work location.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmploymentValueName {
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// One field of a change. `before` = the value it replaced (APPLIED) or today's value. A name is
+/// null when there is no value, when the record was deleted since, or when the caller may not view
+/// employees (`people.employee.read`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmploymentFieldChange {
     pub field: EmploymentField,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub before: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_name: Option<EmploymentValueName>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub after: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub after_name: Option<EmploymentValueName>,
+}
+
+/// The same without names: what `applied_changes` and the audit log keep.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct FieldIds {
+    field: EmploymentField,
+    before: Option<Uuid>,
+    after: Option<Uuid>,
 }
 
 /// A change of an employee's placement with its date, reason and state.
@@ -255,16 +277,7 @@ macro_rules! select_changes {
 pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentChangeList, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
     ensure_exists(&mut tx, employee_id).await?;
-    let row = sqlx::query(
-        "SELECT org_unit_id, position_id, manager_id, work_location_id FROM employees \
-         WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(query_failed("read placement"))?;
-    let current = placement(&row).map_err(query_failed("decode placement"))?;
+    let current = placement_of(&mut tx, employee_id).await?;
     let rows = sqlx::query(concat!(
         select_changes!(),
         "c.employee_id = $2 ORDER BY c.effective_date DESC, c.created_at DESC, c.id DESC LIMIT $3"
@@ -275,7 +288,7 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentChangeLi
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list employment changes"))?;
-    let items = present(&mut tx, &rows).await?;
+    let items = present(&mut tx, &rows, true).await?;
     tx.commit().await?;
     Ok(EmploymentChangeList { current, items })
 }
@@ -310,7 +323,7 @@ pub async fn page(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("page employment changes"))?;
-    let items = present(&mut tx, &rows).await?;
+    let items = present(&mut tx, &rows, true).await?;
     tx.commit().await?;
     let (items, page) = page_of(items, page.limit, |last| {
         let key = last.effective_date.as_naive().format("%Y%m%d").to_string();
@@ -402,7 +415,8 @@ pub async fn create(
             .map_err(query_failed("read now"))?;
         ensure_schedule(&mut tx, now).await?;
     }
-    let after = find(&mut tx, employee_id, id).await?;
+    let names = may_read(&mut tx, ctx).await?;
+    let after = find(&mut tx, employee_id, id, names).await?;
     let actor = Actor::from_principal(&ctx.caller.principal);
     record(&mut tx, &actor, meta, CHANGE_CREATE, &after).await?;
     tx.commit().await?;
@@ -420,7 +434,7 @@ pub async fn cancel(
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     lock_state(&mut tx, employee_id).await?;
     refuse_own_record(&mut tx, ctx, employee_id).await?;
-    let before = find(&mut tx, employee_id, id).await?;
+    let before = find(&mut tx, employee_id, id, false).await?;
     let cancelled = sqlx::query(
         "UPDATE employment_changes SET status = 'CANCELLED', cancelled_at = now(), \
            cancelled_by_membership_id = $4 \
@@ -441,7 +455,8 @@ pub async fn cancel(
             "Only a waiting change can be cancelled.",
         ));
     }
-    let after = find(&mut tx, employee_id, id).await?;
+    let names = may_read(&mut tx, ctx).await?;
+    let after = find(&mut tx, employee_id, id, names).await?;
     let actor = Actor::from_principal(&ctx.caller.principal);
     record(&mut tx, &actor, meta, CHANGE_CANCEL, &after).await?;
     tx.commit().await?;
@@ -515,7 +530,7 @@ pub async fn apply_due(tx: &mut TenantTx, today: NaiveDate) -> Result<Ran, AppEr
             ran.applied += 1;
             CHANGE_APPLY
         };
-        let after = find(tx, employee_id, id).await?;
+        let after = find(tx, employee_id, id, false).await?;
         record(tx, &Actor::System, &RequestMeta::default(), action, &after).await?;
     }
     Ok(ran)
@@ -854,6 +869,23 @@ async fn lock_state(tx: &mut TenantTx, employee_id: Uuid) -> Result<State, AppEr
     read().map_err(query_failed("decode employee state"))
 }
 
+/// Where the employee is placed now. He is one of the tenant's employees.
+pub(crate) async fn placement_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<EmploymentPlacement, AppError> {
+    let row = sqlx::query(
+        "SELECT org_unit_id, position_id, manager_id, work_location_id FROM employees \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read placement"))?;
+    placement(&row).map_err(query_failed("decode placement"))
+}
+
 fn placement(row: &sqlx::postgres::PgRow) -> Result<EmploymentPlacement, sqlx::Error> {
     Ok(EmploymentPlacement {
         org_unit_id: row.try_get("org_unit_id")?,
@@ -951,12 +983,12 @@ async fn waiting(
 /// place are left out; when none is left the change is APPLIED with no line in the history.
 async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), AppError> {
     let mut after = state.placement;
-    let mut done: Vec<EmploymentFieldChange> = Vec::with_capacity(wanted.changes.len());
+    let mut done: Vec<FieldIds> = Vec::with_capacity(wanted.changes.len());
     for change in &wanted.changes {
         let before = state.placement.get(change.field);
         if before != change.value {
             after.set(change.field, change.value);
-            done.push(EmploymentFieldChange {
+            done.push(FieldIds {
                 field: change.field,
                 before,
                 after: change.value,
@@ -1020,10 +1052,22 @@ async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), 
     Ok(())
 }
 
+/// Whether the caller may see the names behind the ids: entering a change needs the write right
+/// only, and the lists of units, positions, employees and work locations need the read right.
+async fn may_read(tx: &mut TenantTx, ctx: &Ctx<'_>) -> Result<bool, AppError> {
+    let caller = ctx.caller;
+    let grants = caller
+        .access
+        .grants(tx, &caller.principal, EMPLOYEE_READ)
+        .await?;
+    Ok(grants.has_all())
+}
+
 async fn find(
     tx: &mut TenantTx,
     employee_id: Uuid,
     id: Uuid,
+    names: bool,
 ) -> Result<EmploymentChange, AppError> {
     let rows = sqlx::query(concat!(
         select_changes!(),
@@ -1035,16 +1079,18 @@ async fn find(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find employment change"))?;
-    present(tx, &rows)
+    present(tx, &rows, names)
         .await?
         .pop()
         .ok_or_else(AppError::not_found)
 }
 
-/// The rows of `select_changes!` with the names of the people in them.
+/// The rows of `select_changes!` with the names of the people in them and, with `names`, those of
+/// the values.
 async fn present(
     tx: &mut TenantTx,
     rows: &[sqlx::postgres::PgRow],
+    names: bool,
 ) -> Result<Vec<EmploymentChange>, AppError> {
     let mut refs: Vec<Uuid> = Vec::with_capacity(rows.len() * 2);
     for row in rows {
@@ -1055,19 +1101,115 @@ async fn present(
             );
         }
     }
+    let changes = rows
+        .iter()
+        .map(field_ids)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode employment change"))?;
+    let mut values: Vec<(EmploymentField, Uuid)> = Vec::new();
+    if names {
+        values = changes
+            .iter()
+            .flatten()
+            .flat_map(|c| {
+                [c.before, c.after]
+                    .into_iter()
+                    .flatten()
+                    .map(move |id| (c.field, id))
+            })
+            .collect();
+        refs.extend(
+            values
+                .iter()
+                .filter(|(field, _)| *field == EmploymentField::Manager)
+                .map(|(_, id)| *id),
+        );
+    }
     refs.sort_unstable();
     refs.dedup();
     let people = crate::insights::refs_by_employee_or_membership(tx, &refs).await?;
+    let names = value_names(tx, values, &people).await?;
     rows.iter()
-        .map(|row| to_change(row, &people))
+        .zip(changes)
+        .map(|(row, changes)| to_change(row, changes, &people, &names))
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode employment change"))
 }
 
+/// The names of `values` by id; managers come from `people`. A deleted record has none.
+async fn value_names(
+    tx: &mut TenantTx,
+    values: Vec<(EmploymentField, Uuid)>,
+    people: &HashMap<Uuid, EmployeeRef>,
+) -> Result<HashMap<Uuid, EmploymentValueName>, AppError> {
+    let (managers, places): (Vec<_>, Vec<_>) = values
+        .into_iter()
+        .partition(|(field, _)| *field == EmploymentField::Manager);
+    let mut names: HashMap<Uuid, EmploymentValueName> = managers
+        .into_iter()
+        .filter_map(|(_, id)| {
+            let person = people.get(&id)?;
+            let name = EmploymentValueName {
+                name_ar: person.full_name_ar.clone(),
+                name_en: person.full_name_en.clone(),
+            };
+            Some((id, name))
+        })
+        .collect();
+    let places: Vec<Uuid> = places.into_iter().map(|(_, id)| id).collect();
+    if places.is_empty() {
+        return Ok(names);
+    }
+    let found: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name_ar, name_en FROM org_units WHERE tenant_id = $1 AND id = ANY($2) \
+         UNION ALL \
+         SELECT id, title_ar, title_en FROM positions WHERE tenant_id = $1 AND id = ANY($2) \
+         UNION ALL \
+         SELECT id, name_ar, name_en FROM work_locations WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(places)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read names of employment changes"))?;
+    names.extend(
+        found
+            .into_iter()
+            .map(|(id, name_ar, name_en)| (id, EmploymentValueName { name_ar, name_en })),
+    );
+    Ok(names)
+}
+
+/// The fields of a change: as applied, else what is asked for beside today's values.
+fn field_ids(row: &sqlx::postgres::PgRow) -> Result<Vec<FieldIds>, sqlx::Error> {
+    let applied: Option<serde_json::Value> = row.try_get("applied_changes")?;
+    if let Some(applied) = applied {
+        return serde_json::from_value(applied)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)));
+    }
+    let now = EmploymentPlacement {
+        org_unit_id: row.try_get("now_org_unit_id")?,
+        position_id: row.try_get("now_position_id")?,
+        manager_id: row.try_get("now_manager_id")?,
+        work_location_id: row.try_get("now_work_location_id")?,
+    };
+    Ok(requested(row)?
+        .into_iter()
+        .map(|change| FieldIds {
+            field: change.field,
+            before: now.get(change.field),
+            after: change.value,
+        })
+        .collect())
+}
+
 fn to_change(
     row: &sqlx::postgres::PgRow,
+    changes: Vec<FieldIds>,
     people: &HashMap<Uuid, EmployeeRef>,
+    names: &HashMap<Uuid, EmploymentValueName>,
 ) -> Result<EmploymentChange, sqlx::Error> {
+    let name = |id: Option<Uuid>| id.and_then(|id| names.get(&id).cloned());
     let employee_id: Uuid = row.try_get("employee_id")?;
     let requested_by: Uuid = row.try_get("requested_by_membership_id")?;
     let effective_date: NaiveDate = row.try_get("effective_date")?;
@@ -1076,28 +1218,16 @@ fn to_change(
     let applied_at: Option<DateTime<Utc>> = row.try_get("applied_at")?;
     let cancelled_at: Option<DateTime<Utc>> = row.try_get("cancelled_at")?;
     let failure: Option<String> = row.try_get("failure_code")?;
-    let applied: Option<serde_json::Value> = row.try_get("applied_changes")?;
-    let changes = match applied {
-        Some(applied) => {
-            serde_json::from_value(applied).map_err(|error| sqlx::Error::Decode(Box::new(error)))?
-        }
-        None => {
-            let now = EmploymentPlacement {
-                org_unit_id: row.try_get("now_org_unit_id")?,
-                position_id: row.try_get("now_position_id")?,
-                manager_id: row.try_get("now_manager_id")?,
-                work_location_id: row.try_get("now_work_location_id")?,
-            };
-            requested(row)?
-                .into_iter()
-                .map(|change| EmploymentFieldChange {
-                    field: change.field,
-                    before: now.get(change.field),
-                    after: change.value,
-                })
-                .collect()
-        }
-    };
+    let changes = changes
+        .into_iter()
+        .map(|c| EmploymentFieldChange {
+            field: c.field,
+            before: c.before,
+            before_name: name(c.before),
+            after: c.after,
+            after_name: name(c.after),
+        })
+        .collect();
     Ok(EmploymentChange {
         id: row.try_get("id")?,
         employee: people
@@ -1119,7 +1249,7 @@ fn to_change(
     })
 }
 
-/// The reason is free text and stays in the change itself, not in the audit log.
+/// The reason and the names stay out of the audit log.
 async fn record(
     tx: &mut TenantTx,
     actor: &Actor,
@@ -1127,6 +1257,15 @@ async fn record(
     action: Action,
     change: &EmploymentChange,
 ) -> Result<(), AppError> {
+    let changes: Vec<FieldIds> = change
+        .changes
+        .iter()
+        .map(|c| FieldIds {
+            field: c.field,
+            before: c.before,
+            after: c.after,
+        })
+        .collect();
     let event = AuditEvent {
         action,
         entity_type: "employment_change",
@@ -1136,7 +1275,7 @@ async fn record(
             "employee_id": change.employee.id,
             "effective_date": change.effective_date,
             "status": change.status,
-            "changes": change.changes,
+            "changes": changes,
             "failure_code": change.failure_code,
         })),
     };
