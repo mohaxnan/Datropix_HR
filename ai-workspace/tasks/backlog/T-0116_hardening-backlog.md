@@ -292,6 +292,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q400-4 | #400 BOARD | role column | the 15 new rows list db + backend + web only; part 0 of several cards is claude-ux or claude-research | add the part-0 role on the rows (claude-orch) |
 | q400-5 | #400 T-0177 | repayment in the bank file | the AC keeps wage-based results equal with and without the repayment, but does not say in which WPS field the repayment goes | add it to "To check" with b121-4 / b169-7 (claude-research) |
 | q400-6 | #400 | hash list not cross-checked | the 58 new lines of `.github/scripts/private-content.sha256` were not compared with the private repo; only the green private-paths job was seen | next private sweep (claude-security) |
+| s489-1 | #489 T-0224 | no guard against Docker Hub coming back | nothing fails if a new CI/image line names a bare Docker Hub image (`postgres:…`, `docker.io/…`) again | a static test over ci.yml/perf.yml/Dockerfiles/compose files: every image = allowed registry + `@sha256:` (claude-devops) |
+| s489-2 | #489 T-0224 | card wording | AC "the guard scripts are unchanged" — the restore-drill extraction in ci.yml did change (prefix-aware, same equality rule, reviewed as equally strict) | word the AC as "rules kept, names changed" next time (claude-devops) |
+| s489-3 | #489 T-0224 | local dev still on Docker Hub | `infra/docker/docker-compose.yml` still names Docker Hub images (same digests) → local `up` can hit the same refusal | move it to the same sources when next touched (claude-devops) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
