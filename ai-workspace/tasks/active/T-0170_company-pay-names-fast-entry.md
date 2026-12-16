@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 3 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (server part 1 and 2) |
+| Status | ACTIVE (server part 1: Excel entry) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
-| Branch | task/T-0170-company-pay-names-fast-entry |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0170-entries-excel (part 1) |
+| Created / Started / Done | 2026-12-15 / 2026-12-16 / — |
 
 ## Goal
 HR adds a deduction called, for example, "Till shortage" to the company's list, uploads one Excel file with the month's thirty entries, and sees each one by that name in the run, the payslip and the reports.
