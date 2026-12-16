@@ -19,6 +19,7 @@ pub mod demo;
 pub mod directory;
 pub mod documents;
 pub mod employees;
+pub mod entities;
 pub mod events;
 pub mod heads;
 pub mod insights;
@@ -27,6 +28,7 @@ pub mod org_units;
 pub mod payroll;
 pub mod positions;
 pub mod reporting;
+pub mod service_dates;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};
 use db::Database;

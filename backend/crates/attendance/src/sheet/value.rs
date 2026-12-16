@@ -1,0 +1,328 @@
+//! The pure part of the differences (T-0149 part 2b, spec ux/15 §7): what a closed day is worth to
+//! payroll, whether a late fact changed that, and which earlier answers still hold. No database.
+
+use kernel::Timestamp;
+use tenancy::settings::{SheetDeductionRule, SheetPolicy};
+
+use super::SheetDayValue;
+use super::days::SheetDay;
+use crate::compute::DayStatus;
+
+/// What payroll reads of a day. Two days with the same effect pay the same, so a late fact that
+/// keeps it (a better check-in on a punctual day) is no difference.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Effect {
+    /// A day to deduct.
+    pub absent: bool,
+    pub leave: Option<String>,
+    /// Late, early-leave and short minutes that the policy deducts and nobody waived.
+    pub deducted: [i64; 3],
+    pub accepted: i64,
+    /// Overtime nobody decided yet.
+    pub waiting: i64,
+}
+
+impl Effect {
+    /// More is deducted, or less overtime is paid, than `before`.
+    pub fn against(&self, before: &Effect) -> bool {
+        let minutes = |effect: &Effect| effect.deducted.iter().sum::<i64>();
+        (self.absent && !before.absent)
+            || (!self.absent && !before.absent && minutes(self) > minutes(before))
+            || self.accepted + self.waiting < before.accepted
+    }
+}
+
+impl SheetDayValue {
+    pub fn effect(&self, policy: &SheetPolicy) -> Effect {
+        let counted = |rule: SheetDeductionRule, minutes: i64| {
+            if rule == SheetDeductionRule::MinuteRate && !self.minutes_waived {
+                minutes
+            } else {
+                0
+            }
+        };
+        Effect {
+            absent: self.status == DayStatus::Absent && !self.absence_excused,
+            leave: (self.status == DayStatus::OnLeave)
+                .then(|| self.leave_type_code.clone())
+                .flatten(),
+            deducted: [
+                counted(policy.late_deduction, self.late_minutes),
+                counted(policy.early_leave_deduction, self.early_leave_minutes),
+                counted(policy.short_hours_deduction, self.short_minutes),
+            ],
+            accepted: self.overtime_accepted_minutes,
+            waiting: self.overtime_waiting_minutes,
+        }
+    }
+
+    fn minutes(&self) -> [i64; 3] {
+        [
+            self.late_minutes,
+            self.early_leave_minutes,
+            self.short_minutes,
+        ]
+    }
+
+    /// The text a client sends back with a decision on the difference.
+    pub fn key(&self) -> String {
+        let side =
+            |at: Option<Timestamp>| at.map_or(0, |at| at.as_datetime().timestamp()).to_string();
+        format!(
+            "{:?}.{}.{}.{}.{}{}{}.{}.{}.{}.{}.{}.{}",
+            self.status,
+            self.leave_type_code.as_deref().unwrap_or(""),
+            side(self.check_in),
+            side(self.check_out),
+            u8::from(self.missing_punch),
+            u8::from(self.absence_excused),
+            u8::from(self.minutes_waived),
+            self.late_minutes,
+            self.early_leave_minutes,
+            self.short_minutes,
+            self.overtime_accepted_minutes,
+            self.overtime_refused_minutes,
+            self.overtime_waiting_minutes
+        )
+    }
+}
+
+impl SheetDay {
+    /// The day without any decision: overtime waits unless the pattern accepts it.
+    pub fn value(&self) -> SheetDayValue {
+        let by_pattern = self.overtime_accepted_by_pattern;
+        SheetDayValue {
+            status: self.status,
+            leave_type_code: self.leave_type_code.clone(),
+            check_in: self.check_in.map(Timestamp::from_datetime),
+            check_out: self.check_out.map(Timestamp::from_datetime),
+            missing_punch: self.missing_punch,
+            absence_excused: false,
+            minutes_waived: false,
+            late_minutes: self.late_minutes,
+            early_leave_minutes: self.early_leave_minutes,
+            short_minutes: self.short_minutes,
+            overtime_accepted_minutes: if by_pattern { self.overtime_minutes } else { 0 },
+            overtime_refused_minutes: 0,
+            overtime_waiting_minutes: if by_pattern { 0 } else { self.overtime_minutes },
+        }
+    }
+
+    /// The day as it is now, judged with the policy of the confirmed sheet. An answer given on the
+    /// day `before` still holds while what it was about is the same.
+    pub fn value_after(
+        &self,
+        policy: &SheetPolicy,
+        before: Option<&SheetDayValue>,
+    ) -> SheetDayValue {
+        let mut value = self.value();
+        if policy.late_rounding_minutes > 0 {
+            value.late_minutes =
+                self.exact_late_minutes - self.exact_late_minutes % policy.late_rounding_minutes;
+        } else {
+            value.late_minutes = self.exact_late_minutes;
+        }
+        let Some(before) = before else {
+            return value;
+        };
+        value.absence_excused = value.status == DayStatus::Absent && before.absence_excused;
+        value.minutes_waived = before.minutes_waived && before.minutes() == value.minutes();
+        let decided = before.overtime_accepted_minutes + before.overtime_refused_minutes;
+        if self.overtime_minutes > 0 && decided == self.overtime_minutes {
+            value.overtime_accepted_minutes = before.overtime_accepted_minutes;
+            value.overtime_refused_minutes = before.overtime_refused_minutes;
+            value.overtime_waiting_minutes = 0;
+        }
+        value
+    }
+}
+
+/// `value` with the short minutes of a week that was judged again, and nothing else changed.
+pub fn with_short(value: &SheetDayValue, short_minutes: i64) -> SheetDayValue {
+    let mut value = value.clone();
+    let short_minutes = if value.status == DayStatus::Absent {
+        0
+    } else {
+        short_minutes
+    };
+    if value.short_minutes != short_minutes {
+        value.short_minutes = short_minutes;
+        value.minutes_waived = false;
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{NaiveDate, TimeZone, Utc};
+    use tenancy::settings::{
+        SheetAttendanceSource, SheetDifferenceRecovery, SheetOpenExceptionsRule,
+    };
+
+    use super::*;
+
+    fn policy(rule: SheetDeductionRule, rounding: i64) -> SheetPolicy {
+        SheetPolicy {
+            attendance_source: SheetAttendanceSource::ConfirmedSheet,
+            late_deduction: rule,
+            late_allowance_minutes: 0,
+            late_rounding_minutes: rounding,
+            early_leave_deduction: rule,
+            short_hours_deduction: rule,
+            missing_punch_deduction: SheetDeductionRule::Unset,
+            open_exceptions: SheetOpenExceptionsRule::Warn,
+            close_day: None,
+            difference_recovery: SheetDifferenceRecovery::OneByOne,
+        }
+    }
+
+    fn day(status: DayStatus) -> SheetDay {
+        SheetDay {
+            date: NaiveDate::from_ymd_opt(2026, 11, 8).unwrap(),
+            status,
+            shift_id: None,
+            leave_type_code: None,
+            check_in: None,
+            check_out: None,
+            missing_punch: false,
+            no_pattern: false,
+            worked_minutes: 0,
+            late_minutes: 0,
+            exact_late_minutes: 0,
+            early_leave_minutes: 0,
+            short_minutes: 0,
+            overtime_minutes: 0,
+            overtime_accepted_by_pattern: false,
+            over_cap_minutes: 0,
+        }
+    }
+
+    #[test]
+    fn only_what_pays_is_a_difference() {
+        let rate = policy(SheetDeductionRule::MinuteRate, 0);
+        let mut on_time = day(DayStatus::Present);
+        on_time.check_in = Some(Utc.with_ymd_and_hms(2026, 11, 8, 5, 0, 0).unwrap());
+        let before = on_time.value();
+        let mut earlier = on_time.clone();
+        earlier.check_in = Some(Utc.with_ymd_and_hms(2026, 11, 8, 4, 50, 0).unwrap());
+        let after = earlier.value_after(&rate, Some(&before));
+        assert_ne!(after.key(), before.key());
+        assert_eq!(after.effect(&rate), before.effect(&rate));
+        // Present, weekend, holiday and an excused absence all pay the day.
+        for status in [
+            DayStatus::Weekend,
+            DayStatus::Holiday,
+            DayStatus::NotScheduled,
+        ] {
+            assert_eq!(day(status).value().effect(&rate), Effect::default());
+        }
+        let absent = day(DayStatus::Absent).value();
+        assert!(absent.effect(&rate).absent);
+        assert!(absent.effect(&rate).against(&before.effect(&rate)));
+        assert!(!before.effect(&rate).against(&absent.effect(&rate)));
+    }
+
+    #[test]
+    fn minutes_count_only_where_the_policy_deducts_them() {
+        let mut late = day(DayStatus::Present);
+        late.late_minutes = 45;
+        late.exact_late_minutes = 47;
+        let value = late.value_after(&policy(SheetDeductionRule::MinuteRate, 15), None);
+        assert_eq!(value.late_minutes, 45, "the policy of the sheet rounds");
+        let exact = late.value_after(&policy(SheetDeductionRule::None, 0), None);
+        assert_eq!(exact.late_minutes, 47);
+        assert_eq!(
+            exact.effect(&policy(SheetDeductionRule::None, 0)),
+            Effect::default()
+        );
+        assert_eq!(
+            exact
+                .effect(&policy(SheetDeductionRule::MinuteRate, 0))
+                .deducted,
+            [47, 0, 0]
+        );
+    }
+
+    #[test]
+    fn an_earlier_answer_holds_while_its_facts_hold() {
+        let rate = policy(SheetDeductionRule::MinuteRate, 0);
+        let mut absent = day(DayStatus::Absent).value();
+        absent.absence_excused = true;
+        assert!(
+            day(DayStatus::Absent)
+                .value_after(&rate, Some(&absent))
+                .absence_excused
+        );
+        assert!(
+            !day(DayStatus::Present)
+                .value_after(&rate, Some(&absent))
+                .absence_excused
+        );
+
+        let mut worked = day(DayStatus::Present);
+        worked.overtime_minutes = 90;
+        worked.exact_late_minutes = 20;
+        worked.late_minutes = 20;
+        let mut before = worked.value();
+        assert_eq!(before.overtime_waiting_minutes, 90);
+        before.overtime_waiting_minutes = 0;
+        before.overtime_accepted_minutes = 60;
+        before.overtime_refused_minutes = 30;
+        before.minutes_waived = true;
+        let same = worked.value_after(&rate, Some(&before));
+        assert_eq!(same, before);
+        // Another total or another lateness asks again.
+        worked.overtime_minutes = 120;
+        worked.exact_late_minutes = 30;
+        let after = worked.value_after(&rate, Some(&before));
+        assert_eq!(
+            (
+                after.overtime_accepted_minutes,
+                after.overtime_waiting_minutes
+            ),
+            (0, 120)
+        );
+        assert!(!after.minutes_waived);
+        assert_eq!(after.effect(&rate).deducted, [30, 0, 0]);
+    }
+
+    #[test]
+    fn less_accepted_overtime_is_against_the_employee() {
+        let rule = policy(SheetDeductionRule::None, 0);
+        let mut before = day(DayStatus::Present).value();
+        before.overtime_accepted_minutes = 60;
+        let after = day(DayStatus::Present).value();
+        assert!(after.effect(&rule).against(&before.effect(&rule)));
+        // It still waits: nobody took it away yet.
+        let mut waits = after.clone();
+        waits.overtime_waiting_minutes = 90;
+        assert!(!waits.effect(&rule).against(&before.effect(&rule)));
+    }
+
+    #[test]
+    fn a_week_judged_again_changes_the_short_minutes_only() {
+        let value = day(DayStatus::Present).value();
+        let short = with_short(&value, 120);
+        assert_eq!(short.short_minutes, 120);
+        assert_eq!(with_short(&short, 0), value);
+        assert_eq!(
+            with_short(&day(DayStatus::Absent).value(), 120).short_minutes,
+            0
+        );
+    }
+
+    #[test]
+    fn the_stored_day_reads_back_and_fits() {
+        let mut full = day(DayStatus::OnLeave);
+        full.leave_type_code = Some("a".repeat(64));
+        full.check_in = Some(Utc.with_ymd_and_hms(2026, 11, 8, 5, 0, 0).unwrap());
+        full.check_out = full.check_in;
+        let value = full.value();
+        let stored = serde_json::to_value(&value).unwrap();
+        assert!(stored.to_string().len() + 50 < 1024);
+        assert_eq!(
+            serde_json::from_value::<SheetDayValue>(stored).unwrap(),
+            value
+        );
+    }
+}

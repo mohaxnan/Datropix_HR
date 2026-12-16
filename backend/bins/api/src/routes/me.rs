@@ -114,6 +114,41 @@ pub struct MyScheduleQuery {
     pub to: kernel::CivilDate,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct MyMonthPath {
+    /// `YYYY-MM`, at most the current month.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/attendance-months/{month}",
+    tag = "me",
+    operation_id = "getMyAttendanceMonth",
+    params(MyMonthPath),
+    responses(
+        (status = 200, description = "The caller's month.", body = attendance::sheet::MyAttendanceMonth),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_attendance_month(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<MyMonthPath>,
+) -> Result<ApiJson<attendance::sheet::MyAttendanceMonth>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = attendance::Attendance::new(
+        state.database.clone(),
+        Arc::new(SystemClock),
+        Arc::new(leave::calendar::LeaveCalendar),
+    );
+    Ok(ApiJson(
+        attendance::sheet::my_month(&module, &caller, &path.month).await?,
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/v1/me/schedule",

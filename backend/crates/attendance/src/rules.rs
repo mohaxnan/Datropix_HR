@@ -9,11 +9,13 @@ use audit::{Action, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
+use people::directory::EmployeeFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::roster::guard_past;
+use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, EXEMPTION_MANAGE, employee_target, field_error, query_failed,
     require_on_employee,
@@ -248,6 +250,55 @@ fn first_touched(old: Option<&EmployeeRule>, new: Option<&EmployeeRuleDetails>) 
     }
 }
 
+/// The days a change judges by another rule, for the confirmed sheets (T-0149): when only the end
+/// moves, the days between the old and the new end. `None` as the last day = open.
+fn changed_days(
+    old: Option<&EmployeeRule>,
+    new: Option<&EmployeeRuleDetails>,
+) -> Option<(NaiveDate, Option<NaiveDate>)> {
+    let old = old.map(|r| {
+        (
+            (r.punch_exempt, r.ramadan_reduced, r.effective_from),
+            r.effective_to.map(|to| to.as_naive()),
+        )
+    });
+    let new = new.map(|r| {
+        (
+            (r.punch_exempt, r.ramadan_reduced, r.effective_from),
+            r.effective_to.map(|to| to.as_naive()),
+        )
+    });
+    let later = |a: Option<NaiveDate>, b: Option<NaiveDate>| Some(a?.max(b?));
+    match (old, new) {
+        (Some((a, old_to)), Some((b, new_to))) if a == b => {
+            let first = match (old_to, new_to) {
+                (Some(x), Some(y)) if x != y => x.min(y),
+                (Some(x), None) | (None, Some(x)) => x,
+                _ => return None,
+            };
+            Some((first.succ_opt()?, later(old_to, new_to)))
+        }
+        (Some((a, old_to)), Some((b, new_to))) => {
+            Some((a.2.as_naive().min(b.2.as_naive()), later(old_to, new_to)))
+        }
+        (Some((rule, to)), None) | (None, Some((rule, to))) => Some((rule.2.as_naive(), to)),
+        (None, None) => None,
+    }
+}
+
+async fn guard_confirmed(
+    tx: &mut TenantTx,
+    facts: &EmployeeFacts,
+    old: Option<&EmployeeRule>,
+    new: Option<&EmployeeRuleDetails>,
+) -> Result<(), AppError> {
+    let Some((from, to)) = changed_days(old, new) else {
+        return Ok(());
+    };
+    let affected = Affected::Employees(std::slice::from_ref(facts));
+    refuse_confirmed_days(tx, affected, from, to).await
+}
+
 /// Needs `time.exemption.manage` on the employee. Audited.
 pub async fn create(
     module: &Attendance,
@@ -266,10 +317,11 @@ pub async fn create(
         module,
         &mut tx,
         caller,
-        &[facts],
+        std::slice::from_ref(&facts),
         first_touched(None, Some(&details)),
     )
     .await?;
+    guard_confirmed(&mut tx, &facts, None, Some(&details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
         "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
          effective_to, reason_code, reason_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
@@ -321,10 +373,11 @@ pub async fn update(
         module,
         &mut tx,
         caller,
-        &[facts],
+        std::slice::from_ref(&facts),
         first_touched(Some(&before), Some(details)),
     )
     .await?;
+    guard_confirmed(&mut tx, &facts, Some(&before), Some(details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
         "UPDATE time_employee_rules SET punch_exempt = $3, ramadan_reduced = $4, effective_from = $5, \
          effective_to = $6, reason_code = $7, reason_text = $8 WHERE tenant_id = $1 AND id = $2 RETURNING ",
@@ -374,10 +427,11 @@ pub async fn delete(
         module,
         &mut tx,
         caller,
-        &[facts],
+        std::slice::from_ref(&facts),
         first_touched(Some(&before), None),
     )
     .await?;
+    guard_confirmed(&mut tx, &facts, Some(&before), None).await?;
     sqlx::query("DELETE FROM time_employee_rules WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)

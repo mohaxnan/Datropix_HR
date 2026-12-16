@@ -590,6 +590,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q410-4 Opinion and exclusion: the account-owner exception for his own record (B4) also applies to opinions; confirm with claude-ux that spec §2 means that (claude-ux).
   - q410-5 `ATTENDANCE_SOURCE` default is CONFIRMED_SHEET but payroll still computes live until part 3; the settings screen must not show it as in force before part 3 (claude-web / claude-backend).
   - q410-6 Late rounding (`time.late_rounding_minutes`) is applied inside `report::compute`, so with a step > 0 it already lowers payroll's late deduction today (default 0 = no change, key is pay-affecting and gated). Add a payroll test with a step before part 3 (claude-backend).
+- PR #415 T-0149 part 2b (claude-db and claude-qa reviews, 2026-12-16; d415-1, 2, 3, 7, 8, d415b-1, 3 and q415-1, 2, 3, 5, 6, 7 are fixed in the PR):
+  - d415-4 The CHECKs that 0042 adds on `time_sheet_days` scan the table under ACCESS EXCLUSIVE; harmless while no sheet is confirmed. Next change of that table: NOT VALID, then VALIDATE (claude-backend / claude-db).
+  - d415-5 The list of differences reads every row of a status of the legal entity and pages in memory; page in SQL before settled history grows (claude-backend).
+  - d415-6 `holiday_changed` reads the days of every confirmed sheet of the company; limit it to the month of the holiday (claude-backend).
+  - d415-9 A confirmation does not hold the pay run of its month, as reopening and settling do; needed once payroll reads the sheet (claude-backend, T-0149 part 3).
+  - d415b-2 Non-blocking note of claude-db's second review of 0042. Its text is not in the PR comment; claude-orch has it and should put it here (claude-orch).
+  - q415-4 `history` needs only `time.sheet.manage` with any reach, so a limited caller reads the history (names, reasons of the sheet) of a legal entity where he reaches nobody (claude-backend).
+  - q415-8 Same as d415-9: confirm does not hold the pay run (claude-backend, T-0149 part 3).
+  - b415-1 An employee who is created late with a hire date inside a confirmed month is on no confirmed version of it, and his days make no difference; decide what payroll does with them (claude-orch, T-0149 part 3).
+  - b415-2 Hours-per-week patterns: somebody who joins or leaves in the middle of a week is judged against the full week's hours (`report::compute_days`), so short minutes are too high; matters where `payroll.short_hours_deduction` is MINUTE_RATE (claude-backend, T-0149 part 3).
+  - b415-3 A waiting difference of somebody who moved to another legal entity cannot be ADDED (a difference goes only to a sheet of its own legal entity, q407-4); HR settles it outside or ignores it. Confirm that this is wanted (claude-orch / claude-ux).
+  - d415c-1 Reach uses the org units and managers of today: a confirmer limited to units of the old legal entity is refused on a month with somebody who moved out, and today's manager sees that person's days from before the move. Decide in part 3 (claude-backend / claude-ux).
+  - d415c-2 `accepted_this_year` on a sheet adds up the accepted overtime of the year over all legal entities, one total (claude-backend).
+  - d415c-3 Every employee update takes the shared locks of all legal entities, also when no date changes; limit it to a changed date of service (claude-backend).
+  - d415c-5 A future writer of TRANSFER events with a past or future date (import, connector) must not reach a closed day; add a guard with it (claude-backend / claude-connectors).
+  - d415c-7 Somebody hired again is a new employee record; the one-sheet guard works per record (claude-backend, T-0149 part 3).
+  - d415c-6 (rest) The comment of `time_sheets_one_sheet_a_day` should say that it relies on READ COMMITTED; 0042 is signed off, so say it in the next migration that touches the function (claude-db).
+  - Issue 2026-12-16_0430 gap 1: no call returns the numbers of an earlier version of a sheet (claude-backend, when a user asks).
+  - Issue 2026-12-16_0430 gap 2: no call returns the stored days of one person on a confirmed sheet; the side panel shows today's days with a note (claude-backend, when a user asks).
+  - Issue 2026-12-16_0430 gap 6: a punch typed in for a confirmed day answers like any other; it does not say that it became a difference (claude-backend / claude-web, when a user asks).
 - PR #408 T-0111 F1 files (claude-qa review, 2026-12-16):
   - q408-1 The worker builds a keyring only for `SECRETS_KEK=local`; with `aws-kms` no scan/sweep handler is registered, so in staging/production files stay QUARANTINED and removed bytes are never deleted until the KMS provider lands. Fails closed, but must be done before files are switched on there (claude-backend).
   - q408-2 Eight transfer places per process with a 120 s receive timeout: a few slow senders can hold all places and make every upload/download answer 503 (availability only). Consider a per-membership cap or a minimum rate (claude-backend).

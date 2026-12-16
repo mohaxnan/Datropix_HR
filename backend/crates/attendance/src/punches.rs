@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::compute::{Punch, PunchDirection, local_instant};
 use crate::csv_import::{self, LineError};
+use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::{
     ATTENDANCE_READ, Attendance, PUNCH_MANAGE, field_error, invalid, query_failed,
     require_on_employee,
@@ -150,6 +151,13 @@ pub async fn create(
         });
     };
     let created = to_punch(&row).map_err(query_failed("read punch"))?;
+    fact_changed(
+        module.calendar.as_ref(),
+        &mut tx,
+        &[FactDays::of_punch(input.employee_id, at)],
+        SheetDifferenceCause::Punch,
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -247,6 +255,20 @@ pub async fn import(
         Some(caller.principal.membership_id),
     )
     .await?;
+    if imported > 0 {
+        let facts: Vec<FactDays> = employees
+            .iter()
+            .zip(&instants)
+            .map(|(employee, at)| FactDays::of_punch(*employee, *at))
+            .collect();
+        fact_changed(
+            module.calendar.as_ref(),
+            &mut tx,
+            &facts,
+            SheetDifferenceCause::Punch,
+        )
+        .await?;
+    }
     let valid_lines = i64::try_from(valid).map_err(|_| AppError::internal())?;
     let result = PunchImportResult {
         valid_lines,

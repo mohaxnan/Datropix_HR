@@ -62,16 +62,23 @@ impl PartialSchema for XlsxWorkbook {
 impl ToSchema for XlsxWorkbook {}
 
 fn xlsx(file: ReportFile) -> Result<Response, ApiError> {
-    xlsx_attachment(&file.file_name, file.bytes)
+    attachment(file, XLSX_CONTENT_TYPE)
 }
 
-/// An Excel workbook as an attachment, never cached.
+/// A report file as an attachment, never cached.
+pub(crate) fn attachment(
+    file: ReportFile,
+    content_type: &'static str,
+) -> Result<Response, ApiError> {
+    download(&file.file_name, file.bytes, content_type)
+}
+
+/// An Excel workbook of another module as an attachment, never cached.
 pub(super) fn xlsx_attachment(file_name: &str, bytes: Vec<u8>) -> Result<Response, ApiError> {
-    attachment(file_name, bytes, XLSX_CONTENT_TYPE)
+    download(file_name, bytes, XLSX_CONTENT_TYPE)
 }
 
-/// A generated file as an attachment, never cached.
-fn attachment(
+fn download(
     file_name: &str,
     bytes: Vec<u8>,
     content_type: &'static str,
@@ -472,7 +479,7 @@ pub async fn create_payroll_handover_pdf(
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     let file = reports::handover::pdf(&module(&state), &caller, &meta, &input).await?;
-    attachment(&file.file_name, file.bytes, "application/pdf")
+    attachment(file, "application/pdf")
 }
 
 #[utoipa::path(
