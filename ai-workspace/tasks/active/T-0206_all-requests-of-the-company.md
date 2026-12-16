@@ -90,3 +90,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   `/xlsx`, `approvals::overview`, `reports::all_requests`. No migration. Nothing compiled locally (machine): CI is the test.
   Tests: `reports/tests/all_requests_db.rs`, two rows in the permission matrix. Also locked: `backend/crates/reports/**`,
   `backend/crates/people/src/directory.rs` (the org port).
+- 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
+  condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
+  than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
+  formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
+  Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.

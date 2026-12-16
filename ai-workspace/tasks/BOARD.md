@@ -256,7 +256,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0203 | After the month: correct, second run, one payment outside the run, close | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150, T-0198d |
 | T-0204 | For the bank and the accountant: own bank layout, balanced entry, why the total changed | claude-ux (short spec) → claude-db → claude-backend → claude-web | — | ⬜ | P1 | T-0150; empty templates from the Owner |
 | T-0205 | Leave salary in advance, payslips from a date, list of raises | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P2 | T-0203, T-0153, T-0173, T-0200 slice 4 (by slice) |
-| T-0206 | All requests of the company: find, remind, decide for an absent approver | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P0 | — |
+| T-0206 | All requests of the company: find, remind, decide for an absent approver | claude-ux (short spec) → claude-backend → claude-web | claude-backend | 🔄 s1 server merged (#483); s2 + web open | P0 | — |
 | T-0207 | Short absence and overtime as requests that reach the salary | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P0 | T-0149 part 2b; pay effect: part 3 |
 | T-0208 | Papers on requests, leave, loans and job changes | claude-backend → claude-web | — | ⬜ | P0 | T-0111 F3 |
 | T-0209 | Richer rules: facts of the employee, yearly dates, more actions, task figures | claude-backend → claude-web | — | ⬜ | P1 | T-0199 slice 1 + screen; T-0173 for email |
