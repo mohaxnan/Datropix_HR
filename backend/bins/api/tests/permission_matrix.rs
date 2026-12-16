@@ -1248,6 +1248,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/entry-names",
+            "/v1/payroll/entry-names?kind=DEDUCTION&q=till".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/columns",
+            format!("/v1/payroll/runs/{calculated}/columns"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/runs/{run_id}/comparison",
             format!("/v1/payroll/runs/{calculated}/comparison"),
             None,
@@ -1315,9 +1329,12 @@ async fn payroll_ids(
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: Some("BONUS".into()),
+            name_ar: None,
+            name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
             note: None,
+            idempotency_key: None,
         },
     )
     .await

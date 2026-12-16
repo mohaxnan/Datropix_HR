@@ -58,6 +58,9 @@ export interface RunEntry {
   employee_id: string;
   kind: EntryKind;
   code: string;
+  /** The free name as saved with this entry (T-0180); absent for a listed type and for overtime. */
+  name_ar?: string | null;
+  name_en?: string | null;
   /** Halalas; null for overtime (the calculation prices the minutes). */
   amount: number | null;
   overtime_minutes: number | null;
@@ -72,11 +75,25 @@ export interface RunEntryList {
 export interface RunEntryInput {
   employee_id: string;
   kind: EntryKind;
+  /** A listed type or a remembered name; not together with `name_ar`. */
   code?: string | null;
+  /** A free name in any language: the company remembers it. */
+  name_ar?: string | null;
+  name_en?: string | null;
   amount?: number | null;
   overtime_minutes?: number | null;
   note?: string | null;
+  /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
+  idempotency_key?: string | null;
 }
+
+/** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
+export type EntryName = Schemas['EntryName'];
+export type EntryNameList = Schemas['EntryNameList'];
+
+/** The items of a run with their printed names, one per code and kind (T-0180). */
+export type RunColumn = Schemas['RunColumn'];
+export type RunColumns = Schemas['RunColumns'];
 
 export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
 export type LineUnit = 'DAYS' | 'MINUTES';
@@ -85,6 +102,9 @@ export interface PayLine {
   /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
   code: string;
   kind: LineKind;
+  /** The free name when the run was calculated (T-0180): it stays when the name changes later. */
+  name_ar?: string | null;
+  name_en?: string | null;
   /** Halalas, ≥ 0 (the kind gives the direction). */
   amount: number;
   quantity: number | null;
@@ -151,6 +171,8 @@ export interface RunComparison {
   current_net_total: number;
   net_difference: number;
   items: ComparisonItem[];
+  /** The printed name of every code in `changed_codes`. */
+  names?: Schemas['PayComponentName'][];
 }
 
 export interface ContractComponents {
