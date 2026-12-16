@@ -15,6 +15,7 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         eos::approval_type(),
         letters::approval_type(),
         attendance::approval_type(),
+        attendance::short_absence::approval_type(),
         discipline::approval_type(),
     ]
 }

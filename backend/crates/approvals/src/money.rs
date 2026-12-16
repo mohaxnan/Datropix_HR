@@ -36,6 +36,7 @@ pub const MONEY_MODULES: &[&str] = &["payroll", "loans", "eos"];
 pub const OTHER_BUILTIN_TYPES: &[&str] = &[
     "leave",
     "attendance_correction",
+    "short_absence",
     "letter",
     "discipline_penalty",
 ];

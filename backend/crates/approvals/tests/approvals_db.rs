@@ -637,6 +637,12 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             "days",
         ),
         "attendance_correction" => ("time", json!({"work_date": "2026-12-01"}), "work_date"),
+        "short_absence" => (
+            "time",
+            json!({"work_date": "2026-12-01", "from_time": "08:00", "to_time": "10:00", "minutes": 120,
+                "month_minutes": 120}),
+            "minutes",
+        ),
         "letter" => (
             "letters",
             json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),

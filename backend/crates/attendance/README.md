@@ -10,7 +10,8 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 | `punches` | by hand (with an optional note) and from a CSV file; `any_punch` for payroll |
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |
-| `corrections`, `decision` | a correction request and the worker job that applies the approval |
+| `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence) |
+| `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `sheet` | the monthly sheet (below) |
 
 ## The judged day
@@ -19,6 +20,16 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
   from the Sunday before the first day and drops those days. A week that began before the range counts only if all seven days were
   his and on such a pattern. A week with a missing punch is not judged.
 - `time.late_rounding_minutes` rounds the late minutes of a day down; `ComputedDay::exact_late_minutes` keeps the exact ones.
+
+## Short absences (`short_absence`, T-0207, migration 0053)
+- A request of hours on ONE work day (type `short_absence`, default path: the direct manager). Rights: the two of corrections; taking an
+  approved one back: `time.sheet.manage`, or the employee himself before it begins.
+- `compute::Away` takes approved hours out before lateness, early leave and missing hours are judged, with the grace of the pattern for the
+  rest. `ComputedDay::result` stays WITHOUT them (payroll and the attendance pages read it); `ComputedDay::with_absence` has them and only the
+  sheet reads it. Part 3 of T-0149 brings them to the salary by reading the sheet: do not move them into `result`.
+- A day without any punch stays an absence. A day settled this way keeps its POLICY row, with `excused_minutes` and `short_absences`.
+- Limit: `time.short_absence_month_minutes` (0 = none) and `time.short_absence_over_limit` (WARN / STOP), counted over waiting and approved
+  ones of the month under one advisory lock per employee.
 
 ## The monthly sheet (`sheet`, spec ux/15)
 - Computed on every read; only the answers of people are stored. The sheet row is created by the first answer.
@@ -42,7 +53,7 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 
 ### Differences (`sheet/reconcile.rs`, `differences.rs`, `month_end.rs`)
 - **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
-  holidays. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
+  holidays, short absences. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
 - **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
 - **One day of a person belongs to one sheet**: the one of the legal entity that employed him on that day. It comes from the TRANSFER events
   of the employment history (`people::entities`): the first move after the day tells whom he left, and without one it is his present entity.

@@ -4087,7 +4087,8 @@ export interface paths {
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-         *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
+         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -4869,6 +4870,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/short-absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hours away inside a work day (T-0207), newest work date first. */
+        get: operations["listShortAbsences"];
+        put?: never;
+        /**
+         * Ask to be away for some hours of one work day.
+         * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
+         *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
+         *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
+         *     Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+         *     an absence.
+         *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
+         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
+         *     INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+         *     above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
+         */
+        post: operations["submitShortAbsence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/{short_absence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `time.attendance.read` covering the employee. 404 for an unknown id. */
+        get: operations["getShortAbsence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/{short_absence_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an approved short absence back.
+         * @description Your own, before it begins: `time.correction.submit`. Anybody else's, at any time: `time.sheet.manage` covering him.
+         *     Its hours count again; on a confirmed sheet that is a difference. Sent again: the same answer. The approval itself
+         *     stays approved. He is told (SHORT_ABSENCE_WITHDRAWN) when somebody else did it.
+         *     403 `short_absence_id` OWN_RECORD for your own once it has begun; 409 `status` NOT_APPROVED (one that waits is
+         *     cancelled in its approval request); 400 `reason` INVALID_LENGTH.
+         */
+        post: operations["withdrawShortAbsence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/short-absences/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a short absence would do, before it is sent. Nothing is stored.
+         * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+         */
+        get: operations["previewShortAbsence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/today/absences": {
         parameters: {
             query?: never;
@@ -5333,6 +5425,11 @@ export interface components {
              * @description Minutes before the shift end, counted in full once beyond the grace.
              */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description T-0207: how many of the late, early-leave and short minutes above an approved short absence covers; the monthly sheet does not count them. Always sent.
+             */
+            excused_minutes?: number | null;
             /** @description T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged). */
             exempt?: boolean | null;
             /**
@@ -8250,6 +8347,11 @@ export interface components {
             decision: components["schemas"]["SheetDecisionCode"] | null;
             /** Format: int64 */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
             /** Format: int64 */
@@ -8483,10 +8585,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "SHORT_ABSENCE_WITHDRAWN";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -10632,6 +10734,11 @@ export interface components {
             check_out: components["schemas"]["Timestamp"] | null;
             /** Format: int64 */
             early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** Format: int64 */
             late_minutes: number;
             /** @description ON_LEAVE only. */
@@ -10760,10 +10867,10 @@ export interface components {
         /** @enum {string} */
         SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
         /**
-         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it; SHORT_ABSENCE = a short absence was approved or taken back (T-0207).
          * @enum {string}
          */
-        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT";
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE";
         /** @description Differences about people in reach. */
         SheetDifferenceCounts: {
             /**
@@ -10897,6 +11004,11 @@ export interface components {
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /** @description The facts the row shows; send it back with the decision. Opaque. */
             facts_key: string;
             group: components["schemas"]["SheetItemGroup"];
@@ -10912,6 +11024,8 @@ export interface components {
             own_record: boolean;
             /** Format: uuid */
             shift_id: string | null;
+            /** @description The short absences of the day that wait for approval or were approved (T-0207). Always sent. */
+            short_absences?: components["schemas"]["SheetShortAbsence"][];
             /** Format: int64 */
             short_minutes: number;
             state: components["schemas"]["SheetItemState"];
@@ -11049,6 +11163,17 @@ export interface components {
             /** @description 10–300 characters. */
             reason: string;
         };
+        /** @description A short absence on the day of a row. */
+        SheetShortAbsence: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            ends_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            starts_at: components["schemas"]["Timestamp"];
+            /** @description PENDING or APPROVED. */
+            status: components["schemas"]["ShortAbsenceStatus"];
+        };
         /**
          * @description OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
          * @enum {string}
@@ -11098,6 +11223,11 @@ export interface components {
              * @description Absent days decided EXCUSED.
              */
             excused_days: number;
+            /**
+             * Format: int64
+             * @description Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+             */
+            excused_minutes?: number;
             /**
              * Format: int64
              * @description Without the waived days; the same for early leave and short hours.
@@ -11219,6 +11349,126 @@ export interface components {
         };
         ShiftList: {
             items: components["schemas"]["Shift"][];
+        };
+        /** @description Hours away inside one work day. */
+        ShortAbsence: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            ends_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The company's monthly limit at that time; null = no limit.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The scheduled minutes it covers, as counted when it was asked for.
+             */
+            minutes: number;
+            /**
+             * Format: int64
+             * @description The minutes asked for in that month with this one, when it was asked for.
+             */
+            month_minutes: number;
+            /** @description `month_minutes` is above the limit. */
+            over_limit: boolean;
+            reason: string;
+            /** Format: uuid */
+            requested_by_membership_id: string | null;
+            starts_at: components["schemas"]["Timestamp"];
+            status: components["schemas"]["ShortAbsenceStatus"];
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["ShortAbsenceWithdrawal"] | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description What an approval does on that day. SHEET = the month is open, its sheet does not count the hours; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself.
+         * @enum {string}
+         */
+        ShortAbsenceEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED";
+        /** @description A new short absence. */
+        ShortAbsenceInput: {
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            ends_at: components["schemas"]["Timestamp"];
+            /** @description 1–500 characters. */
+            reason: string;
+            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
+            starts_at: components["schemas"]["Timestamp"];
+            /** @description The work day: past, or at most 62 days ahead. */
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of short absences. */
+        ShortAbsencePage: {
+            items: components["schemas"]["ShortAbsence"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A work period of the day. */
+        ShortAbsencePeriod: {
+            ends_at: components["schemas"]["Timestamp"];
+            starts_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The day, the company's limit, and whether the request would be accepted. */
+        ShortAbsencePreview: {
+            effect: components["schemas"]["ShortAbsenceEffect"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: int64
+             * @description Null = no limit.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The scheduled minutes the hours cover; null without hours, or when they cover none.
+             */
+            minutes: number | null;
+            /**
+             * Format: int64
+             * @description Minutes already approved or waiting in the month of the day, without this one.
+             */
+            month_minutes: number;
+            /** @description With this one the month is above the limit. */
+            over_limit: boolean;
+            /** @description The work periods of the day; one wide window when the pattern has no fixed times. Empty when it is no work day for him. */
+            periods: components["schemas"]["ShortAbsencePeriod"][];
+            /** @description Why sending it would be refused; null = it would be accepted. */
+            problem: components["schemas"]["ShortAbsenceProblem"] | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+         * @enum {string}
+         */
+        ShortAbsenceProblem: "NOT_A_WORK_DAY" | "OUTSIDE_WORK_HOURS" | "WHOLE_DAY" | "OVERLAPS" | "MONTHLY_LIMIT";
+        /**
+         * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then taken back.
+         * @enum {string}
+         */
+        ShortAbsenceStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+        /** @description Who took an approved short absence back, when and why. */
+        ShortAbsenceWithdrawal: {
+            reason: string;
+            withdrawn_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            withdrawn_by_membership_id: string;
+        };
+        /** @description Take an approved short absence back. */
+        ShortAbsenceWithdrawInput: {
+            /** @description 3–300 characters; the employee can read it. */
+            reason: string;
         };
         /** @description Show the field only when an earlier SINGLE_CHOICE field has this option, or an earlier YES_NO field this value. */
         ShowIf: {
@@ -24232,6 +24482,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Shift"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listShortAbsences: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of short absences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortAbsenceInput"];
+            };
+        };
+        responses: {
+            /** @description The short absence, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                short_absence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The short absence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawShortAbsence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                short_absence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortAbsenceWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The short absence, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsence"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewShortAbsence: {
+        parameters: {
+            query: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+                ends_at?: components["schemas"]["Timestamp"];
+                /** @description Together with `ends_at`. */
+                starts_at?: components["schemas"]["Timestamp"];
+                work_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work periods of the day, the company's limit, and whether the request would be accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortAbsencePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */

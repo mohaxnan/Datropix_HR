@@ -175,11 +175,16 @@ pub struct SheetDay {
     /// The pattern accepts the overtime without a decision.
     pub overtime_accepted_by_pattern: bool,
     pub over_cap_minutes: i64,
+    /// Minutes an approved short absence covers (T-0207): not in the minutes above.
+    pub excused_minutes: i64,
 }
 
 impl From<&ComputedDay> for SheetDay {
     fn from(day: &ComputedDay) -> Self {
-        let result = &day.result;
+        let (result, exact_late_minutes) = match &day.with_absence {
+            Some(judged) => (&judged.result, judged.exact_late_minutes),
+            None => (&day.result, day.exact_late_minutes),
+        };
         let absent = result.status == DayStatus::Absent;
         let waits = absent || result.missing_punch;
         let (overtime_minutes, accepted) = if absent {
@@ -204,12 +209,13 @@ impl From<&ComputedDay> for SheetDay {
                 && !result.exempt,
             worked_minutes: result.worked_minutes,
             late_minutes: if absent { 0 } else { result.late_minutes },
-            exact_late_minutes: if absent { 0 } else { day.exact_late_minutes },
+            exact_late_minutes: if absent { 0 } else { exact_late_minutes },
             early_leave_minutes: if waits { 0 } else { result.early_leave_minutes },
             short_minutes: if waits { 0 } else { result.short_minutes },
             overtime_minutes,
             overtime_accepted_by_pattern: accepted,
             over_cap_minutes: result.over_cap_minutes,
+            excused_minutes: if absent { 0 } else { result.excused_minutes },
         }
     }
 }
@@ -301,6 +307,7 @@ mod tests {
             unapproved_overtime_minutes: 0,
             over_cap_minutes: 0,
             exempt: false,
+            excused_minutes: 0,
         }
     }
 
@@ -311,6 +318,7 @@ mod tests {
             leave_type_code: None,
             exact_late_minutes: result.late_minutes,
             result,
+            with_absence: None,
         })
     }
 
@@ -411,6 +419,7 @@ mod tests {
                     exempt,
                     ..result(DayStatus::NotScheduled)
                 },
+                with_absence: None,
             })
         };
         assert_eq!(rows(&unscheduled(None, false)), vec![Decidable::NoPattern]);

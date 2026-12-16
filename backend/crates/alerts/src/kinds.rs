@@ -91,10 +91,12 @@ pub enum NotificationKind {
     AttendanceDifferenceAdded,
     /// HR took back an approved leave of yours (`due_date` = its first day, T-0221).
     LeaveCancelled,
+    /// HR took back an approved short absence of yours (`due_date` = its day, T-0207).
+    ShortAbsenceWithdrawn,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 37] = [
+    pub const ALL: [NotificationKind; 38] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -132,6 +134,7 @@ impl NotificationKind {
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
         NotificationKind::LeaveCancelled,
+        NotificationKind::ShortAbsenceWithdrawn,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -173,6 +176,7 @@ impl NotificationKind {
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
+            NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
         }
     }
 
@@ -266,7 +270,7 @@ pub struct NotificationParams {
     pub letter_type: Option<String>,
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-    /// LEAVE_CANCELLED: the first day of the leave.
+    /// LEAVE_CANCELLED: the first day of the leave; SHORT_ABSENCE_WITHDRAWN: the day of the absence.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).

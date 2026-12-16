@@ -225,6 +225,8 @@ struct Records {
     opinions: HashMap<DayKey, StoredOpinion>,
     exclusions: HashMap<Uuid, StoredExclusion>,
     corrections: HashMap<(Uuid, NaiveDate), SheetPendingCorrection>,
+    /// The short absences that wait or were approved.
+    short_absences: HashMap<(Uuid, NaiveDate), Vec<SheetShortAbsence>>,
     leaves: HashMap<Uuid, Vec<PendingLeave>>,
     accepted_this_year: HashMap<Uuid, i64>,
 }
@@ -308,6 +310,25 @@ async fn open_scope(
     ensure_setup(tx).await?;
     month_end::ensure_schedule(tx, module.now()).await?;
     scope_of(tx, entity, (from, to), today).await
+}
+
+/// The legal entity whose sheet judges the day `date` of `employee`, and whether it is confirmed.
+pub(crate) async fn sheet_of_day(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    date: NaiveDate,
+) -> Result<(Uuid, bool), AppError> {
+    let histories = entity_histories(tx, std::slice::from_ref(employee)).await?;
+    let entity = histories
+        .get(&employee.id)
+        .map_or(employee.legal_entity_id, |history| history.on(date));
+    let month = date.with_day(1).unwrap_or(date);
+    let confirmed = stored_sheet(tx, entity, month).await?.is_some_and(|sheet| {
+        sheet
+            .version
+            .is_some_and(|version| date <= sheet.judged_through(&version))
+    });
+    Ok((entity, confirmed))
 }
 
 /// The scope of a known legal entity and month. A confirmed sheet keeps the policy and the closing
@@ -580,6 +601,7 @@ async fn records_with(
             .collect(),
         accepted_this_year: accepted_in_year(tx, &ids, scope).await?,
         corrections: pending_corrections(tx, &ids, scope).await?,
+        short_absences: crate::short_absence::on_sheet(tx, &ids, scope.from, scope.last).await?,
         ..Records::default()
     };
     let pending = calendar
@@ -615,6 +637,7 @@ async fn confirmed_records(
         decisions: decisions_of(tx, stored.id, ids).await?,
         opinions: opinions_of(tx, stored.id, ids).await?,
         exclusions: exclusions_of(tx, stored.id, ids).await?,
+        short_absences: crate::short_absence::on_sheet(tx, ids, scope.from, scope.last).await?,
         ..Records::default()
     };
     let rows = sqlx::query(concat!(
@@ -656,6 +679,7 @@ async fn confirmed_records(
             overtime_minutes: overtime,
             overtime_accepted_by_pattern: overtime > 0 && !decided,
             over_cap_minutes: 0,
+            excused_minutes: value.excused_minutes,
         });
     }
     records.count_this_month();

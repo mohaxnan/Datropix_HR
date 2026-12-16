@@ -4,9 +4,11 @@
 //! An APPROVED correction is read by the day computation from then on. On a day whose monthly sheet is
 //! confirmed it becomes a difference in the same transaction (T-0149).
 //!
+//! The same job applies the decisions on short absences (T-0207, [`crate::short_absence`]).
+//!
 //! Idempotent: a correction that is no longer PENDING is left alone (the row is locked while the
-//! job decides). Events of other modules, and events whose request is not a correction of this
-//! tenant, are ignored.
+//! job decides). Events of other modules, and events whose request is neither a correction nor a short
+//! absence of this tenant, are ignored.
 
 use std::sync::Arc;
 
@@ -17,6 +19,7 @@ use uuid::Uuid;
 
 use crate::corrections::CorrectionStatus;
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
+use crate::short_absence::{self, ShortAbsenceStatus};
 use crate::{AbsenceCalendar, MODULE};
 
 /// The job every approvals decision event is fanned out to.
@@ -39,6 +42,8 @@ struct Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     Decided(CorrectionStatus),
+    /// A short absence was decided (T-0207).
+    AbsenceDecided(ShortAbsenceStatus),
     /// Not an attendance event, unknown correction, or already decided.
     Ignored,
 }
@@ -85,6 +90,15 @@ pub async fn apply(
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
+    if current.is_none() {
+        return absence_decided(
+            calendar,
+            tx,
+            (correction_id, payload.event.request_id),
+            status,
+        )
+        .await;
+    }
     let Some((_, employee_id, date)) =
         current.filter(|(status, _, _)| status == CorrectionStatus::Pending.db_value())
     else {
@@ -115,6 +129,33 @@ pub async fn apply(
     tx.commit().await?;
     tracing::info!(correction_id = %correction_id, status = status.db_value(), "attendance correction decided");
     Ok(Applied::Decided(status))
+}
+
+/// The decision is about a short absence, or about nothing known here.
+async fn absence_decided(
+    calendar: &dyn AbsenceCalendar,
+    mut tx: db::TenantTx,
+    ids: (Uuid, Uuid),
+    status: CorrectionStatus,
+) -> Result<Applied, JobFailure> {
+    let status = match status {
+        CorrectionStatus::Approved => ShortAbsenceStatus::Approved,
+        CorrectionStatus::Rejected => ShortAbsenceStatus::Rejected,
+        CorrectionStatus::Cancelled => ShortAbsenceStatus::Cancelled,
+        CorrectionStatus::Pending => return Ok(Applied::Ignored),
+    };
+    let decided = short_absence::decide(calendar, &mut tx, ids, status)
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a short absence was not decided");
+            JobFailure::retry("a short absence was not decided")
+        })?;
+    if !decided {
+        return Ok(Applied::Ignored);
+    }
+    tx.commit().await?;
+    tracing::info!(short_absence_id = %ids.0, status = status.db_value(), "short absence decided");
+    Ok(Applied::AbsenceDecided(status))
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {
