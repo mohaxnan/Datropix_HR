@@ -5,6 +5,10 @@
 //! savepoint, its payslips are compared with the stored ones, and the savepoint is rolled back. What
 //! the calculation reads is what is checked, also an input added later.
 //!
+//! A change that commits WHILE the second calculation reads would be missed by it. So whoever calls it
+//! compares [`committed_changes`] from before it with the same number as the last statement of the
+//! transaction, and starts again when it moved (T-0223).
+//!
 //! Time passing is no change: attendance counts up to the day the stored payslips counted (a run of
 //! an unfinished month already says ATTENDANCE_PARTIAL). Names and counts that move no pay are left
 //! out of the comparison.
@@ -20,6 +24,25 @@ use crate::calc::{LineKind, LineUnit, WORK_DAYS_ADDED};
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{PayrollRun, calculate_up_to};
 use crate::{Payroll, field_error, query_failed};
+
+/// Modules whose changes never reach a payslip. A module that is missing here only costs a second
+/// look, so a new one is safe without being listed. Approvals: the job that applies a decision to a
+/// leave, loan, correction or penalty writes the row that counts.
+const NO_INPUT: [&str; 7] = [
+    "approvals",
+    "custody",
+    "files",
+    "identity",
+    "letters",
+    "reports",
+    "tasks",
+];
+
+/// A number that moves when anybody else commits a change the calculation may read. Nothing is
+/// locked: the other modules go on working while a run is checked.
+pub(crate) async fn committed_changes(tx: &mut TenantTx) -> Result<i64, AppError> {
+    audit::trail::committed_by_others(tx, &NO_INPUT).await
+}
 
 /// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
 /// empty = the stored payslips still hold. The caller holds the run's row lock; the run is not locked.

@@ -27,6 +27,9 @@ use crate::settlements::{self, SettlementStatus};
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
 
+/// The job applied a decision (T-0223).
+pub const DECIDED: audit::Action = audit::Action::new("eos.settlement.decide");
+
 #[derive(Debug, Deserialize)]
 struct Payload {
     event_type: String,
@@ -170,6 +173,15 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             return Err(JobFailure::retry("custody moved during confirmation"));
         }
     }
+    audit::record_decision(
+        &mut tx,
+        DECIDED,
+        ("eos_settlement", id),
+        &status,
+        next.db_value(),
+    )
+    .await
+    .map_err(|_| JobFailure::retry("audit of the decision failed"))?;
     tx.commit().await?;
     tracing::info!(settlement_id = %id, status = next.db_value(), "eos settlement decided");
     Ok(Applied::Moved(next))

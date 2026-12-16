@@ -32,6 +32,12 @@ The manual lock makes the same check (T-0219; it replaced its own checks of loan
 days' wage a month (`ART_91_MONTHLY_DAMAGE_CAP`) inside the rest of the half-wage budget. The rules are in the custody crate. A changed
 case is `CUSTODY_DAMAGE_CHANGED` at sending and at the lock; the lock first locks the held cases, so a waiver waits.
 
+**A change saved during that check (T-0223).** Only loans and taken-back leaves meet the run's row lock. For everything else, sending
+and locking count the company's audit rows before the check and as the last statement before the commit: when somebody else committed
+one meanwhile, the attempt is rolled back and starts again, three times at most, then 409 `run: PAYROLL_BUSY` (nothing was done). No
+other module waits. It rests on one rule: **whatever changes an input of the pay writes its audit row in the same transaction**, jobs
+too (`audit::record_decision`). A change whose commit comes after that last statement counts as made after the lock.
+
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
 that employee, newest first, in any status, with the totals of the LOCKED months only. Stored payslips, nothing calculated
@@ -131,6 +137,8 @@ most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layo
 note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. Two
 such files at a time on one server and one per company (`place`), else 429 `employee_ids: BUSY`. When the
 layout grows, run the ignored test `the_longest_file_fits`.
+Under an overtime line stand the four steps of the screen, from the stored `PayLine.overtime` (T-0218); a payslip without it prints
+as before. If the explanations make a file too large, one sentence replaces them (`shorten_explanations`) and the file still comes out.
 
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;
