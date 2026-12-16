@@ -1777,6 +1777,7 @@ mod tests {
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
             note: None,
+            file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
         };
         let entries = [

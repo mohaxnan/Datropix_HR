@@ -73,6 +73,8 @@ async fn world() -> World {
     let (pool, app) = (db.migrator(), db.app_user());
     let tenant = tenant_with_roles(pool, app, &REGISTRY).await;
     let other = tenant_with_roles(pool, app, &REGISTRY).await;
+    // Approves the runs; without an owner a run cannot be sent.
+    member_with_role(pool, app, tenant, DefaultRole::Owner).await;
     let hr = member_with_role(pool, app, tenant, DefaultRole::HrAdmin).await;
     let officer = member_with_role(pool, app, tenant, DefaultRole::HrOfficer).await;
     let staff = member(pool, app, tenant, &[("employee", DataScope::OwnSelf)]).await;
