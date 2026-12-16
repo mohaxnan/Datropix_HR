@@ -360,6 +360,14 @@ INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body)
 SELECT tenant_id, id, creator_membership_id, 'Synthetic comment' FROM tasks WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id)
 SELECT tenant_id, id, 'CREATED', creator_membership_id FROM tasks WHERE tenant_id = :'tenant'::uuid;
+-- T-0199 (migration 0045): a run of the rule and the step that opened the task.
+INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan)
+SELECT tenant_id, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{"lines": []}'
+FROM task_rules WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id)
+SELECT r.tenant_id, r.id, 0, 'OPENED', t.id
+FROM task_rule_runs AS r JOIN tasks AS t ON t.tenant_id = r.tenant_id
+WHERE r.tenant_id = :'tenant'::uuid;
 -- T-0111 files (migration 0040): metadata only; the encrypted bytes live in object storage, outside this drill.
 INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, uploaded_by_membership_id)
 SELECT tenant_id, 'synthetic_record', gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10,

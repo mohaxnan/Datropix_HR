@@ -493,6 +493,26 @@ pub const TENANT_TABLES: [TenantTable; 80] = [
                  'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
                  INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) SELECT tenant_id, id, 'CREATED', $3 FROM t",
     },
+    // T-0199: a run of a rule created in the same statement, and a step of such a run.
+    TenantTable {
+        name: "task_rule_runs",
+        insert: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                 SELECT tenant_id, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM r",
+    },
+    TenantTable {
+        name: "task_rule_steps",
+        insert: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false) \
+                 RETURNING tenant_id, id), \
+                 u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                 SELECT tenant_id, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM r \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+                 SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u",
+    },
     TenantTable {
         name: "task_rules",
         insert: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
@@ -932,6 +952,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'Seed comment' FROM tasks WHERE tenant_id = $1",
         "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM tasks WHERE tenant_id = $1",
+        // T-0199: a run of the rule and the step that opened the task.
+        "INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+         SELECT $1, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM task_rules WHERE tenant_id = $1",
+        "INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
+         SELECT $1, r.id, 0, 'OPENED', t.id FROM task_rule_runs r JOIN tasks t ON t.tenant_id = r.tenant_id \
+         WHERE r.tenant_id = $1",
         // T-0149 attendance month: the March sheet with one decision, opinion and exclusion, confirmed as version 1
         // with one day; then a late fact (an open difference) and the confirmation in the history.
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
