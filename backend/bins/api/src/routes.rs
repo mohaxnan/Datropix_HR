@@ -22,6 +22,7 @@ pub mod letters;
 pub mod loans;
 pub mod me;
 pub mod payroll;
+pub mod payroll_month;
 pub mod people;
 pub mod people_file;
 pub mod reports;
@@ -111,6 +112,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = time_routes(router);
     let router = payroll_routes(router);
     let router = benefit_routes(router);
+    let router = custody_routes(router);
     let router = workplace_routes(router);
     let router = report_routes(router);
     task_routes(router)
@@ -368,6 +370,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::list_payroll_runs,
             payroll::create_payroll_run
         ))
+        .routes(routes!(payroll_month::get_payroll_month_check))
+        .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll::get_payroll_run))
         .routes(routes!(
             payroll::list_payroll_entries,
@@ -439,6 +443,10 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(files::check_file_again))
         .routes(routes!(files::create_file_link))
         .routes(routes!(files::open_file_link))
+}
+
+fn custody_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(
             custody::list_custody_assets,
             custody::create_custody_asset
@@ -455,7 +463,31 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(custody::get_custody_assignment))
         .routes(routes!(custody::acknowledge_custody))
         .routes(routes!(custody::return_custody))
+        .routes(routes!(custody::set_custody_asset_maintenance))
+        .routes(routes!(custody::dispute_custody))
+        .routes(routes!(custody::correct_custody_handover))
+        .routes(routes!(custody::cancel_custody_handover))
+        .routes(routes!(custody::set_custody_expected_return))
+        .routes(routes!(custody::transfer_custody))
+        .routes(routes!(custody::download_custody_receipt_pdf))
         .routes(routes!(custody::get_custody_clearance))
+        .routes(routes!(custody::download_custody_clearance_pdf))
+        .routes(routes!(custody::get_custody_summary))
+        .routes(routes!(
+            custody::list_custody_types,
+            custody::create_custody_type
+        ))
+        .routes(routes!(custody::update_custody_type))
+        .routes(routes!(
+            custody::get_custody_undertaking,
+            custody::update_custody_undertaking
+        ))
+        .routes(routes!(
+            custody::list_custody_requests,
+            custody::create_custody_request
+        ))
+        .routes(routes!(custody::get_custody_request))
+        .routes(routes!(custody::cancel_custody_request))
 }
 
 fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -475,6 +507,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         .routes(routes!(discipline::list_objections))
         .routes(routes!(discipline::get_objection))
         .routes(routes!(discipline::decide_objection))
+        .routes(routes!(today::get_employee_overview))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
@@ -509,6 +542,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
+        .routes(routes!(reports::export_employees))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))

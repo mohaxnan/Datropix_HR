@@ -139,9 +139,9 @@ export function Ltr({ children }: { children: ReactNode }) {
 }
 
 /** A label/value grid for read-only record details. */
-export function DetailList({ items }: { items: ReadonlyArray<{ label: string; value: ReactNode }> }) {
+export function DetailList({ items, columns = 3 }: { items: ReadonlyArray<{ label: string; value: ReactNode }>; columns?: 2 | 3 }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+    <dl className={cn('grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2', columns === 3 && 'lg:grid-cols-3')}>
       {items.map(({ label, value }) => (
         <div key={label} className="flex flex-col gap-1">
           <dt className="text-xs font-medium text-muted-foreground">{label}</dt>

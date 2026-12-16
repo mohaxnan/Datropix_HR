@@ -9,7 +9,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 (newest): worktree qa-473 (review, detached f0d66a95) + merge-473 (merge). #473 T-0220 (PUT never writes unit/position/manager/
+- 2026-12-17 (newest): worktree qa-495 (detached 77742f7d) + merge-495. #495 T-0218 web part (setting, payslip explanation, PAYROLL_BUSY words)
+  fast lane APPROVE + merged --no-ff (noreply); only the card conflicted (moved to done, both logs kept). q495-1..3. Review
+  `reports/reviews/2026-12-17_claude-qa_PR-495_T-0218-web.md`. No node_modules: PR CI was the proof. No BOARD row existed for T-0218.
+- 2026-12-17: worktree qa-480 (review, detached 0dc09671) + merge-480. #480 T-0223 (last look via audit-row count before
+  sending/locking a run; leave take-back cancels request tasks by source_ref) fast lane APPROVE, merged --no-ff d65ed7b3; conflicts T-0116
+  + backend notebook, both kept. q480-1..7. LESSON: a "count of others' audit rows" check is only as good as "every writer audits in its own
+  tx" and rows in released savepoints carry a subxact xmin; read both before trusting such a gate.
+- 2026-12-16: worktree qa-473 (review, detached f0d66a95) + merge-473 (merge). #473 T-0220 (PUT never writes unit/position/manager/
   work location; 409 `USE_EMPLOYMENT_CHANGE`; names in job changes) fast lane APPROVE. Waited ~25 min for #467 (74843539) on main, then merged
   --no-ff (noreply), only the backend notebook conflicted (both kept). q473-1..4. Review `reports/reviews/2026-12-16_PR473_T-0220.md`.
   LESSON: background polling only via Monitor with an `until` loop (Bash run_in_background and scripts need approval here).
@@ -631,7 +638,24 @@
   node_modules, CI green). Right + approved + not own; preview before reason; locked run before any form; dblClick → one POST.
   Merged locally --no-ff, noreply, after #474 (7a1b6744) was on main; card conflict took the merged status, claude-web notebook
   kept both (T-0221 entry renumbered 50). Card → done, BOARD ✅. Backlog q479-1..2.
+- PR #493 (T-0201 slice 1: table filters/columns/sorting + nationality) 2026-12-17: fast lane **APPROVE** on `d9d4217c` by
+  reading (no node_modules, CI green). Sums over filtered `rows` in halalas; select-all = `shown`; storage = ids per membership;
+  nationality under RUN_READ in the tenant tx. Merged locally --no-ff, noreply, on origin/main f5d0f0c7; claude-web notebook
+  conflict kept both (T-0201 entry renumbered 52). Card stays active (slices 2–3), BOARD 🔨. Backlog q493-1..5.
+- PR #482 (T-0222 web part 2: unusable files, check again) 2026-12-17: fast lane **APPROVE** on `fa69396e` by reading (no
+  node_modules, CI green). Open only on `ready`; check again only `check_failed` + not readOnly + `busy` guard. Merged --no-ff,
+  noreply; claude-web notebook conflict kept both (§53). Card → done, BOARD ✅. Backlog q482-1..4.
+- PR #487 (T-0210 slice 1 server: first page of an employee file) 2026-12-17: fast lane **APPROVE** on `ecec1734` by reading
+  (no cargo, CI green). Page = employee.read ALL, foreign/unknown 404; parts check their own right on the person; only 403 →
+  CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
+  BOARD 🔨. Backlog q487-1..5.
+- PRs #492 + #506 (T-0210 slice 2 server + web of slices 1–2) 2026-12-17: fast lane **APPROVE** on `ffee9883` by reading (no
+  cargo/vitest, CI green). List and xlsx share `employees::matching` + EMPLOYEE_READ in one tenant tx; closed column enum (no
+  ID/IBAN/mobile/birth/pay); >10,000 → 400 TOO_MANY_ROWS; text cells never formulas; audit keeps `searched: true`, not q. Web:
+  CLOSED part = lock line only; localStorage = codes per membership_id; ColumnPanel shared, payroll sums untouched. Merged
+  --no-ff, noreply, no conflict. Card stays active (slice 3), BOARD 🔨. Backlog q506-1..5.
 
+- 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1260,3 +1284,16 @@
   BOARD row; q475-1..5. Merged cleanly with #476 (T-0222). Lessons: when a PR moves code into a new file, check that the source file did not change
   on main since the base, else the moved copy silently drops main's edits; background `sh script` and python need approval here, but a Monitor
   with an inline `until … sleep 240; git fetch` loop runs (10-min windows, re-arm).
+- 2026-12-17: fast lane #491 (T-0170 web part 2, the page of the company's names) @ aa3cda84 → APPROVE, merged locally (noreply); q491-1..5.
+  Lesson: a route's permission in ROUTE_PERMISSIONS only hides the menu item; every OTHER link to the page (settings sections, links inside
+  dialogs) must be checked on its own.
+- 2026-12-17: fast lane #494 (T-0170 web leftovers) @ b4b7c065 → APPROVE, merged locally (noreply); q494-1. Lesson: a merge worktree outside
+  the session's allowed folder cannot be written; merge in the own worktree after `git checkout --detach origin/main` instead.
+- 2026-12-17: fast lane #485 (T-0202 server: check before the pay month, state of the month) @ aa604bba → APPROVE, merged locally (noreply);
+  q485-1..5. Lesson: a "dry run in a rolled-back transaction" is proven harmless by grepping for nextval, non-xact advisory locks, spawned
+  tasks and out-of-transaction calls in what it runs; a read right that triggers a calculation is a load and lock lever, log it.
+- 2026-12-17: fast lane #498 (T-0218 payslip PDF explains the overtime line) @ f95fa3f4 → APPROVE, merged locally (noreply); q498-1..4.
+  Lesson: to prove "words equal those of PR X", compare against the i18n JSON in PR X's diff (`gh pr diff X > scratch`), key by key.
+- 2026-12-17: fast lane #484 (T-0208 slice 1 server, 0050) @ 986b7827 → APPROVE, merged locally (noreply) with records/db-0050-0055;
+  q484-1..3. Lesson: for "file deleted after N hours", follow every `enqueue_sweep` call and the job's status match — the delayed job set
+  at register is the only thing that ends an unsent file, so make sure no path drops it.

@@ -685,7 +685,8 @@
         "SINGLE_CHOICE": "اختيار واحد",
         "MULTI_CHOICE": "اختيار متعدد",
         "YES_NO": "نعم أو لا",
-        "EMPLOYEE": "موظف"
+        "EMPLOYEE": "موظف",
+        "ATTACHMENT": "مرفق"
       },
       "label_ar": "العنوان بالعربية",
       "label_en": "العنوان بالإنجليزية",

@@ -800,6 +800,13 @@
 - `EntryList` (out of `CellEntriesDialog`) is the one list with edit, delete and files; the cell's dialog and the panel use it.
 - `lineSource.ts` says where a payslip line comes from. A new module code must be added there, or it reads as "fixed item of the employee".
 
+## 52. 2026-12-16 — T-0218 web: the overtime hour (IN REVIEW, branch `task/T-0218-web`)
+- `OvertimeDayHelp.tsx` (settings): example with FIXED figures out of `knowledge/overtime-hourly-wage.md`. When the rule changes on the server, change the texts too.
+- `OvertimeRow` (`OvertimeExplanation.tsx`) = a table row under the line, on the payslip and in `EmployeePayPanel`; only figures of `PayLine.overtime`.
+- `isRunBusy` + `RunBusy`: 409 `run: PAYROLL_BUSY` stays in the dialog of sending or locking, its button tries again. `INPUTS_CHANGED` closes the dialog.
+- The mock prices overtime always with 8 hours; it does not read the setting. It now counts recurring components, as the server does.
+- A conflict with main means NO CI run at all on the PR (GitHub): `gh pr view --json mergeable` first.
+
 ## 50. 2026-12-16 — T-0221 web: taking back an approved leave (MERGED #479, claude-qa review; was entry 48 on the branch)
 - `CancelLeaveDialog` + `useMayCancelLeave()` (right, approved, not his own). `LeaveRequestTable` takes `cancel` only where HR may act.
 - `cancelRefusal(details)` maps `field.code`; a refusal other than PAYROLL_BUSY reads the preview again, which then says what is true.
@@ -822,3 +829,35 @@
   worktree, or the app runs the old packages and strings.
 - Vite refuses a second dev server of the same project; a command moved to the background keeps the first one alive until it ends.
 - Waits for the server: `can_decide` on the request (T0206-W1). Next: slice 3 (decide for an absent approver).
+## 51. 2026-12-16 — T-0170 web part 2: the company's names (IN REVIEW, branch `task/T-0170-web-names`)
+- `/payroll/names` = `EntryNamesPage.tsx`. The server only renames, stops and uses again: no join, no legal basis, no other kind (issue of 2350).
+- `useEntryNames` puts the company's names first and reads again when the window is visible again (the page opens in a new window).
+- A link in the entry form stands after the fields: a test holds that Tab goes from the name to the amount.
+- Mock: `companyNameHandlers.ts`; `db.entryNames[].stopped_at` set = stopped. `seedCompanyNames` is for the demo, tests start without names.
+- `node_modules` moved from `web-t0170` (merged) to `web-t0170n`. After such a move the links in `node_modules/@datropix` must be made again
+  for the new folder, and the design tokens built once, else the dev server stays empty.
+
+## 52. 2026-12-16 — T-0201 slice 1: the salary table as each person wants it (IN REVIEW, branch `task/T-0201-columns-filters`)
+- `tableView.ts` = the rules without React (columns, order, sorting, filters, storage); `RunTableView.tsx` = the buttons and panels.
+  `PayrollRunPage` draws head, cells and total from ONE list (`visible`): a new column needs its id there and one case in `head`, `cells`, `totalCells`.
+- The employee is no column of the list. An item column has the id `itemKey` (`DEDUCTION:CODE`); one that this run lacks stays remembered.
+- Storage key `datropix.payroll.table.<membership_id>`, column ids only. Filters are never stored.
+- The payslip print keeps the order of employee numbers, not the order on screen.
+- `npx` prints nothing and returns 0 here: run `node ../node_modules/<tool>/...` or the check did not happen.
+- `contracts/tools check` starts cargo; `generate` does not.
+- `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.
+
+## 53. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
+- `AttachmentQueue.checkAgain`: only from `check_failed`, `busy` stops the second press; a lost answer is safe to repeat (the server changes nothing the second time).
+- `hasFiles(entry)` (EntryFiles) = usable or not; use it instead of `file_count > 0`. Both counts travel with an edited or new entry.
+- Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
+- Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
+- A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
+
+## 54. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
+- `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
+- `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
+- `people/listModel.ts`: filters from the address (checked), columns kept per membership. A new filter goes into `NO_FILTERS` and `VALID`.
+- `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
+- The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
+- A date field sends 0002, 0020, … while the year is typed: check before asking the server.

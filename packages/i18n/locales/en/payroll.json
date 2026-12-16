@@ -92,6 +92,7 @@
     }
   },
   "lock": {
+    "busy": "Data that affects the pay of this run is being changed right now, so it was not locked and nothing in it changed. Wait a moment, then press “Yes, lock the run” again.",
     "title": "Lock this run?",
     "description": "Locking is final and can't be undone.",
     "point1": "No number or payslip in this run can be changed any more.",
@@ -100,6 +101,7 @@
     "refusedTitle": "The run was not locked and went back to Calculated."
   },
   "send": {
+    "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
     "title": "Send this run for approval?",
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
@@ -185,7 +187,7 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
-    "openHint": "Press “Allowances and additions” or “Deductions” in the table header to see one column per item.",
+    "openHint": "Press a column name to sort the table by it. Press the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
     "byItem": "item by item",
     "itemOf": {
       "allowances": "Of allowances and additions:",
@@ -195,7 +197,8 @@
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
-    "emptyDraft": "Change the search."
+    "emptyDraft": "Change the search.",
+    "totalShown": "Total of those shown ({{n}})"
   },
   "diff": {
     "NEW": "New this month",
@@ -256,6 +259,7 @@
       "otherNote": "You chose “Other”: write in the note what this item is.",
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
+      "nameStopped": "Your company stopped this name. Write another, or use it again from the page “Addition and deduction names”.",
       "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
       "nameGone": "This name is no longer saved. Save again to store it as a new name."
     }
@@ -275,10 +279,10 @@
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
-    "ABSENCE": "Absence deduction",
+    "ABSENCE": "Absence",
     "UNPAID_LEAVE": "Unpaid leave",
     "SICK_LEAVE_REDUCED": "Sick leave deduction",
-    "LATE": "Late deduction",
+    "LATE": "Late arrival",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -364,6 +368,21 @@
     "pdf": "Download PDF",
     "pdfBusy": "Preparing the file…"
   },
+  "overtime": {
+    "title": "How the overtime was calculated",
+    "dayHours_one": "{{h}} hour",
+    "dayHours_other": "{{h}} hours",
+    "wage": "Hour of the full wage: {{month}} ÷ {{days}} ÷ {{day}} = {{hour}}",
+    "basic": "Hour of the basic salary: {{month}} ÷ {{days}} ÷ {{day}} = {{hour}}",
+    "hour": "One overtime hour: {{wage}} + {{premium}} of {{basic}} = {{hour}}",
+    "amount": "Hours {{hours}} × {{hour}} = {{amount}}",
+    "rule": "Hours of a day by the company setting at the time: {{rule}}.",
+    "rounding": "The amounts here are rounded for reading and can differ from the item's amount by a few halalas.",
+    "rules": {
+      "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
+      "CONTRACT": "the contract's day as it is"
+    }
+  },
   "fact": {
     "absent": "Absent days",
     "late": "Late minutes",
@@ -398,6 +417,70 @@
     "SAUDI_LEGACY": "Saudi (previous scheme)",
     "SAUDI_NEW": "Saudi (new scheme)",
     "NON_SAUDI": "Non-Saudi (occupational hazards)"
+  },
+  "names": {
+    "title": "Addition and deduction names",
+    "subtitle": "Every name your company wrote for an addition or a deduction. Change a name, or stop it so that new items can't use it.",
+    "caption": "Your company's names",
+    "filter": "Names to show",
+    "current": "In use ({{n}})",
+    "stopped": "Stopped ({{n}})",
+    "search": "Search for a name",
+    "col": {
+      "name": "Name",
+      "kind": "Kind",
+      "used": "Items",
+      "last": "Last month",
+      "actions": "Actions"
+    },
+    "notUsed": "Not used yet",
+    "usedPhone": "Items: {{n}}, last month: {{month}}",
+    "noEnglish": "No English name",
+    "edit": "Change name",
+    "stop": "Stop name",
+    "resume": "Use again",
+    "emptyTitle": "Your company hasn't written a name yet",
+    "empty": "Write any name when you add an item to a run or in the Excel file, and you will find it here.",
+    "openRuns": "Open payroll runs",
+    "noneTitle": "No names here",
+    "noneSearch": "No name in this list matches your search. Try the other list or clear the search.",
+    "noneStopped": "Names you stop appear here, and you can use them again.",
+    "noneCurrent": "All your company's names are stopped. You will find them in the stopped list.",
+    "basis": "A name alone doesn't make a deduction lawful. Check the legal basis or the employee's written consent.",
+    "editTitle": "Change the name “{{name}}”",
+    "nameLabel": "Name",
+    "nameEnLabel": "Name in English (optional)",
+    "kindFixed": "Kind of this name: {{kind}}. The kind can't change once saved. If it is wrong, stop the name, then write it with the right kind when you add an item.",
+    "changes": "What changes",
+    "keeps": "What stays the same",
+    "editChanges": "The new name shows in the list and in the items of open runs. A calculated run with this name must be recalculated before you send it.",
+    "editKeeps": "Runs sent for approval, approved or locked, and their payslips, keep the old name. No amount changes.",
+    "save": "Save name",
+    "stopTitle": "Stop the name “{{name}}”?",
+    "stopChanges": "The name is no longer suggested, and it is refused for new items and in the Excel file.",
+    "stopKeeps": "Items saved with this name ({{n}}) keep their amounts in every run, and payslips stay as they are. You can use the name again at any time.",
+    "resumeTitle": "Use the name “{{name}}” again?",
+    "resumeChanges": "The name is suggested again, and it is accepted for new items and in the Excel file.",
+    "resumeKeeps": "No saved item and no payslip changes.",
+    "cancelStop": "No, keep it",
+    "taken": "Your company already has this name; it may be stopped. Write another name.",
+    "takenHelp": "Do both names mean the same? Changing the name doesn't join them. Stop this name and use the other one for new items. Earlier items keep the name “{{name}}”.",
+    "takenStop": "Stop “{{name}}”",
+    "listedName": "This is one of the ready names every company has. Write another name.",
+    "done": {
+      "edited": "The name “{{name}}” is saved.",
+      "recalc": "The name “{{name}}” is saved. If it is in a calculated run you haven't sent yet, recalculate that run before you send it.",
+      "stopped": "The name “{{name}}” is stopped. You will find it in the stopped list.",
+      "resumed": "The name “{{name}}” is in use again."
+    },
+    "listed": {
+      "title": "Ready names",
+      "hint": "Every company gets them when adding an item. They can't be changed or stopped.",
+      "ADDITION": "Additions",
+      "DEDUCTION": "Deductions"
+    },
+    "link": "Change or stop your company's names",
+    "linkNew": "(opens in a new window)"
   },
   "carried": {
     "title": "Amounts carried to next month",
@@ -515,7 +598,7 @@
     "refusedHint": "These rows won't be saved. Download them in their own file with the reason for each (in Arabic), correct them in Excel, then choose the corrected file here.",
     "refusedDownload": "Download the refused rows",
     "refusedDone": "The file with the refused rows was downloaded.",
-    "savedHint": "They are in the run already and won't be added again.",
+    "savedHint": "They are in the run already and won't be added again. If one of them is a second item on purpose, give it a different note in the file.",
     "row": "Row {{n}}",
     "noCode": "No employee number",
     "unknownCode": "Employee number {{code}}",
@@ -527,6 +610,7 @@
     "closeUnsaved": "Close without saving",
     "close": "Close",
     "changed": "The run changed after the file was checked, so this try saved nothing. This is the result now: review it, then save.",
+    "changedUnsure": "The first try to save got no answer and may have saved items. The last try saved nothing, because the run changed. What was saved is below, among the rows saved before: review the rows that are ready, then save.",
     "unsure": "The connection was lost before the answer came, so we don't know if the items were saved. Press save again: no item will be saved twice.",
     "runClosed": "The run is no longer open, so it takes no items now. Nothing from the file was saved.",
     "runClosedUnsure": "The run is no longer open, so it takes no items now. We don't know if the earlier save arrived: close this window and check the items of the run.",
@@ -567,16 +651,17 @@
       "name": {
         "REQUIRED": "Enter the item name.",
         "TOO_LONG": "The item name is longer than 60 characters.",
+        "NAME_STOPPED": "Your company stopped this name. Write another one.",
         "RESERVED_NAME": "The system calculates an item with this name. Use another name.",
         "NOT_ALLOWED": "Overtime has no item name. Leave the cell empty.",
         "other": "The item name can't be read."
       },
       "amount": {
         "REQUIRED": "Enter the amount.",
-        "OUT_OF_RANGE": "The amount is zero, negative or larger than allowed.",
+        "OUT_OF_RANGE": "The amount is zero, negative or larger than allowed. Write a deduction as a positive amount with the type “deduction”.",
         "TOO_MANY_DECIMALS": "The amount has more than two decimals. Enter it like 333.33.",
         "NOT_ALLOWED": "Overtime is entered in minutes. Leave the amount empty.",
-        "other": "The amount can't be read. Enter a number only, like 1500.50."
+        "other": "The amount can't be read. Enter a number only, like 1500.50. The cell may hold a date or a formula with an error."
       },
       "overtime_minutes": {
         "REQUIRED": "Enter the overtime minutes.",
@@ -673,6 +758,7 @@
   },
   "files": {
     "count": "Files: {{n}}",
+    "unusable": "Files that can't be opened: {{n}}",
     "add": "Add a file",
     "title": "Files of “{{type}}”",
     "audience": "Everyone in the company who may view payroll runs can open these files, not only HR. The employee doesn't see them.",
@@ -858,6 +944,27 @@
     "method": {
       "BANK_TRANSFER": "Bank transfer",
       "NO_BANK_ACCOUNT": "No bank account on file"
-    }
+    },
+    "nationality": "Nationality"
+  },
+  "view": {
+    "filter": "Filter",
+    "all": "All",
+    "nonSaudi": "Non-Saudis",
+    "notRecorded": "Not recorded",
+    "active": "Current filters",
+    "remove": "Remove filter:",
+    "clear": "Clear search and filters",
+    "partNote": "The total at the end of the table is for those shown only. The amounts at the top of the page are for the whole run.",
+    "sortBy": "Sort by",
+    "byCode": "Employee number",
+    "up": "Ascending",
+    "down": "Descending",
+    "itemsOf": {
+      "allowances": "Items of allowances and additions",
+      "deductions": "Items of deductions"
+    },
+    "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
+    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
   }
 }

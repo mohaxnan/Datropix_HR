@@ -669,7 +669,8 @@
         "SINGLE_CHOICE": "Single choice",
         "MULTI_CHOICE": "Multiple choice",
         "YES_NO": "Yes or no",
-        "EMPLOYEE": "Employee"
+        "EMPLOYEE": "Employee",
+        "ATTACHMENT": "Attachment"
       },
       "label_ar": "Label in Arabic",
       "label_en": "Label in English",

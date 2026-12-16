@@ -320,18 +320,8 @@ pub async fn create(
         return Err(invalid("legal_entity_id", "NOT_FOUND"));
     }
     ensure_setup(&mut tx).await?;
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.legal_entity_id)
-    .bind(from)
-    .bind(to)
-    .bind(caller.principal.membership_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("insert payroll run"))?;
+    let by = caller.principal.membership_id;
+    let id = insert_run(&mut tx, input.legal_entity_id, (from, to), by).await?;
     let Some(id) = id else {
         return Err(conflict(
             "This legal entity already has a payroll run for that month.",
@@ -355,6 +345,48 @@ pub async fn create(
     let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// A DRAFT run; None when the entity already has one for that month.
+pub(crate) async fn insert_run(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    (from, to): (NaiveDate, NaiveDate),
+    created_by: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(from)
+    .bind(to)
+    .bind(created_by)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert payroll run"))
+}
+
+/// The run of a legal entity for the month starting `month_start` (T-0202).
+pub(crate) async fn run_of_month(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month_start: NaiveDate,
+) -> Result<Option<PayrollRun>, AppError> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the run of a month"))?;
+    match id {
+        Some(id) => load(tx, id).await,
+        None => Ok(None),
+    }
 }
 
 /// Needs `payroll.run.read`. Newest month first.
@@ -512,6 +544,18 @@ fn inputs_changed(message: &str, employees: Vec<kernel::FieldError>) -> AppError
     let mut error = conflict(message, "run", "INPUTS_CHANGED");
     error.details.extend(employees);
     error
+}
+
+/// How often sending and locking start again because something changed while they worked (T-0223).
+const CHECK_ATTEMPTS: u8 = 3;
+
+/// 409 `run: PAYROLL_BUSY`: the data the pay depends on did not stand still.
+fn inputs_moving() -> AppError {
+    conflict(
+        "Data this payroll run depends on is being changed right now. Nothing was done; try again in a moment.",
+        "run",
+        loans::PAYROLL_BUSY,
+    )
 }
 
 pub(crate) fn not_open() -> AppError {
@@ -1878,13 +1922,30 @@ fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>
 /// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
 /// `needs_recalculation`, and that is committed and audited. Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
-/// transaction. Audited.
+/// transaction. Audited. A change saved while this works starts it again; 409 `run: PAYROLL_BUSY` when
+/// that happens [`CHECK_ATTEMPTS`] times (T-0223): nothing was done.
 pub async fn review(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
+    for _ in 0..CHECK_ATTEMPTS {
+        // Boxed: it holds a whole calculation.
+        if let Some(run) = Box::pin(review_once(module, caller, meta, run_id)).await? {
+            return Ok(run);
+        }
+    }
+    Err(inputs_moving())
+}
+
+/// One attempt of [`review`]; None = something changed meanwhile, nothing of it was stored.
+async fn review_once(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<Option<PayrollRun>, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -1901,6 +1962,7 @@ pub async fn review(
     if run.needs_recalculation {
         return Err(entries_changed());
     }
+    let changes = crate::inputs::committed_changes(&mut tx).await?;
     let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
@@ -1984,21 +2046,43 @@ pub async fn review(
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    // The last statement before the commit: a change that landed during the check was not read.
+    if crate::inputs::committed_changes(&mut tx).await? != changes {
+        tx.rollback().await?;
+        return Ok(None);
+    }
     tx.commit().await?;
-    Ok(updated)
+    Ok(Some(updated))
 }
 
 /// Needs `payroll.run.lock`. 409 unless APPROVED. The manual confirmation (CONSTRAINTS: payroll
 /// confirmation stays a human click). 409 `run: INPUTS_CHANGED` with one `employee:<code>` detail per
 /// reason when the pay would be different now (T-0219, the check of [`review`]): the run goes back to
 /// CALCULATED with `needs_recalculation` and keeps the payslips the approver saw; HR calculates it,
-/// sends it as a new request, and it is locked after the new approval. Audited.
+/// sends it as a new request, and it is locked after the new approval. Audited. A change saved while
+/// this works: as for [`review`], so no run is locked with pay that was out of date at that moment.
 pub async fn lock(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
+    for _ in 0..CHECK_ATTEMPTS {
+        // Boxed: it holds a whole calculation.
+        if let Some(run) = Box::pin(lock_once(module, caller, meta, run_id)).await? {
+            return Ok(run);
+        }
+    }
+    Err(inputs_moving())
+}
+
+/// One attempt of [`lock`]; None = something changed meanwhile, nothing of it was stored.
+async fn lock_once(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<Option<PayrollRun>, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -2013,7 +2097,9 @@ pub async fn lock(
         ));
     }
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
-    // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit.
+    // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
+    // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).
+    let changes = crate::inputs::committed_changes(&mut tx).await?;
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
@@ -2103,8 +2189,13 @@ pub async fn lock(
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    // The last statement before the commit: a change that landed during the check was not read.
+    if crate::inputs::committed_changes(&mut tx).await? != changes {
+        tx.rollback().await?;
+        return Ok(None);
+    }
     tx.commit().await?;
-    Ok(updated)
+    Ok(Some(updated))
 }
 
 /// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).

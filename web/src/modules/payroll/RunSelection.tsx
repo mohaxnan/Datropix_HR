@@ -1,16 +1,15 @@
-import { Columns3Icon, PrinterIcon, XIcon } from 'lucide-react';
+import { PrinterIcon, XIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { payrollApi } from './payrollApi';
 import { ENTRY_KINDS, type EntryKind, type PayrollRun } from './payrollTypes';
-import { MAX_PAYSLIPS_A_FILE, ROW_FACTS, type RowFact, payslipParts, peopleAt, saveShownFacts } from './runSelectionModel';
+import { MAX_PAYSLIPS_A_FILE, payslipParts, peopleAt } from './runSelectionModel';
 import { AddEntryButton } from './RunTableEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -108,7 +107,7 @@ export function usePayslipPrint(run: PayrollRun) {
     done,
     problem,
     reset,
-    /** `ids` in the order of the table (employee code), so that a part is a range of the list. */
+    /** `ids` by employee code, however the table is sorted, so that a part is a range of the list. */
     print(next: PrintScope, ids: string[], nameOf: (id: string) => string) {
       reset();
       setScope(next);
@@ -237,46 +236,5 @@ export function SelectionBar({
         {children}
       </section>
     </div>
-  );
-}
-
-/** Shows or hides the columns with facts of the employee; the choice stays in this browser. */
-export function ColumnChooser({
-  offered,
-  shown,
-  onChange,
-}: {
-  /** What this server sends. */
-  offered: readonly RowFact[];
-  shown: readonly RowFact[];
-  onChange: (next: RowFact[]) => void;
-}) {
-  const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button type="button" variant="outline" className="max-md:h-11" aria-expanded={open} onClick={() => setOpen((prev) => !prev)}>
-        <Columns3Icon aria-hidden="true" />
-        {t('facts.choose')}
-      </Button>
-      {open ? (
-        <fieldset className="flex basis-full flex-wrap gap-x-6 rounded-card border border-border bg-card px-4 py-2">
-          <legend className="sr-only">{t('facts.choose')}</legend>
-          {offered.map((fact) => (
-            <CheckboxField
-              key={fact}
-              name={`column-${fact}`}
-              label={t(`facts.${fact}`)}
-              checked={shown.includes(fact)}
-              onChange={(on) => {
-                const next = ROW_FACTS.filter((one) => (one === fact ? on : shown.includes(one)));
-                saveShownFacts(next);
-                onChange(next);
-              }}
-            />
-          ))}
-        </fieldset>
-      ) : null}
-    </>
   );
 }

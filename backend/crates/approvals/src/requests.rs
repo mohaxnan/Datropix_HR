@@ -2,6 +2,8 @@
 //! delta D5, D7, D8). Every transition locks the request row, writes an append-only history row
 //! and an audit event in the same transaction; terminal decisions publish their outbox event there.
 
+use std::collections::HashMap;
+
 use access::{Caller, Principal, Subject, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
@@ -16,7 +18,7 @@ use crate::chain::StepSpec;
 use crate::condition::{Facts, validate_facts};
 use crate::config::{RequestType, candidate, chains_of, find_type_by_code};
 use crate::engine::{self, Assignee, History, Parties, RequestRow, Resolution, request_columns};
-use crate::form::{EmployeeScope, FormField};
+use crate::form::{EmployeeScope, FieldType, FormField};
 use crate::{
     Approvals, REQUEST_CANCEL_ANY, REQUEST_READ, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
     conflict, cursor, field_error, query_failed, saudi_date,
@@ -338,6 +340,10 @@ pub struct RequestDetail {
     /// right to see pay, loans or penalties (T-0206).
     #[serde(default)]
     pub facts_withheld: bool,
+    /// The waiting step is yours to decide now: it waits for you, for somebody whose delegate you are
+    /// today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+    #[serde(default)]
+    pub can_decide: bool,
     /// When the approver was last reminded; null = never (T-0206).
     #[serde(default)]
     pub last_reminded_at: Option<Timestamp>,
@@ -489,8 +495,12 @@ async fn submit_core(
         }
     }
     let subject = engine.org.subject(tx, subject_ref).await?;
-    let (facts, form_version, answers) =
-        facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
+    let FormAnswers {
+        facts,
+        form_version,
+        answers,
+        files: sent_files,
+    } = facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
     let (chain_id, chain_version, steps) =
         select(engine, tx, &request_type, subject_ref, &facts).await?;
@@ -528,6 +538,9 @@ async fn submit_core(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert request"))?;
+    if !sent_files.is_empty() {
+        crate::request_files::take(tx, caller, meta, id, &sent_files).await?;
+    }
     engine::insert_history(
         tx,
         history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
@@ -685,7 +698,7 @@ pub async fn is_party(tx: &mut TenantTx, id: Uuid, member: Uuid) -> Result<Optio
 /// owning module or by code. The module writes them with its record, which does not change while the
 /// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
 /// facts are what the requester says. For the same reason only the module starts one (T-0188).
-fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
+pub(crate) fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
     module.is_some() || crate::money::is_classified_builtin(code)
 }
 
@@ -945,6 +958,13 @@ pub async fn resubmit(
         }
         facts.extend(answers.facts);
         validate_facts(&facts)?;
+        // The files the corrected answers no longer name go; new ones come in.
+        if fields
+            .iter()
+            .any(|field| field.field_type == FieldType::Attachment)
+        {
+            crate::request_files::take(&mut tx, caller, meta, id, &answers.files).await?;
+        }
         new_answers = Some(Value::Object(answers.values));
     }
     let (chain_id, chain_version, steps) =
@@ -1041,27 +1061,16 @@ pub async fn get(
     let request = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::not_found)?;
+    let sees_answers = sees_answers(engine, &mut tx, caller, &request).await?;
+    // A party to the request sees its amounts; anyone else needs the module's right (T-0206).
     let me = caller.principal.membership_id;
-    let decider = acted_on(&mut tx, id, me).await?
-        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
-            .await?
-            .is_some();
-    let involved = request.requester == me || request.subject_membership == Some(me) || decider;
-    // Answers (T-0147): the requester, the deciders, and holders of `approvals.request.read` in
-    // reach — not the subject alone.
-    let mut sees_answers = request.requester == me || decider;
-    if !involved {
-        let target = subject_target(engine, &mut tx, &request).await?;
-        caller.require_for(&mut tx, REQUEST_READ, &target).await?;
-        sees_answers = true;
-    } else if !sees_answers && request.form_version.is_some() {
-        let target = subject_target(engine, &mut tx, &request).await?;
-        sees_answers = caller
-            .access
-            .grants(&mut tx, &caller.principal, REQUEST_READ)
-            .await?
-            .covers(&caller.principal, &target);
-    }
+    let can_decide = authority(engine, &mut tx, &request, &caller.principal, engine.now())
+        .await?
+        .is_some();
+    let involved = request.requester == me
+        || request.subject_membership == Some(me)
+        || can_decide
+        || acted_on(&mut tx, id, me).await?;
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
             let fields =
@@ -1123,6 +1132,7 @@ pub async fn get(
         answers,
         form_fields,
         facts_withheld,
+        can_decide,
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
     })
@@ -1181,6 +1191,35 @@ pub async fn record_print(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Does the caller see what the form of this request was answered with, and open its files? The
+/// requester, the deciders and the holders of `approvals.request.read` in reach do; the subject alone
+/// does not (T-0147). 403 for a person who may not see the request at all.
+pub(crate) async fn sees_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    let me = caller.principal.membership_id;
+    let decider = acted_on(tx, request.id, me).await?
+        || authority(engine, tx, request, &caller.principal, engine.now())
+            .await?
+            .is_some();
+    if request.requester == me || decider {
+        return Ok(true);
+    }
+    let target = subject_target(engine, tx, request).await?;
+    if request.subject_membership == Some(me) {
+        let grants = caller
+            .access
+            .grants(tx, &caller.principal, REQUEST_READ)
+            .await?;
+        return Ok(grants.covers(&caller.principal, &target));
+    }
+    caller.require_for(tx, REQUEST_READ, &target).await?;
+    Ok(true)
 }
 
 /// The stored answers of one request. Only [`get`] reads them, after its visibility check.
@@ -1300,6 +1339,78 @@ pub async fn waiting_counts(
     Ok(WaitingCounts { pending, overdue })
 }
 
+/// A request about one person that is not decided yet (T-0210, the first page of his file). No facts
+/// and no answers: the request itself is opened through [`get`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenRequest {
+    pub id: Uuid,
+    pub request_type_code: String,
+    pub type_name_ar: String,
+    pub type_name_en: String,
+    pub status: RequestStatus,
+    pub submitted_at: DateTime<Utc>,
+    pub step_due_at: Option<DateTime<Utc>>,
+    /// Who decides now; for a RETURNED request its requester, who must send it again.
+    pub waits_for_membership_id: Option<Uuid>,
+    /// Or the role whose members decide.
+    pub waits_for_role_code: Option<String>,
+}
+
+/// The requests about the person `subject` that still wait, oldest first, at most `limit`. Needs
+/// `approvals.request.read` covering him, like opening one of them. `refs` are his employee id and,
+/// for requests from before the people module, his membership. A payroll run is never about one person:
+/// its subject is only who sent it.
+pub async fn open_about(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    subject: &Subject,
+    refs: &[Uuid],
+    limit: i64,
+) -> Result<Vec<OpenRequest>, AppError> {
+    crate::require_module_access(tx, caller).await?;
+    let target = Target::Subject(subject.clone());
+    caller.require_for(tx, REQUEST_READ, &target).await?;
+    let rows = sqlx::query(
+        "SELECT r.id, t.code, t.name_ar, t.name_en, r.status, r.submitted_at, r.step_due_at, \
+           r.requester_membership_id, r.assignee_membership_id, r.assignee_role_code \
+         FROM approval_requests r JOIN approval_request_types t \
+           ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
+           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> 'payroll_run' \
+         ORDER BY r.submitted_at, r.id LIMIT $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(refs)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list open requests about a person"))?;
+    rows.iter()
+        .map(to_open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode open request"))
+}
+
+fn to_open(row: &sqlx::postgres::PgRow) -> Result<OpenRequest, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let status = RequestStatus::from_db(&status);
+    let returned = status == RequestStatus::Returned;
+    let requester: Uuid = row.try_get("requester_membership_id")?;
+    let assignee: Option<Uuid> = row.try_get("assignee_membership_id")?;
+    let role: Option<String> = row.try_get("assignee_role_code")?;
+    Ok(OpenRequest {
+        id: row.try_get("id")?,
+        request_type_code: row.try_get("code")?,
+        type_name_ar: row.try_get("name_ar")?,
+        type_name_en: row.try_get("name_en")?,
+        status,
+        submitted_at: row.try_get("submitted_at")?,
+        step_due_at: row.try_get("step_due_at")?,
+        waits_for_membership_id: if returned { Some(requester) } else { assignee },
+        waits_for_role_code: role.filter(|_| !returned),
+    })
+}
+
 /// A request whose active step is past its due time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverdueRequest {
@@ -1388,6 +1499,43 @@ pub async fn waiting_since(
             submitted_at: request.submitted_at,
             approvers,
         });
+    }
+    Ok(waiting)
+}
+
+/// Whom each of the requests `ids` waits for (T-0202): the people told that its active step is theirs,
+/// or the requester of a RETURNED one. A request that waits for nobody, and an unknown id, is
+/// missing. In the caller's transaction; no permission check.
+pub async fn waiting_for(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Uuid>>, AppError> {
+    type Row = (Uuid, bool, Uuid, Option<Uuid>, Option<Uuid>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, status = 'RETURNED', requester_membership_id, subject_membership_id, \
+                assignee_membership_id, assignee_role_code FROM approval_requests \
+         WHERE tenant_id = $1 AND id = ANY($2) AND status IN ('IN_APPROVAL', 'RETURNED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whom requests wait for"))?;
+    let codes: Vec<String> = rows.iter().filter_map(|row| row.5.clone()).collect();
+    let roles = crate::notices::role_members(tx, &codes).await?;
+    let mut waiting = HashMap::new();
+    for (id, returned, requester, subject, member, role) in rows {
+        let mut members = match (returned, member, role) {
+            (true, _, _) => vec![requester],
+            (false, Some(member), _) => vec![member],
+            (false, None, Some(role)) => roles.get(&role).cloned().unwrap_or_default(),
+            (false, None, None) => Vec::new(),
+        };
+        // Requester and subject never decide (spec §6).
+        members.retain(|m| returned || (*m != requester && Some(*m) != subject));
+        if !members.is_empty() {
+            waiting.insert(id, members);
+        }
     }
     Ok(waiting)
 }
@@ -1551,6 +1699,26 @@ fn given(value: Option<&Value>) -> bool {
     })
 }
 
+/// What a submit takes from the form.
+#[derive(Default)]
+struct FormAnswers {
+    facts: Facts,
+    form_version: Option<i32>,
+    answers: Option<Value>,
+    /// File answers (field key, file id), to be taken over once the request has an id.
+    files: Vec<(String, Uuid)>,
+}
+
+impl FormAnswers {
+    /// No form, or none of its fields answered.
+    fn facts_only(facts: Facts) -> Self {
+        FormAnswers {
+            facts,
+            ..FormAnswers::default()
+        }
+    }
+}
+
 /// The facts, the form version and the stored answers of a submit (T-0147). A type without a
 /// published form takes no answers. A company-defined type with a form takes no `facts`: its
 /// condition facts are the scalar answers (D8). A built-in module that submits without answers keeps
@@ -1562,7 +1730,7 @@ async fn facts_and_answers(
     input: &SubmitRequest,
     subject: Option<&Subject>,
     today: chrono::NaiveDate,
-) -> Result<(Facts, Option<i32>, Option<Value>), AppError> {
+) -> Result<FormAnswers, AppError> {
     let Some(version) = request_type.published_form_version else {
         if given(input.answers.as_ref()) {
             return Err(AppError::validation(vec![field_error(
@@ -1570,11 +1738,11 @@ async fn facts_and_answers(
                 "NOT_ALLOWED",
             )]));
         }
-        return Ok((facts_of(input.facts.as_ref())?, None, None));
+        return Ok(FormAnswers::facts_only(facts_of(input.facts.as_ref())?));
     };
     let custom = request_type.module.is_none();
     if !custom && input.answers.is_none() {
-        return Ok((facts_of(input.facts.as_ref())?, None, None));
+        return Ok(FormAnswers::facts_only(facts_of(input.facts.as_ref())?));
     }
     if custom && given(input.facts.as_ref()) {
         return Err(AppError::validation(vec![field_error(
@@ -1593,7 +1761,12 @@ async fn facts_and_answers(
     };
     facts.extend(answers.facts);
     validate_facts(&facts)?;
-    Ok((facts, Some(version), Some(Value::Object(answers.values))))
+    Ok(FormAnswers {
+        facts,
+        form_version: Some(version),
+        answers: Some(Value::Object(answers.values)),
+        files: answers.files,
+    })
 }
 
 /// EMPLOYEE answers: an employee of this company, inside the field's scope.

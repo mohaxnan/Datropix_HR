@@ -1,0 +1,159 @@
+import type { RunItem } from './payrollModel';
+import type { PayslipEmployee } from './payrollTypes';
+import { ROW_FACTS, type RowFact } from './runSelectionModel';
+
+// How one person looks at the run's table (T-0201): which columns, in which order, sorted by what, whom.
+
+const AMOUNT_COLUMNS = ['basic', 'allowances', 'overtime', 'deductions', 'gosi', 'net', 'diff'] as const;
+export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
+/** One item of the run as a column of its own: `itemKey` of its lines. */
+export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
+export type ColumnId = RowFact | AmountColumn | ItemColumn;
+export type SortBy = 'employee' | ColumnId;
+export interface Sort {
+  by: SortBy;
+  down: boolean;
+}
+export interface TableView {
+  /** Shown columns in their order; the employee always comes first and is not in the list. */
+  columns: readonly ColumnId[];
+  /** Null = by employee number, as the server sends them. */
+  sort: Sort | null;
+}
+
+export const DEFAULT_VIEW: TableView = { columns: AMOUNT_COLUMNS, sort: null };
+
+export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
+export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
+const isColumn = (id: unknown): id is ColumnId =>
+  typeof id === 'string' && (isFactColumn(id) || (AMOUNT_COLUMNS as readonly string[]).includes(id) || isItemColumn(id));
+
+/** Everything this run can show, in the order of the standard table: an item stands after its total. */
+export function offeredColumns(facts: readonly RowFact[], items: Record<'allowances' | 'deductions', readonly RunItem[]>): ColumnId[] {
+  return [
+    ...facts,
+    ...AMOUNT_COLUMNS.flatMap((id): ColumnId[] =>
+      id === 'allowances' || id === 'deductions' ? [id, ...items[id].map((item) => `${item.kind}:${item.code}`).filter(isItemColumn)] : [id],
+    ),
+  ];
+}
+
+// --- sorting ---------------------------------------------------------------------------------------
+
+/** Words start at the first letter, amounts at the largest. */
+const startsDown = (by: SortBy) => by !== 'employee' && (by === 'workDays' || !isFactColumn(by));
+
+/** One press sorts, the second turns it round, the third goes back to the employee number. */
+export function nextSort(sort: Sort | null, by: SortBy): Sort | null {
+  if (sort?.by !== by) return { by, down: startsDown(by) };
+  return sort.down === startsDown(by) ? { by, down: !sort.down } : null;
+}
+
+/** Equal rows keep their order; a row without a value stands last in both directions. */
+export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: Row) => string | number | null, locale: string): Row[] {
+  const words = new Intl.Collator(locale, { numeric: true });
+  return rows
+    .map((row) => ({ row, value: valueOf(row) }))
+    .sort((a, b) => {
+      if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null);
+      const order =
+        typeof a.value === 'number' && typeof b.value === 'number' ? a.value - b.value : words.compare(String(a.value), String(b.value));
+      return down ? -order : order;
+    })
+    .map(({ row }) => row);
+}
+
+// --- filters ---------------------------------------------------------------------------------------
+
+export const FILTER_FACTS = ['department', 'jobTitle', 'nationality', 'payment'] as const;
+export type FilterFact = (typeof FILTER_FACTS)[number];
+/** Never stored: somebody who comes back must not miss people without knowing it. */
+export type Filters = Partial<Record<FilterFact, string>>;
+
+export const NOT_RECORDED = 'NONE';
+export const NON_SAUDI = 'NON_SAUDI';
+const SAUDI = 'SAU';
+
+/** What a person is filtered by. Two departments with the same names count as one. */
+export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact): string {
+  if (!person) return NOT_RECORDED;
+  if (fact === 'payment') return person.payment_method;
+  if (fact === 'nationality') return person.nationality || NOT_RECORDED;
+  const [ar, en] = fact === 'department' ? [person.org_unit_name_ar, person.org_unit_name_en] : [person.job_title_ar, person.job_title_en];
+  return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;
+}
+
+export function passes(person: PayslipEmployee | undefined, filters: Filters): boolean {
+  return FILTER_FACTS.every((fact) => {
+    const wanted = filters[fact];
+    if (!wanted) return true;
+    const key = filterKey(person, fact);
+    return wanted === NON_SAUDI ? key !== SAUDI && key !== NOT_RECORDED : key === wanted;
+  });
+}
+
+export interface FilterOption {
+  value: string;
+  label: string;
+}
+
+/** The values the people of this run have, by label; "not recorded" last. */
+export function filterOptions(
+  people: ReadonlyArray<PayslipEmployee | undefined>,
+  fact: FilterFact,
+  label: (person: PayslipEmployee) => string | null,
+  words: { notRecorded: string; nonSaudi: string },
+  locale: string,
+): FilterOption[] {
+  const found = new Map<string, string>();
+  for (const person of people) {
+    const value = filterKey(person, fact);
+    if (!found.has(value)) found.set(value, (value !== NOT_RECORDED && person && label(person)) || words.notRecorded);
+  }
+  const options = [...found].map(([value, text]) => ({ value, label: text }));
+  const known = sorted(options.filter(({ value }) => value !== NOT_RECORDED), false, (option) => option.label, locale);
+  const foreign = fact === 'nationality' && known.some(({ value }) => value !== SAUDI);
+  return [
+    ...(foreign ? [{ value: NON_SAUDI, label: words.nonSaudi }] : []),
+    ...known,
+    ...options.filter(({ value }) => value === NOT_RECORDED),
+  ];
+}
+
+/** A filter whose value left the run (after a recalculation) is dropped, so that nobody is hidden without a reason on screen. */
+export function validFilters(filters: Filters, options: Record<FilterFact, readonly FilterOption[]>): Filters {
+  return Object.fromEntries(
+    FILTER_FACTS.flatMap((fact) => (options[fact].some(({ value }) => value === filters[fact]) ? [[fact, filters[fact]]] : [])),
+  );
+}
+
+// --- remembered per user ---------------------------------------------------------------------------
+
+/** Before T-0201 one choice for everybody who used the browser. */
+const OLD_KEY = 'datropix.payroll.run-columns';
+/** `who` is the membership: one person in one company. */
+export const viewKey = (who: string | undefined) => `datropix.payroll.table.${who ?? 'local'}`;
+
+/** The view this person left in this browser. Only column ids are stored, no names and no amounts. Storage may be blocked. */
+export function loadView(who: string | undefined): TableView {
+  try {
+    window.localStorage.removeItem(OLD_KEY);
+    const stored = JSON.parse(window.localStorage.getItem(viewKey(who)) ?? 'null') as { columns?: unknown; sort?: Partial<Sort> | null } | null;
+    if (!Array.isArray(stored?.columns)) return DEFAULT_VIEW;
+    const by = stored.sort?.by;
+    return {
+      columns: [...new Set(stored.columns.filter(isColumn))],
+      sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
+    };
+  } catch {
+    return DEFAULT_VIEW;
+  }
+}
+
+export function saveView(who: string | undefined, view: TableView): void {
+  try {
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ columns: view.columns.filter(isColumn), sort: view.sort }));
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
+}

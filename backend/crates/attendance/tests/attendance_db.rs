@@ -608,6 +608,10 @@ async fn punches_become_days_and_a_correction_runs_through_approvals() {
         .await
         .unwrap();
     assert_eq!(done.status, CorrectionStatus::Approved);
+    assert_eq!(
+        audited_decisions(&w, "time.correction.decide", correction.id).await,
+        ["APPROVED"]
+    );
     let fixed = days(
         &w,
         &w.staff,
@@ -793,4 +797,21 @@ async fn a_request_sent_for_an_employee_names_him_to_those_who_may_read_it() {
         assert_eq!(refused.details[0].code, "PENDING_EXISTS");
     }
     w.db.drop_database().await;
+}
+
+/// The statuses the decision job wrote to the audit log for `action` on a record, oldest first (T-0223).
+async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.staff.tenant).await.unwrap();
+    let statuses = sqlx::query_scalar(
+        "SELECT after_data ->> 'status' FROM audit_events WHERE tenant_id = $1 AND action = $2 AND entity_id = $3 \
+         AND actor_kind = 'SYSTEM' ORDER BY occurred_at",
+    )
+    .bind(w.staff.tenant.tenant_id.as_uuid())
+    .bind(action)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    statuses
 }

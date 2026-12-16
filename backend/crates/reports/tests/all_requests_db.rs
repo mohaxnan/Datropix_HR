@@ -15,6 +15,7 @@ use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
+use approvals::delegations::DelegationInput;
 use approvals::overview::{self, OverviewFilter, RequestOverviewPage};
 use approvals::requests::{self, Decision, DecisionInput, RequestStatus, SubmitInput};
 use audit::RequestMeta;
@@ -467,6 +468,37 @@ async fn a_row_says_whom_it_waits_for_and_since_when() {
     assert!(first.step_due_at.is_some() && !first.overdue);
     let since_first = first.waiting_since.unwrap();
 
+    // The approver may decide, and whoever he delegated to for today; HR and the sender only read.
+    let may_decide = |reader: Principal| {
+        let engine = &engine;
+        async move {
+            requests::get(engine, &caller(reader), id)
+                .await
+                .unwrap()
+                .can_decide
+        }
+    };
+    assert!(may_decide(w.owner).await);
+    for reader in [w.hr_all, w.admin, w.ali] {
+        assert!(!may_decide(reader).await);
+    }
+    let today = CivilDate::from_naive(approvals::saudi_date(Utc::now()));
+    approvals::delegations::create(
+        &engine,
+        &caller(w.owner),
+        &meta(),
+        &DelegationInput {
+            from_membership_id: None,
+            to_membership_id: w.hr_all.membership_id,
+            request_type_id: None,
+            starts_on: today,
+            ends_on: today,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(may_decide(w.hr_all).await);
+
     // Past the limit of two days.
     let late = OverviewFilter {
         overdue: true,
@@ -479,6 +511,9 @@ async fn a_row_says_whom_it_waits_for_and_since_when() {
     // The next step waits for a role, from now on.
     w.approve(w.owner, id).await;
     let second = only(w.list(w.hr_all, &all).await.unwrap());
+    // The step moved on to the role of the HR admin.
+    assert!(may_decide(w.admin).await);
+    assert!(!may_decide(w.owner).await);
     assert_eq!(second.current_step, Some(2));
     assert_eq!(second.assignee_membership_id, None);
     assert_eq!(second.assignee_role_code.as_deref(), Some("hr_admin"));

@@ -24,6 +24,7 @@ use crate::config::{
 };
 use crate::engine::{self, Parties};
 use crate::form::{self, FieldType, FormChange, FormField, KeyBook};
+use crate::requests::facts_come_from_record;
 use crate::{
     Approvals, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, TYPE_MANAGE, field_error, query_failed,
     saudi_date,
@@ -371,6 +372,22 @@ pub async fn get_form(
     })
 }
 
+/// A built-in type takes no file field: whoever sees the answers opens the files, and its module may
+/// need a narrower circle (a medical paper on leave, T-0208).
+fn refuse_file_fields(fields: &[FormField]) -> Result<(), AppError> {
+    let problems: Vec<_> = fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| field.field_type == FieldType::Attachment)
+        .map(|(i, _)| field_error(format!("fields[{i}].field_type"), "NOT_ALLOWED"))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
 /// Saves the draft fields (creates the draft = published + 1 when there is none). Removing a field
 /// that a chain condition uses → 409 naming the chains. Needs `approvals.type.manage`.
 pub async fn put_form(
@@ -388,6 +405,9 @@ pub async fn put_form(
     let rows = versions(&mut tx, request_type_id).await?;
     let book = KeyBook::from_versions(rows.iter().map(|row| row.fields.as_slice()));
     let fields = form::normalize_fields(&input.fields, &book)?;
+    if facts_come_from_record(&request_type.code, request_type.module.as_deref()) {
+        refuse_file_fields(&fields)?;
+    }
     // Removing a field a chain condition uses is blocked until the condition changes (§3.2).
     let current = rows
         .iter()

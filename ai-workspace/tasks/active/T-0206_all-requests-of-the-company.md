@@ -53,6 +53,9 @@ second press says when it was sent. Not possible: the request waits for nobody, 
 in the daily alert run, when the step's limit is at most N days away (company value, 0 = off), once per approver, and never
 on the day the step reached him. Both write the same notice, so an automatic one also counts as today's reminder.
 
+**Who may decide.** The request says it to each reader (`can_decide`): the approver, his delegate of today, or a holder of the role.
+Anybody else who may open it gets no buttons to approve or reject.
+
 **Print (slice 2).** One request with its steps and decisions as a PDF, Arabic or English, for whoever may open it, with
 exactly what he sees there.
 
@@ -113,3 +116,8 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
 - 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
   (one kind, one key). One note on the contract above (T0206-W1). Slice 3 is open.
+- 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
+  condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
+  than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
+  formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
+  Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.

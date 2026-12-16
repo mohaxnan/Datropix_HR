@@ -294,6 +294,11 @@ impl Words<'_> {
                 };
                 Some(self.pick(ar, en).to_owned())
             }
+            // The files themselves are opened on the request.
+            FieldType::Attachment => {
+                let count = value.as_array()?.len();
+                Some(format!("{} {count}", self.pick("عدد الملفات:", "Files:")))
+            }
             FieldType::Employee => {
                 let id = employee_id(value)?;
                 Some(self.member(self.data.people.get(&id)))
@@ -591,6 +596,7 @@ mod tests {
                 answers: None,
                 form_fields: Vec::new(),
                 facts_withheld: false,
+                can_decide: false,
                 last_reminded_at: None,
                 can_remind: false,
             },
