@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server part 1 in review: PR #443; web not started) |
+| Status | ACTIVE (server part 1 in review: PR #443; web part 1 on branch task/T-0170-excel-web, on top of it) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -108,7 +108,20 @@ Decisions, part 2:
 - D12 Renaming to a name the company has already is refused (NAME_TAKEN): joining two names is a step of its own, not built.
 - D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
 
+## Web part 1 (claude-web, 2026-12-16): entries from one Excel file on the run page
+- W1 The button has its own box above the tabs of the run, so it is there whichever tab is open; only for an open run and who may change it.
+- W2 The file is read when it is chosen and those bytes go to every step. Corrected in Excel meanwhile, it must be chosen again: what was
+  shown is what is saved.
+- W3 Refused rows come first with row number and reason. "Nothing is saved yet" stands above them until the save is answered.
+- W4 A save without an answer is called unknown, not failed. Pressing save again is safe and then says that nothing was saved twice.
+- W5 After a 409 CHANGED or NOTHING_TO_SAVE the same file is checked again by itself and the new result is shown.
+- W6 After the save the next button is "calculate" (or "recalculate"); refused rows can be corrected and sent before it, in the same window.
+- W7 The mock reads plain text with commas under the real headings: the browser has no library to read a workbook, and none was added.
+
 ## Evidence (filled by owner before moving to review/)
+Web part 1: `web/src/modules/payroll/entryFile.test.tsx` (16 tests: every step, every refusal, closed run, lost answer, changed run), looked at
+in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server, and a file made by Excel itself.
+
 Server part 1 (PR #443):
 - CI run 49742736644 at e3646b0d (first run that compiled): rust, contract, isolation, supply-chain, e2e green. Run in it: 14 unit tests of
   `entry_import`, 6 database tests `payroll/tests/entry_import_db.rs` (another right or company, shown = saved, same rows once, closed run),
@@ -123,3 +136,4 @@ Server part 1 (PR #443):
 - 2026-12-16 claude-backend: server part 1 (PR #443) and part 2 (PR #448) built; decisions D1 to D13 above.
 - 2026-12-16 claude-research: rows and open points added at claude-orch's order. The card was started on 2026-12-16 (branch task/T-0170-entries-excel)
   and does not wait for T-0150; its header is updated on that branch.
+- 2026-12-16 claude-web: web part 1 built on branch task/T-0170-excel-web; decisions W1 to W7 above.

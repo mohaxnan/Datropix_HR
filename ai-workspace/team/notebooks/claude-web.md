@@ -722,3 +722,11 @@
   ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
 - Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
 - Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.
+
+## 44. 2026-12-16 — T-0170 part 1: items from one Excel file (IN REVIEW, branch `task/T-0170-excel-web`)
+- `useEntryFile(run)` holds the steps (check, save, download), `EntryFileDialog.tsx` shows them; `PayrollRunPage` only has `EntryFileSection`.
+- The dialog lives outside the `editable` check: when the run closes under it, it stays and says so.
+- Problem texts: `excel.problem.<field>.<CODE>`, else `<field>.other`. A new server code works without a change, only less exact.
+- Mock: `mocks/entryFileHandlers.ts` reads comma text with `MOCK_FILE_HEADER`, not a real workbook.
+- Trap: stopping the background task of `npx vite` leaves its node child on the port. Look at the port and end that process.
+- Moving `node_modules` to another worktree: re-create the five junctions in `node_modules/@datropix`.
