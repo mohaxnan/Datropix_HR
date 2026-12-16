@@ -92,6 +92,7 @@
     }
   },
   "lock": {
+    "busy": "Data that affects the pay of this run is being changed right now, so it was not locked and nothing in it changed. Wait a moment, then press “Yes, lock the run” again.",
     "title": "Lock this run?",
     "description": "Locking is final and can't be undone.",
     "point1": "No number or payslip in this run can be changed any more.",
@@ -100,6 +101,7 @@
     "refusedTitle": "The run was not locked and went back to Calculated."
   },
   "send": {
+    "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
     "title": "Send this run for approval?",
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
@@ -363,6 +365,21 @@
     "employeeFile": "Employee's file",
     "pdf": "Download PDF",
     "pdfBusy": "Preparing the file…"
+  },
+  "overtime": {
+    "title": "How the overtime was calculated",
+    "dayHours_one": "{{h}} hour",
+    "dayHours_other": "{{h}} hours",
+    "wage": "Hour of the full wage: {{month}} ÷ {{days}} ÷ {{day}} = {{hour}}",
+    "basic": "Hour of the basic salary: {{month}} ÷ {{days}} ÷ {{day}} = {{hour}}",
+    "hour": "One overtime hour: {{wage}} + {{premium}} of {{basic}} = {{hour}}",
+    "amount": "Hours {{hours}} × {{hour}} = {{amount}}",
+    "rule": "Hours of a day by the company setting at the time: {{rule}}.",
+    "rounding": "The amounts here are rounded for reading and can differ from the item's amount by a few halalas.",
+    "rules": {
+      "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
+      "CONTRACT": "the contract's day as it is"
+    }
   },
   "fact": {
     "absent": "Absent days",

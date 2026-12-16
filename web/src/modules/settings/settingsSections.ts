@@ -333,6 +333,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'work.weekly_hours': 'weekly_hours',
   'payroll.late_deduction': 'late',
   'payroll.late_allowance_minutes': 'late',
+  'payroll.overtime_day_hours': 'overtime_day',
   'payroll.attendance_source': 'sheet_payroll',
   'payroll.early_leave_deduction': 'sheet',
   'payroll.short_hours_deduction': 'sheet',

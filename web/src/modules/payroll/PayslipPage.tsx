@@ -1,5 +1,5 @@
 import { DownloadIcon, PrinterIcon } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import { CarriedForwardSection } from './CarriedForward';
@@ -91,18 +92,21 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             </tr>
           ) : (
             lines.map((line, index) => (
-              <tr key={`${line.code}-${index}`} className="border-b border-border">
-                <th scope="row" className="py-1.5 text-start font-normal">
-                  {lineLabel(line)}
-                  {line.rate_bp !== null ? (
-                    <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
-                  ) : null}
-                </th>
-                <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
-                <td className="py-1.5 text-end">
-                  <Sar halalas={line.amount} />
-                </td>
-              </tr>
+              <Fragment key={`${line.code}-${index}`}>
+                <tr className={line.overtime ? undefined : 'border-b border-border'}>
+                  <th scope="row" className="py-1.5 text-start font-normal">
+                    {lineLabel(line)}
+                    {line.rate_bp !== null ? (
+                      <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
+                    ) : null}
+                  </th>
+                  <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
+                  <td className="py-1.5 text-end">
+                    <Sar halalas={line.amount} />
+                  </td>
+                </tr>
+                <OvertimeRow line={line} columns={3} />
+              </Fragment>
             ))
           )}
         </tbody>
