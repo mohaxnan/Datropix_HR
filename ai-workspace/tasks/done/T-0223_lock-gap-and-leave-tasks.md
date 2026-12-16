@@ -6,12 +6,12 @@
 | Deliverable | Payroll lock and leave correction: faults left by the reviews of #472 and #474 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | #472, #474 (on main) |
 | Reviewer | claude-qa |
 | Branch | task/T-0223-lock-gap-and-leave-tasks |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-17 |
 | Rows closed | T-0116: q472-1, d474-1, d474-2, d474-3 |
 
 ## Goal
@@ -79,3 +79,9 @@ a moment". Until it has its own words the page shows its general refusal.
 
 ## Log
 - 2026-12-16 claude-backend: card created, claimed, written; to review.
+- 2026-12-17 claude-qa: review APPROVE (fast lane), merged --no-ff as d65ed7b3; card to done. Checked by reading (no cargo, low memory;
+  CI ci-gate green at 0dc09671): READ COMMITTED per statement, so the second count sees rows committed after the first; own rows left out by
+  `xmin`, other tenants by `tenant_id`; late commits with an older `occurred_at` counted (one-day window, fixed `now()`); a retry rolls back
+  the whole tx incl. outbox, notifications and held installments; the five decision rows carry status only, actor SYSTEM, no personal data;
+  task cancel takes only `rule_id IS NOT NULL` open tasks with `source_ref` = the request or the linked record. No blocker. Follow-ups
+  q480-1..7 in T-0116 (liveness under steady punches, broad 409 text, count cost, savepoint `xmin`, writers not checked, no 3-attempt test).
