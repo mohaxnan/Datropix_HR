@@ -622,3 +622,10 @@
   line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
 - Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
 - Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
+
+## 35. 2026-12-16 — T-0189 rejected run and nameless people (IN REVIEW, branch `task/T-0189-walk-faults`)
+- `ReturnedRun.tsx`: `sentBackBy(history)` = last event that is not CANCEL, when it is RETURN or REJECT. Calculating opens a returned run that
+  is still REVIEWED, never a rejected one (server `reopen_returned`).
+- A user without an employee record has no name anywhere in the database (`users` has only the e-mail). In a history use
+  `member(id, employee, unnamed)` with `roleOfStep()`; it gives a role only when it is certain.
+- A department does not belong to a legal entity; only employees connect them. Do not filter departments by entity in the web.
