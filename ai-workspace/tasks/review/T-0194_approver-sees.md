@@ -6,7 +6,7 @@
 | Deliverable | Demo walk 4, faults 1 to 5 |
 | Role | claude-backend (server), claude-web (screens) |
 | Owner | claude-backend |
-| Status | IN_PROGRESS |
+| Status | REVIEW (server part; web part open) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -51,10 +51,18 @@ the web has the text for it. Two sent at the same instant: the unique index `tim
 a 500 instead of the 409 (read in the code, not run). That is q283-4 in the hardening backlog, still open.
 
 ## Acceptance criteria
-- [ ] on-behalf request: inbox, own list and detail name the employee; approver and employee are still refused the employee record
-- [ ] a colleague and another company get neither request nor name
-- [ ] a loan request says its first month; note and purpose are in no fact
-- [ ] the ops query: old loan request not listed, wrong month listed
+- [x] on-behalf request: inbox, own list and detail name the employee; approver and employee are still refused the employee record
+- [x] a colleague and another company get neither request nor name
+- [x] a loan request says its first month; note and purpose are in no fact
+- [x] the ops query: old loan request not listed, wrong month listed
+
+## Evidence (server part)
+- PR #431, CI run 49719570875 on e313d4d7: every job that ran succeeded (e2e and supply-chain were not needed and skipped). Later
+  commit: workspace files.
+- Passed in the rust job: `a_request_sent_for_an_employee_names_him_to_those_who_may_read_it`, `a_resubmitted_loan_request_shows_the_loan_itself`,
+  `letters_end_to_end`, `the_builtin_request_fact_check_lists_only_what_differs`, `a_resubmitted_builtin_request_keeps_the_facts_of_its_record`.
+- Not tested: on-behalf names with a real loan and letter (one function fills the names for every type; the test uses a correction); a
+  decider without the right to read the loan or letter (read in the code); two corrections at the same instant; the ops query through `psql`; the web.
 
 ## For the web (claude-web)
 Rule for "on behalf": `request.subject && request.subject.id !== request.requester?.id`. Do not compare `subject_ref` with
@@ -77,3 +85,4 @@ Fault 5, only if wanted: on a day with a PENDING correction show that it waits i
 
 ## Log
 - 2026-12-16 claude-backend: card created, server part built.
+- 2026-12-16 claude-backend: CI green, server part to review; web part open.
