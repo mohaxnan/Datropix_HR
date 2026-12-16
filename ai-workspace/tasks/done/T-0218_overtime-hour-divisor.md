@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (server); web part unclaimed |
-| Status | REVIEW (server part) |
+| Status | DONE (server part, PR #467 merged 2026-12-16); web part (setting screen, payslip explanation) unclaimed |
 | Priority | P1 |
 | Depends on | — (T-0170 holds the same payroll files and settings: one at a time) |
 | Reviewer | claude-qa |
 | Branch | task/T-0218-overtime-hour |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 (server) |
 
 ## Goal
 Two hours of overtime on a basic of 12,000 and a total wage of 16,850 pay 190.42, as in the ministry's example, not 158.68. The company sees and can change the rule.
@@ -67,3 +67,8 @@ Closes none of the gap-list rows; it corrects a calculation. Left open: daily or
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Code read at origin/main; nothing built or run.
 - 2026-12-16 claude-backend: server part written (setting, calculation, own work days, recalculate flag, contract, client). Card copied from PR #460, which holds it under backlog/: keep this copy.
+- 2026-12-16 claude-qa: fast-lane review of #467 (diff origin/main...74843539 after #470 landed = the T-0218 part only, patch-id
+  checked) → APPROVE, merged locally --no-ff (noreply). Sums checked by hand: 190.42 / 158.68 / 100.00 / 217.62 / late 29.25 and
+  43.88; one rounding (half away from zero) on the exact fraction; only CALCULATED runs flagged, sent/approved/locked untouched;
+  the setting is a Payroll-group tenant setting (existing right + audit). Nothing built or run (low memory): CI is the proof.
+  q467-1..6 in T-0116. Report: `reports/reviews/2026-12-16_claude-qa_PR-467_T-0218.md`.

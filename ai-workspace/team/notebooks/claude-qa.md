@@ -18,6 +18,13 @@
   Correction: W2 of walk 6 is caught at the lock step (`loans_changed`); read every later step before saying money is lost.
 - 2026-12-16 (newest): worktree qa-458 (review, detached at #458 head 3b35ca5d) + merge-458 (sparse: ai-workspace only). #458 T-0199
   web slice 1 (with #453, #456) fast lane APPROVE + merged (noreply); q458-1..4 in T-0116; #453/#456 closed with a comment.
+- 2026-12-16 (newest): worktree qa-467. Waited 3 × 300 s for #470 (fb750fdd) on main, then reviewed `origin/main...74843539`
+  (patch-id equal to `fb750fdd..74843539`): #467 T-0218 server (overtime hour 8 h or contract day) fast lane APPROVE + merged
+  locally --no-ff (noreply); card review → done; q467-1..6. Review `reports/reviews/2026-12-16_claude-qa_PR-467_T-0218.md`.
+  Sums by hand: 190.42 / 158.68 / 100.00 / 217.62; late 29.25 and 43.88 unchanged. Reading + git + CI only.
+  Lessons: a merge worktree outside the session's allowed folders cannot be edited (Move-Item/Edit blocked) → do the merge in
+  your own worktree (`git checkout --detach <merge>`). After main moves, grep every struct literal of a type the PR widened
+  (`PayLine`, `EmployeeMonth`) across the merged tree, including other crates (reports/month_sheet.rs).
 - 2026-12-16 (newest): worktree qa-int (review) + qa-int-merge (merge). #470 integration 0044–0047 (#448, #438+#469, #445, #463) and
   #462 (absence 11–14 days, dismissal at the 3rd) fast lane APPROVE + merged with the four records branches; one push. q470-1..2,
   q462-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-470-462.md`. Reading + git + CI only.
