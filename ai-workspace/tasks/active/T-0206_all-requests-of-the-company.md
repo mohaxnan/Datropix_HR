@@ -53,6 +53,9 @@ second press says when it was sent. Not possible: the request waits for nobody, 
 in the daily alert run, when the step's limit is at most N days away (company value, 0 = off), once per approver, and never
 on the day the step reached him. Both write the same notice, so an automatic one also counts as today's reminder.
 
+**Who may decide.** The request says it to each reader (`can_decide`): the approver, his delegate of today, or a holder of the role.
+Anybody else who may open it gets no buttons to approve or reject.
+
 **Print (slice 2).** One request with its steps and decisions as a PDF, Arabic or English, for whoever may open it, with
 exactly what he sees there.
 

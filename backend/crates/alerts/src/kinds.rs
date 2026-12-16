@@ -97,10 +97,19 @@ pub enum NotificationKind {
     /// A step that waited for you was given to somebody else or decided in your place (`decision` =
     /// HANDED_OVER / APPROVED / REJECTED / RETURNED; who and why stand on the request, T-0206).
     ApprovalStepTaken,
+    /// An employee reported a problem with a custody hand-over (never his text, T-0154).
+    CustodyDisputed,
+    /// A custody request waits for the hand-over or the collection (`due_date` = the day wanted,
+    /// T-0154).
+    CustodyRequestWaiting,
+    /// An item you hold is expected back on `due_date` (daily scan, T-0154).
+    CustodyReturnDue,
+    /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
+    CustodyReturnOverdue,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 39] = [
+    pub const ALL: [NotificationKind; 43] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -140,6 +149,10 @@ impl NotificationKind {
         NotificationKind::LeaveCancelled,
         NotificationKind::ApprovalReminder,
         NotificationKind::ApprovalStepTaken,
+        NotificationKind::CustodyDisputed,
+        NotificationKind::CustodyRequestWaiting,
+        NotificationKind::CustodyReturnDue,
+        NotificationKind::CustodyReturnOverdue,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -183,6 +196,10 @@ impl NotificationKind {
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
             NotificationKind::ApprovalReminder => "APPROVAL_REMINDER",
             NotificationKind::ApprovalStepTaken => "APPROVAL_STEP_TAKEN",
+            NotificationKind::CustodyDisputed => "CUSTODY_DISPUTED",
+            NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
+            NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",
+            NotificationKind::CustodyReturnOverdue => "CUSTODY_RETURN_OVERDUE",
         }
     }
 
@@ -215,10 +232,12 @@ pub enum EntityType {
     AttendanceSheet,
     /// A leave request (T-0221).
     LeaveRequest,
+    /// An employee's custody request (T-0154).
+    CustodyRequest,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 13] = [
+    pub const ALL: [EntityType; 14] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -232,6 +251,7 @@ impl EntityType {
         EntityType::Loan,
         EntityType::AttendanceSheet,
         EntityType::LeaveRequest,
+        EntityType::CustodyRequest,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -249,6 +269,7 @@ impl EntityType {
             EntityType::Loan => "LOAN",
             EntityType::AttendanceSheet => "ATTENDANCE_SHEET",
             EntityType::LeaveRequest => "LEAVE_REQUEST",
+            EntityType::CustodyRequest => "CUSTODY_REQUEST",
         }
     }
 
@@ -274,7 +295,8 @@ pub struct NotificationParams {
     /// LETTER_READY: the letter type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
-    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over;
+    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
+    /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step.
     #[cfg_attr(feature = "openapi", schema(required = true))]

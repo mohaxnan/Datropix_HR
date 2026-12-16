@@ -42,6 +42,6 @@ export function sameName(items: readonly EntryName[], typed: string): EntryName 
 }
 
 /** The letters typed so far are part of the name, in Arabic or English. */
-export function nameContains(item: EntryName, key: string): boolean {
+export function nameContains(item: Pick<EntryName, 'name_ar' | 'name_en'>, key: string): boolean {
   return nameKey(item.name_ar).includes(key) || nameKey(item.name_en ?? '').includes(key);
 }

@@ -9,7 +9,7 @@ use kernel::{AppError, Money};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::assignments::{Assignment, open_of};
+use crate::assignments::{Assignment, AssignmentStatus, all_of};
 use crate::{ASSIGNMENT_READ, Custody, require_on_employee};
 
 /// One un-returned item, as the end-of-service module sees it (no free text).
@@ -31,7 +31,8 @@ pub async fn outstanding_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
 ) -> Result<Vec<OutstandingItem>, AppError> {
-    Ok(open_of(tx, employee_id)
+    let today = approvals::saudi_date(chrono::Utc::now());
+    Ok(all_of(tx, employee_id, AssignmentStatus::Open, today)
         .await?
         .into_iter()
         .map(|a| OutstandingItem {
@@ -69,7 +70,7 @@ pub async fn clearance(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     require_on_employee(&mut tx, caller, ASSIGNMENT_READ, employee_id).await?;
-    let outstanding = open_of(&mut tx, employee_id).await?;
+    let outstanding = all_of(&mut tx, employee_id, AssignmentStatus::Open, module.today()).await?;
     tx.commit().await?;
     let value = outstanding
         .iter()
