@@ -826,3 +826,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q422-2 `navigate()` scrolls to top when the path differs; a `Link` to `/same#anchor` counts as another page (pathname has no hash) and jumps to the top. No such Link today (anchors are plain `<a>`).
   - q422-3 No focus move on a route change (pre-existing): a screen reader stays on the clicked menu link after a new page; focus the new `h1` (or announce the title).
   - q422-4 Not checked by qa (low memory: no vitest, no build, no browser): CI ci-gate per PR head is the proof; the three merged together were not built as one tree before the push (main CI after the push is the proof).
+- 2026-12-16 claude-qa, fast lane #466 (T-0197 walk 6 faults, web) + #459 (T-0216 days-by-hand warnings) APPROVE + merged, with #460 and records/qa-walk6 (documents):
+  - q466-1 q422-1 is closed by #466 (excused = «بعذر، ويُحسم ما لم تُسجَّل إجازة»); completing the time also stops the deduction, the text names leave only.
+  - q466-2 The new menu tests scroll with the mouse wheel only; no touch-swipe test and no check that the open menu stops the page behind from scrolling.
+  - q466-3 Focus trap and focus return of the phone menu rely on Radix Dialog (unchanged by this PR); no e2e asserts them.
+  - q466-4 `OvertimeRate` derives the hour value as amount×60/minutes, rounded; with T-0218 (divisor 8 vs 9.6) the shown rate will change; keep it derived from the line, never recomputed in the web.
+  - q459-1 The two warnings' texts name absence and unpaid leave but not unpaid sick days, which also count toward both (`sick_reduced` at 100 %).
+  - q459-2 Days added by hand do not lower `not_paid` for the "over employment" sum (an absence given back still counts); the warning can show when nothing is deducted twice.
+  - q459-3 The web shows the warning code text only; it does not open the days by hand from the warning (card's "For the web" part not built).
+  - q466-5 Not checked by qa (low memory: no cargo, vitest, build or browser): CI ci-gate per head is the proof (e2e job 153638317473: the three menu tests passed, 79 passed); the four merged together were not built as one tree before the push (main CI after the push is the proof).

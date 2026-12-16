@@ -61,6 +61,10 @@ wage) is stored since T-0198d; an older payslip says `NOT_EMPLOYED` without an a
 daily wage (monthly wage / 30). Taken-off days are a deduction like any other manual one: never cut, they count for the warning
 `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. GOSI does not move.
 
+**The same day twice (T-0216).** Days by hand have no date. Two warnings of the calculation, nothing is refused or cut:
+`DEDUCTED_DAYS_MAY_REPEAT` = days taken off by hand in a month that also has absence, unpaid leave or wholly unpaid sick days;
+`UNPAID_DAYS_OVER_EMPLOYMENT` = all those days together exceed `employed_days`. The counts per reason are in `work_days.unpaid`.
+
 **Changing an entry (T-0198).** `PATCH …/entries/{entry_id}` (`payroll.run.manage`): type or name, amount, days, minutes, note; employee and
 kind stay. The result is checked like a new entry. `expected_version` = the `version` the person saw, else 409 `STALE_VERSION`; the
 same change sent again changes nothing. A change of the note alone needs no new calculation. The audit row has both contents

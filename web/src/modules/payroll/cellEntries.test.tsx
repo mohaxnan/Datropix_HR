@@ -55,7 +55,7 @@ describe('taking a wrong entry back from the table', () => {
     await api.calculate();
     await api.add({ note: 'فاتورة أكتوبر' });
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: `+5,000.00 لم يُحسب بعد (${api.name}): اعرض البنود` }));
+    await user.click(await screen.findByRole('button', { name: `+5,000.00 لم يُحسب بعد عدّل أو احذف (${api.name})` }));
     const list = within(await screen.findByRole('dialog', { name: `حسميات هذا الشهر: ${api.name}` }));
     const [item] = list.getAllByRole('listitem');
     expect(item).toHaveTextContent('5,000.00 ر.س');
@@ -78,7 +78,7 @@ describe('taking a wrong entry back from the table', () => {
     await api.add({ amount: 2_000 });
     await api.calculate();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: `5,020.00 أُدخل هذا الشهر (${api.name}): اعرض البنود` }));
+    await user.click(await screen.findByRole('button', { name: `5,020.00 أُدخل هذا الشهر عدّل أو احذف (${api.name})` }));
     const list = within(await screen.findByRole('dialog'));
     expect(list.getAllByRole('listitem')).toHaveLength(2);
     expect(list.queryByText('لم يُحسب بعد')).toBeNull();
@@ -99,10 +99,17 @@ describe('taking a wrong entry back from the table', () => {
     await api.add({ kind: 'OVERTIME', code: 'OVERTIME', amount: undefined, overtime_minutes: 120 });
     await api.add({ kind: 'ADDITION', code: 'BONUS', amount: 30_000 });
     const { user } = api.show(HR, 'en');
-    await user.click(await screen.findByRole('button', { name: `+2:00 h not calculated yet (${api.nameEn}): show the items` }));
+    await user.click(await screen.findByRole('button', { name: `+2:00 h not calculated yet edit or delete (${api.nameEn})` }));
     const list = within(await screen.findByRole('dialog', { name: `This month's overtime hours: ${api.nameEn}` }));
     expect(list.getAllByRole('listitem')).toHaveLength(1);
     expect(list.getByText('2:00 h')).toBeInTheDocument();
+    expect(list.getByText(/full hourly wage plus half the hourly basic salary/)).toBeInTheDocument();
+    await user.click(list.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Recalculate' }));
+    // How the value came about: the hours, and what one of them was worth.
+    await screen.findByRole('button', { name: /^2:00 h entered this month/ });
+    const line = api.db.payslips.get(api.run.id)!.find((slip) => slip.employee_id === api.db.entries[0]!.employee_id)!.lines.find((one) => one.code === 'OVERTIME')!;
+    expect(screen.getByText(/^×/)).toHaveTextContent(`× ${(Math.round(line.amount / 2) / 100).toFixed(2)}`);
   });
 
   it('the run was closed meanwhile: nothing is deleted and the words say why', async () => {
@@ -148,7 +155,7 @@ describe('taking a wrong entry back from the table', () => {
     const api = setup();
     await api.add();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: `حسم +5,000.00 لم يُحسب بعد (${api.name}): اعرض البنود` }));
+    await user.click(await screen.findByRole('button', { name: `حسم +5,000.00 لم يُحسب بعد عدّل أو احذف (${api.name})` }));
     expect(within(await screen.findByRole('dialog')).getAllByRole('listitem')).toHaveLength(1);
   });
 });

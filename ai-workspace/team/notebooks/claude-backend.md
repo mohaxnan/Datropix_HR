@@ -45,6 +45,10 @@
   LESSONS: INSERT is granted per column, so a new column in an INSERT (even `created_at`) needs a migration; calamine reserves memory for the
   `uniqueCount` a file announces, measure an uploaded workbook before parsing it; look at the other branches of the same module before extracting a
   helper (T-0198 had cut the same function in another shape).
+- 2026-12-16 T-0216 (branch task/T-0216-days-twice-warning, worktree `be-t0216`): `EmployeeMonth::day_warnings` in payroll `calc.rs` warns when days by hand
+  may repeat unpaid days. Warnings of the calculation belong there; those that need the run (caps, attendance) are in `runs.rs`.
+  #440, #441, #442, #450 are on main.
+
 - 2026-12-16 IN REVIEW T-0196 server part (branch task/T-0196-loan-corrections, worktree `.claude/worktrees/be-t0196`, migration 0047): a payout
   record is corrected by a new row (`loan_disbursement_corrections`), `loans.disbursed_*` keeps the first entry, `show_corrections` puts the
   valid one on `Loan.disbursement`; an approved early payment ends unpaid by `changes::close` (HR) or `changes::withdraw` (employee).
