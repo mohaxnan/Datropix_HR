@@ -35,6 +35,9 @@
   (`audit::record_decision`). Taking back a request (`record.state_changed` REQUEST, cancelled) ends tasks by `source_ref` and proves nothing.
   LESSONS: no isolation level catches "read, then changed by another, then I commit": it is a valid serial order, also under SERIALIZABLE;
   to stop a calculation after it has read its inputs, a test holds the stored payslips `FOR UPDATE` as the table owner. Not compiled locally.
+- 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
+  words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
+  A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
