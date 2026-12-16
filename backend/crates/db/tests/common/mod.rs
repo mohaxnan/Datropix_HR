@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 81] = [
+pub const TENANT_TABLES: [TenantTable; 90] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -111,12 +111,43 @@ pub const TENANT_TABLES: [TenantTable; 81] = [
         name: "demo_notes",
         insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
     },
+    // T-0200 employee file.
+    TenantTable {
+        name: "employee_dependants",
+        insert: "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+                 SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "employee_emergency_contacts",
+        insert: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+                 SELECT $1, id, 1, 'SIBLING' FROM employees LIMIT 1",
+    },
+    // One row per employee: a new employee of the same tenant comes with it.
+    TenantTable {
+        name: "employee_private_details",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FP' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO employee_private_details (tenant_id, employee_id) SELECT tenant_id, id FROM e",
+    },
+    TenantTable {
+        name: "employee_qualifications",
+        insert: "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+                 SELECT $1, id, 'BACHELOR', 'fixture' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "employees",
         insert: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
                  family_name_en, nationality, gender, hire_date, legal_entity_id) \
                  SELECT $1, 'FX' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
                  FROM legal_entities LIMIT 1",
+    },
+    TenantTable {
+        name: "employment_changes",
+        insert: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+                 requested_by_membership_id) \
+                 SELECT $1, id, DATE '2027-01-01', 'fixture', '{MANAGER}', $3 FROM employees LIMIT 1",
     },
     TenantTable {
         name: "employment_events",
@@ -377,6 +408,14 @@ pub const TENANT_TABLES: [TenantTable; 81] = [
                  SELECT tenant_id, id, employee_id, 'POSTPONE', $3 FROM l",
     },
     TenantTable {
+        name: "loan_disbursement_corrections",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                 corrected_by_membership_id) \
+                 SELECT tenant_id, id, 1, DATE '2027-01-15', 'CASH', 'Synthetic reason', $3 FROM l",
+    },
+    TenantTable {
         name: "loan_events",
         insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
                  SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
@@ -499,6 +538,26 @@ pub const TENANT_TABLES: [TenantTable; 81] = [
                  'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
                  INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) SELECT tenant_id, id, 'CREATED', $3 FROM t",
     },
+    // T-0199: a run of a rule created in the same statement, and a step of such a run.
+    TenantTable {
+        name: "task_rule_runs",
+        insert: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                 SELECT tenant_id, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM r",
+    },
+    TenantTable {
+        name: "task_rule_steps",
+        insert: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false) \
+                 RETURNING tenant_id, id), \
+                 u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                 SELECT tenant_id, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM r \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+                 SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u",
+    },
     TenantTable {
         name: "task_rules",
         insert: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
@@ -608,6 +667,10 @@ pub const TENANT_TABLES: [TenantTable; 81] = [
     TenantTable {
         name: "user_memberships",
         insert: "INSERT INTO user_memberships (tenant_id, user_id) VALUES ($1, $2)",
+    },
+    TenantTable {
+        name: "work_locations",
+        insert: "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'fixture')",
     },
 ];
 
@@ -810,6 +873,19 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
          SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // T-0200 employee file: one row per table, nothing encrypted.
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع تجريبي', 'Synthetic location')",
+        "INSERT INTO employee_private_details (tenant_id, employee_id) SELECT $1, id FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+         SELECT $1, id, 1, 'SIBLING' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+         SELECT $1, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+         SELECT $1, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+           requested_by_membership_id) \
+         SELECT $1, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, $3 \
+         FROM employees e JOIN work_locations l ON l.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         // T-0118 leave tables: one type, one holiday, one balance and one request.
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
          VALUES ($1, 'seed', DATE '2026-01-01', 'نوع تجريبي', 'Seed type', 'NONE', 'CALENDAR')",
@@ -867,6 +943,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 100, DATE '2026-03-15', 'CASH', 'FULL', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
          SELECT $1, id, 'CHANGE_REQUESTED', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        // T-0196: a correction of the payout record.
+        "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+         corrected_by_membership_id) SELECT $1, id, 1, DATE '2026-03-14', 'CASH', 'Synthetic reason', $3 \
+         FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2005-01-01', '{\"days_per_year\": 365}')",
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
@@ -941,6 +1021,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'Seed comment' FROM tasks WHERE tenant_id = $1",
         "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM tasks WHERE tenant_id = $1",
+        // T-0199: a run of the rule and the step that opened the task.
+        "INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+         SELECT $1, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{\"lines\": []}' FROM task_rules WHERE tenant_id = $1",
+        "INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
+         SELECT $1, r.id, 0, 'OPENED', t.id FROM task_rule_runs r JOIN tasks t ON t.tenant_id = r.tenant_id \
+         WHERE r.tenant_id = $1",
         // T-0149 attendance month: the March sheet with one decision, opinion and exclusion, confirmed as version 1
         // with one day; then a late fact (an open difference) and the confirmation in the history.
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \

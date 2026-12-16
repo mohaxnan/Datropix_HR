@@ -8,8 +8,9 @@
 //! One-off entries (additions, deductions, overtime minutes, days more or less) belong to the run and
 //! change only while it is DRAFT or CALCULATED. Changing one after the calculation raises
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
-//! second layer: the status trigger of migration 0037). Every other input (loans, contracts, leave,
-//! punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
+//! second layer: the status trigger of migration 0037). A calculated run whose overtime was priced with
+//! another company rule shows it too ([`crate::overtime`], T-0218). Every other input (loans, contracts,
+//! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
 //! ([`crate::inputs`], T-0217, T-0219).
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,7 +21,7 @@ use attendance::compute::AttendanceTotals;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, FieldError, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -28,7 +29,7 @@ use uuid::Uuid;
 
 use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
-    manual_deductions, monthly_penalty_cap,
+    late_within_the_day, manual_deductions, monthly_penalty_cap,
 };
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
@@ -193,7 +194,7 @@ impl EntryKind {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -256,7 +257,7 @@ pub struct RunEntryInput {
     pub employee_id: Uuid,
     pub kind: EntryKind,
     /// A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
     /// both the entry is the "other" type of its kind, which needs a note. A code that the calculation
     /// writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
@@ -265,7 +266,8 @@ pub struct RunEntryInput {
     /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
     /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
     /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-    /// writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+    /// writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+    /// using. Not for OVERTIME.
     pub name_ar: Option<String>,
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
@@ -382,12 +384,13 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_run)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(&mut tx, &mut items).await?;
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -438,10 +441,29 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find payroll run"))?;
-    row.as_ref()
+    let mut run = row
+        .as_ref()
         .map(to_run)
         .transpose()
-        .map_err(query_failed("decode payroll run"))
+        .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(tx, run.as_mut_slice()).await?;
+    Ok(run)
+}
+
+/// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
+/// for a new calculation. Runs already sent or approved are checked at the
+/// lock ([`crate::inputs`]); locked runs keep their figures.
+async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
+    let calculated: Vec<Uuid> = runs
+        .iter()
+        .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
+        .map(|run| run.id)
+        .collect();
+    let outdated = crate::overtime::outdated(tx, &calculated).await?;
+    for run in runs {
+        run.needs_recalculation |= outdated.contains(&run.id);
+    }
+    Ok(())
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
@@ -458,7 +480,7 @@ pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRu
 /// T-0168: an entry of a calculated run changed, so its payslips no longer match its entries. Called
 /// under the run's row lock ([`lock_status`]), in the transaction that changes the entry: whoever
 /// waits for that lock (review, lock, calculate) then reads the flag together with the change.
-async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+pub(crate) async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     if run.status != RunStatus::Calculated {
         return Ok(());
     }
@@ -775,9 +797,9 @@ fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryI
 }
 
 /// (code, name, English name) an entry is stored with. A typed name is remembered.
-type StoredItem = (String, Option<String>, Option<String>);
+pub(crate) type StoredItem = (String, Option<String>, Option<String>);
 
-async fn stored_item(
+pub(crate) async fn stored_item(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     kind: EntryKind,
@@ -806,7 +828,7 @@ async fn stored_item(
 }
 
 /// Stores one checked entry of an open run and audits it. The caller holds the run's row lock.
-async fn insert_entry(
+pub(crate) async fn insert_entry(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -923,6 +945,11 @@ pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
 /// What a valid entry is; its amount fits its kind.
 fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
+    entry_problems(input).map_err(AppError::validation)
+}
+
+/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it.
+pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<FieldError>> {
     let mut problems = Vec::new();
     let read = if input.days.is_some() {
         entry_names::days_item
@@ -981,7 +1008,7 @@ fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     }
     match item {
         Ok(item) if problems.is_empty() => Ok(item),
-        _ => Err(AppError::validation(problems)),
+        _ => Err(problems),
     }
 }
 
@@ -996,11 +1023,14 @@ pub async fn list_entries(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    load(&mut tx, run_id)
+    let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
     let mut items = entries_of(&mut tx, run_id).await?;
     count_files(&mut tx, &mut items).await?;
+    if run.status.is_open() {
+        use_current_names(&mut tx, items.iter_mut()).await?;
+    }
     tx.commit().await?;
     Ok(RunEntryList { items })
 }
@@ -1105,7 +1135,16 @@ pub async fn update_entry(
     count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
     let wanted = changed(&stored, change);
     let item = check_entry(&wanted)?;
-    let (code, name_ar, name_en) = stored_item(&mut tx, caller, stored.kind, item).await?;
+    let (code, name_ar, name_en) = match item {
+        // The entry keeps its name: also one the company stopped using, which only new entries may not take.
+        EntryItem::Code(code) if code == stored.code && entry_names::is_remembered(&code) => {
+            let ((code, name_ar, name_en), _) = entry_names::find_kept(&mut tx, stored.kind, &code)
+                .await?
+                .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
+            (code, Some(name_ar), name_en)
+        }
+        item => stored_item(&mut tx, caller, stored.kind, item).await?,
+    };
     let same_pay = stored.code == code
         && stored.name_ar == name_ar
         && stored.name_en == name_en
@@ -1273,6 +1312,8 @@ pub async fn delete_entry(
     Ok(())
 }
 
+/// The entries with the names saved with them; those of an open run are shown and calculated with the
+/// company's current names ([`use_current_names`]).
 pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<RunEntry>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -1288,6 +1329,30 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
         .map(to_entry)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll entry"))
+}
+
+/// T-0170: entries of an OPEN run take the name the company gives their code now. The copy in the entry
+/// stays as it was saved: it is what a run shows once it was sent for approval.
+pub(crate) async fn use_current_names(
+    tx: &mut TenantTx,
+    entries: impl Iterator<Item = &mut RunEntry>,
+) -> Result<(), AppError> {
+    let mut named: Vec<&mut RunEntry> = entries.filter(|e| e.name_ar.is_some()).collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    let names: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+        .await?
+        .into_iter()
+        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .collect();
+    for entry in &mut named {
+        if let Some((name_ar, name_en)) = names.get(&entry.code) {
+            entry.name_ar = Some(name_ar.clone());
+            entry.name_en.clone_from(name_en);
+        }
+    }
+    Ok(())
 }
 
 /// The one-off entries of one employee in several runs, oldest first (T-0168).
@@ -1448,7 +1513,8 @@ pub(crate) async fn calculate_up_to(
         people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     let settings = tenancy::current_settings(tx).await?;
-    let work_days_per_week = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    // For an employee without any work pattern.
+    let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
     let late_rule = LateRule {
         by_minute: settings.late_deduction_by_minute,
         allowance_minutes: i64::from(settings.late_allowance_minutes),
@@ -1464,6 +1530,7 @@ pub(crate) async fn calculate_up_to(
         .filter(|e| ids.contains(&e.id))
         .collect();
     attendance::ensure_setup(tx).await?;
+    let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
     // T-0182: when nobody in the run punched all month, the default shift would count every work day
     // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
     // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
@@ -1498,7 +1565,8 @@ pub(crate) async fn calculate_up_to(
         .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    let entries = entries_of(tx, run_id).await?;
+    let mut entries = entries_of(tx, run_id).await?;
+    use_current_names(tx, entries.iter_mut()).await?;
     let free_names = free_names_of(&entries);
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
@@ -1554,6 +1622,15 @@ pub(crate) async fn calculate_up_to(
             carried_forward: Vec::new(),
             employment: None,
         };
+        let work_days_per_week = own_work_days
+            .get(&employee.id)
+            .copied()
+            .unwrap_or(company_work_days);
+        let late_by_day = days
+            .get(&employee.id)
+            .into_iter()
+            .flatten()
+            .map(|day| day.result.late_minutes);
         let month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
@@ -1564,7 +1641,11 @@ pub(crate) async fn calculate_up_to(
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
-            late_minutes: attendance.late_minutes,
+            late_minutes: late_within_the_day(
+                late_by_day,
+                i64::from(contract.weekly_hours),
+                work_days_per_week,
+            ),
             unpaid_leave_days,
             sick_reduced: sick
                 .get(&employee.id)
@@ -1582,6 +1663,7 @@ pub(crate) async fn calculate_up_to(
             deductions: minus,
             gosi: terms_on(&rates, regime, to),
             late_rule,
+            overtime_day: settings.overtime_day,
         });
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),

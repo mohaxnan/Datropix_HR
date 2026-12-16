@@ -214,6 +214,7 @@ fn gosi_rates(p: &Payslip) -> Vec<(&str, Option<i32>)> {
 #[cfg(test)]
 mod tests {
     use kernel::{CivilDate, Money};
+    use tenancy::settings::OvertimeDayRule;
     use uuid::Uuid;
 
     use super::*;
@@ -247,6 +248,7 @@ mod tests {
                 max_wage: 4_500_000,
             }),
             late_rule: LateRule::default(),
+            overtime_day: Default::default(),
         }
     }
 
@@ -312,6 +314,20 @@ mod tests {
             |m| m.deductions.push(("SUSPENSION_UNPAID".to_owned(), 100));
         assert_eq!(why(penalty), ["PENALTY_CHANGED"]);
         assert_eq!(why(|m| m.gosi = None), ["GOSI_CHANGED"]);
+        // Another overtime hour (T-0218): same minutes, another amount.
+        let overtime = |day| {
+            let mut m = month();
+            (m.weekly_hours, m.work_days_per_week) = (48, 5);
+            (m.overtime_minutes, m.overtime_day) = (120, day);
+            slip(1, &m)
+        };
+        assert_eq!(
+            reasons(
+                &overtime(OvertimeDayRule::Contract),
+                &overtime(OvertimeDayRule::EightOrContract)
+            ),
+            ["PAY_CHANGED"]
+        );
         assert_eq!(
             why(|m| m.additions = vec![("BONUS".to_owned(), 100)]),
             ["PAY_CHANGED"]

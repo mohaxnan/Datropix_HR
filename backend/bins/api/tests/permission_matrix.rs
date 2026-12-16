@@ -38,10 +38,15 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 11] = [
+const SELF_LINKED: [(&str, &str); 12] = [
     // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
     // linked employee in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/change-requests"),
+    // T-0196: withdrawing one's OWN approved early payment (403 for anyone else's); same test file.
+    (
+        "POST",
+        "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw",
+    ),
     // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
     // crates/attendance tests/roster_db.rs.
     ("GET", "/v1/me/schedule"),
@@ -85,7 +90,7 @@ const SHEET_ONCE: [(&str, &str); 4] = [
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
 /// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
-const TASK_OWNED: [(&str, &str); 23] = [
+const TASK_OWNED: [(&str, &str); 24] = [
     ("POST", "/v1/tasks"),
     ("GET", "/v1/tasks/{task_id}"),
     ("PATCH", "/v1/tasks/{task_id}"),
@@ -109,6 +114,8 @@ const TASK_OWNED: [(&str, &str); 23] = [
     ("PUT", "/v1/task-templates/{template_id}"),
     ("POST", "/v1/task-templates/{template_id}/archive"),
     ("PUT", "/v1/task-rules/{rule_id}"),
+    // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
+    ("GET", "/v1/task-progress"),
 ];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
@@ -122,6 +129,14 @@ const FILE_OWNED: [(&str, &str); 7] = [
     ("PUT", "/v1/files/{file_id}/content"),
     ("POST", "/v1/files/{file_id}/links"),
     ("GET", "/v1/files/links/{token}"),
+];
+
+/// T-0170: the three calls that carry an Excel file (raw bytes, not JSON): every default role, another
+/// company and a member without a role are in tests/payroll_entry_file_api.rs.
+const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/check"),
+    ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
 /// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
@@ -178,6 +193,13 @@ fn tasks_cases() -> Vec<Case> {
             ADMINS,
         ),
         case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
+        case(
+            "GET",
+            "/v1/task-rule-runs",
+            "/v1/task-rule-runs?limit=10",
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/task-rules",
@@ -382,6 +404,18 @@ struct Fixture {
     letter: Uuid,
     /// T-0124: custody assets / an assignment and a recorded violation of the fixture employee.
     custody: CustodyIds,
+    /// T-0200: rows of the fixture employee's file and a work location.
+    file: FileIds,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FileIds {
+    work_location: Uuid,
+    emergency_contact: Uuid,
+    dependant: Uuid,
+    qualification: Uuid,
+    /// SCHEDULED: cancelled by the case.
+    change: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -401,7 +435,9 @@ struct EosIds {
     /// ACTIVE and paid out (T-0154: repaying), two installments from 2027-01 (nothing held by a
     /// run): read, postpone, reschedule, settle.
     loan: Uuid,
-    /// T-0154: ACTIVE, payment not recorded: disburse.
+    /// T-0196: an APPROVED early-payment request of `loan` nobody paid: close.
+    unpaid_request: Uuid,
+    /// T-0154: ACTIVE, payment not recorded: disburse, then correct.
     awaiting_payout: Uuid,
     /// T-0154: ACTIVE, payment not recorded: cancel.
     loan_to_cancel: Uuid,
@@ -423,6 +459,8 @@ struct PayrollIds {
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
+    /// T-0170: the hex digits of the line code of the entry's free name.
+    entry_name: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1170,6 +1208,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         calculated,
         approved,
         component,
+        entry_name,
     } = fixture.payroll;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -1271,6 +1310,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries-excel/template",
+            format!("/v1/payroll/runs/{draft}/entries-excel/template"),
+            None,
+            ADMINS,
+        ),
+        case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
             format!("/v1/payroll/runs/{draft}/entries/{entry}"),
@@ -1320,6 +1366,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/runs/{calculated}/payslips/pdf"),
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/company-entry-names",
+            "/v1/payroll/company-entry-names".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/company-entry-names/{code}",
+            format!("/v1/payroll/company-entry-names/NAME_{entry_name:016X}"),
+            Some(json!({"stopped": true})),
+            ADMINS,
         ),
         case(
             "GET",
@@ -1404,8 +1464,8 @@ async fn payroll_ids(
             days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
-            code: Some("BONUS".into()),
-            name_ar: None,
+            code: None,
+            name_ar: Some("اسم تجريبي".into()),
             name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
@@ -1459,6 +1519,7 @@ async fn payroll_ids(
         calculated: runs[0],
         approved,
         component: component.id,
+        entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
     }
 }
 
@@ -1472,6 +1533,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let EosIds {
         loan,
+        unpaid_request,
         awaiting_payout,
         loan_to_cancel,
         draft,
@@ -1534,6 +1596,17 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"paid_on": today.to_string(), "method": "CASH"})),
             ADMINS,
         ),
+        // T-0196: the payment just recorded.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/disbursement/corrections",
+            format!("/v1/loans/{awaiting_payout}/disbursement/corrections"),
+            Some(json!({
+                "paid_on": today.to_string(), "method": "CHEQUE", "reference": "SYN-1",
+                "reason": "Synthetic correction reason", "corrections_seen": 0
+            })),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/loans/{loan_id}/cancel",
@@ -1587,6 +1660,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/loans/{loan}/statement/pdf"),
             None,
             HR,
+        ),
+        // T-0196: closed first, or the settlement below would have to name it.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/change-requests/{request_id}/close",
+            format!("/v1/loans/{loan}/change-requests/{unpaid_request}/close"),
+            Some(json!({"reason": "Synthetic closing reason"})),
+            ADMINS,
         ),
         case(
             "POST",
@@ -1816,6 +1897,24 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     .execute(&mut *tx)
     .await
     .unwrap();
+    // T-0196: an approved early payment of it that HR did not record.
+    let unpaid_request: Uuid = sqlx::query_scalar(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+         SELECT $1, $2, $3, 'SETTLE', id FROM user_memberships WHERE tenant_id = $1 LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(loan)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE loan_change_requests SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(unpaid_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     // T-0154: two approved loans whose payment is not recorded (disburse, cancel).
     let mut awaiting = Vec::new();
     for _ in 0..2 {
@@ -1862,6 +1961,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     tx.commit().await.unwrap();
     EosIds {
         loan,
+        unpaid_request,
         awaiting_payout: awaiting[0],
         loan_to_cancel: awaiting[1],
         draft: drafts[0],
@@ -2170,7 +2270,7 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
         body,
         allowed: HR,
     };
-    vec![
+    let mut cases = vec![
         case(
             "GET",
             "/v1/people/employees",
@@ -2249,6 +2349,9 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/contracts/{contract}"),
             Some(contract_body),
         ),
+    ];
+    cases.extend(employee_file_cases(fixture));
+    cases.extend([
         case(
             "POST",
             "/v1/people/employees/{employee_id}/deactivate",
@@ -2334,6 +2437,167 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/user-link"),
             Some(json!({"membership_id": fixture.target.membership_id})),
         ),
+    ]);
+    cases
+}
+
+/// T-0200: the employee file. Home, emergency and family data need `people.personal.*`, the rest
+/// `people.employee.*`; the same default roles hold both.
+fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let FileIds {
+        work_location,
+        emergency_contact,
+        dependant,
+        qualification,
+        change,
+    } = fixture.file;
+    let case = |method, template: &'static str, row: Uuid, body| Case {
+        method,
+        template,
+        uri: template
+            .replace("{employee_id}", &employee.to_string())
+            .replace("{contact_id}", &row.to_string())
+            .replace("{dependant_id}", &row.to_string())
+            .replace("{qualification_id}", &row.to_string())
+            .replace("{work_location_id}", &row.to_string())
+            .replace("{change_id}", &row.to_string()),
+        body,
+        allowed: HR,
+    };
+    let none = Uuid::nil();
+    let contact = json!({"name": "Synthetic Sibling", "relationship": "SIBLING", "phone": "+966500000002", "call_order": 1});
+    let child = json!({"name": "Synthetic Child", "relationship": "SON", "purposes": ["MEDICAL_INSURANCE"]});
+    let degree = json!({"level": "BACHELOR", "subject": "Accounting"});
+    let location = json!({"name_ar": "موقع", "name_en": "Location", "status": "ACTIVE"});
+    vec![
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/contact",
+            none,
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/contact",
+            none,
+            Some(json!({"work_email": "synthetic@example.test"})),
+        ),
+        case("GET", "/v1/people/employees/{employee_id}/home", none, None),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/home",
+            none,
+            Some(json!({"national_address": {"city": "Riyadh"}})),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/emergency-contacts",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/emergency-contacts",
+            none,
+            Some(contact.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/emergency-contacts/{contact_id}",
+            emergency_contact,
+            Some(contact),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/emergency-contacts/{contact_id}",
+            emergency_contact,
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/dependants",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/dependants",
+            none,
+            Some(child.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/dependants/{dependant_id}",
+            dependant,
+            Some(child),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/dependants/{dependant_id}",
+            dependant,
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/qualifications",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/qualifications",
+            none,
+            Some(degree.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/qualifications/{qualification_id}",
+            qualification,
+            Some(degree),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/qualifications/{qualification_id}",
+            qualification,
+            None,
+        ),
+        case("GET", "/v1/people/work-locations", none, None),
+        case(
+            "POST",
+            "/v1/people/work-locations",
+            none,
+            Some(location.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/work-locations/{work_location_id}",
+            work_location,
+            Some(location),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/employment-changes",
+            none,
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/employment-changes",
+            none,
+            Some(json!({
+                "effective_date": "2026-02-01",
+                "reason": "Synthetic move",
+                "changes": [{"field": "WORK_LOCATION", "value": work_location}]
+            })),
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/employment-changes/{change_id}/cancel",
+            change,
+            None,
+        ),
+        case("GET", "/v1/people/employment-changes", none, None),
     ]
 }
 
@@ -2810,10 +3074,12 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
     let time = time_ids(db, tenant, legal_entity_id, employee_id).await;
-    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
     let custody = custody_ids(db, tenant, employee_id).await;
+    let file = file_ids(db, tenant, employee_id, target.membership_id).await;
+    // Last: the rows above (employees, loans) would make its calculated runs out of date (T-0217).
+    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     (
         tenant,
         Fixture {
@@ -2832,8 +3098,65 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             eos,
             letter,
             custody,
+            file,
         },
     )
+}
+
+/// One row in each part of the fixture employee's file, a work location and a waiting change.
+async fn file_ids(
+    db: &TestDb,
+    tenant: TenantContext,
+    employee_id: Uuid,
+    membership_id: Uuid,
+) -> FileIds {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let mut ids = FileIds::default();
+    for (id, sql) in [
+        (
+            &mut ids.emergency_contact,
+            "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+             VALUES ($1, $2, 1, 'SIBLING') RETURNING id",
+        ),
+        (
+            &mut ids.dependant,
+            "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+             VALUES ($1, $2, 'SON', '{MEDICAL_INSURANCE}') RETURNING id",
+        ),
+        (
+            &mut ids.qualification,
+            "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+             VALUES ($1, $2, 'BACHELOR', 'Synthetic') RETURNING id",
+        ),
+    ] {
+        *id = sqlx::query_scalar(sql)
+            .bind(tenant.tenant_id.as_uuid())
+            .bind(employee_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    }
+    ids.work_location = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'Location') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.change = sqlx::query_scalar(
+        "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+           requested_by_membership_id) \
+         VALUES ($1, $2, current_date + 100, 'Synthetic', '{WORK_LOCATION}', $3, $4) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(ids.work_location)
+    .bind(membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ids
 }
 
 /// A shift with an assignment of the fixture employee, and a correction for him (on behalf),
@@ -3238,9 +3561,11 @@ fn the_matrix_lists_every_documented_operation() {
             calculated: Uuid::nil(),
             approved: Uuid::nil(),
             component: Uuid::nil(),
+            entry_name: 0,
         },
         eos: EosIds {
             loan: Uuid::nil(),
+            unpaid_request: Uuid::nil(),
             awaiting_payout: Uuid::nil(),
             loan_to_cancel: Uuid::nil(),
             draft: Uuid::nil(),
@@ -3254,6 +3579,7 @@ fn the_matrix_lists_every_documented_operation() {
             assignment: Uuid::nil(),
             violation: Uuid::nil(),
         },
+        file: FileIds::default(),
         target: Principal {
             tenant: TenantContext {
                 tenant_id: kernel::TenantId::generate(),
@@ -3270,6 +3596,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(FILE_OWNED.iter())
+        .chain(ENTRY_FILE_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -3605,6 +3932,29 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     every_type.sort_unstable();
     assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
     assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());
+    // Each fact a module sends has a name a task rule may ask about (T-0199 W3).
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for (code, id) in &requests {
+        let facts: BTreeMap<String, serde_json::Value> = serde_json::from_value(
+            sqlx::query_scalar(
+                "SELECT facts FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(t)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let known = approvals::request_names::builtin_facts(code).unwrap();
+        for name in facts.keys() {
+            let of_form = approvals::form::is_field_key(name);
+            assert!(of_form || known.contains(&name.as_str()), "{code}: {name}");
+        }
+    }
+    tx.commit().await.unwrap();
 
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [

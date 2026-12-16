@@ -10,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
+import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
@@ -126,6 +127,9 @@ export function RequestDetailPage({ id }: { id: string }) {
         />
         <PathSection detail={state.data} />
       </div>
+      {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
+        <RequestTasks request={request} module={type?.module ?? null} />
+      ) : null}
       <HistorySection detail={state.data} className="mt-6" />
       <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (

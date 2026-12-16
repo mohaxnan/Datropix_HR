@@ -134,7 +134,7 @@
       "LOAN_CHANGED": "loan installment changed",
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
-      "PAY_CHANGED": "something else that affects pay changed",
+      "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
     }
   },

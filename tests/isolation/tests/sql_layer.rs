@@ -360,12 +360,15 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TaskTemplate => tenant.task_template.to_string(),
         FkTarget::TaskRule => tenant.task_rule.to_string(),
         FkTarget::TaskSeries => tenant.task_series.to_string(),
+        FkTarget::TaskRuleRun => tenant.task_rule_run.to_string(),
         FkTarget::Task => tenant.task.to_string(),
         FkTarget::LoanChangeRequest => tenant.loan_change_request.to_string(),
         FkTarget::LoanPayment => tenant.loan_payment.to_string(),
         FkTarget::File => tenant.file.to_string(),
         FkTarget::TimeSheet => tenant.time_sheet.to_string(),
         FkTarget::TimeSheetVersion => tenant.time_sheet_version.to_string(),
+        FkTarget::WorkLocation => tenant.work_location.to_string(),
+        FkTarget::EmploymentChange => tenant.employment_change.to_string(),
     }
 }
 

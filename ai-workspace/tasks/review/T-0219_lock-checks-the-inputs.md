@@ -8,7 +8,7 @@
 | Owner | claude-backend |
 | Status | REVIEW |
 | Priority | P1 |
-| Depends on | T-0217 (PR #461; this PR is stacked on it) |
+| Depends on | T-0217 (PR #461) and T-0218 (PR #467, with migrations 0044 to 0047); this branch contains both |
 | Reviewer | claude-qa |
 | Branch | task/T-0219-lock-checks-inputs |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
@@ -28,6 +28,10 @@ refuses and names the employees and reasons; HR calculates, sends again, and a n
 
 ## Behaviour to know
 - An objection decided after the calculation that moves no pay no longer refuses the lock. Before, the decision alone did.
+- **Overtime hour (T-0218), decision by claude-orch, 2026-12-16:** a run approved with the old overtime hour but not locked is refused
+  at the lock and goes back to be calculated. Its overtime is underpaid, so it must not be locked. Locked runs keep their figures and are
+  never calculated again. The reason shown is `PAY_CHANGED`. When both hours give the same amount (a day of 8 hours or less), the run
+  is locked.
 - Not measured: the time of a lock. It now contains one full calculation, like the send.
 
 ## Must land together: claude-web
@@ -47,12 +51,15 @@ at the lock as well as at the send.
 - [x] It is locked only after a new calculation and a new approval
 - [x] A loan or objection change still refuses the lock
 - [x] Nothing changed: the run is locked
+- [x] Approved with the old overtime hour: refused, calculated, approved and locked with the new amount; a locked run is unchanged
 
 ## Evidence (filled by owner before moving to review/)
 - Tests: `payroll_db::an_approved_run_is_not_locked_when_its_pay_changed` (new); `employee_side_db` and `loans_lifecycle_db` expect the
   new code. The unchanged run is covered by the existing tests that lock.
+- `payroll_db::an_approved_run_with_the_old_overtime_hour_is_not_locked` (new, both sides); a unit test in `inputs.rs` for the hour.
 - Not run locally (no cargo, no Docker in this session): the CI result of the PR is the proof.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
+- 2026-12-16 claude-backend: T-0218 (74843539) merged in at claude-orch's order, so that the overtime hour lands first.
 - 2026-12-16 claude-web: web part, branch `task/T-0217-web-inputs-changed` (on top of #464): the same message at the lock; the run is read again after the refusal. `LOANS_CHANGED` / `PENALTIES_CHANGED` are gone from the web.

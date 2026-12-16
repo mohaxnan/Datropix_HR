@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::model::{
     NewTaskInput, OPEN_STATES, Task, TaskActions, TaskChecklistItem, TaskDueFilter, TaskEventKind,
-    TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskSource, TaskState, TaskSummary,
-    TaskUpdateInput, TaskView,
+    TaskListItem, TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskResult, TaskSource,
+    TaskState, TaskSummary, TaskUpdateInput, TaskView,
 };
 use crate::reach::{self, Relation};
 use crate::store::{self, NewTask, Refs, TaskRow, task_columns};
@@ -80,7 +80,7 @@ pub struct TaskFilter {
     pub q: Option<String>,
 }
 
-fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
     let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;
@@ -98,8 +98,40 @@ fn like_pattern(q: &str) -> String {
     format!("%{escaped}%")
 }
 
-/// MINE (default) / GIVEN need no permission beyond a membership; ALL needs `tasks.task.read`
-/// and shows only tasks whose subject the grants cover (company-wide: every task).
+/// The filters that would tell a person who is only told a result what its row does not show.
+fn check_received(filter: &TaskFilter) -> Result<(), AppError> {
+    let hidden = [
+        ("source", filter.source.is_some()),
+        ("priority", filter.priority.is_some()),
+        ("due", filter.due.is_some()),
+        ("due_from", filter.due_from.is_some()),
+        ("due_to", filter.due_to.is_some()),
+        (
+            "assignee_membership_id",
+            filter.assignee_membership_id.is_some(),
+        ),
+        ("pool_only", filter.pool_only),
+        ("subject_employee_id", filter.subject_employee_id.is_some()),
+        ("legal_entity_id", filter.legal_entity_id.is_some()),
+        ("proof_mode", filter.proof_mode.is_some()),
+        ("record_type", filter.record_type.is_some()),
+        ("record_id", filter.record_id.is_some()),
+    ];
+    let problems: Vec<_> = hidden
+        .into_iter()
+        .filter(|(_, given)| *given)
+        .map(|(field, _)| field_error(field, "NOT_ALLOWED"))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// MINE (default) / GIVEN / RECEIVED need no permission beyond a membership; ALL needs `tasks.task.read`
+/// and shows only tasks whose subject the grants cover (company-wide: every task). RECEIVED rows are
+/// cut to what a receiver sees, for everyone: searched by title and number, no other filter (422).
 pub async fn list(
     module: &Tasks,
     caller: &Caller<'_>,
@@ -111,6 +143,10 @@ pub async fn list(
     if q.is_some_and(|q| q.chars().count() > Q_MAX) {
         return Err(invalid("q", "TOO_LONG"));
     }
+    let view = filter.view.unwrap_or(TaskView::Mine);
+    if view == TaskView::Received {
+        check_received(&filter)?;
+    }
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -118,7 +154,6 @@ pub async fn list(
     crate::gate(&mut tx, caller).await?;
     let day = company_day(&mut tx, module.clock.now()).await?;
     crate::daily::ensure_schedule(&mut tx, day.now).await?;
-    let view = filter.view.unwrap_or(TaskView::Mine);
     let me = caller.principal.membership_id;
     let my_roles = access::pools::roles_of(&mut tx, me).await?;
     let scope = match view {
@@ -128,7 +163,7 @@ pub async fn list(
                 .await?
                 .ids()
         }
-        TaskView::Mine | TaskView::Given => None,
+        TaskView::Mine | TaskView::Given | TaskView::Received => None,
     };
     let mut subjects: Option<Vec<Uuid>> = filter.subject_employee_id.map(|id| vec![id]);
     if let Some(entity) = filter.legal_entity_id {
@@ -150,6 +185,8 @@ pub async fn list(
     }
     let states: Option<Vec<String>> = match (filter.state, filter.include_closed) {
         (Some(state), _) => Some(vec![state.db_value().to_owned()]),
+        // A result exists only on a done task (the query says so).
+        (None, _) if view == TaskView::Received => None,
         (None, true) => None,
         (None, false) => Some(OPEN_STATES.iter().map(|s| (*s).to_owned()).collect()),
     };
@@ -176,10 +213,12 @@ pub async fn list(
         None => {}
     }
     let (after_at, after_id) = after.unzip();
-    // The employee-name search only narrows rows the caller already sees (subject shown on them).
+    // The employee-name search only narrows rows that show the employee to the caller.
     let named: Vec<Uuid> = match q {
-        Some(q) => people::insights::ids_matching_name(&mut tx, q, NAME_MATCHES).await?,
-        None => Vec::new(),
+        Some(q) if view != TaskView::Received => {
+            people::insights::ids_matching_name(&mut tx, q, NAME_MATCHES).await?
+        }
+        _ => Vec::new(),
     };
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -188,7 +227,8 @@ pub async fn list(
            AND ($2::text = 'ALL' \
                 OR ($2 = 'MINE' AND (t.assignee_membership_id = $3 \
                                      OR (t.assignee_membership_id IS NULL AND t.pool_role_id = ANY($4)))) \
-                OR ($2 = 'GIVEN' AND t.creator_membership_id = $3 AND t.rule_id IS NULL)) \
+                OR ($2 = 'GIVEN' AND t.creator_membership_id = $3 AND t.rule_id IS NULL) \
+                OR ($2 = 'RECEIVED' AND t.state = 'DONE' AND $3 = ANY(t.result_receiver_ids))) \
            AND ($5::uuid[] IS NULL OR t.subject_employee_id = ANY($5)) \
            AND ($6::text[] IS NULL OR t.state = ANY($6)) \
            AND ($7::text IS NULL OR t.source = $7) \
@@ -257,6 +297,10 @@ pub async fn list(
                 counts.get(&row.id).copied().unwrap_or((0, 0)),
                 day.today,
             )
+        })
+        .map(|item| match view {
+            TaskView::Received => only_result_row(item),
+            _ => item,
         })
         .collect::<Vec<_>>();
     let page = match (more, rows.last()) {
@@ -406,7 +450,8 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
     let row = store::load(&mut tx, id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let (relation, _) = reach::readable(&mut tx, caller, &row).await?;
+    let relation = reach::visible(&mut tx, caller, &row).await?;
+    let full = relation.can_read();
     let close_grants = reach::grants(&mut tx, caller, TASK_CLOSE_UNPROVEN).await?;
     let may_close =
         reach::covers_subject(&mut tx, caller, &close_grants, row.subject_employee_id).await?;
@@ -416,7 +461,18 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         Some(series_id) => crate::series::load_view(&mut tx, series_id).await?,
         None => None,
     };
+    let previous = if full {
+        crate::runs::previous(&mut tx, &row).await?
+    } else {
+        Vec::new()
+    };
+    let went_on = crate::runs::went_on(&mut tx, &row).await?;
     let (mut people, roles) = row.refs();
+    people.extend(
+        previous
+            .iter()
+            .filter_map(|task| task.closed_by_membership_id),
+    );
     people.extend(items.iter().filter_map(|(_, _, _, _, by)| *by));
     let refs = Refs::load(
         &mut tx,
@@ -427,8 +483,8 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
     .await?;
     tx.commit().await?;
     let record_summary = match row.record {
-        Some(link) => Some(module.records.summary(*caller, link).await),
-        None => None,
+        Some(link) if full => Some(module.records.summary(*caller, link).await),
+        _ => None,
     };
     let checklist: Vec<TaskChecklistItem> = items
         .iter()
@@ -445,7 +501,29 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         .collect();
     let done = i32::try_from(checklist.iter().filter(|item| item.done).count()).unwrap_or(i32::MAX);
     let total = i32::try_from(checklist.len()).unwrap_or(i32::MAX);
-    Ok(Task {
+    let mut actions = actions_of(
+        &row,
+        &relation,
+        may_close && full,
+        caller.principal.membership_id,
+        day.now,
+    );
+    actions.reopen = actions.reopen && !went_on;
+    let previous_results = previous
+        .into_iter()
+        .filter_map(|task| {
+            Some(TaskResult {
+                task_id: task.id,
+                number: task.number,
+                title: task.title,
+                closed_by: refs.member(task.closed_by_membership_id),
+                closed_at: task.closed_at.map(Timestamp::from_datetime),
+                result_fields: task.result_fields,
+                result: task.result?,
+            })
+        })
+        .collect();
+    let task = Task {
         id: row.id,
         number: row.number.clone(),
         title: row.title.clone(),
@@ -481,18 +559,86 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         checklist,
         checklist_total: total,
         checklist_done: done,
-        actions: actions_of(
-            &row,
-            &relation,
-            may_close,
-            caller.principal.membership_id,
-            day.now,
-        ),
+        actions,
         created_at: Timestamp::from_datetime(row.created_at),
         updated_at: Timestamp::from_datetime(row.updated_at),
         version: row.version,
         series,
-    })
+        result_fields: row.result_fields.clone(),
+        result: row.result.clone(),
+        previous_results,
+        result_only: false,
+    };
+    Ok(if full { task } else { only_result(task) })
+}
+
+/// What a receiver who is nothing else to the task sees: what it was, who closed it and, while it is
+/// done, its result. Everything else is empty, or the same value for every task where the contract
+/// wants one. A new field of [`Task`] must be decided here: the test compares the whole answer.
+fn only_result(task: Task) -> Task {
+    let done = task.state == TaskState::Done;
+    Task {
+        details: None,
+        priority: TaskPriority::Normal,
+        source: TaskSource::Manual,
+        record: None,
+        record_summary: None,
+        subject: None,
+        requester: None,
+        creator: None,
+        rule: None,
+        template_id: None,
+        series_id: None,
+        series: None,
+        assignee: None,
+        pool_role: None,
+        in_pool: false,
+        due_on: None,
+        due_at: None,
+        overdue_days: None,
+        due_soon: false,
+        proof_mode: TaskProofMode::OwnWord,
+        proof_state: None,
+        closed_as: None,
+        close_reason: None,
+        waiting_reason: None,
+        reassign_allowed: false,
+        last_reminded_at: None,
+        checklist: Vec::new(),
+        checklist_total: 0,
+        checklist_done: 0,
+        actions: TaskActions::default(),
+        result: task.result.filter(|_| done),
+        previous_results: Vec::new(),
+        result_only: true,
+        ..task
+    }
+}
+
+/// [`only_result`] for a row of the list.
+fn only_result_row(item: TaskListItem) -> TaskListItem {
+    TaskListItem {
+        priority: TaskPriority::Normal,
+        source: TaskSource::Manual,
+        record: None,
+        subject: None,
+        assignee: None,
+        pool_role: None,
+        in_pool: false,
+        due_on: None,
+        due_at: None,
+        overdue_days: None,
+        due_soon: false,
+        proof_mode: TaskProofMode::OwnWord,
+        proof_state: None,
+        closed_as: None,
+        waiting_reason: None,
+        checklist_total: 0,
+        checklist_done: 0,
+        series_id: None,
+        result_only: true,
+        ..item
+    }
 }
 
 /// (id, position, text, done_at, done_by) of the checklist of `task_id`, in order.
@@ -625,9 +771,24 @@ pub async fn create(
     if let Some(subject) = input.subject_employee_id {
         reach::check_subject(&mut tx, caller, subject).await?;
     }
-    if let Some(template) = input.template_id {
-        crate::templates::require_active(&mut tx, template).await?;
+    // A task closed by its record gives no answers; any other asks what its template asks.
+    let mut result_fields = match input.template_id {
+        Some(template) => {
+            crate::templates::require_active(&mut tx, template)
+                .await?
+                .result_fields
+        }
+        None => Vec::new(),
+    };
+    if proof.0 == TaskProofMode::Record {
+        result_fields.clear();
     }
+    // The last tick cannot carry answers: such a task closes by hand, once every item is ticked.
+    let proof_mode = if result_fields.is_empty() {
+        proof.0
+    } else {
+        TaskProofMode::OwnWord
+    };
     tx.commit().await?;
     // The linked record must be readable by the creator (never link what one cannot see).
     if let Some(link) = input.record {
@@ -670,9 +831,10 @@ pub async fn create(
         priority: Some(input.priority.unwrap_or(TaskPriority::Normal)),
         due_on: input.due_on.map(|d| d.as_naive()),
         due_at: input.due_at.map(|at| at.as_datetime()),
-        proof_mode: Some(proof.0),
+        proof_mode: Some(proof_mode),
         proof_state: proof.1,
         checklist,
+        result_fields,
         ..NewTask::default()
     };
     let id = store::insert(&mut tx, &new, day.today.year())

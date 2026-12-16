@@ -73,7 +73,8 @@ Sending calculates the run once more inside a savepoint, compares the payslips a
 - Not run locally (no cargo, no Docker in this session): the CI result of the PR is the proof.
 - **Not measured: the time of sending, also not with 200 employees.** Sending now contains one full calculation, so expect about the
   time of "calculate" on top of what it took before.
-- `permission_matrix`: its pay component now starts after the months of its runs, else it makes them out of date.
+- `permission_matrix`: its pay component now starts after the months of its runs, and its runs
+  are made last, after the other employees; else they are out of date when they are sent.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.
