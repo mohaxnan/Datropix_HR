@@ -5012,7 +5012,11 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
     approve(&w, run).await;
     lock(&w, run).await;
     set_basic_salary(&w, w.saudi, 2_000_000).await;
-    assert_eq!(payslip_of(&w, run, w.saudi).await, checked);
+    let mut locked = payslip_of(&w, run, w.saudi).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    let payment = locked.payment.take().unwrap();
+    assert_eq!(payment.status, payroll::payments::SalaryPaymentStatus::Due);
+    assert_eq!(locked, checked);
     assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
     w.db.drop_database().await;
 }
