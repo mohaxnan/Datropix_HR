@@ -1,18 +1,17 @@
 import { addDays } from '@datropix/date-utils';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, controlClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { ChoiceField, TextField } from '../file/fileFields';
 import { useRecordForm } from '../file/useRecordForm';
 import { FormDialog } from '../FormDialog';
-import { peopleApi } from '../peopleApi';
 import { PEOPLE_PATHS } from '../paths';
 import { useBilingual } from '../peopleUi';
+import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { type EmploymentChange, type EmploymentPlacement, jobApi } from './jobApi';
 import {
@@ -169,8 +168,6 @@ export function JobChangeDialog({
   );
 }
 
-const SEARCH_DELAY_MS = 300;
-
 /** The active employees; a company with more than one page of them gets a search box above the list. */
 function ManagerField({
   record,
@@ -184,26 +181,9 @@ function ManagerField({
   hint?: string;
 }) {
   const { t } = usePeopleTranslation();
-  const client = useApiClient();
-  const { pick } = useBilingual();
-  const [typed, setTyped] = useState('');
-  const [query, setQuery] = useState('');
-  const [manyPeople, setManyPeople] = useState(false);
+  const search = usePeopleSearch();
   const [picked, setPicked] = useState(current);
-  const { state } = useApiLoad(
-    () => peopleApi.listEmployees(client, { status: 'ACTIVE', limit: 200, q: query || undefined }),
-    [client, query],
-  );
-  const truncated = state.status === 'ready' && state.data.page.has_more;
-  if (truncated && !manyPeople) setManyPeople(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(typed.trim()), SEARCH_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [typed]);
-
-  const options = (state.status === 'ready' ? state.data.items : [])
-    .filter((person) => person.id !== employeeId)
-    .map((person) => ({ value: person.id, label: `${pick(person.full_name_ar, person.full_name_en)} (${person.employee_code})` }));
+  const options = search.options.filter((option) => option.value !== employeeId);
   // The chosen one stays in the list when a search does not find him.
   for (const kept of [picked, current]) {
     if (kept && !options.some((option) => option.value === kept.id)) options.unshift({ value: kept.id, label: kept.name });
@@ -218,10 +198,10 @@ function ManagerField({
   };
   return (
     <div className="flex flex-col gap-2">
-      {manyPeople ? (
-        <Field label={t('job.change.findManager')} hint={truncated ? t('job.change.tooMany') : undefined}>
+      {search.many ? (
+        <Field label={t('job.change.findManager')} hint={search.truncated ? t('job.change.tooMany') : undefined}>
           {(control) => (
-            <Input {...control} type="search" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
+            <Input {...control} type="search" autoComplete="off" value={search.typed} onChange={(event) => search.setTyped(event.target.value)} />
           )}
         </Field>
       ) : null}

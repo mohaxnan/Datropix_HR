@@ -1,7 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { ArrowRightIcon } from 'lucide-react';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
-import { Link, navigate } from '@/app/router';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import {
+  FORM_FIELDS,
   type FormErrors,
   type FormField,
   type FormValues,
@@ -67,6 +68,15 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // `?field=iban`: somebody was sent here to fill in this one (T-0202).
+  const asked = new URLSearchParams(useLocationSearch()).get('field');
+  useEffect(() => {
+    const field = FORM_FIELDS.find((one) => one === asked);
+    const control = field ? formRef.current?.querySelector<HTMLElement>(`[name="${field}"]`) : null;
+    control?.scrollIntoView({ block: 'center' });
+    control?.focus({ preventScroll: true });
+  }, [asked]);
 
   const set = (field: FormField) => (event: { target: { value: string } }) => {
     const value = event.target.value;

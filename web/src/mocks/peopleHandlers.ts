@@ -18,6 +18,7 @@ import type {
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
@@ -29,6 +30,9 @@ import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from '
 function summary(db: PeopleDb, e: Employee): EmployeeSummary {
   const unit = db.orgUnits.find((u) => u.id === e.org_unit_id);
   const position = db.positions.find((p) => p.id === e.position_id);
+  const manager = db.employees.find((person) => person.id === e.manager_id);
+  const place = db.job.locations.find((l) => l.id === db.job.places.get(e.id));
+  const contract = (db.contracts.get(e.id) ?? []).at(-1);
   return {
     id: e.id,
     employee_code: e.employee_code,
@@ -47,7 +51,46 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
     position_id: e.position_id,
     position_title_ar: position?.title_ar ?? null,
     position_title_en: position?.title_en ?? null,
+    manager_name_ar: manager?.full_name_ar ?? null,
+    manager_name_en: manager?.full_name_en ?? null,
+    work_location_id: place?.id ?? null,
+    work_location_name_ar: place?.name_ar ?? null,
+    work_location_name_en: place?.name_en ?? null,
+    work_email: db.file.contacts.get(e.id)?.work_email ?? null,
+    contract_type: contract?.contract_type ?? null,
+    contract_end_date: contract?.end_date ?? null,
   };
+}
+
+/** The one filter of the list and of its file. */
+function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
+  const q = (params.get('q') ?? '').trim().toLowerCase();
+  const unitId = params.get('org_unit_id');
+  const units = unitId ? unitAndBelow(db.orgUnits, unitId) : null;
+  const [from, to] = [params.get('contract_end_from'), params.get('contract_end_to')];
+  const is = (key: string, value: string | null | undefined) => !params.get(key) || params.get(key) === value;
+  return db.employees
+    .filter((e) => {
+      const end = (db.contracts.get(e.id) ?? []).at(-1)?.end_date ?? null;
+      return (
+        (!q ||
+          e.full_name_ar.toLowerCase().includes(q) ||
+          e.full_name_en.toLowerCase().includes(q) ||
+          e.employee_code.toLowerCase().includes(q) ||
+          e.national_id === q ||
+          e.iqama_number === q) &&
+        (!units || (e.org_unit_id !== null && units.has(e.org_unit_id))) &&
+        is('legal_entity_id', e.legal_entity_id) &&
+        is('status', e.status) &&
+        is('position_id', e.position_id) &&
+        is('manager_id', e.manager_id) &&
+        is('work_location_id', db.job.places.get(e.id)) &&
+        is('nationality', e.nationality) &&
+        (!from || (end !== null && end >= from)) &&
+        (!to || (end !== null && end <= to))
+      );
+    })
+    .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
 }
 
 function page<T>(items: T[], url: URL, defaultLimit = 50) {
@@ -229,27 +272,15 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ),
     http.get('*/v1/people/employees', ({ request }) => {
       const url = new URL(request.url);
-      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-      const legal = url.searchParams.get('legal_entity_id');
-      const unitId = url.searchParams.get('org_unit_id');
-      const units = unitId ? unitAndBelow(db.orgUnits, unitId) : null;
-      const status = url.searchParams.get('status');
-      const matches = db.employees
-        .filter(
-          (e) =>
-            (!q ||
-              e.full_name_ar.toLowerCase().includes(q) ||
-              e.full_name_en.toLowerCase().includes(q) ||
-              e.employee_code.toLowerCase().includes(q) ||
-              e.national_id === q ||
-              e.iqama_number === q) &&
-            (!legal || e.legal_entity_id === legal) &&
-            (!units || (e.org_unit_id !== null && units.has(e.org_unit_id))) &&
-            (!status || e.status === status),
-        )
-        .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
-      return HttpResponse.json(page(matches.map((e) => summary(db, e)), url));
+      return HttpResponse.json(page(matching(db, url.searchParams).map((e) => summary(db, e)), url));
     }),
+    // Plain text instead of a workbook: the codes of the people and the columns.
+    http.get('*/v1/people/employees/xlsx', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const codes = matching(db, query).map((e) => e.employee_code);
+      return new HttpResponse(new Blob([[query.get('columns'), ...codes].join('\n')], { type: 'text/plain' }));
+    }),
+    ...overviewHandlers(db),
     http.post('*/v1/people/employees', async ({ request }) => {
       const created = applyInput(db, (await request.json()) as EmployeeInput, null, employeeId(db.employees.length + 1000));
       if (created instanceof Response) return created;
