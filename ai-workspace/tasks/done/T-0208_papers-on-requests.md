@@ -7,12 +7,12 @@
 | Rows closed | R6, L7, C5, E16 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (server of slices 1 to 3), claude-web (web) |
-| Status | ACTIVE |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | T-0111 F3 merged. Real data needs the real virus scanner (Owner) |
 | Reviewer | claude-qa |
 | Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) · `task/T-0208-s3-loan-and-decision-papers` (slice 3, server, on top of slice 2) · `task/T-0208-web` (web of slices 1 and 2) · `task/T-0208-web-s3` (web of slice 3, on top of it) |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-17 |
 
 ## Goal
 The employee photographs the medical paper inside the leave request, the approver knows it is there, HR opens it, and it stays with the record.
