@@ -1466,6 +1466,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/requests/{leave_request_id}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewLeaveCancellation"];
+        put?: never;
+        post: operations["cancelApprovedLeave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/types": {
         parameters: {
             query?: never;
@@ -5594,6 +5610,10 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
         };
+        CancelLeaveInput: {
+            /** @description Why, 10–300 characters. The employee can read it on the leave. */
+            reason: string;
+        };
         /** @description Cancel an approved loan that was not paid out. */
         CancelLoanInput: {
             /** @description 10–300 characters; stays under RLS, never logged. */
@@ -7366,6 +7386,59 @@ export interface components {
              */
             used_x100: number;
         };
+        /** @description The balance before and after taking the leave back. */
+        LeaveBalanceChange: {
+            /** @description The day both numbers are counted for. */
+            as_of: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day. May grow by less than the days of the leave: the carry-over cap also
+             *     applies to days that come back to a finished service year.
+             */
+            available_after_x100: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day.
+             */
+            available_before_x100: number;
+        };
+        /** @description How an approved leave was taken back. */
+        LeaveCancellation: {
+            cancelled_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            cancelled_by_membership_id: string;
+            reason: string;
+        };
+        /** @description What taking an approved leave back would do. Nothing is changed. */
+        LeaveCancellationPreview: {
+            /** @description Null for a type without a balance (unpaid, marriage, …). */
+            balance: null | components["schemas"]["LeaveBalanceChange"];
+            /**
+             * Format: int32
+             * @description The counted days that come back.
+             */
+            days: number;
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+            /**
+             * @description The pay runs with a day of the leave, oldest first. One that is CALCULATED, REVIEWED or APPROVED
+             *     must be calculated again when its pay changes.
+             */
+            pay_runs: components["schemas"]["LeavePayRun"][];
+            /** @description Null = it can be taken back. */
+            refusal: null | components["schemas"]["LeaveCancellationRefusal"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description Why a leave cannot be taken back here. PAYROLL_LOCKED = a day of it is in a locked pay run:
+         *     correct it with an entry in the next run.
+         * @enum {string}
+         */
+        LeaveCancellationRefusal: "PAYROLL_LOCKED";
         /** @description Days of a balance that are not counted, and why. */
         LeaveNotCounted: {
             /**
@@ -7386,6 +7459,21 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /** @description A pay run with a day of the leave. */
+        LeavePayRun: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            period_end: components["schemas"]["CivilDate"];
+            period_start: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["LeavePayRunStatus"];
+        };
+        /**
+         * @description The state of a pay run, as payroll names it. REVIEWED = sent for approval.
+         * @enum {string}
+         */
+        LeavePayRunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
         LeaveReport: {
             /** @description The balances are on this day. */
             as_of: components["schemas"]["CivilDate"];
@@ -7402,6 +7490,8 @@ export interface components {
              * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
              */
             approval_request_id: string | null;
+            /** @description Only when HR took the leave back after it was approved. Left out otherwise. */
+            cancellation?: null | components["schemas"]["LeaveCancellation"];
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
@@ -7473,7 +7563,10 @@ export interface components {
             /** Format: int64 */
             used_x100: number;
         };
-        /** @enum {string} */
+        /**
+         * @description CANCELLED = withdrawn before it was approved, or taken back by HR afterwards (then with `cancellation`).
+         * @enum {string}
+         */
         LeaveStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         /**
          * @description A leave type version. The listing shows the version in force today (or, for a type whose
@@ -8388,12 +8481,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -15945,6 +16038,72 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The leave request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLeaveCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What taking this approved leave back would do: the days, the balance before and after, and the pay runs it touches. Nothing is changed. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE` for one's own leave; 409 `status: NOT_APPROVED` unless it is approved. A locked pay run is no error here but `refusal`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveCancellationPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelApprovedLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelLeaveInput"];
+            };
+        };
+        responses: {
+            /** @description HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

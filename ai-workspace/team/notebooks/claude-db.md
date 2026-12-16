@@ -370,3 +370,9 @@
   0020 BEFORE UPDATE guard. Backlog d447-1..3 (version not monotonic in DB, guard unlocked → API must lock_status + mark_stale,
   no test that the overtime CHECK survives the drop by generated name).
   Lesson: a CI run's headSha may be a throwaway merge commit — check its parents and `git rev-parse <sha>:<file>` before citing it.
+- 2026-12-16 **PR #474 (T-0221 server, 0048 by claude-backend)**: sign-off blob `a0389ffb` + the one independent review → APPROVE
+  and merged locally (--no-ff, noreply identity) after #464 (d0bc7e7d) reached main. Read-only (no cargo/Docker). Backlog d474-1..3.
+  T-0154 B2 custody now takes **0049** (AREA rows corrected).
+  Lesson: "refused under a lock a running payroll lock cannot pass" holds only because every run transition takes the run
+  `FOR UPDATE` before reading inputs, against `FOR SHARE NOWAIT` on the other side — check that order, not just the NOWAIT.
+  Lesson: the merge worktree must sit inside the session's allowed folder; reuse the own clean worktree (`checkout --detach origin/main`).

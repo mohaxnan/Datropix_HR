@@ -238,6 +238,10 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             leave::submit_leave_request
         ))
         .routes(routes!(leave::get_leave_request))
+        .routes(routes!(
+            leave::preview_leave_cancellation,
+            leave::cancel_approved_leave
+        ))
 }
 
 fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

@@ -922,3 +922,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q472-2 Send and lock now contain a full calculation; time with 200 employees not measured (known).
   - q472-3 Unfinished month where nobody had punched: the check counts attendance to yesterday, so the first punch since the calculation refuses with ATTENDANCE_CHANGED; right for that person, the text could say "a punch was recorded".
   - q472-4 Web `lateDifferences` joins before/after by employee_code; a code changed between the two calculations shows as removed + added.
+- 2026-12-16 claude-db, PR #474 (T-0221 server, 0048 blob a0389ffb), fast lane APPROVE:
+  - d474-1 Take-back publishes `record.state_changed` for `REQUEST`, which cancels tasks LINKED to the approval request but not those only sourced from it (`source_ref`, rule line without a record link): such open tasks stay open. Also cancel by `source_ref` for the take-back (a dedicated event or a flag).
+  - d474-2 The REQUEST record gets state `CANCELLED` while the approval itself stays APPROVED: a rule task waiting for proof state CANCELLED on a REQUEST would be closed PROVEN. Edge; name a distinct state or skip `prove` for REQUEST.
+  - d474-3 No test drives the engine from the LEAVE_REQUEST event itself (only REQUEST); the code path is shared (`cancel_source(None, Some(link))`), add one test.

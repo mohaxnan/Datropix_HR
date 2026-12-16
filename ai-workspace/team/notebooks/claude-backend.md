@@ -31,6 +31,12 @@
   writes the placement; `refuse_moves` gives 409 `USE_EMPLOYMENT_CHANGE`. Only `employment_changes` moves people. Names of a change are read
   for the answer (`value_names`), `FieldIds` is what is stored and audited.
   LESSON: `Option<Option<T>>` with `common::present` tells a left-out field from null; a full replace needs it for every field another screen owns.
+- 2026-12-16 IN REVIEW T-0221 server part (branch task/T-0221-cancel-approved-leave, worktree `.claude/worktrees/t0221`, migration 0048):
+  `leave/src/cancel.rs`: HR takes an APPROVED leave back, with a preview. Payroll comes in through the port `leave::cancel::PayRuns`
+  (`payroll::time_locks::LockedMonths`); without it cancelling fails. First publisher of `record.state_changed` in production.
+  Not compiled locally. To add once #464 is on main: a test that a run calculated before the cancelling is refused at send and lock.
+  LESSONS: leave has no ledger: `leave_balances.used_x100` is a running total, everything else is computed from the APPROVED requests;
+  a preview that does the change and rolls back cannot differ from the change; the static scan wants a query const in UPPER_CASE, not a macro.
 - 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
   LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
   only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):
@@ -76,7 +82,7 @@
   `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
   LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
   a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
-- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0048 (0047 = T-0196).
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0049 or the next free number (0048 = T-0221).
 - 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
   `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
