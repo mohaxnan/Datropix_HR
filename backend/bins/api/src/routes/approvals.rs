@@ -961,7 +961,7 @@ pub async fn download_request_pdf(
     params(RequestPath),
     request_body = DecisionInput,
     responses(
-        (status = 200, description = "The request after the decision.", body = ApprovalRequest),
+        (status = 200, description = "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run).", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

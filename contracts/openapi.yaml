@@ -4197,7 +4197,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The request after the decision."
+          description: "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run)."
           content:
             application/json:
               schema:
@@ -20690,7 +20690,7 @@ components:
         approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
         `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody
-        else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED).
+        else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`).
         Custody (T-0154): CUSTODY_DISPUTED (to the custody
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
@@ -20820,6 +20820,14 @@ components:
           description: |-
             The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
             notification's `legal_entity`, read live.
+        actor_employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the notification's `actor` (T-0206)."
+        given_to_employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`."
     NotificationLegalEntity:
       type: object
       description: The legal entity a notification is about, read live (T-0191).
@@ -20871,6 +20879,18 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/NotificationLegalEntity"
           description: The legal entity it is about (a payroll run, T-0191); left out when there is none.
+        actor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationEmployee"
+          description: >-
+            Who did it (APPROVAL_STEP_TAKEN, T-0206); left out when he has no employee record or the notification does
+            not say (the delegate of the absent approver is told without names).
+        given_to:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationEmployee"
+          description: Who got the step instead (APPROVAL_STEP_TAKEN with HANDED_OVER); left out as `actor`.
         params:
           $ref: "#/components/schemas/NotificationParams"
         read:

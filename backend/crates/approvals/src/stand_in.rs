@@ -127,15 +127,12 @@ pub async fn hand_over(
         }),
     )
     .await?;
-    let told = absent_side(
-        engine,
-        &mut tx,
-        &request,
-        approver,
-        &[caller.principal.membership_id, to],
-    )
-    .await?;
-    crate::notices::step_taken(&mut tx, &request, &told, "HANDED_OVER").await?;
+    let acted = Acted {
+        by: caller.principal.membership_id,
+        given_to: Some(to),
+        code: "HANDED_OVER",
+    };
+    tell(engine, &mut tx, &request, approver, &acted).await?;
     answer(engine, tx, id).await
 }
 
@@ -181,15 +178,12 @@ pub async fn decide_for(
         }),
     )
     .await?;
-    let told = absent_side(
-        engine,
-        &mut tx,
-        &request,
-        approver,
-        &[caller.principal.membership_id],
-    )
-    .await?;
-    crate::notices::step_taken(&mut tx, &request, &told, code).await?;
+    let acted = Acted {
+        by: caller.principal.membership_id,
+        given_to: None,
+        code,
+    };
+    tell(engine, &mut tx, &request, approver, &acted).await?;
     answer(engine, tx, id).await
 }
 
@@ -359,28 +353,46 @@ async fn may_take_step(
         })
 }
 
-/// Who is told that the approver's step was taken over: he, and whoever he delegated to for today (he
-/// could have decided too). Not `knowing`, who did it or got the step, and not a party of the request.
-async fn absent_side(
+/// What was done with the approver's step.
+struct Acted {
+    by: Uuid,
+    given_to: Option<Uuid>,
+    /// HANDED_OVER, or what was decided.
+    code: &'static str,
+}
+
+/// Tells the approver, with the names of who acted and who got the step (he reads both on the request),
+/// and whoever he delegated to for today, who could have decided too, without them: he may no longer
+/// open the request. Not the delegate who acted, got the step or is a party of the request.
+async fn tell(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
     approver: Option<Uuid>,
-    knowing: &[Uuid],
-) -> Result<Vec<Uuid>, AppError> {
+    acted: &Acted,
+) -> Result<(), AppError> {
     let Some(approver) = approver else {
-        return Ok(Vec::new());
+        return Ok(());
     };
+    let mut people = vec![acted.by];
+    people.extend(acted.given_to);
+    let names = engine.org.names(tx, &people).await?;
+    let employee = |member: Uuid| names.get(&member).map(|person| person.id);
+    let who = crate::notices::StepTakenBy {
+        actor: employee(acted.by),
+        given_to: acted.given_to.and_then(employee),
+    };
+    crate::notices::step_taken(tx, request, approver, acted.code, who).await?;
     let today = crate::saudi_date(engine.now());
     let delegate = engine::active_delegate(tx, approver, request.request_type_id, today).await?;
-    let mut told = vec![approver];
     if let Some(delegate) = delegate
-        && !knowing.contains(&delegate)
+        && !people.contains(&delegate)
         && !is_party(engine, tx, request, delegate).await?
     {
-        told.push(delegate);
+        let nobody = crate::notices::StepTakenBy::default();
+        crate::notices::step_taken(tx, request, delegate, acted.code, nobody).await?;
     }
-    Ok(told)
+    Ok(())
 }
 
 /// Is there a later step that nobody but `member` could decide, as people and roles are today?

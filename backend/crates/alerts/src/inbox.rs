@@ -36,6 +36,13 @@ pub struct Notification {
     /// The legal entity it is about (a payroll run, T-0191); left out when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legal_entity: Option<NotificationLegalEntity>,
+    /// Who did it (APPROVAL_STEP_TAKEN, T-0206); left out when he has no employee record or the
+    /// notification does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor: Option<NotificationEmployee>,
+    /// Who got the step instead (APPROVAL_STEP_TAKEN with HANDED_OVER); left out as `actor`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub given_to: Option<NotificationEmployee>,
     pub params: NotificationParams,
     pub read: bool,
     pub created_at: Timestamp,
@@ -120,7 +127,18 @@ pub async fn list(
     let rows: Vec<Row> = rows.into_iter().take(limit).collect();
     let employee_ids: Vec<Uuid> = rows
         .iter()
-        .filter_map(|row| row.4)
+        .flat_map(|row| {
+            let named = |key: &str| {
+                let id = row.5.get(key)?.as_str()?;
+                Uuid::try_parse(id).ok()
+            };
+            [
+                row.4,
+                named("actor_employee_id"),
+                named("given_to_employee_id"),
+            ]
+        })
+        .flatten()
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -179,6 +197,12 @@ pub async fn list(
             legal_entity: params
                 .legal_entity_id
                 .and_then(|id| entities.get(&id).cloned()),
+            actor: params
+                .actor_employee_id
+                .and_then(|id| employees.get(&id).cloned()),
+            given_to: params
+                .given_to_employee_id
+                .and_then(|id| employees.get(&id).cloned()),
             params,
             read: !unread,
             created_at: Timestamp::from(created_at),

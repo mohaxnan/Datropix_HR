@@ -36,6 +36,7 @@ const REGISTRY: Registry = Registry::new(&[
     people::PERMISSIONS,
     payroll::PERMISSIONS,
     loans::PERMISSIONS,
+    alerts::PERMISSIONS,
 ]);
 static ACCESS: RoleAccess = RoleAccess;
 
@@ -1014,6 +1015,41 @@ async fn whoever_gives_a_step_away_decides_no_other() {
         about("caller", "DECIDES_TWICE")
     );
 
+    // Decided in his place by somebody with an employee record: the notice carries who it was.
+    let acting = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("hr_admin", DataScope::All)],
+    )
+    .await;
+    let entity = legal_entity(&w.db, w.tenant).await;
+    employee(
+        &w.db,
+        w.tenant,
+        entity,
+        "ACTING",
+        "سامي",
+        None,
+        Some(acting),
+    )
+    .await;
+    let id = w.send(w.ali, "leave", json!({"days": 5})).await;
+    w.approve_for(acting, id).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let acted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications n JOIN employees e ON e.tenant_id = n.tenant_id \
+           AND e.id::text = n.params ->> 'actor_employee_id' \
+         WHERE n.tenant_id = $1 AND n.entity_id = $2 AND e.employee_code = 'ACTING'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(acted, 1);
+    tx.commit().await.unwrap();
+
     // Nor in the ordinary way, by himself or by his delegate: the other HR admin decides step 2. The
     // delegate of the absent owner is told like the owner.
     let second = role(DefaultRole::HrAdmin).await;
@@ -1031,6 +1067,37 @@ async fn whoever_gives_a_step_away_decides_no_other() {
     let id = w.send(w.ali, "leave", json!({"days": 4})).await;
     w.hand_over(w.admin, id, w.basma).await.unwrap();
     assert_eq!(w.taken_from(w.top).await, ["HANDED_OVER"]);
+    // The approver reads who got it (the HR admin here has no employee record); the delegate, who may no
+    // longer open the request, reads no name.
+    let told = |who: Principal| {
+        let module = alerts::Alerts::new(
+            w.db.app_user().clone(),
+            w.clock.clone(),
+            Arc::new(PeopleDirectory),
+        );
+        async move {
+            let filter = alerts::inbox::NotificationFilter::default();
+            let found = alerts::inbox::list(&module, &caller(who), filter, &page(50, None))
+                .await
+                .unwrap();
+            found
+                .items
+                .into_iter()
+                .find(|one| {
+                    one.kind == alerts::NotificationKind::ApprovalStepTaken && one.entity_id == id
+                })
+                .unwrap()
+        }
+    };
+    let code = |one: &Option<alerts::NotificationEmployee>| {
+        one.as_ref().map(|person| person.employee_code.clone())
+    };
+    let notice = told(w.owner).await;
+    assert_eq!(code(&notice.given_to).as_deref(), Some("BASMA"));
+    assert_eq!(notice.actor, None);
+    let notice = told(w.top).await;
+    assert_eq!((code(&notice.given_to), notice.actor), (None, None));
+    assert_eq!(notice.params.given_to_employee_id, None);
     w.approve(w.basma, id).await;
     let input = DecisionInput {
         decision: Decision::Approve,
