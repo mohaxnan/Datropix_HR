@@ -194,7 +194,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0147w | Request designer screens (spec 10) | claude-web | claude-web | ✅ (#382) | P0 | T-0147 |
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ split: T-0170, T-0149, T-0211, T-0206 | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
-| T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 and the rules screen of W2 are built inside T-0199, the templates page in T-0209 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390) | P0 | — |
+| T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 and the rules screen of W2 are built inside T-0199, the templates page in T-0209 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390); W2 rules screens merged (#449) | P0 | — |
 | T-0154 | Loans + custody lifecycle (spec 13): B1 on main; B2, B3, W1, W2 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
 | T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
@@ -214,7 +214,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | **B1 before any real data; B2 and W1 last.** B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180 (no longer T-0181: permissions last) |
-| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server part 1 on branch task/T-0170-entries-excel | P0 | T-0180 |
+| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server part 1 merged (#443); part 2 (#448) and web open | P0 | T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |
 | T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
@@ -234,7 +234,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0185 | A payroll run returned for changes is editable again | claude-backend + claude-web | claude-backend | ✅ (#418, #421) | P1 | — |
 | T-0184 | Display faults of the payroll demo walk (web) | claude-web | — | ✅ (#417) | P1 | — |
 | T-0183 | Regression tests: a team-limited role cannot make itself department head | claude-backend | claude-backend | ✅ (#411) | P1 | T-0171 |
-| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a, 2b on main (#407, #410, #413, #415); confirm screen #422 follows; part 3 after T-0150, no longer behind permissions | P0 | T-0144; last part after T-0150 |
+| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a, 2b on main (#407, #410, #413, #415); confirm screen #422 on main (qa APPROVE + merged 2026-12-16); part 3 after T-0150, no longer behind permissions | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
 | T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
 | T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |
@@ -246,7 +246,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0175 | Reports: own columns, saved, printed | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0168 |
 | T-0177 | Approved expense is paid with the salary | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0170, T-0111 for receipts |
 | T-0195 | A report file never looks more final than the screen | claude-backend | claude-backend | 🟣 PR #436 | P1 | T-0191 |
-| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | 🔵 review: PR 1 #444, #451, PR 2 #452 on main; PR 3 next | P0 | T-0180 |
+| T-0197 | Salary table as the place of work (web) | claude-web | claude-web | ✅ PR 1 #444, #451, PR 2 #452, #457, PR 3 #455 on main | P0 | T-0180 |
 | T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | ✅ (#440, #441, #442, #450) | P1 | T-0180 |
 | T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server (PR #438); screen not started | P0 | T-0148, T-0147 |

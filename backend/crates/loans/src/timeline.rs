@@ -1,6 +1,7 @@
 //! The loan's history (card T-0154, spec 13 §5): built from the loan row (requested, decided,
 //! completed), its installments (deducted by payroll, settled by the end-of-service settlement) and
-//! `loan_events` (payment, shift, postpone, reschedule, early payment, cancel, change requests).
+//! `loan_events` (payment and its corrections, shift, postpone, reschedule, early payment, cancel,
+//! change requests).
 //! Oldest first. Needs `loans.loan.read` on the employee.
 
 use access::Caller;
@@ -22,6 +23,7 @@ pub enum LoanEventKind {
     Rejected,
     Cancelled,
     Disbursed,
+    DisbursementCorrected,
     Shifted,
     InstallmentDeducted,
     Postponed,
@@ -31,12 +33,14 @@ pub enum LoanEventKind {
     Completed,
     ChangeRequested,
     ChangeDecided,
+    ChangeClosed,
 }
 
 impl LoanEventKind {
     fn from_db(value: &str) -> Option<Self> {
         match value {
             "DISBURSED" => Some(LoanEventKind::Disbursed),
+            "DISBURSEMENT_CORRECTED" => Some(LoanEventKind::DisbursementCorrected),
             "SHIFTED" => Some(LoanEventKind::Shifted),
             "POSTPONED" => Some(LoanEventKind::Postponed),
             "RESCHEDULED" => Some(LoanEventKind::Rescheduled),
@@ -44,6 +48,7 @@ impl LoanEventKind {
             "CANCELLED" => Some(LoanEventKind::Cancelled),
             "CHANGE_REQUESTED" => Some(LoanEventKind::ChangeRequested),
             "CHANGE_DECIDED" => Some(LoanEventKind::ChangeDecided),
+            "CHANGE_CLOSED" => Some(LoanEventKind::ChangeClosed),
             _ => None,
         }
     }

@@ -10,6 +10,9 @@
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
 //! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
+//! - [`company_names`] — the company's own entry names: rename, stop, use again (T-0170);
+//! - [`entry_import`] — the entries of an open run from one Excel file: template, check, save, refused
+//!   rows (T-0170);
 //! - [`entry_names`] — what an entry is called: a listed type or a free name the company remembers,
 //!   and the names and codes reserved for the calculation's own lines (T-0180);
 //! - [`columns`] — one column per named item of a run, adding up to its totals (T-0180);
@@ -17,6 +20,7 @@
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
+//! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -29,14 +33,17 @@
 
 pub mod calc;
 pub mod columns;
+pub mod company_names;
 pub mod components;
 pub mod decision;
 pub mod demo;
 pub mod entry_files;
+pub mod entry_import;
 pub mod entry_names;
 pub mod gosi;
 pub mod history;
 mod inputs;
+mod overtime;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;

@@ -512,7 +512,7 @@
       "form": "Form",
       "audience": "Who can submit",
       "paths": "Approval paths",
-      "after": "After approval",
+      "after": "After approval: tasks and notices",
       "test": "Test"
     },
     "unsaved_suffix": "(unsaved changes)",
@@ -572,7 +572,8 @@
       "not_publishable": "Cannot be published yet",
       "empty_custom_title": "No company-defined types",
       "empty_custom": "The company has no custom request types yet. Create one for any process you need.",
-      "no_match": "No types match the search or filters."
+      "no_match": "No types match the search or filters.",
+      "after": "Tasks after the approval"
     },
     "field": {
       "title": "Fields",

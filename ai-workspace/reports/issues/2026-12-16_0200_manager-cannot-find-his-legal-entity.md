@@ -7,7 +7,7 @@
 | Severity | MEDIUM (blocks the manager's part of the sheet unless he gets a link) |
 | Phase | Phase 4 |
 | Related | T-0149 part 4a, spec ux/15 §2 and §6, PR #410 |
-| Status | OPEN |
+| Status | FIXED in T-0149 part 2b (`GET /v1/time/sheets?month=`) and `task/T-0149-confirm-web`; closes when both are merged |
 
 ## Description
 The sheet is addressed by legal entity and month (`GET /v1/time/sheets/{legal_entity_id}/{month}`). A manager with

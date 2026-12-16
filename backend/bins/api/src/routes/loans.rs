@@ -13,10 +13,13 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use loans::Loans;
-use loans::changes::{LoanChangeInput, LoanChangeRequest, LoanChangeRequestList};
+use loans::changes::{
+    CloseLoanChangeInput, LoanChangeInput, LoanChangeRequest, LoanChangeRequestList,
+    WithdrawLoanChangeInput,
+};
 use loans::lifecycle::{
-    CancelLoanInput, DisburseInput, PostponeInput, RescheduleInput, ReschedulePlanInput,
-    ReschedulePreview, SettleInput,
+    CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
+    ReschedulePlanInput, ReschedulePreview, SettleInput,
 };
 use loans::loans::{
     EarlySettlement, Loan, LoanFilter, LoanInput, LoanKind, LoanPage, LoanStage, LoanStatus,
@@ -52,6 +55,13 @@ pub(crate) fn module(state: &AppState) -> Loans {
 #[into_params(parameter_in = Path)]
 pub struct LoanPath {
     pub loan_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LoanChangePath {
+    pub loan_id: Uuid,
+    pub request_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -307,6 +317,33 @@ pub async fn disburse_loan(
 
 #[utoipa::path(
     post,
+    path = "/v1/loans/{loan_id}/disbursement/corrections",
+    tag = "loans",
+    operation_id = "correctLoanDisbursement",
+    params(LoanPath),
+    request_body = CorrectDisbursementInput,
+    responses(
+        (status = 200, description = "Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn correct_loan_disbursement(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<CorrectDisbursementInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    let corrected =
+        loans::lifecycle::correct_disbursement(&module, &caller, &meta, path.loan_id, &input)
+            .await?;
+    Ok(ApiJson(corrected))
+}
+
+#[utoipa::path(
+    post,
     path = "/v1/loans/{loan_id}/postpone",
     tag = "loans",
     operation_id = "postponeLoanInstallments",
@@ -450,6 +487,60 @@ pub async fn request_loan_change(
     let created =
         loans::changes::create(&module(&state), &caller, &meta, path.loan_id, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/change-requests/{request_id}/close",
+    tag = "loans",
+    operation_id = "closeLoanChangeRequest",
+    params(LoanChangePath),
+    request_body = CloseLoanChangeInput,
+    responses(
+        (status = 200, description = "HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED.", body = LoanChangeRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn close_loan_change_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanChangePath>,
+    ApiJson(input): ApiJson<CloseLoanChangeInput>,
+) -> Result<ApiJson<LoanChangeRequest>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    let (loan, request) = (path.loan_id, path.request_id);
+    Ok(ApiJson(
+        loans::changes::close(&module, &caller, &meta, loan, request, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw",
+    tag = "loans",
+    operation_id = "withdrawLoanChangeRequest",
+    params(LoanChangePath),
+    request_body = WithdrawLoanChangeInput,
+    responses(
+        (status = 200, description = "The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified.", body = LoanChangeRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn withdraw_loan_change_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanChangePath>,
+    ApiJson(input): ApiJson<WithdrawLoanChangeInput>,
+) -> Result<ApiJson<LoanChangeRequest>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    let (loan, request) = (path.loan_id, path.request_id);
+    Ok(ApiJson(
+        loans::changes::withdraw(&module, &caller, &meta, loan, request, &input).await?,
+    ))
 }
 
 #[utoipa::path(

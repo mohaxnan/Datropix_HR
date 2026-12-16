@@ -310,7 +310,8 @@ pub struct LoanInstallment {
     pub postponed_from_month: Option<String>,
 }
 
-/// The recorded payment of the loan to the employee (made outside the system).
+/// The recorded payment of the loan to the employee (made outside the system). Date, method and
+/// reference are the valid ones: those of the last correction, if there was one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LoanDisbursement {
@@ -320,7 +321,53 @@ pub struct LoanDisbursement {
     pub reference: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// When the payment was first recorded.
     pub recorded_at: Timestamp,
+    /// What was recorded first. Left out when nothing was corrected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_entry: Option<LoanPayoutEntry>,
+    /// Every correction, oldest first. Left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<LoanPayoutCorrection>,
+}
+
+/// The payout as it was first recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanPayoutEntry {
+    pub paid_on: CivilDate,
+    pub method: PayoutMethod,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reference: Option<String>,
+}
+
+/// One correction of the payout record: the complete corrected values and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanPayoutCorrection {
+    pub paid_on: CivilDate,
+    pub method: PayoutMethod,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reference: Option<String>,
+    pub reason: String,
+    pub corrected_at: Timestamp,
+}
+
+impl LoanDisbursement {
+    /// Shows `correction` as the valid record and keeps what was recorded first.
+    fn correct(&mut self, correction: LoanPayoutCorrection) {
+        if self.first_entry.is_none() {
+            self.first_entry = Some(LoanPayoutEntry {
+                paid_on: self.paid_on,
+                method: self.method,
+                reference: self.reference.clone(),
+            });
+        }
+        self.paid_on = correction.paid_on;
+        self.method = correction.method;
+        self.reference.clone_from(&correction.reference);
+        self.corrections.push(correction);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -833,6 +880,7 @@ pub async fn list(
     } else {
         PageInfo::last()
     };
+    show_corrections(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(LoanPage { items, page })
@@ -1004,9 +1052,56 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Loan>, Ap
         return Ok(None);
     };
     let mut schedules = installments_of(tx, &[id]).await?;
-    to_loan(&row, schedules.remove(&id).unwrap_or_default())
-        .map(Some)
-        .map_err(query_failed("decode loan"))
+    let mut loan = to_loan(&row, schedules.remove(&id).unwrap_or_default())
+        .map_err(query_failed("decode loan"))?;
+    show_corrections(tx, std::slice::from_mut(&mut loan)).await?;
+    Ok(Some(loan))
+}
+
+/// Puts the corrections of the payout record (T-0196) on the loans that have some.
+async fn show_corrections(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
+    type Row = (
+        Uuid,
+        NaiveDate,
+        String,
+        Option<String>,
+        String,
+        DateTime<Utc>,
+    );
+    let paid_out: Vec<Uuid> = loans
+        .iter()
+        .filter(|loan| loan.disbursement.is_some())
+        .map(|loan| loan.id)
+        .collect();
+    if paid_out.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT loan_id, paid_on, method, reference, reason, created_at FROM loan_disbursement_corrections \
+         WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, seq",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&paid_out)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payout corrections"))?;
+    for (loan_id, paid_on, method, reference, reason, at) in rows {
+        let Some(payout) = loans
+            .iter_mut()
+            .find(|loan| loan.id == loan_id)
+            .and_then(|loan| loan.disbursement.as_mut())
+        else {
+            continue;
+        };
+        payout.correct(LoanPayoutCorrection {
+            paid_on: CivilDate::from_naive(paid_on),
+            method: PayoutMethod::from_db(&method).ok_or_else(AppError::internal)?,
+            reference,
+            reason,
+            corrected_at: Timestamp::from_datetime(at),
+        });
+    }
+    Ok(())
 }
 
 /// An installment row as read, before the loan's stage is known.
@@ -1114,6 +1209,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
                 reference: row.try_get("disbursement_ref")?,
                 note: row.try_get("disbursement_note")?,
                 recorded_at: Timestamp::from_datetime(recorded),
+                first_entry: None,
+                corrections: Vec::new(),
             })
         }
         None => None,

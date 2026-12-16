@@ -1,96 +1,16 @@
-import { addDays, todayCivilDate } from '@datropix/date-utils';
+import { addDays } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse, type RequestHandler } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '@/app/App';
-import { PERMISSION, type Permissions, grantedPermissions } from '@/lib/permissions';
-import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
-import { createMockApiClient } from '@/mocks/mockApiClient';
-import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
-import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { type SheetDb, createSheetDb, createSheetHandlers } from '@/mocks/sheetHandlers';
-import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
-import { monthDays, monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import type { SheetDb } from '@/mocks/sheetHandlers';
+import { shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
-import { isoWeekday, saudiDateOf, toSaudiInstant } from '../timeModel';
+import { saudiDateOf, toSaudiInstant } from '../timeModel';
 import { sheetApi } from './sheetApi';
 import { SheetPage } from './SheetPage';
-
-const ENTITY = MOCK_LEGAL_ENTITIES[0]!.id;
-const MONTH = shiftMonth(monthOf(todayCivilDate()), -1);
-/** The working days of last month: the sheet under test is complete. */
-const DAYS = monthDays(MONTH).filter((date) => [1, 2, 3, 4, 7].includes(isoWeekday(date)));
-
-const HR = grantedPermissions([
-  PERMISSION.companyRead,
-  PERMISSION.employeeRead,
-  PERMISSION.timeAttendanceRead,
-  PERMISSION.timeSheetManage,
-  PERMISSION.timePunchManage,
-  PERMISSION.leaveSubmitOnBehalf,
-  PERMISSION.timeRosterAssign,
-  PERMISSION.timeShiftManage,
-]);
-const MANAGER = grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeSheetReview]);
-
-/** Everyone present 08:00–17:00 on every working day of last month; each test then spoils the days it needs. */
-function setUp({ count = 5, punches = true, extra = [] }: { count?: number; punches?: boolean; extra?: RequestHandler[] } = {}) {
-  const people = createPeopleDb({ count });
-  const time = createTimeDb({ employees: people.employees, withPunches: false });
-  let n = 0;
-  const punch = (employee: number, date: string, at: string, direction: 'IN' | 'OUT') => {
-    n += 1;
-    time.punches.push({
-      id: `81000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
-      employee_id: people.employees[employee]!.id,
-      punched_at: new Date(toSaudiInstant(date, at)).toISOString(),
-      direction,
-      source: 'IMPORT',
-      recorded_by_membership_id: null,
-      note: null,
-      created_at: '2026-12-01T07:00:00Z',
-    });
-  };
-  if (punches) {
-    people.employees.forEach((_, employee) =>
-      DAYS.forEach((date) => {
-        punch(employee, date, '08:00', 'IN');
-        punch(employee, date, '17:00', 'OUT');
-      }),
-    );
-  }
-  const sheet = createSheetDb(time);
-  const drop = (employee: number, date: string, direction?: 'IN' | 'OUT') => {
-    time.punches = time.punches.filter(
-      (row) =>
-        row.employee_id !== people.employees[employee]!.id ||
-        saudiDateOf(row.punched_at) !== date ||
-        (direction !== undefined && row.direction !== direction),
-    );
-  };
-  const seen: Array<{ method: string; path: string; body: unknown }> = [];
-  const client = createMockApiClient([
-    http.all('*', async ({ request }) => {
-      const text = await request.clone().text();
-      seen.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
-      return undefined;
-    }),
-    ...extra,
-    ...createSheetHandlers(sheet),
-    ...createPeopleHandlers(people),
-    ...createTimeHandlers(time),
-    ...createLeaveHandlers(createLeaveDb({ employees: people.employees })),
-  ]);
-  return { client, people, time, sheet, seen, punch, drop, name: (i: number) => people.employees[i]!.full_name_en };
-}
-
-type Setup = ReturnType<typeof setUp>;
-
-async function open(setup: Setup, { permissions = HR, locale = 'en' }: { permissions?: Permissions; locale?: 'ar' | 'en' } = {}) {
-  const view = renderScreen(<SheetPage />, { client: setup.client, permissions, locale });
-  await screen.findByRole('list', { name: locale === 'en' ? 'Steps of the month' : 'خطوات الشهر' });
-  return view;
-}
+import { DAYS, ENTITY, HR, MANAGER, MONTH, type Setup, open, setUp } from './sheetTestKit';
 
 const setWide = (wide: boolean) =>
   vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -109,24 +29,34 @@ afterEach(() => {
 });
 
 describe('the page', () => {
-  it('says in plain words that confirming is not available and that no pay changes, without a dead button', async () => {
+  it('says in plain words that no decision and no confirmation changes any pay yet', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);
     await open(setup);
     expect(screen.getByRole('heading', { level: 1, name: 'Monthly attendance sheet' })).toBeInTheDocument();
-    expect(screen.getByText(/Confirming the sheet is not available yet\. .*do not change any pay\./)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Confirm the sheet|Print|Excel/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/do not change any pay now\. A payroll run .* does not read the confirmed sheet yet\./)).toBeInTheDocument();
+    const steps = within(screen.getByRole('list', { name: 'Steps of the month' })).getAllByRole('listitem');
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('Current step'),
+      expect.stringContaining('Next step'),
+      expect.stringContaining('Calculate payroll from the sheet Not available yet'),
+    ]);
     expect(screen.getAllByText('1 row needs a decision')).toHaveLength(1);
     expect(screen.getByText('4 employees')).toBeInTheDocument();
   });
 
-  it('opens the attendance report of the same entity and month (T-0187)', async () => {
-    await open(setUp());
-    const days = monthDays(MONTH);
-    expect(screen.getByRole('link', { name: 'attendance report' })).toHaveAttribute(
-      'href',
-      `/reports/attendance?from=${days[0]}&to=${days.at(-1)}&entity=${ENTITY}`,
-    );
+  it('tells HR what to do in the pay run meanwhile, and a manager only that no pay changes', async () => {
+    const first = await open(setUp());
+    expect(screen.getByText(/^Until it does: add the overtime you accept to the pay run yourself\. An absence you excuse is still deducted/)).toBeInTheDocument();
+    // HR of attendance without access to payroll gets no link that would refuse him.
+    expect(screen.queryByRole('link', { name: 'Open the payroll runs' })).not.toBeInTheDocument();
+    first.unmount();
+    const second = await open(setUp(), { permissions: grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeSheetManage, PERMISSION.payrollRunRead]) });
+    expect(screen.getByRole('link', { name: 'Open the payroll runs' })).toHaveAttribute('href', '/payroll/runs');
+    second.unmount();
+    await open(setUp(), { permissions: MANAGER });
+    expect(screen.getByText(/do not change any pay now/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Until it does/)).not.toBeInTheDocument();
   });
 
   it('reads in Arabic', async () => {
@@ -318,6 +248,17 @@ describe('one decision', () => {
     expect(screen.queryByRole('checkbox', { name: 'Select all rows shown' })).not.toBeInTheDocument();
   });
 
+  it('lets the account owner decide his own row, and says whose decision it was', async () => {
+    const setup = setUp({ owner: true });
+    setup.drop(0, DAYS[2]!);
+    const { user } = await open(setup);
+    expect(await screen.findByText(/^This is your own record\. You may decide it as the account owner/)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /^Confirm absence: / }));
+    expect(await screen.findByText('Nothing needs your decision.')).toBeInTheDocument();
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'DECIDED');
+    expect(await screen.findByText(new RegExp(`^The account owner's decision on his own record: ${setup.name(0)}, `))).toBeInTheDocument();
+  });
+
   it('offers no decision to someone who may only look', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);
@@ -500,14 +441,52 @@ describe('the manager', () => {
     expect(decisions(setup)).toHaveLength(0);
   });
 
-  it('is told how to reach his sheet when his entity is not known, and it is remembered afterwards', async () => {
+  it('finds his only sheet without any permission on the company', async () => {
+    window.history.replaceState(null, '', `/time/sheet?month=${MONTH}`);
+    const setup = setUp({ extra: [denied], count: 3 });
+    await open(setup, { permissions: MANAGER });
+    expect(screen.queryByRole('combobox', { name: 'Legal entity' })).not.toBeInTheDocument();
+    expect(setup.seen.some((call) => call.path.endsWith('/legal-entities'))).toBe(false);
+  });
+
+  it('chooses between several sheets, each with where it stands', async () => {
     window.history.replaceState(null, '', `/time/sheet?month=${MONTH}`);
     const setup = setUp({ extra: [denied] });
+    const { user } = renderScreen(<SheetPage />, { client: setup.client, permissions: MANAGER, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: 'Choose a sheet' })).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: /^Open the sheet of / });
+    expect(links).toHaveLength(2);
+    expect(within(links[0]!.closest('li')!).getByText('Open')).toBeInTheDocument();
+    expect(within(links[0]!.closest('li')!).getByText('4 employees')).toBeInTheDocument();
+    await user.click(links[0]!);
+    expect(await screen.findByRole('list', { name: 'Steps of the month' })).toBeInTheDocument();
+    expect(window.location.search).toBe(`?entity=${ENTITY}&month=${MONTH}`);
+  });
+
+  it('does not open another sheet in place of one that does not exist in this month', async () => {
+    window.history.replaceState(null, '', `/time/sheet?entity=99999999-9999-4999-8999-999999999999&month=${MONTH}`);
+    renderScreen(<SheetPage />, { client: setUp({ count: 3 }).client, permissions: MANAGER, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: 'Choose a sheet' })).toBeInTheDocument();
+  });
+
+  it('says what is missing, and shows his own record, when neither list is his; a known link still opens', async () => {
+    window.history.replaceState(null, '', `/time/sheet?month=${MONTH}`);
+    const noList = http.get('*/v1/time/sheets', () =>
+      HttpResponse.json({ error: { code: 'FORBIDDEN', message: '', request_id: null, details: [] } }, { status: 403 }),
+    );
+    const setup = setUp({ extra: [denied, noList] });
     const first = renderScreen(<SheetPage />, { client: setup.client, permissions: MANAGER, locale: 'en' });
-    expect(await screen.findByRole('heading', { name: "Your team's legal entity is not known" })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Your access does not include attendance sheets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open my attendance record' })).toHaveAttribute('href', '/time/attendance');
     first.unmount();
     window.localStorage.setItem('datropix.time.sheet.entity', ENTITY);
     await open(setup, { permissions: MANAGER });
+  });
+
+  it('says that nobody is his in a month without a sheet', async () => {
+    const none = http.get('*/v1/time/sheets', () => HttpResponse.json({ items: [] }));
+    renderScreen(<SheetPage />, { client: setUp({ extra: [none] }).client, permissions: MANAGER, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: 'There is no sheet for you in this month' })).toBeInTheDocument();
   });
 });
 

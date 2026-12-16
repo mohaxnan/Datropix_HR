@@ -6,6 +6,7 @@ import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { ME_PATHS } from '@/modules/me/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
+import { TIME_PATHS } from '@/modules/time/paths';
 import type { AlertSettings, Notification } from './notificationsApi';
 
 /** The kinds this build knows how to write. Anything else (a newer API) gets the generic sentence. */
@@ -38,6 +39,10 @@ export const KNOWN_KINDS = [
   'TASK_DONE',
   'TASK_REASSIGNED',
   'TASK_CANCELLED',
+  // T-0149 monthly attendance sheet: the employee's own month (the period only).
+  'ATTENDANCE_OPEN_DAYS',
+  'ATTENDANCE_CONFIRMED',
+  'ATTENDANCE_DIFFERENCE_ADDED',
   // Shifts (T-0144) and the loan life cycle (T-0164): fixed sentences; LOAN_SHIFTED names the month.
   'SCHEDULE_PUBLISHED',
   'LOAN_DISBURSED',
@@ -93,6 +98,9 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'TASK':
       // T-0148: the task page; it answers 404 to anyone who may not read the task.
       return `/tasks/${n.entity_id}`;
+    case 'ATTENDANCE_SHEET':
+      // T-0149: his own month, never the sheet of the entity.
+      return n.params.period ? `${TIME_PATHS.attendance}?month=${encodeURIComponent(n.params.period)}` : TIME_PATHS.attendance;
     case 'SCHEDULE':
       return ME_PATHS.schedule;
     case 'LOAN':
@@ -167,6 +175,9 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'TASK_DONE':
     case 'TASK_REASSIGNED':
     case 'TASK_CANCELLED':
+    case 'ATTENDANCE_OPEN_DAYS':
+    case 'ATTENDANCE_CONFIRMED':
+    case 'ATTENDANCE_DIFFERENCE_ADDED':
     case 'SCHEDULE_PUBLISHED':
     case 'LOAN_DISBURSED':
     case 'LOAN_SHIFTED':

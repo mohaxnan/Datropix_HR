@@ -316,6 +316,49 @@ impl ShiftBook {
         }
     }
 
+    /// Work days in a week of `employee` as of `date`: each weekday is looked up in his own standing
+    /// pattern, else the nearest org unit's, else the company default. Temporary changes do not
+    /// count: one week of another pattern is not a new working week. `None` = no pattern at all, or
+    /// one without a work day.
+    pub fn work_days_per_week(
+        &self,
+        employee: Uuid,
+        units: &[Uuid],
+        date: NaiveDate,
+    ) -> Option<i64> {
+        let default = self
+            .default_on(date)
+            .and_then(|id| self.version_on(id, date));
+        // His own rows, then those of his units, nearest first.
+        let levels: Vec<&Vec<AssignmentRow>> = self
+            .by_employee
+            .get(&employee)
+            .into_iter()
+            .chain(units.iter().filter_map(|unit| self.by_unit.get(unit)))
+            .collect();
+        let works = |weekday: u8| {
+            let in_force = |row: &&AssignmentRow| {
+                row.kind == AssignmentKind::Standing
+                    && row.status == AssignmentStatus::Published
+                    && row.overlaps(date, date)
+                    && row.weekdays.as_ref().is_none_or(|d| d.contains(&weekday))
+            };
+            let pattern = levels
+                .iter()
+                .find_map(|rows| {
+                    rows.iter()
+                        .filter(in_force)
+                        .filter_map(|row| Some((row, self.version_on(row.shift_id?, date)?)))
+                        .max_by_key(|(row, _)| row.standing_key())
+                        .map(|(_, pattern)| pattern)
+                })
+                .or(default);
+            pattern.is_some_and(|p| p.rule.work_days.contains(&weekday))
+        };
+        let days = (1..=7).filter(|weekday| works(*weekday)).count();
+        i64::try_from(days).ok().filter(|days| *days > 0)
+    }
+
     /// The T-0120 entry point: the published pattern of an employee on `date`, with its id.
     pub fn shift_for(
         &self,
@@ -552,6 +595,25 @@ pub async fn unit_chains(
         .collect())
 }
 
+/// Work days in a week of every employee from his pattern ([`ShiftBook::work_days_per_week`]) on
+/// `date`, or on his last day when he leaves before it. An employee without a pattern is left out.
+pub async fn work_days_per_week(
+    tx: &mut TenantTx,
+    employees: &[people::directory::EmployeeFacts],
+    date: NaiveDate,
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let book = load_book(tx).await?;
+    let units = unit_chains(tx, employees).await?;
+    Ok(employees
+        .iter()
+        .filter_map(|e| {
+            let chain = units.get(&e.id).map_or(&[][..], Vec::as_slice);
+            let on = e.end_date.map_or(date, |end| end.min(date));
+            Some((e.id, book.work_days_per_week(e.id, chain, on)?))
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,6 +646,73 @@ mod tests {
             note: None,
             published_at: (status == AssignmentStatus::Published).then(Utc::now),
         }
+    }
+
+    /// T-0218: payroll divides by the days of the employee's own week.
+    #[test]
+    fn the_working_week_comes_from_the_lasting_pattern() {
+        use AssignmentKind::{Standing, Temporary};
+        use AssignmentStatus::{Draft, Published};
+        let with_days = |days: &[u8], is_default| {
+            let mut pattern = record(8, is_default);
+            pattern.rule.work_days = days.to_vec();
+            pattern
+        };
+        // Company: Sunday to Thursday. The unit works 6 days, one employee 4 days from October on.
+        let default = with_days(&[7, 1, 2, 3, 4], true);
+        let six = with_days(&[6, 7, 1, 2, 3, 4], false);
+        let four = with_days(&[7, 1, 2, 3], false);
+        let (own, member, other, unit) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let standing = |shift, employee, unit, status, from| {
+            row(Some(shift), employee, unit, Standing, status, from, None)
+        };
+        let rows = vec![
+            standing(six.id, None, Some(unit), Published, date(1, 1)),
+            standing(four.id, Some(own), None, Published, date(10, 1)),
+            // A draft and a temporary week change nothing.
+            standing(six.id, Some(own), None, Draft, date(11, 1)),
+            row(
+                Some(six.id),
+                Some(own),
+                None,
+                Temporary,
+                Published,
+                date(11, 24),
+                Some(date(11, 30)),
+            ),
+        ];
+        let book = ShiftBook::for_test(
+            vec![default, six.clone(), four.clone()],
+            rows,
+            vec![],
+            vec![],
+        );
+        let end = date(11, 30);
+        assert_eq!(book.work_days_per_week(own, &[unit], end), Some(4));
+        assert_eq!(
+            book.work_days_per_week(own, &[unit], date(9, 30)),
+            Some(6),
+            "before his own pattern began"
+        );
+        assert_eq!(book.work_days_per_week(member, &[unit], end), Some(6));
+        assert_eq!(book.work_days_per_week(other, &[], end), Some(5));
+        assert_eq!(
+            ShiftBook::default().work_days_per_week(other, &[], end),
+            None
+        );
+
+        // Two lasting patterns share the week: Saturday from one, the other days from the other.
+        let mut saturday = standing(six.id, Some(own), None, Published, date(1, 1));
+        saturday.weekdays = Some(vec![6]);
+        let mut rest = standing(four.id, Some(own), None, Published, date(1, 1));
+        rest.weekdays = Some(vec![7, 1, 2, 3, 4, 5]);
+        let book = ShiftBook::for_test(vec![six, four], vec![saturday, rest], vec![], vec![]);
+        assert_eq!(book.work_days_per_week(own, &[], end), Some(5));
     }
 
     #[test]

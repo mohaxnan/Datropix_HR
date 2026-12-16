@@ -41,6 +41,8 @@
   "perm": {
     "people_employee_read": "View employee files and the org structure",
     "people_employee_write": "Add employees and edit their files, contracts and documents",
+    "people_personal_read": "View home address, personal e-mail, emergency contacts and family of employees",
+    "people_personal_write": "Change home address, personal e-mail, emergency contacts and family of employees",
     "time_attendance_read": "View shifts, punches, attendance and corrections",
     "time_punch_manage": "Record punches by hand and import punch files",
     "time_sheet_review": "Review the monthly attendance sheet",

@@ -70,6 +70,28 @@ without names and note text. A late repeat of the original save finds other cont
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
 first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
 
+## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
+Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
+1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
+2. `POST …/entries-excel/check` (raw bytes): every filled row as READY, REFUSED (with `problems`) or ALREADY_SAVED, and `check`.
+3. `POST …/entries-excel?check=…` with the same bytes: saves all READY rows in one transaction under the run's row lock. When the
+   READY rows are no longer those that were shown: 409 `check: CHANGED`, nothing saved.
+4. `POST …/entries-excel/refused` with the same bytes: the REFUSED rows as a file with the reason in Arabic, to correct and send alone.
+
+- A row is recognised by what it says (employee, kind, name, amount or minutes, note), so the same rows in any file are saved once.
+  Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
+- Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
+- Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
+  filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
+
+## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
+`GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
+- A rename keeps the line code. Runs sent for approval or locked keep the old name: payslip lines carry it and are frozen, and
+  their entries show the copy saved with them. Open runs show the new name (`runs::use_current_names`); a CALCULATED one that uses
+  it gets `needs_recalculation`. Lock order: open runs, then the name, as a new entry does.
+- A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
+- The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
@@ -95,9 +117,15 @@ layout grows, run the ignored test `the_longest_file_fits`.
 - early leave, short hours and missing punches are NOT deducted: counts in `facts` + warning `ATTENDANCE_NOT_PRICED`;
 - no punch of any source by any employee of the run in the month (Saudi days) → attendance changes no pay (no absence,
   lateness, early leave, short hours) + warning `NO_ATTENDANCE_RECORDED`; unpaid leave and sick tiers still apply (T-0182);
-- minute wage = monthly wage / (30 × contract weekly hours × 60 / company work days); late minutes above the monthly
-  allowance deducted at it when `payroll.late_deduction = MINUTE_RATE` (default `NONE`);
-- overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute;
+- work days in a week come from the employee's lasting work pattern at the end of the month (own, else org unit, else company
+  default; `attendance::book::work_days_per_week`); the company weekend only when he has no pattern (T-0218);
+- minute wage = monthly wage / (30 × contract weekly hours × 60 / work days); late minutes above the monthly
+  allowance deducted at it when `payroll.late_deduction = MINUTE_RATE` (default `NONE`); one day counts at most its own length;
+- overtime (Art. 107): hourly wage + 50 % of the hourly basic wage, per entered minute. Hour = monthly wage / 30 / 8, or / the
+  contract's day when shorter (`payroll.overtime_day_hours` = `EIGHT_OR_CONTRACT`, default); `CONTRACT` = always the contract's day.
+  The line carries the calculation (`overtime`: rule, divisor, hourly wages, amount of one hour). A CALCULATED run priced with
+  another rule, or before T-0218, reads as `needs_recalculation` (`src/overtime.rs`); sent, approved and locked runs keep
+  their figures. Sources: `ai-workspace/knowledge/overtime-hourly-wage.md`;
 - GOSI: contribution wage basic + housing within the regime's bounds, pro rata; regime derived from nationality and
   hire date (`SAUDI_LEGACY` / `SAUDI_NEW` from 2024-07-03 / `NON_SAUDI`). Seeded rates are the commonly published
   figures and are flagged `needs_verification` — verify against GOSI before production.
