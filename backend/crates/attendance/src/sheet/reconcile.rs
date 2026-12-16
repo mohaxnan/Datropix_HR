@@ -12,8 +12,13 @@
 //! and a settlement hold alone. After it, the confirmed sheet row is locked, so two facts of one day
 //! are judged one after the other and the second sees the first.
 //!
-//! Which legal entity? A person may move. So a fact, a rule and a confirmation first hold the rows of
-//! their people (shared): a move waits for them, or they wait for it and see the new entity.
+//! Which sheet? Each day of a person belongs to the legal entity that employed him on THAT day
+//! ([`people::entities`]). A move counts from the day it is entered and only finished days are ever
+//! confirmed, so a closed day never changes its sheet: a fact is judged on exactly one.
+//!
+//! Dates of service: whoever changes a hire date or an end of service shares the locks of the whole
+//! company first ([`super::SheetDates`]), so the change is in the version or it is judged here. A
+//! fact holds the rows of its people, so it and such a change are judged one after the other.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -21,16 +26,17 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode, Timestamp};
 use people::directory::EmployeeFacts;
+use people::entities::{EntityHistory, entity_histories};
 use sqlx::Row;
 use uuid::Uuid;
 
 use super::days::SheetDay;
 use super::value::{Effect, with_short};
 use super::{
-    SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, refusal, stored_columns,
-    to_stored,
+    SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
+    stored_columns, to_stored,
 };
-use crate::compute::{DayStatus, local_date};
+use crate::compute::local_date;
 use crate::report::{compute_days, week_start};
 use crate::{AbsenceCalendar, query_failed};
 
@@ -61,6 +67,12 @@ async fn share(tx: &mut TenantTx, entities: &BTreeSet<Uuid>) -> Result<(), AppEr
         lock_entity(tx, *entity, false).await?;
     }
     Ok(())
+}
+
+/// [`share`] for every legal entity of the company.
+pub(super) async fn share_company(tx: &mut TenantTx) -> Result<(), AppError> {
+    let names = tenancy::legal_entities::names(tx).await?;
+    share(tx, &names.into_iter().map(|(id, _, _)| id).collect()).await
 }
 
 // --- stored days ----------------------------------------------------------------------------------
@@ -140,50 +152,6 @@ async fn lock_confirmed(
     .await
     .map_err(query_failed("read confirmed sheets"))?;
     rows.iter().map(to_stored).collect()
-}
-
-/// Which of `employees` (everybody when `None`) each of the confirmed sheets holds: (sheet, employee).
-async fn holders_of(
-    tx: &mut TenantTx,
-    sheets: &[Stored],
-    employees: Option<&[Uuid]>,
-) -> Result<HashSet<(Uuid, Uuid)>, AppError> {
-    let ids: Vec<Uuid> = sheets.iter().map(|sheet| sheet.id).collect();
-    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT s.id, d.employee_id FROM time_sheets s \
-         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.id = ANY($2) AND ($3::uuid[] IS NULL OR d.employee_id = ANY($3)) \
-         UNION SELECT e.sheet_id, e.employee_id FROM time_sheet_exclusions e \
-         WHERE e.tenant_id = $1 AND e.sheet_id = ANY($2) AND e.ended_at IS NULL \
-           AND ($3::uuid[] IS NULL OR e.employee_id = ANY($3))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&ids)
-    .bind(employees)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read who is on the confirmed sheets"))?;
-    Ok(rows.into_iter().collect())
-}
-
-/// Whether `sheet` answers for a person among the sheets of its month: the one that holds him, else
-/// the one of his legal entity (he joined after the closing day, or the month was confirmed without
-/// effect). Never two of them.
-fn answers_for(
-    sheet: &Stored,
-    sheets: &[Stored],
-    holders: &HashSet<(Uuid, Uuid)>,
-    person: &EmployeeFacts,
-) -> bool {
-    let holds = |other: &Stored| holders.contains(&(other.id, person.id));
-    let mut same_month = sheets.iter().filter(|other| other.month == sheet.month);
-    let current = sheet.entity == person.legal_entity_id;
-    if holds(sheet) {
-        // Held twice (he moved between two confirmations): his legal entity of today answers.
-        current || !same_month.any(|other| other.entity == person.legal_entity_id && holds(other))
-    } else {
-        current && !same_month.any(holds)
-    }
 }
 
 // --- judging --------------------------------------------------------------------------------------
@@ -315,6 +283,8 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
 
 /// Days to judge again on one confirmed sheet.
 pub(super) struct Judged<'a> {
+    /// The legal entity of the sheet: only the days it employed them on are judged.
+    pub entity: Uuid,
     pub people: &'a [EmployeeFacts],
     pub from: NaiveDate,
     pub to: NaiveDate,
@@ -339,13 +309,17 @@ async fn judge(
         return Ok(0);
     }
     let computed = compute_days(calendar, tx, judged.people, from, to).await?;
+    let histories = entity_histories(tx, judged.people).await?;
     let ids: Vec<Uuid> = judged.people.iter().map(|p| p.id).collect();
     let known = known_days(tx, version.id, &ids, (from, to)).await?;
     let unknown = Known::default();
     let mut waiting = 0;
     for employee in ids {
         for day in computed.get(&employee).into_iter().flatten() {
-            if day.result.status == DayStatus::NotEmployed {
+            let here = histories
+                .get(&employee)
+                .is_some_and(|history| history.on(day.date) == judged.entity);
+            if !here {
                 continue;
             }
             let key = (employee, day.date);
@@ -374,21 +348,6 @@ async fn store(
     cause: SheetDifferenceCause,
 ) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    if matches!(verdict, Verdict::Open(_)) {
-        // He moved: one sheet answers for a day, so what waits on the sheet that answered before ends.
-        sqlx::query(
-            "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() \
-             WHERE tenant_id = $1 AND employee_id = $2 AND work_date = $3 AND status = 'PENDING' \
-               AND version_id <> $4",
-        )
-        .bind(tenant)
-        .bind(employee)
-        .bind(date)
-        .bind(version.id)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("close the difference of another sheet"))?;
-    }
     let query = match verdict {
         Verdict::Nothing => return Ok(()),
         Verdict::Void(id) => sqlx::query(
@@ -419,22 +378,11 @@ async fn store(
         .bind(wire(&after)?)
         .bind(cause.db_value()),
     };
-    query.execute(&mut **tx).await.map(|_| ()).map_err(|error| {
-        let twice = error
-            .as_database_error()
-            .is_some_and(|db| db.is_unique_violation());
-        if twice {
-            // The sheet of another legal entity judged the same day at the same moment (d415-8).
-            refusal(
-                ErrorCode::Conflict,
-                "facts_key",
-                "SHEET_CHANGED",
-                "This day was changed at the same moment. Read it again and repeat.",
-            )
-        } else {
-            query_failed("store attendance difference")(error)
-        }
-    })
+    query
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+        .map_err(query_failed("store attendance difference"))
 }
 
 /// [`judge`] for days that nobody judged yet: all of each day counts.
@@ -493,23 +441,25 @@ pub async fn fact_changed(
     // A week is judged on the sheet of the day it ends on.
     let (first, last) = (week_start(first), week_start(last) + Duration::days(6));
     let ids: Vec<Uuid> = days.keys().copied().collect();
-    // Before their legal entities are read: nobody moves until the fact is written (d415-1).
+    // Their dates of service do not change until the fact is written.
     let people = people::directory::hold_facts_of(tx, &ids).await?;
-    let mut entities = entities_holding(tx, &ids, first, last).await?;
-    entities.extend(people.iter().map(|p| p.legal_entity_id));
+    let histories = entity_histories(tx, &people).await?;
+    let entities: BTreeSet<Uuid> = histories
+        .values()
+        .flat_map(|history| history.between(first, last))
+        .collect();
     share(tx, &entities).await?;
     let sheets = lock_confirmed(tx, &entities, first, last).await?;
     if sheets.is_empty() {
         return Ok(());
     }
-    let holders = holders_of(tx, &sheets, Some(&ids)).await?;
     for sheet in &sheets {
         let Some(version) = sheet.version else {
             continue;
         };
         let mine: Vec<EmployeeFacts> = people
             .iter()
-            .filter(|person| answers_for(sheet, &sheets, &holders, person))
+            .filter(|person| employs(&histories, person.id, sheet, first, last))
             .cloned()
             .collect();
         let spans: Vec<(NaiveDate, NaiveDate)> = mine
@@ -525,6 +475,7 @@ pub async fn fact_changed(
             continue;
         };
         let judged = Judged {
+            entity: sheet.entity,
             people: &mine,
             from: week_start(from).max(sheet.month),
             to: (week_start(to) + Duration::days(6)).min(sheet.judged_through(&version)),
@@ -537,6 +488,20 @@ pub async fn fact_changed(
         .await?;
     }
     Ok(())
+}
+
+/// The legal entity of `sheet` employed him on a day of its month inside `from..=to`.
+fn employs(
+    histories: &HashMap<Uuid, EntityHistory>,
+    employee: Uuid,
+    sheet: &Stored,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> bool {
+    let (from, to) = (from.max(sheet.month), to.min(last_day(sheet.month)));
+    histories
+        .get(&employee)
+        .is_some_and(|history| history.days_in(sheet.entity, from, to).is_some())
 }
 
 /// A public holiday was added or removed: everybody who works or has a confirmed day on it.
@@ -567,33 +532,6 @@ pub async fn holiday_changed(
         })
         .collect();
     fact_changed(calendar, tx, &facts, SheetDifferenceCause::Holiday).await
-}
-
-/// The legal entities whose confirmed sheets hold one of `employees` in months of `from..=to`: a
-/// person may have moved to another legal entity since.
-async fn entities_holding(
-    tx: &mut TenantTx,
-    employees: &[Uuid],
-    from: NaiveDate,
-    to: NaiveDate,
-) -> Result<BTreeSet<Uuid>, AppError> {
-    let rows: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT s.legal_entity_id FROM time_sheets s \
-         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL \
-           AND s.month BETWEEN date_trunc('month', $3::date)::date AND $4 \
-           AND (EXISTS (SELECT 1 FROM time_sheet_days d WHERE d.tenant_id = s.tenant_id \
-                        AND d.version_id = s.current_version_id AND d.employee_id = ANY($2)) \
-             OR EXISTS (SELECT 1 FROM time_sheet_exclusions e WHERE e.tenant_id = s.tenant_id \
-                        AND e.sheet_id = s.id AND e.employee_id = ANY($2) AND e.ended_at IS NULL))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employees)
-    .bind(from)
-    .bind(to)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read the legal entities of confirmed days"))?;
-    Ok(rows.into_iter().collect())
 }
 
 // --- days after the closing day -------------------------------------------------------------------
@@ -658,19 +596,14 @@ pub(super) async fn judge_later_days(
         return Ok(0);
     }
     let from = week_start(version.closed_through).max(stored.month);
-    let month = confirmed_in(tx, stored.month).await?;
-    let holders = holders_of(tx, &month, None).await?;
-    // Everybody employed in those days, and whoever the sheet holds.
-    let mut people = people::directory::employees_employed_between(tx, from, end).await?;
+    // Everybody employed here in those days, and whoever the sheet holds.
+    let mut people = members_of(tx, stored.entity, (from, end)).await?;
     let employed: HashSet<Uuid> = people.iter().map(|p| p.id).collect();
-    let missing: Vec<Uuid> = holders
-        .iter()
-        .filter(|(id, employee)| *id == stored.id && !employed.contains(employee))
-        .map(|(_, employee)| *employee)
-        .collect();
+    let mut missing = people_on(tx, version.id).await?;
+    missing.retain(|employee| !employed.contains(employee));
     people.extend(people::directory::employee_facts_of(tx, &missing).await?);
-    people.retain(|person| answers_for(&stored, &month, &holders, person));
     let judged = Judged {
+        entity: stored.entity,
         people: &people,
         from,
         to: end,
@@ -691,23 +624,6 @@ pub(super) async fn judge_later_days(
     Ok(waiting)
 }
 
-/// The confirmed sheets of one month, of every legal entity, without locking them.
-async fn confirmed_in(tx: &mut TenantTx, month: NaiveDate) -> Result<Vec<Stored>, AppError> {
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        stored_columns!(),
-        " FROM time_sheets s \
-         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.month = $2"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(month)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read confirmed sheets of a month"))?;
-    rows.iter().map(to_stored).collect()
-}
-
 // --- schedule changes -----------------------------------------------------------------------------
 
 /// Whose schedule a change reaches.
@@ -715,26 +631,6 @@ async fn confirmed_in(tx: &mut TenantTx, month: NaiveDate) -> Result<Vec<Stored>
 pub(crate) enum Affected<'a> {
     Employees(&'a [EmployeeFacts]),
     Company,
-}
-
-async fn lock_affected(
-    tx: &mut TenantTx,
-    affected: Affected<'_>,
-) -> Result<BTreeSet<Uuid>, AppError> {
-    let entities: BTreeSet<Uuid> = match affected {
-        Affected::Employees(people) => {
-            let ids: Vec<Uuid> = people.iter().map(|p| p.id).collect();
-            let held = people::directory::hold_facts_of(tx, &ids).await?;
-            held.iter().map(|p| p.legal_entity_id).collect()
-        }
-        Affected::Company => tenancy::legal_entities::names(tx)
-            .await?
-            .into_iter()
-            .map(|(id, _, _)| id)
-            .collect(),
-    };
-    share(tx, &entities).await?;
-    Ok(entities)
 }
 
 /// 409 `SHEET_CONFIRMED` when the rule of a confirmed day would change (spec ux/15 §7.2): past days
@@ -748,44 +644,64 @@ pub(crate) async fn refuse_confirmed_days(
     if to.is_some_and(|to| to < from) {
         return Ok(());
     }
-    let entities: Vec<Uuid> = lock_affected(tx, affected).await?.into_iter().collect();
-    let ids: Vec<Uuid> = match affected {
-        Affected::Employees(people) => people.iter().map(|p| p.id).collect(),
-        Affected::Company => Vec::new(),
+    let histories = match affected {
+        Affected::Company => {
+            share_company(tx).await?;
+            None
+        }
+        Affected::Employees(people) => {
+            let histories = entity_histories(tx, people).await?;
+            let last = to.unwrap_or(NaiveDate::MAX);
+            let entities = histories
+                .values()
+                .flat_map(|history| history.between(from, last))
+                .collect();
+            share(tx, &entities).await?;
+            Some(histories)
+        }
     };
-    let confirmed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM time_sheets s \
-           JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-           WHERE s.tenant_id = $1 AND s.legal_entity_id = ANY($2) AND ($5::date IS NULL OR s.month <= $5) \
-             AND $4 <= CASE WHEN s.later_days_version_id = s.current_version_id \
-                            THEN (s.month + interval '1 month')::date - 1 ELSE v.closed_through END) \
-         OR EXISTS (SELECT 1 FROM time_sheets s \
-           JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
-           WHERE s.tenant_id = $1 AND d.employee_id = ANY($3) AND d.work_date >= $4 \
-             AND ($5::date IS NULL OR d.work_date <= $5))",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        stored_columns!(),
+        " FROM time_sheets s \
+         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month >= date_trunc('month', $2::date)::date \
+           AND ($3::date IS NULL OR s.month <= $3)"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(entities)
-    .bind(ids)
     .bind(from)
     .bind(to)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("check confirmed days"))?;
-    if confirmed {
-        return Err(refusal(
-            ErrorCode::Conflict,
-            "from",
-            "SHEET_CONFIRMED",
-            "The attendance sheet of a changed day is confirmed. Reopen it to change the schedule.",
-        ));
+    for row in &rows {
+        let sheet = to_stored(row)?;
+        let Some(version) = sheet.version else {
+            continue;
+        };
+        let closed = sheet.judged_through(&version);
+        let last = to.map_or(closed, |to| to.min(closed));
+        let confirmed = from <= last
+            && histories.as_ref().is_none_or(|histories| {
+                histories
+                    .keys()
+                    .any(|employee| employs(histories, *employee, &sheet, from, last))
+            });
+        if confirmed {
+            return Err(refusal(
+                ErrorCode::Conflict,
+                "from",
+                "SHEET_CONFIRMED",
+                "The attendance sheet of a changed day is confirmed. Reopen it to change the schedule.",
+            ));
+        }
     }
     Ok(())
 }
 
 /// Some sheet of the company is confirmed (after waiting for a running confirmation).
 pub(crate) async fn any_confirmed(tx: &mut TenantTx) -> Result<bool, AppError> {
-    lock_affected(tx, Affected::Company).await?;
+    share_company(tx).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM time_sheets WHERE tenant_id = $1 AND current_version_id IS NOT NULL)",
     )
@@ -803,6 +719,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::compute::DayStatus;
 
     fn date(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
@@ -943,39 +860,26 @@ mod tests {
         }
     }
 
+    /// q415-3: an absence of somebody who was not employed is given back, and a day of service that
+    /// was missing counts. A day that pays the same stays silent.
     #[test]
-    fn one_sheet_answers_for_a_person() {
-        let sheet = |id: u128, entity: u128| Stored {
-            id: Uuid::from_u128(id),
-            entity: Uuid::from_u128(entity),
-            month: date(1),
-            version_count: 1,
-            version: Some(version(false)),
-            later_days_judged: false,
-        };
-        let person = EmployeeFacts {
-            id: Uuid::from_u128(50),
-            membership_id: None,
-            legal_entity_id: Uuid::from_u128(11),
-            org_unit_id: None,
-            manager_id: None,
-            active: true,
-            hire_date: date(1),
-            end_date: None,
-            gender: "MALE".to_owned(),
-        };
-        let sheets = [sheet(1, 11), sheet(2, 12)];
-        let answer = |held: &[u128]| {
-            let holders = held
-                .iter()
-                .map(|id| (Uuid::from_u128(*id), person.id))
-                .collect();
-            sheets
-                .each_ref()
-                .map(|sheet| answers_for(sheet, &sheets, &holders, &person))
-        };
-        assert_eq!(answer(&[]), [true, false], "his legal entity");
-        assert_eq!(answer(&[2]), [false, true], "where his days are");
-        assert_eq!(answer(&[1, 2]), [true, false], "never both");
+    fn a_day_outside_his_service_has_no_effect() {
+        let v = version(false);
+        let gone = day(DayStatus::NotEmployed, 0, 0);
+        let absent = day(DayStatus::Absent, 0, 0);
+        match verdict(&gone, &v, &known(&absent), true) {
+            Verdict::Open(after) => assert_eq!(after.status, DayStatus::NotEmployed),
+            other => panic!("the absence is given back: {other:?}"),
+        }
+        let present = known(&day(DayStatus::Present, 0, 0));
+        assert_eq!(verdict(&gone, &v, &present, true), Verdict::Nothing);
+        assert_eq!(
+            verdict(&gone, &v, &Known::default(), true),
+            Verdict::Nothing
+        );
+        assert!(matches!(
+            verdict(&absent, &v, &Known::default(), true),
+            Verdict::Open(_)
+        ));
     }
 }

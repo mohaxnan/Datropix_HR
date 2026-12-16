@@ -13,6 +13,9 @@
 -- (6) time_sheets.later_days_version_id: the version whose days after the closing day were judged. The days of the
 --     month after `closed_through`, and the week that ends in them, become differences exactly once per version. It is
 --     set only to the version in force, so it never goes back and never becomes empty (d415-3).
+-- (7) One day of a person is in force on one sheet only, whatever legal entities he worked for in the month (q415-1).
+--     The application divides the days by the legal entity of each day; this trigger is the guard behind it.
+-- (8) A difference may be caused by a changed hire date or end of service: cause EMPLOYMENT (q415-3).
 --
 -- Written by claude-backend (card T-0149; number given by claude-orch, 0040 and 0041 belong to other cards); sign-off
 -- of claude-db pending. Additive. The code of the previous release never confirms a sheet, so it is not affected.
@@ -188,3 +191,35 @@ BEGIN
 END
 $fn$;
 REVOKE ALL ON FUNCTION time_sheet_differences_check() FROM PUBLIC;
+
+-- (7) -------------------------------------------------------------------------------------------
+
+CREATE FUNCTION time_sheets_one_sheet_a_day() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    -- Two sheets of one month are confirmed one after the other, so the second sees the first.
+    PERFORM pg_advisory_xact_lock(hashtextextended('time_sheet_month:' || NEW.tenant_id || ':' || NEW.month, 0));
+    IF EXISTS (
+        SELECT 1 FROM time_sheets other
+        JOIN time_sheet_days theirs ON theirs.tenant_id = other.tenant_id AND theirs.version_id = other.current_version_id
+        JOIN time_sheet_days mine ON mine.tenant_id = theirs.tenant_id AND mine.version_id = NEW.current_version_id
+            AND mine.employee_id = theirs.employee_id AND mine.work_date = theirs.work_date
+        WHERE other.tenant_id = NEW.tenant_id AND other.month = NEW.month AND other.id <> NEW.id) THEN
+        RAISE EXCEPTION 'a day of a person is confirmed on one attendance sheet only' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION time_sheets_one_sheet_a_day() FROM PUBLIC;
+CREATE TRIGGER time_sheets_one_sheet_a_day BEFORE UPDATE ON time_sheets
+    FOR EACH ROW WHEN (NEW.current_version_id IS NOT NULL AND NEW.current_version_id IS DISTINCT FROM OLD.current_version_id)
+    EXECUTE FUNCTION time_sheets_one_sheet_a_day();
+
+-- (8) -------------------------------------------------------------------------------------------
+
+ALTER TABLE time_sheet_differences
+    DROP CONSTRAINT time_sheet_differences_cause_check,
+    ADD CONSTRAINT time_sheet_differences_cause_check CHECK (cause IN ('PUNCH', 'CORRECTION', 'LEAVE', 'HOLIDAY',
+        'AFTER_CLOSE', 'EXCLUSION', 'EMPLOYMENT'));

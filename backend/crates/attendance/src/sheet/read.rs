@@ -505,17 +505,14 @@ pub(super) fn employee_wire(
             .filter(|line| line.open())
             .count(),
     );
+    let (first, last) = person
+        .days_in(scope.entity, scope.from, scope.to)
+        .unwrap_or((scope.from, scope.to));
     SheetEmployee {
         employee: person.name.clone(),
         org_unit_id: person.facts.org_unit_id,
-        employed_from: Some(person.facts.hire_date)
-            .filter(|date| *date > scope.from)
-            .map(CivilDate::from_naive),
-        employed_to: person
-            .facts
-            .end_date
-            .filter(|date| *date < scope.to)
-            .map(CivilDate::from_naive),
+        employed_from: (first > scope.from).then(|| CivilDate::from_naive(first)),
+        employed_to: (last < scope.to).then(|| CivilDate::from_naive(last)),
         state: if exclusion.is_some() {
             SheetEmployeeState::Excluded
         } else if open_items > 0 {

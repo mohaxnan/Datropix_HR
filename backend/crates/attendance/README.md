@@ -44,17 +44,24 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - **Every writer of a fact calls `sheet::fact_changed` (or `holiday_changed`) in its own transaction**: punches, corrections, leave,
   holidays. It compares the day with what was settled last and keeps ONE waiting row per person and day, or none.
 - **Every writer of a schedule calls `reconcile::refuse_confirmed_days` first** (409 `SHEET_CONFIRMED`).
-- A person may move to another legal entity. A fact, a schedule change and a confirmation hold the employee rows
-  (`people::directory::hold_facts_of`) before they read whose sheet it is, so a move never passes them.
-- A day has one waiting difference in the whole company. Confirming is refused (409 `differences` ITEMS_OPEN) while one about a person who
-  moved here waits on the other sheet. When another sheet answers for the day later, the old waiting one becomes VOID.
+- **One day of a person belongs to one sheet**: the one of the legal entity that employed him on that day. It comes from the TRANSFER events
+  of the employment history (`people::entities`): the first move after the day tells whom he left, and without one it is his present entity.
+  A move counts from the day it is entered and only finished days are confirmed, so the owner of a confirmed day never changes. Somebody who
+  moved inside the month is on both sheets, each with its own days; for the reach of the caller he counts as one of the sheet's legal entity.
+  Behind it: trigger `time_sheets_one_sheet_a_day` (0042).
+- A changed hire date or end of service is a fact too, cause `EMPLOYMENT`: `people::employees::update` / `deactivate` call the port
+  `people::service_dates::ServiceDates`, implemented by `sheet::SheetDates`. Like a late punch it makes a difference only where the effect
+  changes: an absence outside his service is given back, an absence inside it counts. A present day stays silent; payroll counts the days of
+  service itself. NOT covered: somebody who is created late with a hire date inside a confirmed month.
+- `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
 - People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
   them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
 - Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity.
-- Not a difference by themselves: a changed hire date, org unit or Ramadan date.
+- Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
 
 ## Ports
 `AbsenceCalendar` (holidays, approved and waiting leave; implemented by `leave`) and `PayrollLocks` (implemented by `payroll`).
+It implements `people::service_dates::ServiceDates` (`sheet::SheetDates`, wired in the api).
 
 Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQL).

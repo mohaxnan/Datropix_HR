@@ -21,10 +21,14 @@
 //! - Locks: confirm, reopen and settling a difference hold the legal entity's advisory lock alone;
 //!   facts and schedule changes share it. So a fact is either in the version or a difference, never
 //!   neither and never both.
+//! - A DAY of a person belongs to the sheet of ONE legal entity: the one that employed him on that
+//!   day ([`people::entities`]). Somebody who moved stands on both sheets of the month, each with
+//!   its own days, whichever is confirmed first.
 //! - Nothing here changes pay: payroll reads the sheet in part 3.
 
 mod closed_shapes;
 mod confirm;
+mod dates;
 mod days;
 mod differences;
 mod export;
@@ -44,12 +48,14 @@ use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, ErrorCode, Timestamp};
 use people::directory::EmployeeFacts;
+use people::entities::{EntityHistory, entity_histories};
 use sqlx::Row;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
 pub use closed_shapes::*;
 pub use confirm::{confirm, history, reopen};
+pub use dates::SheetDates;
 pub use differences::{DifferenceFilter, decide_difference, differences};
 pub use export::{SheetExport, export_data, record_export};
 pub use list::sheets;
@@ -148,6 +154,29 @@ struct Person {
     subject: Subject,
     name: EmployeeRef,
     own: bool,
+    history: EntityHistory,
+}
+
+impl Person {
+    /// The first and the last day of `from..=to` on which `entity` employed him.
+    fn days_in(
+        &self,
+        entity: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Option<(NaiveDate, NaiveDate)> {
+        days_in(&self.facts, &self.history, entity, (from, to))
+    }
+}
+
+fn days_in(
+    facts: &EmployeeFacts,
+    history: &EntityHistory,
+    entity: Uuid,
+    (from, to): (NaiveDate, NaiveDate),
+) -> Option<(NaiveDate, NaiveDate)> {
+    let last = facts.end_date.map_or(to, |end| end.min(to));
+    history.days_in(entity, from.max(facts.hire_date), last)
 }
 
 struct StoredDecision {
@@ -424,7 +453,23 @@ fn beyond_self(grants: &Grants) -> Grants {
     )
 }
 
-/// The people of the sheet, by employee code: everyone employed in the entity at some point of the
+/// Everyone the entity employed on some day of `range`.
+async fn members_of(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    range: (NaiveDate, NaiveDate),
+) -> Result<Vec<EmployeeFacts>, AppError> {
+    let mut people = people::directory::employees_employed_between(tx, range.0, range.1).await?;
+    let histories = entity_histories(tx, &people).await?;
+    people.retain(|person| {
+        histories
+            .get(&person.id)
+            .is_some_and(|history| days_in(person, history, entity, range).is_some())
+    });
+    Ok(people)
+}
+
+/// The people of the sheet, by employee code: everyone the entity employed on some day of the
 /// month; on a confirmed sheet the people it was confirmed with. `only` limits the set before
 /// anything is computed. Reach is the caller's to check.
 async fn people_of(
@@ -438,25 +483,24 @@ async fn people_of(
             let ids = reconcile::people_on(tx, version.id).await?;
             people::directory::employee_facts_of(tx, &ids).await?
         }
-        _ => {
-            let mut employees =
-                people::directory::employees_employed_between(tx, scope.from, scope.to).await?;
-            employees.retain(|e| e.legal_entity_id == scope.entity);
-            employees
-        }
+        _ => members_of(tx, scope.entity, (scope.from, scope.to)).await?,
     };
     employees.retain(|e| only.is_none_or(|ids| ids.contains(&e.id)));
-    people_from(tx, caller, employees).await
+    people_from(tx, caller, scope.entity, employees).await
 }
 
-/// `employees` with their names and their place in the company, by employee code.
+/// `employees` with their names and their place in the company, by employee code. On a sheet of
+/// `entity` a person counts as one of that legal entity for the reach of the caller, also after he
+/// moved: the days are from his time there.
 async fn people_from(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
+    entity: Uuid,
     employees: Vec<EmployeeFacts>,
 ) -> Result<Vec<Person>, AppError> {
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     let mut subjects = people::directory::subjects_of(tx, &ids).await?;
+    let mut histories = entity_histories(tx, &employees).await?;
     let mut names: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(tx, &ids)
         .await?
         .into_iter()
@@ -466,7 +510,11 @@ async fn people_from(
         .into_iter()
         .filter_map(|facts| {
             Some(Person {
-                subject: subjects.remove(&facts.id)?,
+                subject: Subject {
+                    legal_entity_id: Some(entity),
+                    ..subjects.remove(&facts.id)?
+                },
+                history: histories.remove(&facts.id)?,
                 name: names.remove(&facts.id)?,
                 own: facts.membership_id == Some(caller.principal.membership_id),
                 facts,
@@ -515,12 +563,22 @@ async fn records_with(
         return confirmed_records(tx, scope, &ids, &stored, &version).await;
     }
     let computed = crate::report::compute_days(calendar, tx, facts, scope.from, scope.last).await?;
+    let histories = entity_histories(tx, facts).await?;
+    let here = |employee: &Uuid, date: NaiveDate| {
+        histories
+            .get(employee)
+            .is_some_and(|history| history.on(date) == scope.entity)
+    };
     let mut records = Records {
         days: computed
-            .into_iter()
-            .map(|(id, days)| (id, days.iter().map(SheetDay::from).collect()))
+            .iter()
+            .map(|(id, days)| {
+                // The other days of a person who moved stand on the other sheet.
+                let days = days.iter().filter(|day| here(id, day.date));
+                (*id, days.map(SheetDay::from).collect())
+            })
             .collect(),
-        accepted_this_year: accepted_in_year(tx, &ids, scope.from).await?,
+        accepted_this_year: accepted_in_year(tx, &ids, scope).await?,
         corrections: pending_corrections(tx, &ids, scope).await?,
         ..Records::default()
     };
@@ -553,7 +611,7 @@ async fn confirmed_records(
 ) -> Result<Records, AppError> {
     let mut records = Records {
         frozen: true,
-        accepted_this_year: accepted_in_year(tx, ids, scope.from).await?,
+        accepted_this_year: accepted_in_year(tx, ids, scope).await?,
         decisions: decisions_of(tx, stored.id, ids).await?,
         opinions: opinions_of(tx, stored.id, ids).await?,
         exclusions: exclusions_of(tx, stored.id, ids).await?,
@@ -738,28 +796,27 @@ async fn pending_corrections(
         .collect())
 }
 
-/// The overtime minutes accepted by decisions in force on days of the year of `month`, without that
-/// month itself ([`Records::count_this_month`] knows which of its answers still count).
+/// The overtime minutes accepted by decisions in force on days of the year of `scope`, without those
+/// of this sheet itself ([`Records::count_this_month`] knows which of them still count).
 async fn accepted_in_year(
     tx: &mut TenantTx,
     employees: &[Uuid],
-    month: NaiveDate,
+    scope: &Scope,
 ) -> Result<HashMap<Uuid, i64>, AppError> {
-    let year = month.year();
+    let year = scope.from.year();
     let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
     let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT employee_id, COALESCE(SUM(accepted_minutes), 0)::bigint FROM time_sheet_decisions \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 \
-           AND NOT (work_date BETWEEN $5 AND $6) \
+           AND sheet_id IS DISTINCT FROM $5 \
            AND item = 'OVERTIME' AND decision = 'ACCEPTED' AND ended_at IS NULL GROUP BY employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .bind(first)
     .bind(last)
-    .bind(month)
-    .bind(last_day(month))
+    .bind(scope.stored.map(|stored| stored.id))
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("sum accepted overtime"))?;
