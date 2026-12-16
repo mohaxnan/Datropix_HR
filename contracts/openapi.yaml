@@ -1747,6 +1747,47 @@ paths:
             enum:
               - ACTIVE
               - INACTIVE
+        - name: position_id
+          in: query
+          description: Only employees with this position.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          description: Only employees who report directly to this employee.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          description: Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          description: Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -1792,6 +1833,107 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/xlsx:
+    get:
+      tags:
+        - people
+      operationId: exportEmployees
+      description: |-
+        The employee list as an Excel workbook: exactly the people `listEmployees` finds with the same filters, with
+        the columns you chose, in your order. Needs `people.employee.read`. At most 10,000 people (400
+        `TOO_MANY_ROWS` on `columns` above that). Audited with the filters, the columns and the number of
+        people; of a search only that there was one.
+      parameters:
+        - name: q
+          in: query
+          description: Part of a name or of the employee code; a 10-digit national ID or iqama number matches exactly.
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: The unit and every unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ACTIVE, INACTIVE]
+        - name: position_id
+          in: query
+          description: Only employees with this position.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          description: Only employees who report directly to this employee.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          description: Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          description: Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: columns
+          in: query
+          description: |-
+            Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`,
+            `STATUS`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`,
+            `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `WORK_EMAIL`. Omitted = `EMPLOYEE_CODE`, `NAME_AR`,
+            `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `HIRE_DATE`, `STATUS`. An unknown code is 400 `INVALID_VALUE`, a
+            repeated one 400 `DUPLICATE`.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The filtered employee list as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
         default:
           description: Any error, in the standard error format.
           content:
@@ -3144,6 +3286,143 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   # --- approvals (T-0113): request types, chains, requests, decisions, delegations, history ---
+  /v1/approvals/all-requests:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listAllRequests"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name or the employee code of the person the request is about (at most 100 characters)."
+          required: false
+          schema:
+            type: "string"
+        - name: "request_type_code"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "status"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "IN_APPROVAL"
+              - "APPROVED"
+              - "REJECTED"
+              - "RETURNED"
+              - "CANCELLED"
+        - name: "overdue"
+          in: "query"
+          description: "Only requests whose approver is past the time limit."
+          required: false
+          schema:
+            type: "boolean"
+        - name: "from"
+          in: "query"
+          description: "Sent on or after this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+        - name: "to"
+          in: "query"
+          description: "Sent on or before this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Every request about a person in your reach, newest first, with whom it waits for and since when. Needs `approvals.request.read`; `total` counts only what you may see. 400 `q` TOO_LONG, `from` AFTER_TO."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestOverviewPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/all-requests/xlsx:
+    get:
+      tags:
+        - "approvals"
+      operationId: "exportAllRequests"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name or the employee code of the person the request is about (at most 100 characters)."
+          required: false
+          schema:
+            type: "string"
+        - name: "request_type_code"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "status"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "IN_APPROVAL"
+              - "APPROVED"
+              - "REJECTED"
+              - "RETURNED"
+              - "CANCELLED"
+        - name: "overdue"
+          in: "query"
+          description: "Only requests whose approver is past the time limit."
+          required: false
+          schema:
+            type: "boolean"
+        - name: "from"
+          in: "query"
+          description: "Sent on or after this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+        - name: "to"
+          in: "query"
+          description: "Sent on or before this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+      responses:
+        "200":
+          description: "The same requests as an Excel workbook (attachment, not cached): no amounts, answers or comments. 400 `from` TOO_MANY_ROWS above 5000 requests. Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/chains/{chain_id}:
     put:
       tags:
@@ -11927,7 +12206,9 @@ paths:
       operationId: listFiles
       description: >-
         The files of one record, oldest first (at most 10; removed files are left out). 403 when the module that owns
-        the record does not let the caller see its files, or no module answers for `owner_type`.
+        the record does not let the caller see its files, or no module answers for `owner_type`. `unsent`: the caller's
+        own files under that id. `approval_request`: all files of a request's file fields, for the people who see its
+        answers; the answers say which file belongs to which field.
       parameters:
         - name: owner_type
           in: query
@@ -11962,7 +12243,10 @@ paths:
         Step 1 of 2: declares a file for a record. 415 `content_type` TYPE_NOT_ALLOWED (only PDF, JPEG and PNG);
         413 `size_bytes` FILE_TOO_LARGE (over 10 MiB) or 400 EMPTY_FILE; 400 `file_name` INVALID_NAME /
         EXTENSION_MISMATCH; 400 `sha256` INVALID_FORMAT; 409 `owner_id` TOO_MANY_FILES (10 per record); 403 when the
-        module that owns the record refuses; 503 when file storage is not set up. Audited.
+        module that owns the record refuses; 503 when file storage is not set up. Audited. For a request that is not
+        sent yet: `owner_type` `unsent` and a new random `owner_id` per field; only the sender sees the file, the
+        request takes it over when it is sent, and it is removed after 24 hours if none does. At most 30 such files per
+        person (409 `owner_id` TOO_MANY_UNSENT).
       requestBody:
         content:
           application/json:
@@ -12070,8 +12354,8 @@ paths:
       operationId: checkFileAgain
       description: >-
         Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down.
-        Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for
-        example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after
+        The module that owns the record decides who may ask: payroll as for attaching, while the run is open (409
+        RUN_NOT_OPEN); a request, whoever sees its answers. The file stays closed until it is CLEAN. Pressed again while it is being checked or after
         it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED.
       parameters:
         - name: file_id
@@ -14355,6 +14639,30 @@ components:
         - position_title_en
         - manager_id
       properties:
+        manager_name_ar:
+          type: [string, "null"]
+          description: Always sent.
+        manager_name_en:
+          type: [string, "null"]
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+        work_location_name_ar:
+          type: [string, "null"]
+        work_location_name_en:
+          type: [string, "null"]
+        work_email:
+          type: [string, "null"]
+        contract_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ContractType"
+              description: Of the latest contract; null without one.
+        contract_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+              description: The end of the latest contract; null for an open-ended one or without a contract.
         employee_code:
           type: string
         end_date:
@@ -16398,6 +16706,11 @@ components:
           items:
             $ref: "#/components/schemas/FormField"
           description: "The field definitions of `form_version` (labels in both languages); empty without a form."
+        facts_withheld:
+          type: "boolean"
+          description: |-
+            Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+            right to see pay, loans or penalties (T-0206).
         history:
           type: "array"
           items:
@@ -16408,6 +16721,120 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/StepSpec"
+    RequestOverviewItem:
+      type: "object"
+      description: "One request of the list of all requests. No facts and no answers: amounts are read on the request itself."
+      required:
+        - "id"
+        - "request_type_code"
+        - "request_type_name_ar"
+        - "request_type_name_en"
+        - "subject"
+        - "requester"
+        - "status"
+        - "submitted_at"
+        - "decided_at"
+        - "current_step"
+        - "step_count"
+        - "assignee"
+        - "assignee_membership_id"
+        - "assignee_role_code"
+        - "assignee_role_name_ar"
+        - "assignee_role_name_en"
+        - "waiting_since"
+        - "step_due_at"
+        - "overdue"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        request_type_code:
+          type: "string"
+        request_type_name_ar:
+          type: "string"
+        request_type_name_en:
+          type: "string"
+        subject:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "The employee the request is about. Null for a payroll run (it is about nobody: show who sent it) and when the subject is not an employee."
+        requester:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "Who sent it; null when he has no employee record."
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        current_step:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "The active step (1-based) while IN_APPROVAL, of `step_count`."
+        step_count:
+          type: "integer"
+          format: "int32"
+        assignee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "The person it waits for; null when it waits for a role, for nobody, or he has no employee record."
+        assignee_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        assignee_role_code:
+          type:
+            - "string"
+            - "null"
+          description: "The role it waits for, with its name."
+        assignee_role_name_ar:
+          type:
+            - "string"
+            - "null"
+        assignee_role_name_en:
+          type:
+            - "string"
+            - "null"
+        waiting_since:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "Since when it waits for this person or role; null when it waits for nobody."
+        step_due_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "The time limit of this step; null without one."
+        overdue:
+          type: "boolean"
+          description: "It still waits and the time limit has passed."
+    RequestOverviewPage:
+      type: "object"
+      required:
+        - "items"
+        - "total"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/RequestOverviewItem"
+          description: "Newest first."
+        total:
+          type: "integer"
+          format: "int64"
+          description: "How many requests fit the filter, all pages together: only those the reader may see."
+        page:
+          $ref: "#/components/schemas/PageInfo"
     RequestPage:
       type: "object"
       required:
@@ -16662,7 +17089,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "Corrected form answers (T-0147), validated against the request's own form version; omit to keep."
+          description: "Corrected form answers (T-0147), validated against the request's own form version; omit to keep. Files: name those that stay and the new `unsent` ones; the others are removed."
       additionalProperties: false
     StepActor:
       type: "string"
@@ -16752,6 +17179,8 @@ components:
             Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
             REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
             A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+            A file that cannot go along: 400 `answers.{key}` NOT_FOUND (not the caller's, removed, already sent),
+            NOT_UPLOADED, HARMFUL or CHECK_FAILED; one still being checked may. Nothing is sent then, and the files stay.
       additionalProperties: false
     SubmitMode:
       type: "string"
@@ -17050,7 +17479,7 @@ components:
       additionalProperties: false
     FieldType:
       type: "string"
-      description: "NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`."
+      description: "NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`. ATTACHMENT only in a company-defined type (400 `fields[i].field_type` NOT_ALLOWED in a built-in one and in the result of a task)."
       enum:
         - "SHORT_TEXT"
         - "LONG_TEXT"
@@ -17062,6 +17491,7 @@ components:
         - "MULTI_CHOICE"
         - "YES_NO"
         - "EMPLOYEE"
+        - "ATTACHMENT"
     FormChange:
       type: "object"
       required:
@@ -17083,7 +17513,8 @@ components:
       description: |-
         One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
         AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
-        MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+        MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id; ATTACHMENT a list of file ids,
+        sent before as `unsent` files.
       required:
         - "field_type"
         - "label_ar"
@@ -17178,6 +17609,13 @@ components:
           format: "int32"
           minimum: 0
           description: "MULTI_CHOICE only."
+        max_files:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "ATTACHMENT only: the largest number of files, 1–10 (default 1); all fields of a form together at most 10."
         display:
           oneOf:
             - type: "null"
@@ -28618,7 +29056,7 @@ components:
       properties:
         owner_type:
           type: string
-          description: Code of the kind of record the file belongs to.
+          description: Code of the kind of record the file belongs to; `unsent` while the record does not exist yet.
         owner_id:
           type: string
           format: uuid

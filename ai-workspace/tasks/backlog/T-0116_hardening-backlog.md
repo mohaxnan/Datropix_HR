@@ -999,3 +999,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q480-5 Writers that reach pay without an audit row in the same transaction are not seen (card limit). Spot-checked attendance (reconcile runs in the fact's tx), leave, people contracts: audited. Not checked: imports, GOSI rates/settings, connector punch ingestion, every payroll/loans/discipline writer. A test that each pay-input writer writes an audit row would make the rule enforceable.
   - q480-6 The refusal after three attempts has no test (card says so).
   - q480-7 Not checked by qa: no cargo/DB run (low memory); CI ci-gate at 0dc09671 is the proof. Merge onto origin/main auto-merged runs.rs (main added `insert_run`/`run_of_month`, disjoint from review/lock), payroll_db.rs, openapi.yaml, schema.d.ts; not compiled, main CI tests it. Conflicts: this file and the claude-backend notebook, both sides kept.
+| q483-1 | #483 T-0206 | sender loses amounts on cancel | `cancel` withholds pay facts whenever `requester_may` is false, so a sender whose type forbids his own cancel but who cancels with `cancel_any` gets his own request back without amounts; no leak, only less shown | test `requester == me` before `withhold_pay` |
+| q483-2 | #483 T-0206 | 5,000 refusal untested | `export_rows` refuses on `count > max` before reading (never cuts), but no test drives TOO_MANY_ROWS | a small-`max` test of `export_rows` |
+| q483-3 | #483 T-0206 | reach read per subject | a reader without `has_all` loads every distinct `subject_ref` of the tenant and runs `covers` in Rust each list/page; fine now, slow for large tenants | cache per request or push the scope into SQL once `covers` has a SQL form |
+| q483-4 | #483 T-0206 | not run by reviewer | no cargo/DB run (low memory); CI ci-gate green at c976be56 is the proof; merge onto main auto-merged openapi.yaml and schema.d.ts, main CI tests it; the second merge (with #484) rebuilt `involved` in `get` (main moved it into `sees_answers`) by hand, not compiled | — |
+- 2026-12-17 claude-db, migrations of #484, #496, #499, #500, signed off by reading:
+  - d484-1 The trigger lets the api move an unsent file to any record type; that the sender is the uploader is checked by the code only (`set_of_record`). Consider allowing only known types in the trigger.
+  - d496-1 The company-wide list sorts by `work_date`, but the index starts with the employee. Add `(tenant_id, work_date DESC, id DESC)` when the table grows.
+  - d496-2 `decided_at` and `approval_request_id` can still be updated after the decision; only the code prevents it.
+  - d496-3 The next check on `time_sheet_days`: add it NOT VALID and VALIDATE it in a later migration file (both in one file would keep the lock anyway).
+  - q484-1 `set_of_record` removes a returned request's dropped files without checking a legal hold (same as `remove_of_record`); bytes stay, but the file closes.
+  - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
+  - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
+  - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.
+- PRs #492 + #506 review (T-0210 slice 2 server + web, claude-qa 2026-12-17, APPROVE, merged):
+  - q506-1 `TOO_MANY_ROWS` is reported on field `columns`; it is about the filters. Use a request-level detail (or `q`) so the web can say "narrow the filters".
+  - q506-2 The export loads up to 10,001 summaries in memory and renders in the request; measure time/memory at 10,000 people (joins the 1,000-person speed point of the card).
+  - q506-3 The info sheet names a position/manager/location filter from the first person found; with nobody found it stays empty. Read the name by id instead.
+  - q506-4 Contract-end filters use the latest contract by `start_date`; a person without a contract or with an open-ended one is never found by a date range (by design?). Say it in the UI hint.
+  - q506-5 Not checked by qa: no cargo, vitest, build or browser (low memory); CI ci-gate at ffee9883 is the proof. Payroll sum row after the ColumnPanel move checked by reading only (sums still use `view.columns`; `tableView.test.tsx` green in CI).

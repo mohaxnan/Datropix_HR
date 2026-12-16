@@ -29,6 +29,18 @@ How a request flows:
    same transaction; the owning module (payload `module`, `entity_ref`) applies the effect. A return publishes
    `request.returned`; only payroll subscribes to it.
 
+**All requests** (`overview`, T-0206): every request the reader may see, with whom it waits for and since when. Reach =
+`approvals.request.read` on the person the request is about, asked per person with the rule of `requests::get`; rows, total,
+search and the Excel file (`reports::all_requests`) share one condition. Rows carry no facts. On the request itself the
+amounts of payroll, end of service, loans and penalties need the module's read right when the reader is no party
+(`money::pay_facts`): a new amount in a built-in type must be listed there, a unit test fails otherwise.
+
+**Files in a form** (T-0208): a company-defined type can have ATTACHMENT fields (required or not, `max_files`). The person
+sends the files first as `unsent` (crate `files`) and answers with their ids; submit and resubmit take them over in the
+same transaction (`request_files`). Who sees the answers opens the files. Files change only with the answers of a returned
+request, and stay with a request that was refused or withdrawn. Built-in types take no file field: their module decides
+who opens its papers.
+
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 

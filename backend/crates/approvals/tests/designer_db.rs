@@ -2,7 +2,7 @@
 //! template → publish → routing by an answer, form versions kept by old requests, drafts invisible,
 //! audience on submit / on behalf / picker, submit limit, answer validation and visibility, answers
 //! never in audit / outbox / notifications / jobs, field removal blocked by a condition, extra
-//! fields on a built-in type, timeouts never approve a custom request unless the step says so, no
+//! fields on a built-in type, file fields (T-0208), timeouts never approve a custom request unless the step says so, no
 //! self-approval, draft deletion.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -22,12 +22,14 @@ use approvals::config::{
 use approvals::designer::{DryRunInput, PublishInput, RequestFormInput};
 use approvals::form::FormField;
 use approvals::org::{AudienceCandidate, OrgDirectory, OrgFuture};
+use approvals::request_files::{REQUEST_OWNER_TYPE, RequestFiles};
 use approvals::requests::{ApprovalRequest, RequestStatus, SubmitInput, SubmitRequest};
 use approvals::timeout::TimeoutOutcome;
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 use db::TenantTx;
 use db::testing::TestDb;
+use files::{FileAction, FileOwner};
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -270,6 +272,67 @@ impl World {
         .await
         .unwrap()
         .id
+    }
+
+    /// A file `by` sent before his request, as the files module stores it. `status`: where it got to.
+    async fn unsent_file(&self, by: Principal, status: &str) -> Uuid {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let tenant = *self.tenant.tenant_id.as_uuid();
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+             uploaded_by_membership_id) VALUES ($1, 'unsent', gen_random_uuid(), $2, 'application/pdf', 10, \
+             sha256('synthetic'::bytea), $3) RETURNING id",
+        )
+        .bind(tenant)
+        .bind(format!("{SECRET}.pdf"))
+        .bind(by.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        for step in ["QUARANTINED", status] {
+            if status == "AWAITING_UPLOAD" {
+                break;
+            }
+            sqlx::query(
+                "UPDATE files SET status = $3, uploaded_at = now(), scanned_at = now(), scanner = 'test' \
+                 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tenant)
+            .bind(id)
+            .bind(step)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// Owner and status of a file.
+    async fn file(&self, id: Uuid) -> (String, Uuid, String) {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_as(
+            "SELECT owner_type, owner_id, status FROM files WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    }
+
+    /// What the files module is told when `who` wants to do `action` with a file of the request.
+    async fn file_right(
+        &self,
+        who: Principal,
+        request: Uuid,
+        action: FileAction,
+    ) -> Result<(), ErrorCode> {
+        let mut tx = self.db.app_user().begin_tenant(&who.tenant).await.unwrap();
+        RequestFiles(self.engine())
+            .authorize(&mut tx, &self.caller(who), request, action)
+            .await
+            .map_err(|error| error.code)
     }
 
     /// Rows of `table` (whole row as text) of this tenant that contain `needle`, read as the table
@@ -892,6 +955,18 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
         .unwrap();
     let published = w.publish(leave.id).await;
     assert_eq!(published.published_form_version, Some(1));
+    // No file field here: the module decides who opens its papers (T-0208).
+    let error = w
+        .put_form(
+            leave.id,
+            json!([{"field_type": "ATTACHMENT", "label_ar": "مرفق", "label_en": "Paper"}]),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        [("fields[0].field_type".to_owned(), "NOT_ALLOWED".to_owned())]
+    );
     // The module (no answers) still submits exactly as before.
     let after = w.submit_as_module(w.other, &module_submit).await.unwrap();
     assert_eq!(after.form_version, None);
@@ -951,6 +1026,137 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
         .await
         .unwrap();
     assert_eq!(detail.answers.unwrap()["f1"], json!("SV-456"));
+}
+
+/// T-0208: a required file field. The request is not sent without its file, takes it over, shows it to
+/// the people who see the answers only, and changes it only when it was returned.
+#[tokio::test]
+async fn a_request_takes_its_files_and_only_the_right_people_open_them() {
+    let w = World::new().await;
+    let kind = w.designer_type("Papers", None).await;
+    w.put_form(
+        kind.id,
+        json!([{"field_type": "ATTACHMENT", "label_ar": "المستند", "label_en": "Paper", "required": true, "max_files": 2}]),
+    )
+    .await
+    .unwrap();
+    w.publish(kind.id).await;
+    let refused = |answers: Value| {
+        let (w, code) = (&w, &kind.code);
+        async move { codes(&w.submit(w.employee, code, None, answers).await.unwrap_err()) }
+    };
+    let on_f1 = |code: &str| vec![("answers.f1".to_owned(), code.to_owned())];
+    assert_eq!(refused(json!({})).await, on_f1("REQUIRED"));
+    let good = w.unsent_file(w.employee, "CLEAN").await;
+    for (status, by, code) in [
+        ("AWAITING_UPLOAD", w.employee, "NOT_UPLOADED"),
+        ("INFECTED", w.employee, "HARMFUL"),
+        ("SCAN_FAILED", w.employee, "CHECK_FAILED"),
+        ("CLEAN", w.other, "NOT_FOUND"),
+    ] {
+        let bad = w.unsent_file(by, status).await;
+        assert_eq!(refused(json!({"f1": [good, bad]})).await, on_f1(code));
+    }
+    // Refused: the good file waits where it was.
+    assert_eq!(w.file(good).await.0, "unsent");
+
+    // Still being checked is enough to send it.
+    let checking = w.unsent_file(w.employee, "QUARANTINED").await;
+    let request = w
+        .submit(
+            w.employee,
+            &kind.code,
+            None,
+            json!({"f1": [good, checking]}),
+        )
+        .await
+        .unwrap();
+    let here = |status: &str| (REQUEST_OWNER_TYPE.to_owned(), request.id, status.to_owned());
+    assert_eq!(w.file(good).await, here("CLEAN"));
+    assert_eq!(w.file(checking).await, here("QUARANTINED"));
+    // One file never answers two requests.
+    assert_eq!(refused(json!({"f1": [good]})).await, on_f1("NOT_FOUND"));
+
+    for who in [w.employee, w.hr] {
+        for action in [FileAction::Open, FileAction::CheckAgain] {
+            assert_eq!(w.file_right(who, request.id, action).await, Ok(()));
+        }
+        for action in [FileAction::Attach, FileAction::Remove] {
+            assert_eq!(
+                w.file_right(who, request.id, action).await,
+                Err(ErrorCode::Forbidden)
+            );
+        }
+    }
+    // Neither a colleague nor a manager who does not decide it learns that it exists.
+    for (who, id) in [
+        (w.other, request.id),
+        (w.manager, request.id),
+        (w.hr, Uuid::now_v7()),
+    ] {
+        assert_eq!(
+            w.file_right(who, id, FileAction::Open).await,
+            Err(ErrorCode::NotFound)
+        );
+    }
+    // Sent by HR about the employee: he sees the request, neither its answers nor its files.
+    let about = w.unsent_file(w.hr, "CLEAN").await;
+    let behalf = w
+        .submit(
+            w.hr,
+            &kind.code,
+            Some(w.employee.membership_id),
+            json!({"f1": [about]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.file_right(w.employee, behalf.id, FileAction::Open).await,
+        Err(ErrorCode::Forbidden)
+    );
+
+    // Returned: one file stays, one goes, one comes.
+    approvals::requests::decide(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        request.id,
+        &approvals::requests::DecisionInput {
+            decision: approvals::requests::Decision::Return,
+            activation: request.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+    let better = w.unsent_file(w.employee, "CLEAN").await;
+    approvals::requests::resubmit(
+        &w.engine(),
+        &w.caller(w.employee),
+        &RequestMeta::default(),
+        request.id,
+        &approvals::requests::ResubmitInput {
+            facts: None,
+            comment: None,
+            answers: Some(json!({"f1": [good, better]})),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.file(good).await, here("CLEAN"));
+    assert_eq!(w.file(better).await, here("CLEAN"));
+    assert_eq!(w.file(checking).await, here("REMOVED"));
+
+    // A file's name stays in the file store.
+    for table in [
+        "approval_requests",
+        "audit_events",
+        "outbox_events",
+        "jobs",
+        "notifications",
+    ] {
+        assert_eq!(w.rows_containing(table, SECRET).await, 0, "{table}");
+    }
 }
 
 /// A timeout never approves a company-defined request unless that step says AUTO_APPROVE; built-in
