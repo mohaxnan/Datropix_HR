@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import { useApiClient } from '@/lib/api';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { InstallmentPicker, ReasonField, Refused } from './ChangeFields';
+import { loansApi } from './loansApi';
+import { type ChangeField, checkReason, freeInstallments } from './loansModel';
+import type { Loan } from './loanTypes';
+import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
+import { useLoanSave } from './useLoanSave';
+import { useLoansTranslation } from './useLoansTranslation';
+
+interface DialogProps {
+  loan: Loan;
+  onClose: () => void;
+  onSaved: (loan: Loan) => void;
+  /** The server refused: read the loan again behind the dialog. */
+  onRefused: () => void;
+}
+
+/** HR cancels an approved loan whose payout was not recorded. */
+export function CancelLoanDialog({ loan, onClose, onSaved, onRefused }: DialogProps) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const [reason, setReason] = useState('');
+  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({ fields: ['reason'], onRefused });
+
+  function submit() {
+    const wrong = checkReason(reason);
+    if (wrong) {
+      setErrors({ reason: wrong });
+      return true;
+    }
+    return save(() => loansApi.cancel(client, loan.id, { reason: reason.trim() }), onSaved);
+  }
+
+  return (
+    <FormDialog
+      title={t('cancel.title')}
+      description={t('cancel.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Boolean(errors.reason)}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('cancel.confirm')}
+      submitVariant="destructive"
+    >
+      <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
+      <Refused text={refused} />
+    </FormDialog>
+  );
+}
+
+/** HR moves installments to the end of the schedule. The new months are the server's; nothing is predicted here. */
+export function PostponeDialog({
+  loan,
+  onClose,
+  onSaved,
+  onRefused,
+}: Omit<DialogProps, 'onSaved'> & { onSaved: (loan: Loan, seqs: readonly number[]) => void }) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const [picked, setPicked] = useState<number[]>([]);
+  const [reason, setReason] = useState('');
+  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({ fields: ['reason', 'installment_seqs'], onRefused });
+  // The loan may have been read again meanwhile: only what is still free is sent.
+  const free = freeInstallments(loan).map((item) => item.seq);
+  const seqs = picked.filter((seq) => free.includes(seq));
+
+  function submit() {
+    const reasonError = checkReason(reason);
+    if (seqs.length === 0 || reasonError) {
+      setErrors({ ...(seqs.length === 0 ? { installment_seqs: 'postpone.pickOne' } : {}), ...(reasonError ? { reason: reasonError } : {}) });
+      return true;
+    }
+    const body = { installment_seqs: seqs, reason: reason.trim(), schedule_version: loan.schedule_version };
+    return save(
+      () => loansApi.postpone(client, loan.id, body),
+      (next) => onSaved(next, seqs),
+    );
+  }
+
+  return (
+    <FormDialog
+      title={t('postpone.title')}
+      description={t('postpone.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('postpone.confirm')}
+    >
+      <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
+      <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
+      <Refused text={refused} />
+    </FormDialog>
+  );
+}
+
+/** HR replaces what is left with a new plan: first the server shows it, then it is saved. */
+export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogProps) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const plan = usePlan(loan);
+  const [reason, setReason] = useState('');
+  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({
+    fields: ['installment_count', 'monthly_amount', 'from_month', 'reason'],
+    onRefused,
+  });
+  const ready = plan.preview?.ok === true;
+
+  function submit() {
+    const { errors: wrong, body } = plan.check();
+    const reasonError = ready ? checkReason(reason) : null;
+    if (!body || reasonError) {
+      setErrors({ ...wrong, ...(reasonError ? { reason: reasonError } : {}) });
+      return true;
+    }
+    if (!ready) return save(() => loansApi.previewReschedule(client, loan.id, body), plan.show);
+    return save(
+      () => loansApi.reschedule(client, loan.id, { ...body, reason: reason.trim(), schedule_version: loan.schedule_version }),
+      onSaved,
+    );
+  }
+
+  return (
+    <FormDialog
+      title={t('reschedule.title')}
+      description={t('reschedule.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={ready ? t('reschedule.confirm') : t('plan.show')}
+      wide
+    >
+      <PlanFields plan={plan} errors={errors} />
+      {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
+      {ready ? <ReasonField value={reason} error={errors.reason} required onChange={setReason} /> : null}
+      <Refused text={refused} />
+    </FormDialog>
+  );
+}

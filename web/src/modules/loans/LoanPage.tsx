@@ -1,11 +1,10 @@
-import { BadgeCheckIcon, HandCoinsIcon } from 'lucide-react';
+import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, ListRestartIcon, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
 import { Link, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
@@ -13,6 +12,8 @@ import { FormDialog, Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
+import { Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { freeInstallments, loanActions } from './loansModel';
@@ -38,7 +39,16 @@ export function LoanPage({ id }: { id: string }) {
   return <LoanView key={id} loan={load.state.data} onChange={load.setData} />;
 }
 
-type OpenDialog = 'disburse' | 'settle';
+type Action = keyof ReturnType<typeof loanActions>;
+
+/** In the order they are shown; the first one that applies is the main button, never the cancel. */
+const ACTIONS: ReadonlyArray<{ action: Action; label: string; icon: LucideIcon }> = [
+  { action: 'disburse', label: 'payout.open', icon: HandCoinsIcon },
+  { action: 'cancel', label: 'cancel.open', icon: CircleMinusIcon },
+  { action: 'settle', label: 'settle.open', icon: BadgeCheckIcon },
+  { action: 'postpone', label: 'postpone.open', icon: CalendarClockIcon },
+  { action: 'reschedule', label: 'reschedule.open', icon: ListRestartIcon },
+];
 
 function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => void }) {
   const { t } = useLoansTranslation();
@@ -47,7 +57,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const monthLabel = useMonthLabel();
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
-  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [dialog, setDialog] = useState<Action | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const name = directory.name(loan.employee_id) || t('common.unknownEmployee');
@@ -77,6 +87,17 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     saved(next, moved ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done'));
   }
 
+  /** The months the server moved them to. */
+  function postponed(next: Loan, seqs: readonly number[]) {
+    const moves = next.installments
+      .filter((item) => seqs.includes(item.seq))
+      .map((item) => t('postpone.moved', { seq: item.seq, month: monthLabel(item.due_month) }));
+    saved(next, [t('postpone.done'), ...moves].join(' '));
+  }
+
+  const offered = known ? ACTIONS.filter(({ action }) => actions[action]) : [];
+  const dialogProps = { loan, onClose: close, onRefused: () => void readAgain() };
+
   return (
     <>
       <PageHeader
@@ -87,22 +108,14 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           </Link>
         }
         actions={
-          known ? (
-            <>
-              {actions.disburse ? (
-                <Button type="button" onClick={() => setDialog('disburse')}>
-                  <HandCoinsIcon aria-hidden="true" />
-                  {t('payout.open')}
+          offered.length > 0
+            ? offered.map(({ action, label, icon: Icon }, index) => (
+                <Button key={action} type="button" variant={index === 0 && action !== 'cancel' ? 'default' : 'outline'} onClick={() => setDialog(action)}>
+                  <Icon aria-hidden="true" />
+                  {t(label)}
                 </Button>
-              ) : null}
-              {actions.settle ? (
-                <Button type="button" variant="outline" onClick={() => setDialog('settle')}>
-                  <BadgeCheckIcon aria-hidden="true" />
-                  {t('settle.open')}
-                </Button>
-              ) : null}
-            </>
-          ) : null
+              ))
+            : null
         }
       />
       <Notice text={notice} />
@@ -111,14 +124,13 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       <PayoutFacts loan={loan} />
       <Schedule loan={loan} />
 
-      {dialog === 'disburse' ? (
-        <PayoutDialog loan={loan} name={name} onClose={close} onSaved={paidOut} onRefused={() => void readAgain()} />
-      ) : null}
+      {dialog === 'disburse' ? <PayoutDialog {...dialogProps} name={name} onSaved={paidOut} /> : null}
+      {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
+      {dialog === 'postpone' ? <PostponeDialog {...dialogProps} onSaved={postponed} /> : null}
+      {dialog === 'reschedule' ? <RescheduleDialog {...dialogProps} onSaved={(next) => saved(next, t('reschedule.done'))} /> : null}
       {dialog === 'settle' ? (
         <SettleDialog
-          loan={loan}
-          onClose={close}
-          onRefused={() => void readAgain()}
+          {...dialogProps}
           onSettled={({ loan: next }) =>
             saved(next, next.in_payroll > 0 ? t('settle.donePartial', { remaining: formatSar(next.in_payroll) }) : t('settle.done'))
           }
@@ -156,11 +168,7 @@ function SettleDialog({
     >
       <BalanceLines loan={loan} />
       <p className="text-sm text-muted-foreground">{t('settle.outside')}</p>
-      {refused ? (
-        <InlineMessage tone="warning" role="alert">
-          {t(refused)}
-        </InlineMessage>
-      ) : null}
+      <Refused text={refused} />
     </FormDialog>
   );
 }

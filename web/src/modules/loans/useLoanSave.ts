@@ -25,13 +25,17 @@ export function useLoanSave<F extends string>({ fields, onRefused }: { fields: r
       onDone(outcome.data);
       return false;
     }
+    const wrong = fieldErrors(outcome.failure, fields);
+    if (Object.keys(wrong).length > 0) {
+      setErrors(wrong);
+      return true;
+    }
     const key = refusalKey(outcome.failure);
-    const wrong = key ? {} : fieldErrors(outcome.failure, fields);
-    if (key) setRefused(key);
-    else if (Object.keys(wrong).length > 0) setErrors(wrong);
-    else setFailure(outcome.failure);
-    if (key) onRefused();
-    return Object.keys(wrong).length > 0;
+    if (key) {
+      setRefused(key);
+      onRefused();
+    } else setFailure(outcome.failure);
+    return false;
   }
 
   return { saving, errors, setErrors, refused, failure, save };

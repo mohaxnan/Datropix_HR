@@ -3,6 +3,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { Refused } from './ChangeFields';
 import type { Loan } from './loanTypes';
 import { EMPTY_PAYMENT, type PaymentValues, validatePayment } from './loansModel';
 import { loansApi } from './loansApi';
@@ -59,11 +60,7 @@ export function PayoutDialog({
     >
       <PaymentFields values={values} errors={errors} today={today} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
       <InlineMessage tone="info">{t('payout.recordOnly')}</InlineMessage>
-      {refused ? (
-        <InlineMessage tone="warning" role="alert">
-          {t(refused)}
-        </InlineMessage>
-      ) : null}
+      <Refused text={refused} />
     </FormDialog>
   );
 }

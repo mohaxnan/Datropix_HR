@@ -1,0 +1,188 @@
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { holdInRun } from '@/mocks/loansHandlers';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { LoanPage } from './LoanPage';
+import { ALL, HR, mockApi } from './loans.testApi';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+type Api = ReturnType<typeof mockApi>;
+const REPAYING = 0;
+const AWAITING_PAYOUT = 3;
+const open = (api: Api, index: number, locale: 'ar' | 'en' = 'en', permissions = ALL) =>
+  renderScreen(<LoanPage id={api.db.loans[index]!.id} />, { client: api.client, permissions, locale });
+const button = (name: string) => screen.findByRole('button', { name });
+const dialogOf = async (name: string) => within(await screen.findByRole('dialog', { name }));
+const REASON = 'Employee asked in writing';
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+describe('HR cancels an approved loan before its payout', () => {
+  it('asks for a reason and shows the cancelled loan', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api, AWAITING_PAYOUT);
+    await user.click(await button('Cancel the loan'));
+    const dialog = await dialogOf('Cancel an approved loan');
+    await user.type(dialog.getByLabelText(/^Reason/), 'too short');
+    await user.click(dialog.getByRole('button', { name: 'Cancel this loan for good' }));
+    expect(dialog.getByText('Write a reason of 10 to 300 characters.')).toBeInTheDocument();
+    expect(api.db.loans[AWAITING_PAYOUT]!.stage).toBe('AWAITING_PAYOUT');
+    await user.clear(dialog.getByLabelText(/^Reason/));
+    await user.type(dialog.getByLabelText(/^Reason/), REASON);
+    await user.click(dialog.getByRole('button', { name: 'Cancel this loan for good' }));
+    expect(await screen.findByText('The loan is cancelled. No installment will be deducted.')).toBeInTheDocument();
+    expect(api.db.loans[AWAITING_PAYOUT]!.stage).toBe('CANCELLED');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('is offered only at that stage and only with the manage permission', async () => {
+    const { unmount } = open(mockApi([], HR), REPAYING);
+    await button('Postpone installments');
+    expect(screen.queryByRole('button', { name: 'Cancel the loan' })).toBeNull();
+    unmount();
+    open(mockApi([], HR), AWAITING_PAYOUT, 'en', grantedPermissions([PERMISSION.loansRead, PERMISSION.loansDisburse]));
+    await button('Record payout');
+    expect(screen.queryByRole('button', { name: 'Cancel the loan' })).toBeNull();
+  });
+});
+
+describe('HR postpones installments', () => {
+  it('moves the chosen ones to where the server puts them, and says where', async () => {
+    const api = mockApi([], HR);
+    const loan = api.db.loans[REPAYING]!;
+    const last = loan.installments.at(-1)!.due_month;
+    // The month after the last one is locked: only the server knows, so only its answer is shown.
+    api.db.lockedMonths.add(shiftMonth(last, 1));
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Postpone installments'));
+    const dialog = await dialogOf('Postpone installments');
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(3);
+    await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
+    expect(dialog.getByText('Choose at least one installment.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('checkbox', { name: /^Installment 4/ }));
+    await user.type(dialog.getByLabelText(/^Reason/), REASON);
+    await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
+
+    const moved = loan.installments.find((item) => item.seq === 4)!;
+    expect(await screen.findByText(/^Postponed\. Installment 4 moved to .+\.$/)).toBeInTheDocument();
+    expect(moved.due_month).toBe(shiftMonth(last, 2));
+    const table = within(screen.getByRole('table', { name: 'Installment schedule' }));
+    expect(table.getByText('Postponed')).toBeInTheDocument();
+    expect(table.getByText(/^Was due in /)).toBeInTheDocument();
+  });
+
+  it('offers only installments that no payroll run holds', async () => {
+    const api = mockApi([], HR);
+    holdInRun(api.db, api.db.loans[REPAYING]!, 4);
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Postpone installments'));
+    const dialog = await dialogOf('Postpone installments');
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(2);
+    expect(dialog.queryByRole('checkbox', { name: /^Installment 4/ })).toBeNull();
+  });
+
+  it('says why when the yearly limit is reached', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api, REPAYING, 'ar');
+    await user.click(await button('أجّل أقساطًا'));
+    const dialog = await dialogOf('تأجيل أقساط');
+    for (const box of dialog.getAllByRole('checkbox')) await user.click(box);
+    await user.type(dialog.getByLabelText(/^السبب/), 'طلب الموظف ذلك كتابيًا');
+    await user.click(dialog.getByRole('button', { name: 'أجّل الأقساط المختارة' }));
+    expect(await dialog.findByText('يتجاوز هذا التأجيل الحد السنوي لهذه السلفة في إعدادات السلف.')).toBeInTheDocument();
+    expect(api.db.loans[REPAYING]!.schedule_version).toBe(1);
+  });
+
+  it('shows the new schedule, and drops what is no longer free, when the loan changed meanwhile', async () => {
+    const api = mockApi([], HR);
+    const loan = api.db.loans[REPAYING]!;
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Postpone installments'));
+    const dialog = await dialogOf('Postpone installments');
+    await user.click(dialog.getByRole('checkbox', { name: /^Installment 4/ }));
+    await user.click(dialog.getByRole('checkbox', { name: /^Installment 5/ }));
+    await user.type(dialog.getByLabelText(/^Reason/), REASON);
+    loan.schedule_version += 1;
+    holdInRun(api.db, loan, 4);
+    await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
+    expect(await dialog.findByText(/^The loan schedule changed after you opened it, so nothing was saved/)).toBeInTheDocument();
+    expect(await dialog.findAllByRole('checkbox')).toHaveLength(2);
+    await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
+    expect(await screen.findByText(/^Postponed\. Installment 5 moved to/)).toBeInTheDocument();
+    expect(loan.installments.find((item) => item.seq === 4)!.postponed_from_month).toBeNull();
+  });
+});
+
+describe('HR reschedules what is left', () => {
+  async function fill(api: Api) {
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Reschedule'));
+    const dialog = await dialogOf('Reschedule what is left');
+    await user.click(dialog.getByRole('button', { name: 'Show the new plan' }));
+    expect(dialog.getByText('This field is required.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/^New number of installments/), '4');
+    await user.click(dialog.getByRole('button', { name: 'Show the new plan' }));
+    return { user, dialog };
+  }
+
+  it('shows the plan of the server before and after, then saves it with a reason', async () => {
+    const api = mockApi([], HR);
+    const loan = api.db.loans[REPAYING]!;
+    const { user, dialog } = await fill(api);
+    const after = within(await dialog.findByRole('table', { name: 'Installments after the change' }));
+    expect(after.getAllByText('1,500.00')).toHaveLength(4 + 1); // four amounts and one balance
+    expect(within(dialog.getByRole('table', { name: 'Installments now' })).getAllByText('2,000.00')).toHaveLength(3);
+    expect(dialog.getByText(/^The largest installment is 15% of the monthly wage; the limit in the loan settings is 10%/)).toBeInTheDocument();
+    expect(loan.schedule_version).toBe(1);
+
+    await user.click(dialog.getByRole('button', { name: 'Save the new plan' }));
+    expect(dialog.getByText('This field is required.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/^Reason/), REASON);
+    await user.click(dialog.getByRole('button', { name: 'Save the new plan' }));
+    expect(await screen.findByText('The new plan is saved. The schedule below shows it.')).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Installment schedule' })).getAllByRole('row')).toHaveLength(1 + 3 + 4);
+    expect(screen.getByText('Installments replaced by a new plan', { selector: 'summary' })).toBeInTheDocument();
+    expect(loan.schedule_version).toBe(2);
+  });
+
+  it('puts the shown plan away when a value changes', async () => {
+    const { user, dialog } = await fill(mockApi([], HR));
+    await dialog.findByRole('button', { name: 'Save the new plan' });
+    await user.type(dialog.getByLabelText(/^New number of installments/), '0');
+    expect(dialog.queryByRole('table')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Show the new plan' })).toBeInTheDocument();
+  });
+
+  it('does not offer to save a plan that the policy refuses', async () => {
+    const api = mockApi([], HR);
+    const { db } = api;
+    db.people.employees.find((employee) => employee.id === db.loans[REPAYING]!.employee_id)!.end_date = `${shiftMonth(monthOf(db.today), 1)}-01`;
+    const { dialog } = await fill(api);
+    expect(await dialog.findByText(/^The last installment falls after the end of service date/)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Save the new plan' })).toBeNull();
+  });
+
+  it('puts a locked month under the month', async () => {
+    const api = mockApi([], HR);
+    api.db.lockedMonths.add(monthOf(api.db.today));
+    const { dialog } = await fill(api);
+    expect(await dialog.findByText(/^This month's payroll is already approved or locked/)).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^First month of deduction/)).toBeInvalid();
+  });
+});
+
+describe('who may change a loan that is being repaid', () => {
+  it.each([
+    ['without the manage permission', HR, grantedPermissions([PERMISSION.loansRead, PERMISSION.loansDisburse, PERMISSION.loansRequestOnBehalf])],
+    ["on one's own loan", { meIndex: 0 }, ALL],
+  ])('nothing is offered %s', async (_case, who, permissions) => {
+    open(mockApi([], who), REPAYING, 'en', permissions);
+    await screen.findByRole('table', { name: 'Installment schedule' });
+    await screen.findByRole('link', { name: /^Back to/ });
+    for (const name of ['Early settlement', 'Postpone installments', 'Reschedule']) expect(screen.queryByRole('button', { name })).toBeNull();
+    if (permissions === ALL) expect(await screen.findByText(/^This is your own loan, so you cannot change it/)).toBeInTheDocument();
+  });
+});

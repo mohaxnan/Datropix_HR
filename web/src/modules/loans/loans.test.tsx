@@ -1,40 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse, type RequestHandler } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { type LoansDb, createLoansDb, createLoansHandlers, holdInRun } from '@/mocks/loansHandlers';
-import { createMockApiClient } from '@/mocks/mockApiClient';
-import { createPeopleDb } from '@/mocks/peopleData';
-import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { renderScreen } from '@/test/fakeApi';
+import { holdInRun } from '@/mocks/loansHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
 import { LoanPage } from './LoanPage';
 import { LoansPage, MyLoansPage } from './LoansPages';
 import { payrollConflictKey } from './loansModel';
+import { ALL, HR, mockApi } from './loans.testApi';
 import { LOANS_PATHS } from './paths';
 
 vi.setConfig({ testTimeout: 20_000 });
-
-const ALL = grantedPermissions([
-  PERMISSION.employeeRead,
-  PERMISSION.loansRead,
-  PERMISSION.loansRequest,
-  PERMISSION.loansRequestOnBehalf,
-  PERMISSION.loansManage,
-  PERMISSION.loansDisburse,
-]);
-
-function mockApi(extra: RequestHandler[] = [], { linked = true, meIndex = 0 }: { linked?: boolean; meIndex?: number } = {}) {
-  const people = createPeopleDb({ count: 8 });
-  const db: LoansDb = createLoansDb({ people });
-  db.meEmployeeId = people.employees[meIndex]!.id;
-  const me = http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: linked ? db.meEmployeeId : null }));
-  const client = createMockApiClient([...extra, me, ...createPeopleHandlers(people), ...createLoansHandlers(db)]);
-  return { client, db, people };
-}
-
-/** Signed in as someone whose loans are not in the list: an HR person acting on others. */
-const HR = { meIndex: 7 };
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');

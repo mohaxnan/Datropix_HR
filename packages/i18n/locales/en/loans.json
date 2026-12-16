@@ -180,7 +180,11 @@
   },
   "error": {
     "IN_THE_FUTURE": "The date cannot be after today.",
-    "BEFORE_APPROVAL": "The date cannot be before the loan was approved."
+    "BEFORE_APPROVAL": "The date cannot be before the loan was approved.",
+    "LENGTH": "Write a reason of 10 to 300 characters.",
+    "AMOUNT": "Enter a valid amount with at most two decimals.",
+    "ABOVE_MAX": "This is more installments than the loan settings allow.",
+    "TOO_SMALL": "This amount is too small: it needs more installments than the loan settings allow."
   },
   "refused": {
     "OWN_LOAN": "This is your own loan. Someone else with permission must do this.",
@@ -189,6 +193,68 @@
     "NOT_APPROVED": "A payout can only be recorded for an approved loan.",
     "NOT_ACTIVE": "The loan is no longer being repaid, so nothing was saved.",
     "NOT_DISBURSED": "The payout of this loan is not recorded yet. Record it first.",
-    "NOTHING_TO_SETTLE": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
+    "NOTHING_TO_SETTLE": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now.",
+    "STALE": "The loan schedule changed after you opened it, so nothing was saved. You now see the latest version. Check it, then try again.",
+    "NOT_AWAITING_PAYOUT": "A loan can only be cancelled here after approval and before its payout is recorded.",
+    "NOT_OPEN": "One of the chosen installments is no longer open, so nothing was saved. Choose from the installments shown now.",
+    "UNKNOWN": "One of the chosen installments is no longer in the schedule, so nothing was saved. Choose from the installments shown now.",
+    "IN_PAYROLL": "One of the installments is now in a calculated payroll run, so nothing was saved. It cannot change while it is in the run.",
+    "POSTPONE_LIMIT": "This goes over the yearly postponement limit for this loan in the loan settings.",
+    "AFTER_EXIT": "No installment may fall after the employee's end of service date.",
+    "NOTHING_TO_RESCHEDULE": "Every remaining installment is in a calculated payroll run, so there is nothing to reschedule now.",
+    "TOO_MANY_CHANGES": "This loan has been changed too many times and accepts no more changes."
+  },
+  "cancel": {
+    "open": "Cancel the loan",
+    "title": "Cancel an approved loan",
+    "hint": "The loan and all its installments are cancelled before payout. This cannot be undone; the employee needs a new request if they still want the loan later.",
+    "confirm": "Cancel this loan for good",
+    "done": "The loan is cancelled. No installment will be deducted."
+  },
+  "change": {
+    "reason": "Reason",
+    "reasonHint": "10 to {{max}} characters. It appears in the loan history."
+  },
+  "postpone": {
+    "open": "Postpone installments",
+    "title": "Postpone installments",
+    "hint": "Each installment you choose moves to after the last one in the schedule. Its amount and the total left do not change. The system sets the new month when you save and shows it to you then.",
+    "pick": "Installments to postpone",
+    "pickOne": "Choose at least one installment.",
+    "item": "Installment {{seq}}, {{month}}",
+    "confirm": "Postpone the chosen installments",
+    "done": "Postponed.",
+    "moved": "Installment {{seq}} moved to {{month}}."
+  },
+  "plan": {
+    "by": "Set the new plan by",
+    "count": "New number of installments",
+    "amount": "Monthly installment in SAR",
+    "amountHint": "The last installment may be less than this amount.",
+    "from": "First month of deduction",
+    "show": "Show the new plan",
+    "effect": "What the new plan changes",
+    "freeBalance": "Amount being rescheduled:",
+    "before": "Installments now",
+    "after": "Installments after the change",
+    "balanceAfter": "Left after it",
+    "mode": {
+      "count": "Number of installments",
+      "amount": "Monthly amount"
+    }
+  },
+  "reschedule": {
+    "open": "Reschedule",
+    "title": "Reschedule what is left",
+    "hint": "A new plan replaces the installments that are not deducted and not in a calculated payroll run. Show the plan first, then save it.",
+    "confirm": "Save the new plan",
+    "done": "The new plan is saved. The schedule below shows it."
+  },
+  "check": {
+    "INSTALLMENT_SHARE": "The largest installment is {{share}}% of the monthly wage; the limit in the loan settings is {{limit}}%. This is a warning and does not stop you.",
+    "WAGE_UNKNOWN": "There is no wage on the employee's contract, so the installment cannot be compared with it.",
+    "EXIT_DATE": "The last installment falls after the end of service date, so this plan is not possible. Choose fewer installments or an earlier month.",
+    "WARN": "The loan policy has a warning about this plan. It does not stop you.",
+    "FAIL": "The loan policy does not allow this plan."
   }
 }

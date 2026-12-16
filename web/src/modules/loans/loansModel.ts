@@ -3,7 +3,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
 import { PERMISSION } from '@/lib/permissions';
-import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod } from './loanTypes';
+import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -102,7 +102,10 @@ export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, c
   const changeable = loan.stage === 'REPAYING' && freeInstallments(loan).length > 0;
   return {
     disburse: !own && can(PERMISSION.loansDisburse) && loan.stage === 'AWAITING_PAYOUT',
+    cancel: manage && loan.stage === 'AWAITING_PAYOUT',
     settle: manage && changeable,
+    postpone: manage && changeable,
+    reschedule: manage && changeable,
   };
 }
 
@@ -158,16 +161,89 @@ export function payrollConflictKey(failure: Pick<ApiFailure, 'details'>): string
   return null;
 }
 
+/** The fields a change of a loan can have, named as the server names them. */
+export type ChangeField = 'reason' | 'installment_seqs' | 'installment_count' | 'monthly_amount' | 'from_month';
+
+export const REASON_MIN = 10;
+export const REASON_MAX = 300;
+
+/** HR's reason for a direct change → its error, or null. */
+export function checkReason(reason: string): string | null {
+  const length = [...reason.trim()].length;
+  if (length === 0) return 'form.required';
+  return length < REASON_MIN || length > REASON_MAX ? 'error.LENGTH' : null;
+}
+
+/** A new plan for what is left: a number of installments or a monthly amount, from a month on. */
+export interface PlanValues {
+  mode: 'count' | 'amount';
+  count: string;
+  amount: string;
+  from_month: string;
+}
+
+export type PlanErrors = Partial<Record<'installment_count' | 'monthly_amount' | 'from_month', string>>;
+
+/** Where a new plan starts unless another month is chosen: the first month that can still change. */
+export function firstPlanMonth(loan: Pick<Loan, 'installments'>, currentMonth: string): string {
+  const due = freeInstallments(loan)[0]?.due_month ?? currentMonth;
+  return due < currentMonth ? currentMonth : due;
+}
+
+export function validatePlan(values: PlanValues, currentMonth: string): { errors: PlanErrors; body?: PlanInput } {
+  const errors: PlanErrors = {};
+  if (!values.from_month) errors.from_month = 'form.required';
+  else if (!MONTH.test(values.from_month)) errors.from_month = 'request.error.month';
+  else if (values.from_month < currentMonth) errors.from_month = 'request.error.pastMonth';
+  const count = parseCount(values.count);
+  const amount = parseSar(values.amount);
+  if (values.mode === 'count') {
+    if (!values.count.trim()) errors.installment_count = 'form.required';
+    else if (count === null || count < 1 || count > MAX_INSTALLMENTS) errors.installment_count = 'request.error.count';
+  } else if (!values.amount.trim()) errors.monthly_amount = 'form.required';
+  else if (amount === null) errors.monthly_amount = 'error.AMOUNT';
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    errors,
+    body: { from_month: values.from_month, ...(values.mode === 'count' ? { installment_count: count } : { monthly_amount: amount }) },
+  };
+}
+
 /** Codes that belong to one field of a form → the sentence under that field. */
 const FIELD_ERRORS: Readonly<Record<string, string>> = {
   REQUIRED: 'form.required',
   TOO_LONG: 'form.tooLong',
   IN_THE_FUTURE: 'error.IN_THE_FUTURE',
   BEFORE_APPROVAL: 'error.BEFORE_APPROVAL',
+  LENGTH: 'error.LENGTH',
+  INVALID_FORMAT: 'form.invalid',
+  INVALID_VALUE: 'form.invalid',
+  IN_THE_PAST: 'request.error.pastMonth',
+  LOCKED_MONTH: 'conflict.LOCKED_MONTH',
+  ABOVE_MAX: 'error.ABOVE_MAX',
+  TOO_SMALL: 'error.TOO_SMALL',
+  TOO_MANY_FOR_PRINCIPAL: 'request.error.tooMany',
 };
 
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
-const REFUSALS: readonly string[] = ['OWN_LOAN', 'ALREADY_DISBURSED', 'NO_PAYOUT_NEEDED', 'NOT_APPROVED', 'NOT_ACTIVE', 'NOT_DISBURSED', 'NOTHING_TO_SETTLE'];
+const REFUSALS: readonly string[] = [
+  'OWN_LOAN',
+  'STALE',
+  'ALREADY_DISBURSED',
+  'NO_PAYOUT_NEEDED',
+  'NOT_APPROVED',
+  'NOT_AWAITING_PAYOUT',
+  'NOT_ACTIVE',
+  'NOT_DISBURSED',
+  'NOT_OPEN',
+  'UNKNOWN',
+  'IN_PAYROLL',
+  'POSTPONE_LIMIT',
+  'AFTER_EXIT',
+  'NOTHING_TO_SETTLE',
+  'NOTHING_TO_RESCHEDULE',
+  'TOO_MANY_CHANGES',
+];
 
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {
@@ -175,12 +251,13 @@ export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null 
   return known ? `refused.${known.code}` : payrollConflictKey(failure);
 }
 
-/** Server details of the form's own fields → its field errors (empty = not about a field). */
+/** Known codes on the form's own fields → its field errors (empty = not about a field). */
 export function fieldErrors<F extends string>(failure: Pick<ApiFailure, 'details'>, fields: readonly F[]): Partial<Record<F, string>> {
   const errors: Partial<Record<F, string>> = {};
   for (const detail of failure.details) {
     const field = fields.find((name) => name === detail.field);
-    if (field) errors[field] = FIELD_ERRORS[detail.code] ?? 'form.invalid';
+    const text = FIELD_ERRORS[detail.code];
+    if (field && text) errors[field] = text;
   }
   return errors;
 }
