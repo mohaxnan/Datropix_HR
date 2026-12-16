@@ -807,6 +807,14 @@ async fn the_scan_reminds_before_the_limit_once() {
 async fn the_step_of_an_absent_approver_is_taken_over() {
     let w = World::new().await;
     let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    // Holds the right and no step of this path.
+    let helper = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
 
     // The right is its own: reading all requests is not enough. Another company knows nothing.
     let refused = w.hand_over(w.hr_all, id, w.basma).await.unwrap_err();
@@ -826,33 +834,33 @@ async fn the_step_of_an_absent_approver_is_taken_over() {
     for (to, code) in [
         (w.ali, "OWN_REQUEST"),
         (w.owner, "SAME_PERSON"),
-        (w.admin, "YOURSELF"),
+        (helper, "YOURSELF"),
         (stranger, "NOT_FOUND"),
     ] {
-        assert_eq!(code_of(w.hand_over(w.admin, id, to).await), code);
+        assert_eq!(code_of(w.hand_over(helper, id, to).await), code);
     }
     let mut input = HandOverInput {
         to_membership_id: w.basma.membership_id,
         activation: w.activation(id).await,
         reason: "away".into(),
     };
-    let admin = caller(w.admin);
+    let acting = caller(helper);
     let engine = w.engine();
     assert_eq!(
-        code_of(stand_in::hand_over(&engine, &admin, &meta(), id, &input).await),
+        code_of(stand_in::hand_over(&engine, &acting, &meta(), id, &input).await),
         "LENGTH"
     );
     // What he saw is no longer true.
     input.reason = AWAY.into();
     input.activation += 1;
-    let refused = stand_in::hand_over(&engine, &admin, &meta(), id, &input)
+    let refused = stand_in::hand_over(&engine, &acting, &meta(), id, &input)
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Conflict);
     assert!(w.taken_from(w.owner).await.is_empty());
 
     // Given to BASMA: she decides, the first approver no longer does, and he was told.
-    let given = w.hand_over(w.admin, id, w.basma).await.unwrap();
+    let given = w.hand_over(helper, id, w.basma).await.unwrap();
     assert_eq!(given.assignee_membership_id, Some(w.basma.membership_id));
     assert_eq!(given.current_step, Some(1));
     assert_eq!(w.taken_from(w.owner).await, ["HANDED_OVER"]);
@@ -892,7 +900,7 @@ async fn the_step_of_an_absent_approver_is_taken_over() {
     assert_eq!(
         lines,
         [
-            ("handed_over", admin, owner, AWAY),
+            ("handed_over", helper.membership_id, owner, AWAY),
             ("in_place", owner, admin, AWAY)
         ]
     );
@@ -900,7 +908,7 @@ async fn the_step_of_an_absent_approver_is_taken_over() {
     assert_eq!(log.len(), 2);
     assert_eq!(
         (log[0].0.as_str(), log[0].1),
-        ("approvals.request.hand_over", admin)
+        ("approvals.request.hand_over", helper.membership_id)
     );
     assert_eq!(log[0].2["from_membership_id"], json!(owner));
     assert_eq!(log[0].2["to_membership_id"], json!(w.basma.membership_id));
@@ -966,5 +974,71 @@ async fn nobody_decides_two_steps_by_taking_one_over() {
         .send(w.ali, "payroll_run", json!({"month": "2026-11"}))
         .await;
     assert_eq!(code_of(w.approve_for(w.admin, run).await), "NOT_ALLOWED");
+    w.db.drop_database().await;
+}
+
+/// Choosing who decides a step counts like deciding it, whichever of the two comes first.
+#[tokio::test]
+async fn whoever_gives_a_step_away_decides_no_other() {
+    let w = World::new().await;
+    let role = |role| member_with_role(w.db.migrator(), w.db.app_user(), w.tenant, role);
+    // The field and the code of a refusal.
+    let of = |refused: Result<ApprovalRequest, AppError>| {
+        let detail = refused.unwrap_err().details.remove(0);
+        (detail.field, detail.code)
+    };
+    let about = |field: &str, code: &str| (field.to_owned(), code.to_owned());
+
+    // He alone decides step 2, so he does not choose who decides step 1.
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let refused = w.hand_over(w.admin, id, w.basma).await;
+    assert_eq!(of(refused), about("caller", "LATER_STEP"));
+    // The owner decided step 1, so he does not choose who decides step 2.
+    w.approve(w.owner, id).await;
+    let refused = w.hand_over(w.owner, id, w.basma).await;
+    assert_eq!(of(refused), about("caller", "DECIDES_TWICE"));
+
+    // Step 1 given away, then step 2: neither decided in a place nor given away as well. The same step
+    // may be given away again.
+    let helper = role(DefaultRole::Owner).await;
+    let id = w.send(w.ali, "leave", json!({"days": 3})).await;
+    w.hand_over(helper, id, w.basma).await.unwrap();
+    w.hand_over(helper, id, w.hr_all).await.unwrap();
+    w.approve(w.hr_all, id).await;
+    assert_eq!(
+        of(w.approve_for(helper, id).await),
+        about("member", "DECIDES_TWICE")
+    );
+    assert_eq!(
+        of(w.hand_over(helper, id, w.basma).await),
+        about("caller", "DECIDES_TWICE")
+    );
+
+    // Nor in the ordinary way, by himself or by his delegate: the other HR admin decides step 2. The
+    // delegate of the absent owner is told like the owner.
+    let second = role(DefaultRole::HrAdmin).await;
+    let today = CivilDate::from_naive(approvals::saudi_date(Utc::now()));
+    let delegation = DelegationInput {
+        from_membership_id: None,
+        to_membership_id: w.top.membership_id,
+        request_type_id: None,
+        starts_on: today,
+        ends_on: today,
+    };
+    approvals::delegations::create(&w.engine(), &caller(w.owner), &meta(), &delegation)
+        .await
+        .unwrap();
+    let id = w.send(w.ali, "leave", json!({"days": 4})).await;
+    w.hand_over(w.admin, id, w.basma).await.unwrap();
+    assert_eq!(w.taken_from(w.top).await, ["HANDED_OVER"]);
+    w.approve(w.basma, id).await;
+    let input = DecisionInput {
+        decision: Decision::Approve,
+        activation: w.activation(id).await,
+        comment: None,
+    };
+    let again = requests::decide(&w.engine(), &caller(w.admin), &meta(), id, &input).await;
+    assert_eq!(of(again), about("member", "DECIDES_TWICE"));
+    w.approve(second, id).await;
     w.db.drop_database().await;
 }

@@ -17,6 +17,7 @@
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
   Slice 3 = branch `…-s3`, on top of s2, migration 0052 (one permission row): `approvals/src/stand_in.rs`, `payroll/src/stand_in.rs` (the
   guard, wired in bins/api; without it a payroll step cannot be taken over), `audit::actors`.
+  Follow-up branch task/T-0206-act-for-twice on top of it. LESSON: a rule "nobody decides twice" must also count who CHOSE the decider.
   LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
   equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):

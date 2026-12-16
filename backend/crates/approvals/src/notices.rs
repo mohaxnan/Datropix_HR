@@ -133,12 +133,13 @@ pub(crate) async fn waiting(
     Ok(())
 }
 
-/// Tells `approver` that his step was taken over (T-0206): `code` = HANDED_OVER, or what was decided in
-/// his place. Who and why stand on the request. Nobody to tell when the step waited for an empty role.
+/// Tells `recipients` (the approver and his delegate of today) that the step was taken over (T-0206):
+/// `code` = HANDED_OVER, or what was decided in the approver's place. Who and why stand on the request.
+/// Nobody to tell when the step waited for an empty role.
 pub(crate) async fn step_taken(
     tx: &mut TenantTx,
     request: &RequestRow,
-    approver: Option<Uuid>,
+    recipients: &[Uuid],
     code: &'static str,
 ) -> Result<(), AppError> {
     let subject = subject_of(tx, request).await?;
@@ -156,8 +157,7 @@ pub(crate) async fn step_taken(
         ..NotificationParams::default()
     })
     .once_per(request.activation.to_string());
-    let recipients: Vec<Uuid> = approver.into_iter().collect();
-    alerts::notify(tx, &notice, &recipients).await?;
+    alerts::notify(tx, &notice, recipients).await?;
     Ok(())
 }
 

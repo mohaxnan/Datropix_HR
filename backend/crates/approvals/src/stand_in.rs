@@ -5,7 +5,9 @@
 //!
 //! What it never allows ([`may_take_step`], and again when the person who was given the step decides):
 //! - a request he sent or that is about him;
-//! - a second step of the same round: one he approved already, or a later one that only he could decide;
+//! - a second step of the same round: one he approved already, or a later one that only he could decide.
+//!   Giving a step to somebody of one's own choice counts like deciding it, so the one who gives it away
+//!   is asked the same questions;
 //! - what the owning module forbids ([`crate::StandInGuard`]: whoever prepared a payroll run).
 //!
 //! A step that waits for a role is taken over only while one person alone could decide it, or nobody:
@@ -78,6 +80,15 @@ pub async fn hand_over(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (request, approver) = open(engine, &mut tx, caller, id, input.activation).await?;
+    // He chooses who decides, so he counts as if he decided himself.
+    may_take_step(
+        engine,
+        &mut tx,
+        &request,
+        caller.principal.membership_id,
+        CALLER,
+    )
+    .await?;
     let to = input.to_membership_id;
     let invalid = |code: &str| AppError::validation(vec![field_error("to_membership_id", code)]);
     if to == caller.principal.membership_id {
@@ -94,7 +105,7 @@ pub async fn hand_over(
     if !able.iter().any(|(holder, _)| holder.membership_id == to) {
         return Err(invalid("CANNOT_DECIDE"));
     }
-    may_take_step(engine, &mut tx, &request, to).await?;
+    may_take_step(engine, &mut tx, &request, to, MEMBER).await?;
     let row = history(
         &request,
         HistoryEvent::Delegate,
@@ -116,7 +127,15 @@ pub async fn hand_over(
         }),
     )
     .await?;
-    crate::notices::step_taken(&mut tx, &request, approver, "HANDED_OVER").await?;
+    let told = absent_side(
+        engine,
+        &mut tx,
+        &request,
+        approver,
+        &[caller.principal.membership_id, to],
+    )
+    .await?;
+    crate::notices::step_taken(&mut tx, &request, &told, "HANDED_OVER").await?;
     answer(engine, tx, id).await
 }
 
@@ -135,8 +154,15 @@ pub async fn decide_for(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (request, approver) = open(engine, &mut tx, caller, id, input.activation).await?;
-    may_take_step(engine, &mut tx, &request, caller.principal.membership_id).await?;
-    let (event, told) = match input.decision {
+    may_take_step(
+        engine,
+        &mut tx,
+        &request,
+        caller.principal.membership_id,
+        MEMBER,
+    )
+    .await?;
+    let (event, code) = match input.decision {
         Decision::Approve => (HistoryEvent::Approve, "APPROVED"),
         Decision::Reject => (HistoryEvent::Reject, "REJECTED"),
         Decision::Return => (HistoryEvent::Return, "RETURNED"),
@@ -155,26 +181,39 @@ pub async fn decide_for(
         }),
     )
     .await?;
-    crate::notices::step_taken(&mut tx, &request, approver, told).await?;
+    let told = absent_side(
+        engine,
+        &mut tx,
+        &request,
+        approver,
+        &[caller.principal.membership_id],
+    )
+    .await?;
+    crate::notices::step_taken(&mut tx, &request, &told, code).await?;
     answer(engine, tx, id).await
 }
 
 /// Before `member` approves a step in the ordinary way: refused when that would undo what
 /// [`may_take_step`] promised. Only rounds in which a step was taken over are looked at; a path that
-/// itself names one person twice stays as it was.
+/// itself names one person twice stays as it was. Whoever gave another step of the round away approves
+/// none, and nobody approves one for him (`on_behalf_of`).
 pub(crate) async fn check_ordinary_approval(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
     member: Uuid,
+    on_behalf_of: Option<Uuid>,
 ) -> Result<(), AppError> {
+    let sides: Vec<Uuid> = [Some(member), on_behalf_of].into_iter().flatten().collect();
     let (taken, twice): (bool, bool) = sqlx::query_as(
         "WITH taken AS (SELECT DISTINCT step FROM approval_history \
               WHERE tenant_id = $1 AND request_id = $2 AND round = $3 AND reason = ANY($6)) \
          SELECT EXISTS (SELECT 1 FROM taken WHERE step = $4), \
                 EXISTS (SELECT 1 FROM approval_history h WHERE h.tenant_id = $1 AND h.request_id = $2 \
-                  AND h.round = $3 AND h.event = 'APPROVE' AND h.actor_membership_id = $5 AND h.step <> $4 \
-                  AND EXISTS (SELECT 1 FROM taken WHERE step IN (h.step, $4)))",
+                  AND h.round = $3 AND h.step <> $4 \
+                  AND ((h.event = 'APPROVE' AND h.actor_membership_id = $5 \
+                        AND EXISTS (SELECT 1 FROM taken WHERE step IN (h.step, $4))) \
+                       OR (h.reason = $7 AND h.actor_membership_id = ANY($8))))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request.id)
@@ -182,11 +221,13 @@ pub(crate) async fn check_ordinary_approval(
     .bind(request.current_step)
     .bind(member)
     .bind([HANDED_OVER, IN_PLACE].as_slice())
+    .bind(HANDED_OVER)
+    .bind(&sides)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check steps taken over"))?;
     if twice {
-        return Err(decides_twice());
+        return Err(decides_twice(MEMBER));
     }
     if taken {
         ask_module(engine, tx, request, member).await?;
@@ -262,42 +303,84 @@ async fn open(
     Ok((request, approver))
 }
 
-/// May `member` decide the active step of `request` although the path does not name him?
+/// The field of a refusal: the person who would decide, or the caller who gives the step away.
+const MEMBER: &str = "member";
+const CALLER: &str = "caller";
+
+/// May `member` decide the active step of `request` although the path does not name him, or choose who
+/// does? A refusal names `field`.
 async fn may_take_step(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
     member: Uuid,
+    field: &str,
 ) -> Result<(), AppError> {
     if is_party(engine, tx, request, member).await? {
         return Err(refused(
-            "member",
+            field,
             "OWN_REQUEST",
             "This person sent the request or it is about him.",
         ));
     }
-    let approved: bool = sqlx::query_scalar(
+    let acted: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 \
-           AND round = $3 AND event = 'APPROVE' AND actor_membership_id = $4)",
+           AND round = $3 AND actor_membership_id = $4 \
+           AND (event = 'APPROVE' OR (reason = $5 AND step <> $6)))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request.id)
     .bind(request.round)
     .bind(member)
+    .bind(HANDED_OVER)
+    .bind(request.current_step)
     .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("check earlier approvals"))?;
-    if approved {
-        return Err(decides_twice());
+    .map_err(query_failed("check earlier steps"))?;
+    if acted {
+        return Err(decides_twice(field));
     }
     if alone_in_a_later_step(engine, tx, request, member).await? {
         return Err(refused(
-            "member",
+            field,
             "LATER_STEP",
             "This person decides a later step of the same request.",
         ));
     }
-    ask_module(engine, tx, request, member).await
+    ask_module(engine, tx, request, member)
+        .await
+        .map_err(|mut error| {
+            for detail in &mut error.details {
+                if detail.field == MEMBER {
+                    field.clone_into(&mut detail.field);
+                }
+            }
+            error
+        })
+}
+
+/// Who is told that the approver's step was taken over: he, and whoever he delegated to for today (he
+/// could have decided too). Not `knowing`, who did it or got the step, and not a party of the request.
+async fn absent_side(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    approver: Option<Uuid>,
+    knowing: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let Some(approver) = approver else {
+        return Ok(Vec::new());
+    };
+    let today = crate::saudi_date(engine.now());
+    let delegate = engine::active_delegate(tx, approver, request.request_type_id, today).await?;
+    let mut told = vec![approver];
+    if let Some(delegate) = delegate
+        && !knowing.contains(&delegate)
+        && !is_party(engine, tx, request, delegate).await?
+    {
+        told.push(delegate);
+    }
+    Ok(told)
 }
 
 /// Is there a later step that nobody but `member` could decide, as people and roles are today?
@@ -391,11 +474,11 @@ pub(crate) fn refused(field: &str, code: &str, message: &str) -> AppError {
     }
 }
 
-fn decides_twice() -> AppError {
+fn decides_twice(field: &str) -> AppError {
     refused(
-        "member",
+        field,
         "DECIDES_TWICE",
-        "This person already approved another step of this request.",
+        "This person already approved another step of this request or gave it away.",
     )
 }
 
