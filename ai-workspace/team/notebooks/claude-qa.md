@@ -13,6 +13,8 @@
   W4 approved leave does not mark a calculated run. Report `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`. An unpaid leave stays on EMP-0028.
   Lesson: before creating test data, check that the product can take it back (an approved leave and a loan payout cannot).
   Correction: W2 of walk 6 is caught at the lock step (`loans_changed`); read every later step before saying money is lost.
+- 2026-12-16 (newest): worktree qa-458 (review, detached at #458 head 3b35ca5d) + merge-458 (sparse: ai-workspace only). #458 T-0199
+  web slice 1 (with #453, #456) fast lane APPROVE + merged (noreply); q458-1..4 in T-0116; #453/#456 closed with a comment.
 - 2026-12-16 (newest): worktree qa-int (review) + qa-int-merge (merge). #470 integration 0044–0047 (#448, #438+#469, #445, #463) and
   #462 (absence 11–14 days, dismissal at the 3rd) fast lane APPROVE + merged with the four records branches; one push. q470-1..2,
   q462-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-470-462.md`. Reading + git + CI only.
@@ -1216,3 +1218,6 @@
 - 2026-12-16: review #468 + #471 (T-0200 web W1/W2, stacked) → APPROVE, merged locally (noreply). Scope = trial `merge --no-commit` of the
   stack head onto origin/main and `diff --cached` (three-dot showed main's own payroll files because of multiple merge bases). Lesson: for a
   full-replace PUT, check both that every contract field is sent AND whether the base object is re-read before save (q468-1/2).
+- 2026-12-16: review #458 (T-0199 web slice 1) → APPROVE, merged (noreply). Scope = `git merge-tree --write-tree origin/main HEAD` and diff of
+  that tree with origin/main (no worktree, no disk). Lesson: with little disk, make the merge worktree with `--no-checkout` + `sparse-checkout
+  set ai-workspace`; only the docs conflict, the code merges in the index without being written out.

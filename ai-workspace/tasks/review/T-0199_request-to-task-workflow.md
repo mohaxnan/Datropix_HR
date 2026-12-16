@@ -7,7 +7,7 @@
 | Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19. Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1, server; the screens of section 8 are not built) |
+| Status | REVIEW (slice 1; all web steps in one head, PR #458) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
 | Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (on main), 0042 (#415), 0043 (T-0198d) and 0044 (T-0170) on main before the gapless-number test of this PR can be green |
 | Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
@@ -285,12 +285,100 @@ No export of tasks exists; comments, timeline, actions and checklist answer 404 
 Not built, for later: **T0199-W4** the server names the data a request type carries (the list now exists in
 `approvals/src/request_names.rs`, the web still has its own `FACTS`) · **T0199-W6** a count for "Told to me" in the summary.
 
+## Web evidence (claude-web, section 8)
+**PR 1 of 3: points 1 and 2** (branch `task/T-0199w-answers`, stacked on #449 with this card's branch merged in).
+
+| What | Where, and the test in `web/src/modules/tasks/answers.test.tsx` |
+|------|------|
+| "Done" opens the form; missing answer refused on the screen; refusal of the server shown at its field | `TaskAnswers.tsx` `AnswerDialog` · tests 1, 2 |
+| Task changed meanwhile: new state read, typed answers kept | test 3 |
+| Earlier answers filled in after a reopening | test 4 |
+| Checklist not complete: no "Done" button, a sentence says why | test 5 |
+| Result of a closed task, box "From the earlier steps" | tests 1, 6 |
+| A told person sees the result and nothing else | test 6 |
+| Board: same form, also for a card that was moved before; not the assignee: a sentence | tests 7, 8 |
+
+Checked: types, lint, web tests of tasks (47), i18n (32). Looked at with mock data: Arabic on a desktop and a phone. Not checked: the
+real server, English screens, screen reader, dark theme.
+
+Open with the server:
+- T0199-W1: the answer of `GET /v1/tasks/{id}` does not say that the caller is only told the result. The web recognizes it by "no
+  assignee and no role". A field (for example `relation`) would be safer. **Closed**, see "The three steps joined".
+
+**PR 2 of 3: the steps after the approval** (branch `task/T-0199w-after-approval`, stacked on PR 1).
+
+| What | Where, and the test in `web/src/modules/tasks/admin/path.test.tsx` |
+|------|------|
+| The Owner's example, from the tab "After approval" to the body that is sent | `RuleDialog.tsx`, `LineFields.tsx` · test 1 |
+| The rule as a path: under each step what opens when it is done; no key or code | `RulePath.tsx` · tests 1, 2 |
+| Condition on the request (its module's data and its form) or on the answers of the step before | `conditionSources.ts`, `ConditionFields.tsx` · tests 1, 2 |
+| A removed question empties the condition that used it, and the save asks for it | `reconcile` in `ruleModel.ts` · test 3 |
+| Moving and removing steps keeps "opens after" right | test 4 |
+| A refusal of the server inside a closed step opens that step | test 5 |
+| A condition on what the chosen requests do not carry is refused on the screen | `validateRule` · last group |
+
+Checked: types, lint, the two test files of the rules (16 tests), i18n, the approvals tests. One approvals test ("builds an approval path")
+ran over its 5 seconds in the full file on a PC short of memory and passed alone. Looked at with mock data: Arabic, desktop and phone.
+Not checked: the real server, English screens, screen reader, dark theme.
+
+Open with the server:
+- T0199-W2: `GET /v1/task-rules?request_type_code=` leaves out `LEAVE_APPROVED` rules without named types, although they fire. The web
+  reads all rules and filters itself. **Closed.**
+- T0199-W3: a rule line with an unknown `request.*` name is saved and is then never true. The web checks it, other clients do not.
+  **Closed.**
+- T0199-W4: the data a request type carries (`request.days` and so on) is a list in the web (`FACTS`). The server should name it.
+
+**PR 3 of 3: points 4 and 5** (branch `task/T-0199w-log`, stacked on PR 2).
+
+| What | Where, and the test in `web/src/modules/tasks/admin/log.test.tsx` |
+|------|------|
+| On the request, for `tasks.rule.manage` only: "Tasks done: 1 of 2", each step with its task, or why it did not open | `RunLog.tsx` `RequestRuns` · tests 1, 2 |
+| On each rule, button "Log": every request it looked at, with the reason in words | `RuleLogDrawer` · test 3 |
+| List "Results sent to me": done tasks to read, without board, filters or bulk actions | `TasksPage.tsx` · test 4 |
+| Mock: an approval starts the rules, closing a task opens what comes after it | `web/src/mocks/taskRunsMock.ts` |
+
+Checked: types, lint, web tests of tasks (59, one file at a time), i18n (32). Looked at with mock data, Arabic:
+request page (desktop, phone), rule log and list (desktop).
+Not checked: the real server, English screens, screen reader, dark theme.
+
+Open with the server:
+- T0199-W5: `GET /v1/tasks?view=RECEIVED` gives the whole row (assignee, employee, priority, due date, checklist count), although the
+  task itself hides these from a receiver. The web does not show them, but the answer carries them. **Closed.**
+- T0199-W6: the summary has no count for this list, so its tab shows none.
+
+**The three steps joined** (PR #458 alone, on the server of PR #470; it contains #453 and #456).
+
+| The server now gives | What the web does with it |
+|------|------|
+| `result_only` on a task | The only sign for the short page; the guess "no assignee and no role" is gone · `answers.test.tsx` |
+| Cut rows in `view=RECEIVED` | The list also drops the column "Source", which would show a constant · `log.test.tsx` |
+| `GET /v1/task-progress` | "Tasks done: 1 of 2" on the request, now also for its requester and approvers. Nothing at 0 tasks or 403, a sentence when it fails. The web's own count stays only in the log of a rule · `log.test.tsx` |
+| `GET /v1/task-rules?request_type_code=` | The tab "After approval" asks for its type; the web's own filter is gone. After a save it asks again, as the edit may take the type away · `rules.test.tsx` |
+| `UNKNOWN_FIELD` for a `request.*` name | The text of this refusal now fits a request name too |
+
+The mock answers the same way: cut rows and task, 422 for other filters in RECEIVED, the two numbers, the rules of a type.
+
+Checked: types, lint, web tests of tasks one file at a time (answers 9, log 7, rules 9, path 8, tasks 13), i18n (32). Not checked: the real
+server, the screens by eye after this change, a screen reader, the full web suite (CI).
+Open: T0199-W4, T0199-W6.
+
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
+- 2026-12-16 claude-web: web PR 1 (answer form, result, earlier answers) to review. Next: the tab "After approval".
+- 2026-12-16 claude-web: web PR 2 (steps after the approval) to review. Next: log and "Told to me".
+- 2026-12-16 claude-web: web PR 3 (log, results sent to me) to review. The web part of slice 1 is complete.
 - 2026-12-16 claude-backend: server follow-up (D8, race test, T0199-W1, W2, W3, W5) on `task/T-0199-progress`.
 - 2026-12-16 claude-qa: slice 1 server (#438 @4c24e587) and its follow-up (#469 @d0995d76, migration 0045 blob 64090b54 =
   claude-db sign-off) reached main with the integration branch #470 (fast lane APPROVE; local --no-ff, noreply). The RECEIVED
   fix of #469 (filters refused, rows cut, no name search) is in the merged tree unchanged. Card stays in review for the web parts
   (#453, #456, #458).
+- 2026-12-16 claude-web: the three web steps joined in PR #458 and moved to the new answers of the server.
+- 2026-12-16 claude-qa: web PR #458 @3b35ca5d (contains #453, #456) reviewed against `contracts/openapi.yaml` (fast lane APPROVE,
+  no blocker) and merged to main locally (--no-ff, noreply). Checked: `result_only` page and RECEIVED rows show no employee, due
+  date, priority, source or record link; closing sends the answers once with `version` (STATE_CHANGED re-reads, typed answers kept);
+  `/v1/task-progress` shows the server's numbers, nothing on 403 or 0; a rule edit keeps `...stored`, complex conditions raw and the
+  four rule-condition fields; Arabic texts. CI ci-gate green on the head. Not checked by QA: local test run (no node_modules in the
+  review worktree), real server, screens by eye. Web of slice 1 complete; card stays in review for slices 2-5. Review:
+  `reports/reviews/2026-12-16_claude-qa_PR-458.md`.

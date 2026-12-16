@@ -12,6 +12,7 @@ import { Field, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
+import { AnswerCardDialog } from './TaskAnswers';
 import { ConfirmDialog, ReasonDialog, knownFailureKey } from './TaskDialogs';
 import { tasksApi } from './tasksApi';
 import {
@@ -48,6 +49,7 @@ export function TaskBoard({
   wide,
   olderHref,
   onUpdated,
+  onStale,
   onMessage,
 }: {
   items: readonly TaskListItem[];
@@ -59,6 +61,8 @@ export function TaskBoard({
   wide: boolean;
   olderHref: string;
   onUpdated: (task: Task) => void;
+  /** The board no longer shows what the server holds. */
+  onStale: () => void;
   onMessage: (message: BoardMessage) => void;
 }) {
   const { t } = useTasksTranslation();
@@ -69,6 +73,7 @@ export function TaskBoard({
   const [over, setOver] = useState<string | null>(null);
   const [waitFor, setWaitFor] = useState<TaskListItem | null>(null);
   const [confirmDone, setConfirmDone] = useState<TaskListItem | null>(null);
+  const [answer, setAnswer] = useState<TaskListItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [mobileColumn, setMobileColumn] = useState<string>('OPEN');
 
@@ -113,6 +118,9 @@ export function TaskBoard({
         return;
       case 'wait':
         setWaitFor(item);
+        return;
+      case 'answer':
+        setAnswer(item);
         return;
       case 'done':
         if (outcome.confirmUnticked) setConfirmDone(item);
@@ -231,6 +239,20 @@ export function TaskBoard({
           }}
         />
       ) : null}
+      {answer ? (
+        <AnswerCardDialog
+          taskId={answer.id}
+          onClose={(stale) => {
+            setAnswer(null);
+            if (stale) onStale();
+          }}
+          onDone={(task) => {
+            setAnswer(null);
+            onUpdated(task);
+            onMessage({ tone: 'success', text: t('notice.done') });
+          }}
+        />
+      ) : null}
       {confirmDone ? (
         <ConfirmDialog
           title={t('dlg.done.title')}
@@ -277,6 +299,7 @@ function BoardCard({
         <PriorityText priority={item.priority} />
       </div>
       {item.proof_mode === 'RECORD' && item.state !== 'DONE' ? <p className="text-xs text-muted-foreground">{t('proof.hint_record')}</p> : null}
+      {item.asks_result && targets.length ? <p className="text-xs text-muted-foreground">{t('answers.hint')}</p> : null}
       {targets.length ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
