@@ -120,6 +120,62 @@ impl Sealed {
     }
 }
 
+/// One encrypted column WITHOUT a blind index: nobody searches by it (T-0200).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SealedText {
+    pub table: &'static str,
+    pub column: &'static str,
+}
+
+impl SealedText {
+    fn field(self, row: &Uuid) -> FieldRef<'_> {
+        FieldRef {
+            table: self.table,
+            column: self.column,
+            row: row.as_bytes(),
+        }
+    }
+
+    /// Ciphertext of an optional value for row `row` (no value → no ciphertext).
+    pub(crate) async fn seal_opt(
+        self,
+        keyring_option: Option<&Keyring>,
+        tx: &mut TenantTx,
+        row: Uuid,
+        value: Option<&str>,
+    ) -> Result<Option<Vec<u8>>, AppError> {
+        match value {
+            None => Ok(None),
+            Some(value) => Ok(Some(
+                keyring(keyring_option)?
+                    .seal_field(tx, self.field(&row), value.as_bytes())
+                    .await?,
+            )),
+        }
+    }
+
+    pub(crate) async fn open_opt(
+        self,
+        keyring_option: Option<&Keyring>,
+        tx: &mut TenantTx,
+        row: Uuid,
+        ciphertext: Option<&[u8]>,
+    ) -> Result<Option<String>, AppError> {
+        let Some(ciphertext) = ciphertext else {
+            return Ok(None);
+        };
+        let plaintext = keyring(keyring_option)?
+            .open_field(tx, self.field(&row), ciphertext)
+            .await?;
+        String::from_utf8(plaintext.to_vec())
+            .map(Some)
+            .map_err(|_| {
+                tracing::error!(column = self.column, "decrypted value is not UTF-8");
+                AppError::internal()
+            })
+    }
+}
+
 fn keyring_or_fail(keyring_option: Option<&Keyring>) -> Result<&Keyring, AppError> {
     keyring(keyring_option)
 }

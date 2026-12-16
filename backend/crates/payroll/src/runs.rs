@@ -251,7 +251,7 @@ pub struct RunEntryInput {
     pub employee_id: Uuid,
     pub kind: EntryKind,
     /// A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
     /// both the entry is the "other" type of its kind, which needs a note. A code that the calculation
     /// writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
@@ -260,7 +260,8 @@ pub struct RunEntryInput {
     /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
     /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
     /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-    /// writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+    /// writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+    /// using. Not for OVERTIME.
     pub name_ar: Option<String>,
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
@@ -989,11 +990,14 @@ pub async fn list_entries(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    load(&mut tx, run_id)
+    let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
     let mut items = entries_of(&mut tx, run_id).await?;
     count_files(&mut tx, &mut items).await?;
+    if run.status.is_open() {
+        use_current_names(&mut tx, items.iter_mut()).await?;
+    }
     tx.commit().await?;
     Ok(RunEntryList { items })
 }
@@ -1098,7 +1102,16 @@ pub async fn update_entry(
     count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
     let wanted = changed(&stored, change);
     let item = check_entry(&wanted)?;
-    let (code, name_ar, name_en) = stored_item(&mut tx, caller, stored.kind, item).await?;
+    let (code, name_ar, name_en) = match item {
+        // The entry keeps its name: also one the company stopped using, which only new entries may not take.
+        EntryItem::Code(code) if code == stored.code && entry_names::is_remembered(&code) => {
+            let ((code, name_ar, name_en), _) = entry_names::find_kept(&mut tx, stored.kind, &code)
+                .await?
+                .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
+            (code, Some(name_ar), name_en)
+        }
+        item => stored_item(&mut tx, caller, stored.kind, item).await?,
+    };
     let same_pay = stored.code == code
         && stored.name_ar == name_ar
         && stored.name_en == name_en
@@ -1266,6 +1279,8 @@ pub async fn delete_entry(
     Ok(())
 }
 
+/// The entries with the names saved with them; those of an open run are shown and calculated with the
+/// company's current names ([`use_current_names`]).
 pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<RunEntry>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -1281,6 +1296,30 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
         .map(to_entry)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll entry"))
+}
+
+/// T-0170: entries of an OPEN run take the name the company gives their code now. The copy in the entry
+/// stays as it was saved: it is what a run shows once it was sent for approval.
+pub(crate) async fn use_current_names(
+    tx: &mut TenantTx,
+    entries: impl Iterator<Item = &mut RunEntry>,
+) -> Result<(), AppError> {
+    let mut named: Vec<&mut RunEntry> = entries.filter(|e| e.name_ar.is_some()).collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    let names: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+        .await?
+        .into_iter()
+        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .collect();
+    for entry in &mut named {
+        if let Some((name_ar, name_en)) = names.get(&entry.code) {
+            entry.name_ar = Some(name_ar.clone());
+            entry.name_en.clone_from(name_en);
+        }
+    }
+    Ok(())
 }
 
 /// The one-off entries of one employee in several runs, oldest first (T-0168).
@@ -1481,7 +1520,8 @@ pub async fn calculate_in(
         .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    let entries = entries_of(tx, run_id).await?;
+    let mut entries = entries_of(tx, run_id).await?;
+    use_current_names(tx, entries.iter_mut()).await?;
     let free_names = free_names_of(&entries);
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage

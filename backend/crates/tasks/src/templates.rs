@@ -3,6 +3,7 @@
 //! (our own wording) are inserted per company on first use, then edited like any other.
 
 use access::Caller;
+use approvals::form::FormField;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, FieldError, Timestamp};
@@ -108,7 +109,7 @@ macro_rules! template_columns {
     () => {
         "t.id, t.seed_code, t.name_ar, t.name_en, t.title_pattern, t.details, t.priority, t.due_offset_days, \
          t.assignee_kind, t.assignee_membership_id, t.assignee_role_id, t.checklist, t.archived_at, t.version, \
-         t.updated_at, \
+         t.updated_at, t.result_fields, \
          (SELECT count(*) FROM task_rules r WHERE r.tenant_id = t.tenant_id \
             AND r.lines @> jsonb_build_array(jsonb_build_object('template_id', t.id::text))) AS used_by_rules, \
          (SELECT count(*) FROM tasks k WHERE k.tenant_id = t.tenant_id AND k.template_id = t.id) AS used_by_tasks"
@@ -130,6 +131,7 @@ fn to_template(row: &PgRow) -> Result<TaskTemplate, sqlx::Error> {
     let seed: Option<String> = row.try_get("seed_code")?;
     let priority: String = row.try_get("priority")?;
     let checklist: serde_json::Value = row.try_get("checklist")?;
+    let result_fields: serde_json::Value = row.try_get("result_fields")?;
     let archived: Option<chrono::DateTime<chrono::Utc>> = row.try_get("archived_at")?;
     Ok(TaskTemplate {
         id: row.try_get("id")?,
@@ -147,6 +149,8 @@ fn to_template(row: &PgRow) -> Result<TaskTemplate, sqlx::Error> {
         used_by_tasks: row.try_get("used_by_tasks")?,
         updated_at: Timestamp::from_datetime(row.try_get("updated_at")?),
         version: row.try_get("version")?,
+        result_fields: serde_json::from_value(result_fields)
+            .map_err(|_| sqlx::Error::Decode("template result fields".into()))?,
     })
 }
 
@@ -231,7 +235,8 @@ pub(crate) async fn check_assignee_spec(
         },
         TaskAssigneeKind::SubjectManager
         | TaskAssigneeKind::Subject
-        | TaskAssigneeKind::LastApprover => {}
+        | TaskAssigneeKind::LastApprover
+        | TaskAssigneeKind::Requester => {}
     }
     Ok(())
 }
@@ -278,6 +283,7 @@ struct Clean {
     pattern: String,
     details: Option<String>,
     checklist: Vec<String>,
+    result_fields: Vec<FormField>,
 }
 
 async fn clean(tx: &mut TenantTx, input: &TaskTemplateInput) -> Result<Clean, AppError> {
@@ -307,6 +313,8 @@ async fn clean(tx: &mut TenantTx, input: &TaskTemplateInput) -> Result<Clean, Ap
         problems.push(field_error("due_offset_days", "OUT_OF_RANGE"));
     }
     let checklist = clean_checklist(&input.checklist, "checklist", &mut problems);
+    let result_fields =
+        crate::results::clean_fields(&input.result_fields, "result_fields", &mut problems);
     if let Some(spec) = &input.assignee {
         check_assignee_spec(tx, spec, "assignee", &mut problems).await?;
     }
@@ -317,6 +325,7 @@ async fn clean(tx: &mut TenantTx, input: &TaskTemplateInput) -> Result<Clean, Ap
             pattern,
             details,
             checklist,
+            result_fields,
         })
     } else {
         Err(AppError::validation(problems))
@@ -362,8 +371,8 @@ pub async fn create(
     let spec = input.assignee;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, details, priority, due_offset_days, \
-           assignee_kind, assignee_membership_id, assignee_role_id, checklist, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+           assignee_kind, assignee_membership_id, assignee_role_id, checklist, created_by_membership_id, result_fields) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&clean.name_ar)
@@ -377,6 +386,7 @@ pub async fn create(
     .bind(spec.filter(|s| s.kind == TaskAssigneeKind::Role).and_then(|s| s.role_id))
     .bind(json!(clean.checklist))
     .bind(caller.principal.membership_id)
+    .bind(json!(clean.result_fields))
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert task template"))?;
@@ -411,7 +421,7 @@ pub async fn update(
     let changed = sqlx::query(
         "UPDATE task_templates SET name_ar = $3, name_en = $4, title_pattern = $5, details = $6, priority = $7, \
            due_offset_days = $8, assignee_kind = $9, assignee_membership_id = $10, assignee_role_id = $11, \
-           checklist = $12, version = version + 1 \
+           checklist = $12, result_fields = $14, version = version + 1 \
          WHERE tenant_id = $1 AND id = $2 AND version = $13",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -427,6 +437,7 @@ pub async fn update(
     .bind(spec.filter(|s| s.kind == TaskAssigneeKind::Role).and_then(|s| s.role_id))
     .bind(json!(clean.checklist))
     .bind(current.version)
+    .bind(json!(clean.result_fields))
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update task template"))?

@@ -391,6 +391,7 @@ async fn prototype(tx: &mut TenantTx, series_id: Uuid) -> Result<Option<NewTask>
         proof_state: row.proof_state,
         reassign_allowed: Some(row.reassign_allowed),
         checklist,
+        result_fields: row.result_fields,
         ..NewTask::default()
     }))
 }

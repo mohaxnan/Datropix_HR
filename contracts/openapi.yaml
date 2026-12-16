@@ -2065,6 +2065,673 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/contact:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Business contact data; unknown fields are null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeContactInput"
+        required: true
+      responses:
+        "200":
+          description: The saved business contact data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/home:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeHome
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Personal e-mail and home addresses; unknown parts are null. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeHome"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeHome
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeHomeInput"
+        required: true
+      responses:
+        "200":
+          description: The saved home data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeHome"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/emergency-contacts:
+    get:
+      tags:
+        - people
+      operationId: listEmergencyContacts
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The emergency contacts in the order to call them. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContactList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergencyContactInput"
+        required: true
+      responses:
+        "201":
+          description: The created emergency contact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/emergency-contacts/{contact_id}:
+    put:
+      tags:
+        - people
+      operationId: updateEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contact_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergencyContactInput"
+        required: true
+      responses:
+        "200":
+          description: The updated emergency contact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contact_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/dependants:
+    get:
+      tags:
+        - people
+      operationId: listDependants
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The dependants and why their data is kept. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependantList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantInput"
+        required: true
+      responses:
+        "201":
+          description: The created dependant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dependant"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/dependants/{dependant_id}:
+    put:
+      tags:
+        - people
+      operationId: updateDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dependant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantInput"
+        required: true
+      responses:
+        "200":
+          description: The updated dependant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dependant"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dependant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/qualifications:
+    get:
+      tags:
+        - people
+      operationId: listQualifications
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The qualifications, latest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualificationList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualificationInput"
+        required: true
+      responses:
+        "201":
+          description: The created qualification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Qualification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/qualifications/{qualification_id}:
+    put:
+      tags:
+        - people
+      operationId: updateQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: qualification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualificationInput"
+        required: true
+      responses:
+        "200":
+          description: The updated qualification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Qualification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: qualification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/work-locations:
+    get:
+      tags:
+        - people
+      operationId: listWorkLocations
+      responses:
+        "200":
+          description: Every work location, active ones first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocationList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createWorkLocation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkLocationInput"
+        required: true
+      responses:
+        "201":
+          description: The created work location.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/work-locations/{work_location_id}:
+    put:
+      tags:
+        - people
+      operationId: updateWorkLocation
+      parameters:
+        - name: work_location_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkLocationInput"
+        required: true
+      responses:
+        "200":
+          description: The updated work location.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/employment-changes:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeEmploymentChanges
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The present placement and the dated changes, latest date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChangeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmploymentChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmploymentChangeInput"
+        required: true
+      responses:
+        "201":
+          description: "The change: APPLIED (date up to today) or SCHEDULED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/employment-changes/{change_id}/cancel:
+    post:
+      tags:
+        - people
+      operationId: cancelEmploymentChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: change_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The cancelled change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employment-changes:
+    get:
+      tags:
+        - people
+      operationId: listEmploymentChanges
+      parameters:
+        - name: status
+          in: query
+          description: Only changes in this state.
+          required: false
+          schema:
+            type: string
+            enum:
+              - SCHEDULED
+              - APPLIED
+              - CANCELLED
+              - FAILED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The company's dated changes, earliest date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChangePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/team:
     get:
       tags:
@@ -5408,6 +6075,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/company-entry-names:
+    get:
+      tags:
+        - payroll
+      operationId: listCompanyEntryNames
+      description: |-
+        The company's own addition and deduction names: every name HR typed so far, the stopped ones too. The
+        listed types every company has are in `/v1/payroll/entry-names`. Needs `payroll.run.manage`.
+      responses:
+        "200":
+          description: The names the company made for additions and deductions, with their use. Needs payroll.run.manage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyEntryNameList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/company-entry-names/{code}:
+    patch:
+      tags:
+        - payroll
+      operationId: updateCompanyEntryName
+      description: |-
+        Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+        404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
+        gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
+        as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
+        has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the name."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyEntryNamePatch"
+        required: true
+      responses:
+        "200":
+          description: The name after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyEntryName"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/employees/{employee_id}/pay:
     get:
       tags:
@@ -6823,6 +7548,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/disbursement/corrections:
+    post:
+      tags:
+        - loans
+      operationId: correctLoanDisbursement
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectDisbursementInput"
+        required: true
+      responses:
+        "200":
+          description: "Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans/{loan_id}/postpone:
     post:
       tags:
@@ -6992,6 +7748,80 @@ paths:
       responses:
         "201":
           description: "The employee asks to postpone, reschedule or settle his OWN repaying loan (`loans.loan.request`); approvals type `loan_change`. An approved POSTPONE / RESCHEDULE is applied by the system; an approved SETTLE waits for HR to record the payment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-requests/{request_id}/close:
+    post:
+      tags:
+        - loans
+      operationId: closeLoanChangeRequest
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloseLoanChangeInput"
+        required: true
+      responses:
+        "200":
+          description: "HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-requests/{request_id}/withdraw:
+    post:
+      tags:
+        - loans
+      operationId: withdrawLoanChangeRequest
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WithdrawLoanChangeInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified."
           content:
             application/json:
               schema:
@@ -9091,14 +9921,16 @@ paths:
       description: >-
         MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created;
         ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or
-        `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S).
+        `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done
+        tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than
+        `state` is refused (422 NOT_ALLOWED).
       parameters:
         - name: view
           in: query
           required: false
           schema:
             type: string
-            enum: [MINE, GIVEN, ALL]
+            enum: [MINE, GIVEN, ALL, RECEIVED]
         - name: state
           in: query
           required: false
@@ -9354,7 +10186,8 @@ paths:
       operationId: getTask
       description: >-
         Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject;
-        404 otherwise. The linked record's facts only when the caller may read that record (D3).
+        404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told
+        the result of a done task reads that alone (`result_only`).
       parameters:
         - name: task_id
           in: path
@@ -9504,7 +10337,9 @@ paths:
       operationId: completeTask
       description: >-
         The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record),
-        409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick).
+        409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). A task with `result_fields` (T-0199) needs
+        its answers in `result` (422 `result.f1` REQUIRED / INVALID_VALUE / …; nothing changes) and every checklist item
+        ticked first (409 NEEDS_CHECKLIST); the close then opens the next steps of its rule.
       parameters:
         - name: task_id
           in: path
@@ -9516,7 +10351,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/TaskActionInput"
+              $ref: "#/components/schemas/TaskDoneInput"
         required: true
       responses:
         "200":
@@ -10068,6 +10903,15 @@ paths:
       tags: [tasks]
       operationId: listTaskRules
       description: Needs `tasks.rule.manage`. The seeded rules are created on first use; `events` is the event catalog.
+      parameters:
+        - name: request_type_code
+          in: query
+          description: >-
+            Only the rules that act on an approved request of this type (rules for every type, and of its module's own
+            event such as LEAVE_APPROVED, included).
+          required: false
+          schema:
+            type: string
       responses:
         "200":
           description: The rules and the event catalog.
@@ -10131,6 +10975,83 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskRule"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-rule-runs:
+    get:
+      tags: [tasks]
+      operationId: listTaskRuleRuns
+      description: >-
+        Needs `tasks.rule.manage`. What each rule did for each event and why, newest first (T-0199): the plan as it was
+        that day, each step with its outcome and task number. No answers and no names: those are read on the task.
+      parameters:
+        - name: rule_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: source_ref
+          in: query
+          description: The request the event was about.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of runs, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRuleRunPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-progress:
+    get:
+      tags: [tasks]
+      operationId: getTaskProgress
+      description: >-
+        How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in
+        deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer.
+      parameters:
+        - name: request_id
+          in: query
+          description: The approval request.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The two numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskProgress"
         default:
           description: Any error, in the standard error format.
           content:
@@ -12478,6 +13399,653 @@ components:
             - "null"
         status:
           $ref: "#/components/schemas/EmployeeStatus"
+    EmployeeContact:
+      type: object
+      description: Business contact data of an employee; every field may be unknown (null).
+      required:
+        - work_email
+        - work_phone
+        - work_phone_extension
+      properties:
+        work_email:
+          type:
+            - string
+            - "null"
+        work_phone:
+          type:
+            - string
+            - "null"
+        work_phone_extension:
+          type:
+            - string
+            - "null"
+    EmployeeContactInput:
+      type: object
+      description: Full replace of the business contact data; a missing field is cleared.
+      properties:
+        work_email:
+          type:
+            - string
+            - "null"
+          description: Stored in lower case. 409 DUPLICATE when another active employee has it.
+        work_phone:
+          type:
+            - string
+            - "null"
+          description: 8–15 digits, optionally starting with `+`.
+        work_phone_extension:
+          type:
+            - string
+            - "null"
+          description: 1–6 digits; needs a work phone.
+      additionalProperties: false
+    NationalAddress:
+      type: object
+      description: A Saudi national address. Every field is optional, at least one is needed.
+      properties:
+        building_no:
+          type:
+            - string
+            - "null"
+          description: 4 digits.
+        street:
+          type:
+            - string
+            - "null"
+          description: 1–200 characters.
+        district:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        postal_code:
+          type:
+            - string
+            - "null"
+          description: 5 digits.
+        additional_no:
+          type:
+            - string
+            - "null"
+          description: 4 digits.
+        short_address:
+          type:
+            - string
+            - "null"
+          description: 4 letters and 4 digits.
+      additionalProperties: false
+    HomeCountryAddress:
+      type: object
+      description: An address outside Saudi Arabia.
+      required:
+        - country
+        - address
+      properties:
+        country:
+          type: string
+          description: ISO 3166-1 alpha-3.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        address:
+          type: string
+          description: The address as it is written there, 1–500 characters.
+      additionalProperties: false
+    EmployeeHome:
+      type: object
+      description: Home data of an employee; every part may be unknown (null).
+      required:
+        - personal_email
+        - national_address
+        - home_country_address
+      properties:
+        personal_email:
+          type:
+            - string
+            - "null"
+        national_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NationalAddress"
+        home_country_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HomeCountryAddress"
+    EmployeeHomeInput:
+      type: object
+      description: Full replace of the home data; a missing part is cleared.
+      properties:
+        personal_email:
+          type:
+            - string
+            - "null"
+        national_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NationalAddress"
+        home_country_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HomeCountryAddress"
+      additionalProperties: false
+    EmergencyRelationship:
+      type: string
+      enum:
+        - SPOUSE
+        - PARENT
+        - SIBLING
+        - CHILD
+        - RELATIVE
+        - FRIEND
+        - OTHER
+    EmergencyContact:
+      type: object
+      description: An emergency contact (decrypted for the reader).
+      required:
+        - id
+        - name
+        - relationship
+        - phone
+        - second_phone
+        - call_order
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relationship:
+          $ref: "#/components/schemas/EmergencyRelationship"
+        phone:
+          type: string
+        second_phone:
+          type:
+            - string
+            - "null"
+        call_order:
+          type: integer
+          format: int32
+    EmergencyContactInput:
+      type: object
+      description: The writable fields of an emergency contact (create and full replace).
+      required:
+        - name
+        - relationship
+        - phone
+        - call_order
+      properties:
+        name:
+          type: string
+          description: 1–200 characters.
+        relationship:
+          $ref: "#/components/schemas/EmergencyRelationship"
+        phone:
+          type: string
+          description: 8–15 digits, optionally starting with `+`.
+        second_phone:
+          type:
+            - string
+            - "null"
+        call_order:
+          type: integer
+          format: int32
+          description: 1 = call first, 5 = last.
+      additionalProperties: false
+    EmergencyContactList:
+      type: object
+      description: An employee's emergency contacts in the order to call them.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergencyContact"
+    DependantRelationship:
+      type: string
+      enum:
+        - HUSBAND
+        - WIFE
+        - SON
+        - DAUGHTER
+        - FATHER
+        - MOTHER
+        - OTHER
+    DependantPurpose:
+      type: string
+      description: Why the company keeps the data of a dependant.
+      enum:
+        - MEDICAL_INSURANCE
+        - TRAVEL_TICKET
+        - RESIDENCE_FEES
+    Dependant:
+      type: object
+      description: A dependant (decrypted for the reader).
+      required:
+        - id
+        - name
+        - relationship
+        - identity_number
+        - birth_date
+        - purposes
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relationship:
+          $ref: "#/components/schemas/DependantRelationship"
+        identity_number:
+          type:
+            - string
+            - "null"
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+        purposes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DependantPurpose"
+    DependantInput:
+      type: object
+      description: The writable fields of a dependant (create and full replace).
+      required:
+        - name
+        - relationship
+        - purposes
+      properties:
+        name:
+          type: string
+          description: 1–200 characters.
+        relationship:
+          $ref: "#/components/schemas/DependantRelationship"
+        identity_number:
+          type:
+            - string
+            - "null"
+          description: National ID, iqama or passport number, 1–30 letters, digits or `-`.
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+          description: Not in the future.
+        purposes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DependantPurpose"
+          description: Why this person's data is kept, at least one.
+      additionalProperties: false
+    DependantList:
+      type: object
+      description: An employee's dependants in the order they were added.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dependant"
+    QualificationLevel:
+      type: string
+      enum:
+        - SECONDARY
+        - DIPLOMA
+        - BACHELOR
+        - HIGHER_DIPLOMA
+        - MASTER
+        - DOCTORATE
+        - PROFESSIONAL_LICENSE
+        - TRAINING
+        - OTHER
+    Qualification:
+      type: object
+      description: A qualification of an employee.
+      required:
+        - id
+        - level
+        - subject
+        - institution
+        - country
+        - obtained_on
+        - expires_on
+      properties:
+        id:
+          type: string
+          format: uuid
+        level:
+          $ref: "#/components/schemas/QualificationLevel"
+        subject:
+          type: string
+        institution:
+          type:
+            - string
+            - "null"
+        country:
+          type:
+            - string
+            - "null"
+        obtained_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        expires_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+    QualificationInput:
+      type: object
+      description: The writable fields of a qualification (create and full replace).
+      required:
+        - level
+        - subject
+      properties:
+        level:
+          $ref: "#/components/schemas/QualificationLevel"
+        subject:
+          type: string
+          description: What was studied or licensed, 1–200 characters.
+        institution:
+          type:
+            - string
+            - "null"
+          description: 1–200 characters.
+        country:
+          type:
+            - string
+            - "null"
+          description: ISO 3166-1 alpha-3.
+        obtained_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: Not in the future.
+        expires_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: When a licence ends; not before `obtained_on`.
+      additionalProperties: false
+    QualificationList:
+      type: object
+      description: An employee's qualifications, latest first (without a date last).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Qualification"
+    WorkLocationStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - ARCHIVED
+    WorkLocation:
+      type: object
+      description: A place of work of the company.
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - city
+        - status
+        - active_employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        city:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/WorkLocationStatus"
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Active employees who work there today.
+    WorkLocationInput:
+      type: object
+      description: The writable fields of a work location (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - status
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: 1–30 letters, digits, `_` or `-`; unique in the company.
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        status:
+          $ref: "#/components/schemas/WorkLocationStatus"
+          description: ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation.
+      additionalProperties: false
+    WorkLocationList:
+      type: object
+      description: Every work location, active ones first, then by Arabic name.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkLocation"
+    EmploymentField:
+      type: string
+      enum:
+        - ORG_UNIT
+        - POSITION
+        - MANAGER
+        - WORK_LOCATION
+    EmploymentChangeStatus:
+      type: string
+      enum:
+        - SCHEDULED
+        - APPLIED
+        - CANCELLED
+        - FAILED
+    EmploymentChangeFailure:
+      type: string
+      description: Why a waiting change could not be done on its date.
+      enum:
+        - EMPLOYEE_INACTIVE
+        - BEFORE_HIRE_DATE
+        - MANAGER_INACTIVE
+        - MANAGER_CYCLE
+        - WORK_LOCATION_ARCHIVED
+        - LATER_CHANGE
+    EmploymentFieldRequest:
+      type: object
+      description: One field to change and its new value.
+      required:
+        - field
+        - value
+      properties:
+        field:
+          $ref: "#/components/schemas/EmploymentField"
+        value:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The id of the unit, position, manager (employee) or work location; null = none.
+      additionalProperties: false
+    EmploymentChangeInput:
+      type: object
+      description: A change of one or more fields from a date, with a reason.
+      required:
+        - effective_date
+        - reason
+        - changes
+      properties:
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: From the hire date to 366 days ahead. Up to today = done at once.
+        reason:
+          type: string
+          description: 3–500 characters; shown in the employee's history.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentFieldRequest"
+          description: 1–4 different fields, each with a value that differs from the present one.
+      additionalProperties: false
+    EmploymentPlacement:
+      type: object
+      description: Where an employee is placed today.
+      required:
+        - org_unit_id
+        - position_id
+        - manager_id
+        - work_location_id
+      properties:
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        work_location_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+    EmploymentFieldChange:
+      type: object
+      description: One field of a change. `before` = the value it replaced (APPLIED) or today's value.
+      required:
+        - field
+        - before
+        - after
+      properties:
+        field:
+          $ref: "#/components/schemas/EmploymentField"
+        before:
+          type:
+            - string
+            - "null"
+          format: uuid
+        after:
+          type:
+            - string
+            - "null"
+          format: uuid
+    EmploymentChange:
+      type: object
+      description: A change of an employee's placement with its date, reason and state.
+      required:
+        - id
+        - employee
+        - effective_date
+        - reason
+        - status
+        - changes
+        - requested_by
+        - created_at
+        - applied_at
+        - cancelled_at
+        - failure_code
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+        reason:
+          type: string
+        status:
+          $ref: "#/components/schemas/EmploymentChangeStatus"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentFieldChange"
+          description: Empty when nothing was left to change on its date.
+        requested_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Who entered it; null when that user has no employee record.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        applied_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        cancelled_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        failure_code:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentChangeFailure"
+    EmploymentChangeList:
+      type: object
+      description: An employee's present placement and his changes, latest date first (at most 200).
+      required:
+        - current
+        - items
+      properties:
+        current:
+          $ref: "#/components/schemas/EmploymentPlacement"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentChange"
+    EmploymentChangePage:
+      type: object
+      description: A page of the company's changes, earliest date first.
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentChange"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     EmploymentEvent:
       type: object
       description: One entry of an employee's employment history.
@@ -12505,6 +14073,11 @@ components:
         id:
           type: string
           format: uuid
+        reason:
+          type:
+            - string
+            - "null"
+          description: Why, when the line comes from a dated employment change; null otherwise.
     EmploymentEventList:
       type: object
       description: An employee's history, newest first.
@@ -17455,6 +19028,77 @@ components:
         monthly_total:
           $ref: "#/components/schemas/Money"
           description: Contract components + recurring components valid today (halalas).
+    CompanyEntryName:
+      type: object
+      description: A name HR typed once and the company remembers.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - stopped_at
+        - entry_count
+        - last_month
+        - created_at
+      properties:
+        code:
+          type: string
+          description: "Its line code: never changes, also when the name does."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        entry_count:
+          type: integer
+          format: int64
+          description: Entries in all runs that carry it.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        last_month:
+          type:
+            - string
+            - "null"
+          description: "The newest payroll month with such an entry (`YYYY-MM`). Null: none."
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, the Arabic one is shown."
+        stopped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Since when it is no longer used: not offered, and refused for new entries (`NAME_STOPPED`). Null: in use."
+            - type: "null"
+    CompanyEntryNameList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompanyEntryName"
+          description: Additions, then deductions, by Arabic name; the stopped ones too.
+    CompanyEntryNamePatch:
+      type: object
+      description: What changes; a field that is not sent stays as it is.
+      properties:
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: "The new name, with the limits of `name_ar` of a new entry."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "The new English name; an empty text removes it."
+        stopped:
+          type:
+            - boolean
+            - "null"
+          description: "true: stop using it; false: use it again."
+      additionalProperties: false
     EntryFileCheck:
       type: object
       description: What saving this file would do now.
@@ -18746,7 +20390,7 @@ components:
             - "null"
           description: |-
             A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-            `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+            `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
             both the entry is the "other" type of its kind, which needs a note. A code that the calculation
             writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
@@ -18786,7 +20430,8 @@ components:
             printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
             (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
             listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-            writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+            writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+            using. Not for OVERTIME.
         name_en:
           type:
             - string
@@ -19404,6 +21049,43 @@ components:
         - PASS
         - FAIL
         - WARN
+    CloseLoanChangeInput:
+      type: object
+      description: HR closes an approved early-payment request that was not paid.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10–300 characters; the employee sees it on his loan. Never logged.
+      additionalProperties: false
+    CorrectDisbursementInput:
+      type: object
+      description: "The payout record as it should have been (the amount is the loan's and cannot be corrected)."
+      required:
+        - paid_on
+        - method
+        - reason
+        - corrections_seen
+      properties:
+        corrections_seen:
+          type: integer
+          format: int32
+          description: "How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise)."
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Not in the future, not before the approval date.
+        reason:
+          type: string
+          description: 10–300 characters; the employee sees it on his loan. Never logged.
+        reference:
+          type:
+            - string
+            - "null"
+          description: Up to 60 characters; required for a bank transfer.
+      additionalProperties: false
     DisburseInput:
       type: object
       description: The payment made to the employee outside the system.
@@ -19571,6 +21253,16 @@ components:
             - string
             - "null"
           format: uuid
+        close_reason:
+          type:
+            - string
+            - "null"
+          description: "Why it ended without a payment, if a reason was given. Left out otherwise."
+        closed_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or WITHDRAWN). Left out otherwise."
         created_at:
           $ref: "#/components/schemas/Timestamp"
         decided_at:
@@ -19615,7 +21307,7 @@ components:
           type:
             - string
             - "null"
-          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent."
+          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent; NOT_PAID / WITHDRAWN: HR closed / the employee withdrew an approved SETTLE request without a payment."
         reason:
           type:
             - string
@@ -19643,7 +21335,7 @@ components:
         - CANCELLED
     LoanDisbursement:
       type: object
-      description: The recorded payment of the loan to the employee (made outside the system).
+      description: "The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one."
       required:
         - paid_on
         - method
@@ -19651,6 +21343,16 @@ components:
         - note
         - recorded_at
       properties:
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayoutCorrection"
+          description: "Every correction, oldest first. Left out when there are none."
+        first_entry:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutEntry"
+          description: "What was recorded first. Left out when nothing was corrected."
         method:
           $ref: "#/components/schemas/PayoutMethod"
         note:
@@ -19661,6 +21363,7 @@ components:
           $ref: "#/components/schemas/CivilDate"
         recorded_at:
           $ref: "#/components/schemas/Timestamp"
+          description: When the payment was first recorded.
         reference:
           type:
             - string
@@ -19673,6 +21376,7 @@ components:
         - REJECTED
         - CANCELLED
         - DISBURSED
+        - DISBURSEMENT_CORRECTED
         - SHIFTED
         - INSTALLMENT_DEDUCTED
         - POSTPONED
@@ -19682,6 +21386,7 @@ components:
         - COMPLETED
         - CHANGE_REQUESTED
         - CHANGE_DECIDED
+        - CHANGE_CLOSED
     LoanNextInstallment:
       type: object
       required:
@@ -19693,6 +21398,44 @@ components:
         due_month:
           type: string
           description: "`YYYY-MM`."
+    LoanPayoutCorrection:
+      type: object
+      description: "One correction of the payout record: the complete corrected values and why."
+      required:
+        - paid_on
+        - method
+        - reference
+        - reason
+        - corrected_at
+      properties:
+        corrected_at:
+          $ref: "#/components/schemas/Timestamp"
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reason:
+          type: string
+        reference:
+          type:
+            - string
+            - "null"
+    LoanPayoutEntry:
+      type: object
+      description: The payout as it was first recorded.
+      required:
+        - paid_on
+        - method
+        - reference
+      properties:
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reference:
+          type:
+            - string
+            - "null"
     LoanPreview:
       type: object
       description: What a loan request would be, without writing anything.
@@ -19789,6 +21532,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LoanTimelineEntry"
+    WithdrawLoanChangeInput:
+      type: object
+      description: The employee withdraws his approved early-payment request before it is paid.
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+      additionalProperties: false
     LoanTimelineEntry:
       type: object
       description: One thing that happened to a loan.
@@ -22750,8 +24503,8 @@ components:
       type: string
       description: >-
         PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) /
-        LAST_APPROVER (who approved the request last; rules only).
-      enum: [PERSON, ROLE, SUBJECT_MANAGER, SUBJECT, LAST_APPROVER]
+        LAST_APPROVER (who approved the request last; rules only) / REQUESTER (who sent the request; rules only).
+      enum: [PERSON, ROLE, SUBJECT_MANAGER, SUBJECT, LAST_APPROVER, REQUESTER]
     TaskDueKind:
       type: string
       description: AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
@@ -22987,6 +24740,14 @@ components:
         version:
           type: integer
           format: int32
+        asks_result:
+          type: boolean
+          description: Closing this task asks for a result (T-0199); absent = no.
+        result_only:
+          type: boolean
+          description: >-
+            A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or
+            false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no.
     TaskPage:
       type: object
       required: [items, page]
@@ -23129,6 +24890,52 @@ components:
           oneOf:
             - $ref: "#/components/schemas/TaskSeries"
             - type: "null"
+        result_fields:
+          type: array
+          description: What closing this task asks for (T-0199); absent = nothing.
+          items:
+            $ref: "#/components/schemas/FormField"
+        result:
+          type: [object, "null"]
+          description: The answers by field key; kept as the earlier answer after a reopening.
+        previous_results:
+          type: array
+          description: The results of the earlier steps that led to this task, oldest first.
+          items:
+            $ref: "#/components/schemas/TaskResult"
+        result_only:
+          type: boolean
+          description: >-
+            The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and
+            `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always
+            NORMAL, MANUAL, SELF. Absent = no.
+    TaskResult:
+      type: object
+      description: The result of an earlier step of the same plan (T-0199).
+      required: [task_id, number, title, closed_by, closed_at, result_fields, result]
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        closed_by:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        result_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormField"
+        result:
+          type: object
+          description: The answers by field key.
     TaskSummary:
       type: object
       description: Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today.
@@ -23282,6 +25089,20 @@ components:
         version:
           type: [integer, "null"]
           format: int32
+      additionalProperties: false
+    TaskDoneInput:
+      type: object
+      description: >-
+        Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer
+        shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used.
+      properties:
+        reason:
+          type: [string, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+        result:
+          type: [object, "null"]
       additionalProperties: false
     TaskReassignInput:
       type: object
@@ -23592,6 +25413,11 @@ components:
         version:
           type: integer
           format: int32
+        result_fields:
+          type: array
+          description: What a task of this template asks for when it closes; absent = nothing.
+          items:
+            $ref: "#/components/schemas/FormField"
     TaskTemplateList:
       type: object
       required: [items]
@@ -23628,6 +25454,11 @@ components:
           type: array
           items:
             type: string
+        result_fields:
+          type: array
+          description: At most 10 fields, EMPLOYEE not allowed.
+          items:
+            $ref: "#/components/schemas/FormField"
         version:
           type: [integer, "null"]
           format: int32
@@ -23643,9 +25474,20 @@ components:
           type: integer
           format: int32
       additionalProperties: false
+    TaskRuleAfter:
+      type: object
+      required: [line]
+      properties:
+        line:
+          type: integer
+          format: int32
+          description: Index in `lines`, from 0; always a line above this one.
+      additionalProperties: false
     TaskRuleLine:
       type: object
-      description: One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200).
+      description: >-
+        One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). Without `after` the line
+        opens with the event.
       required: [assignee, due]
       properties:
         template_id:
@@ -23680,6 +25522,27 @@ components:
           description: Plans — create this line only for these contract type codes (empty = any).
           items:
             type: string
+        after:
+          description: This line opens when the task of that earlier line closes as done.
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleAfter"
+            - type: "null"
+        condition:
+          type: [object, "null"]
+          description: >-
+            Must hold when the line's turn comes, else the line is skipped. The approval-chain condition (`all` / `any` /
+            `{field, op, value}`) on `request.*`, `employee.*` and, with `after`, `result.*` = the answers of that line's
+            task (a DATE answer as days from the day of closing).
+        result_fields:
+          type: array
+          description: What closing the task asks for (empty = the template's). At most 10 fields, EMPLOYEE not allowed.
+          items:
+            $ref: "#/components/schemas/FormField"
+        result_to:
+          type: array
+          description: Who is told when the task is done and may read its result (at most 10).
+          items:
+            $ref: "#/components/schemas/TaskAssigneeSpec"
       additionalProperties: false
     TaskRuleCondition:
       type: object
@@ -23818,6 +25681,110 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskEventDef"
+    TaskRuleRunOutcome:
+      type: string
+      enum: [MATCHED, NOT_MATCHED]
+    TaskRuleMismatch:
+      type: string
+      description: The part of the rule's condition that did not match.
+      enum: [ENTITY, ORG_UNIT, AMOUNT]
+    TaskRuleStepOutcome:
+      type: string
+      description: >-
+        OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled
+        before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never
+        opened or was cancelled).
+      enum: [OPENED, CONDITION_FALSE, NO_ASSIGNEE, NO_RECORD, NOT_SUPPORTED, SOURCE_CANCELLED, WAITING, NOT_REACHED]
+    TaskRuleStepNote:
+      type: string
+      description: ASSIGNEE_FALLBACK = nobody fitted the line, so the HR admin role got the task.
+      enum: [ASSIGNEE_FALLBACK]
+    TaskRuleStep:
+      type: object
+      description: One line of the plan of a run. No answers and no names (those are read on the task).
+      required: [line, after_line, title, condition, outcome, note, task_id, task_number, task_state, at]
+      properties:
+        line:
+          type: integer
+          format: int32
+        after_line:
+          type: [integer, "null"]
+          format: int32
+        title:
+          type: string
+          description: The title pattern, placeholders not filled in.
+        condition:
+          type: [object, "null"]
+        outcome:
+          $ref: "#/components/schemas/TaskRuleStepOutcome"
+        note:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleStepNote"
+            - type: "null"
+        task_id:
+          type: [string, "null"]
+          format: uuid
+        task_number:
+          type: [string, "null"]
+        task_state:
+          oneOf:
+            - $ref: "#/components/schemas/TaskState"
+            - type: "null"
+        at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    TaskRuleRun:
+      type: object
+      description: What one rule did for one event (T-0199). `steps` is empty when the rule did not match.
+      required: [id, rule, event_code, source_ref, outcome, mismatch, steps, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rule:
+          $ref: "#/components/schemas/TaskRuleRef"
+        event_code:
+          type: string
+        source_ref:
+          type: string
+          format: uuid
+          description: The request the event was about.
+        outcome:
+          $ref: "#/components/schemas/TaskRuleRunOutcome"
+        mismatch:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleMismatch"
+            - type: "null"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleStep"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    TaskRuleRunPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleRun"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    TaskProgress:
+      type: object
+      description: How far the tasks of an approved request are (T-0199).
+      required: [done, total]
+      properties:
+        done:
+          type: integer
+          format: int64
+          description: The opened tasks that are done.
+        total:
+          type: integer
+          format: int64
+          description: The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
     TaskSourceAverage:
       type: object
       required: [source, closed, average_hours]

@@ -72,6 +72,8 @@ pub struct EmploymentEvent {
     pub event_type: EmploymentEventType,
     pub effective_date: CivilDate,
     pub changes: Vec<FieldChange>,
+    /// Why, when the line comes from a dated employment change; null otherwise.
+    pub reason: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -91,7 +93,8 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventLis
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     crate::employees::ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(
-        "SELECT id, employee_id, event_type, effective_date, changes, created_at FROM employment_events \
+        "SELECT id, employee_id, event_type, effective_date, changes, reason, created_at \
+         FROM employment_events \
          WHERE tenant_id = $1 AND employee_id = $2 ORDER BY created_at DESC, id DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -116,16 +119,31 @@ pub(crate) async fn append(
     effective_date: NaiveDate,
     changes: &[FieldChange],
 ) -> Result<(), AppError> {
+    append_for(tx, employee_id, event_type, effective_date, changes, None).await
+}
+
+/// Like [`append`], with the (reason, id) of the dated change behind the line.
+pub(crate) async fn append_for(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    event_type: EmploymentEventType,
+    effective_date: NaiveDate,
+    changes: &[FieldChange],
+    cause: Option<(&str, Uuid)>,
+) -> Result<(), AppError> {
     let changes = serde_json::to_value(changes).map_err(|_| AppError::internal())?;
     sqlx::query(
-        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes, \
+           reason, employment_change_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(event_type.db_value())
     .bind(effective_date)
     .bind(changes)
+    .bind(cause.map(|(reason, _)| reason))
+    .bind(cause.map(|(_, id)| id))
     .execute(&mut **tx)
     .await
     .map_err(query_failed("append employment event"))?;
@@ -158,6 +176,7 @@ fn to_event(row: &sqlx::postgres::PgRow) -> Result<EmploymentEvent, sqlx::Error>
         effective_date: CivilDate::from_naive(effective_date),
         changes: serde_json::from_value(changes)
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        reason: row.try_get("reason")?,
         created_at: Timestamp::from(created_at),
     })
 }

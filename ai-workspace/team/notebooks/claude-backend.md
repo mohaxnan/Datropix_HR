@@ -12,6 +12,23 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
+  LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
+  only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):
+  read who else calls a function whose answer changed.
+- 2026-12-16 T-0199 server follow-up (branch task/T-0199-progress, stacked on #438, worktree `.claude/worktrees/be-t0199p`): `GET /v1/task-progress`,
+  a receiver sees the result only on every path, `approvals/src/request_names.rs` = the facts of each built-in type (a module that sends a new
+  fact adds it there, else the api test is red).
+  LESSONS: "sees X only" needs a test that compares the WHOLE answer, on every path: one item, list, search, filters, notice; a race test
+  holds a row lock, waits in `pg_stat_activity` until both sessions stand at it, then lets go.
+- 2026-12-16 PR #438: T-0199 slice 1, an approved request opens tasks, a task gives a result back, the result opens the next task
+  (branch task/T-0199-workflow, worktree `.claude/worktrees/be-t0199`). Migration 0045 (after 0042 to 0044). `tasks/src/runs.rs` = the run
+  with its frozen plan and the log; `results.rs` = fields and answers (reuses `approvals::form`); `engine.rs` = `task.closed` → receivers, then
+  the lines after it. Conditions: `Condition::parse_with_result` (only a line with `after`). A receiver reads the result only (`reach.rs`).
+  A rule of another request type writes no run; a rule of the right type that does not fit writes NOT_MATCHED and the part.
+  LESSONS: the scratchpad is shared by all agents: use a folder named after the branch; `TENANT_TABLES` in `db/tests/common` has its length
+  in the type: raise it with each new table; run `rustfmt --check` on every changed file before the push; a full CI result while a
+  migration number is missing: a throwaway branch with the file renumbered and `gh workflow run ci.yml --ref`.
 - 2026-12-16 PR #443 (part 1) and PR #448 (part 2, contains part 1): T-0170 entries of a run from one Excel file, and the company's own
   entry names (worktrees `.claude/worktrees/be-t0170`, `be-t0170b`). `payroll/src/entry_import.rs` + `entry_import/workbook.rs` (calamine reads,
   rust_xlsxwriter writes), `company_names.rs`, migration 0044. A row is recognised by what it says, not by the file. A rename reaches open runs only.
@@ -21,6 +38,12 @@
 - 2026-12-16 T-0216 (branch task/T-0216-days-twice-warning, worktree `be-t0216`): `EmployeeMonth::day_warnings` in payroll `calc.rs` warns when days by hand
   may repeat unpaid days. Warnings of the calculation belong there; those that need the run (caps, attendance) are in `runs.rs`.
   #440, #441, #442, #450 are on main.
+- 2026-12-16 IN REVIEW T-0196 server part (branch task/T-0196-loan-corrections, worktree `.claude/worktrees/be-t0196`, migration 0047): a payout
+  record is corrected by a new row (`loan_disbursement_corrections`), `loans.disbursed_*` keeps the first entry, `show_corrections` puts the
+  valid one on `Loan.disbursement`; an approved early payment ends unpaid by `changes::close` (HR) or `changes::withdraw` (employee).
+  LESSONS: `apply_decision` locks the request before the loan, so code that holds the loan never waits for the request (conditional
+  UPDATE only); a second notice of the same kind about the same request needs its own `once_per` key; a new foreign key needs grants
+  for BOTH runtime roles, or isolation sql7 gets 42501 instead of 23503.
 - 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
   Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
   rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
@@ -34,7 +57,7 @@
   `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
   LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
   a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
-- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0047.
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0048 (0047 = T-0196).
 - 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
   `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock

@@ -232,12 +232,21 @@ fn registry(
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
         tasks::engine::RECORD_STATE_CHANGED,
+        // T-0199: a closed task opens what comes after it.
+        tasks::engine::TASK_CLOSED,
     ] {
         registry.subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(10))?;
     }
     registry.register_job(
         tasks::daily::DAILY_JOB,
         tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
+        JobOptions::default(),
+    )?;
+    // Employee file (T-0200): waiting changes of unit, position, manager or work location, applied on
+    // their day (hourly per company, idempotent).
+    registry.register_job(
+        people::employment_changes::APPLY_JOB,
+        people::employment_changes::ApplyHandler,
         JobOptions::default(),
     )?;
     Ok(registry)

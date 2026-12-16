@@ -23,6 +23,7 @@ pub mod loans;
 pub mod me;
 pub mod payroll;
 pub mod people;
+pub mod people_file;
 pub mod reports;
 pub mod roles;
 pub mod settings;
@@ -106,6 +107,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
 pub fn documented() -> OpenApiRouter<AppState> {
     let router = company_routes(OpenApiRouter::with_openapi(ApiDoc::openapi()));
     let router = people_routes(router);
+    let router = people_file_routes(router);
     let router = time_routes(router);
     let router = payroll_routes(router);
     let router = benefit_routes(router);
@@ -238,6 +240,50 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::get_leave_request))
 }
 
+fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
+        .routes(routes!(
+            people_file::get_contact,
+            people_file::update_contact
+        ))
+        .routes(routes!(people_file::get_home, people_file::update_home))
+        .routes(routes!(
+            people_file::list_emergency_contacts,
+            people_file::create_emergency_contact
+        ))
+        .routes(routes!(
+            people_file::update_emergency_contact,
+            people_file::delete_emergency_contact
+        ))
+        .routes(routes!(
+            people_file::list_dependants,
+            people_file::create_dependant
+        ))
+        .routes(routes!(
+            people_file::update_dependant,
+            people_file::delete_dependant
+        ))
+        .routes(routes!(
+            people_file::list_qualifications,
+            people_file::create_qualification
+        ))
+        .routes(routes!(
+            people_file::update_qualification,
+            people_file::delete_qualification
+        ))
+        .routes(routes!(
+            people_file::list_work_locations,
+            people_file::create_work_location
+        ))
+        .routes(routes!(people_file::update_work_location))
+        .routes(routes!(
+            people_file::list_employee_changes,
+            people_file::create_employment_change
+        ))
+        .routes(routes!(people_file::cancel_employment_change))
+        .routes(routes!(people_file::list_employment_changes))
+}
+
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(time::list_shifts, time::create_shift))
@@ -307,6 +353,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::suggest_payroll_entry_names))
+        .routes(routes!(payroll::list_company_entry_names))
+        .routes(routes!(payroll::update_company_entry_name))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(
             payroll::list_payroll_runs,
@@ -346,6 +394,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::preview_loan))
         .routes(routes!(loans::get_loan_summary))
         .routes(routes!(loans::disburse_loan))
+        .routes(routes!(loans::correct_loan_disbursement))
         .routes(routes!(loans::postpone_loan_installments))
         .routes(routes!(loans::reschedule_loan))
         .routes(routes!(loans::preview_loan_reschedule))
@@ -354,6 +403,8 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             loans::list_loan_change_requests,
             loans::request_loan_change
         ))
+        .routes(routes!(loans::close_loan_change_request))
+        .routes(routes!(loans::withdraw_loan_change_request))
         .routes(routes!(loans::get_loan_timeline))
         .routes(routes!(loans::download_loan_statement_pdf))
         .routes(routes!(eos::list_eos_rules, eos::create_eos_rules_version))
@@ -504,6 +555,8 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::archive_task_template))
         .routes(routes!(tasks::list_task_rules, tasks::create_task_rule))
         .routes(routes!(tasks::update_task_rule))
+        .routes(routes!(tasks::list_task_rule_runs))
+        .routes(routes!(tasks::get_task_progress))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

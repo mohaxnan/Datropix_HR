@@ -15,6 +15,11 @@ Loans and salary advances of employees.
   installment no payroll run holds (held ones stay with their run).
   While an approved early-payment request of the loan waits, only a payment naming it (`change_request_id`) is
   taken; a request approved after the payment was recorded ends NOT_APPLIED `PAID_MEANWHILE` (T-0193).
+  An approved request nobody paid ends without a payment (T-0196): HR closes it with a reason
+  (`…/change-requests/{id}/close`, NOT_APPLIED `NOT_PAID`, notice) or the employee withdraws it (`…/withdraw`, `WITHDRAWN`).
+- **Correcting the payout** (`POST /v1/loans/{id}/disbursement/corrections`, `loans.loan.disburse`): date, method or reference, with a
+  reason. `loans.disbursed_*` keeps the first entry; a correction is a row of `loan_disbursement_corrections` and the last one is
+  what `load` / `list` show. Read `Loan.disbursement`, not the columns, to show the record. Amount and schedule never move (T-0196).
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.
 - **Change requests** (`loan_change`): the approval facts say what is asked (months, amounts, new plan), never the
   reason; the record keeps the same facts in `payload.facts`.

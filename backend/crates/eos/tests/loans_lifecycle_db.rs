@@ -13,16 +13,20 @@ use std::sync::Arc;
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
-use approvals::requests::{Decision, DecisionInput, RequestStatus, ResubmitInput};
+use approvals::requests::{CancelInput, Decision, DecisionInput, RequestStatus, ResubmitInput};
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, TenantContext, TenantId};
 use loans::Loans;
-use loans::changes::{LoanChangeInput, LoanChangeKind, LoanChangeStatus};
+use loans::changes::{
+    CloseLoanChangeInput, LoanChangeInput, LoanChangeKind, LoanChangeStatus,
+    WithdrawLoanChangeInput,
+};
 use loans::lifecycle::{
-    CancelLoanInput, DisburseInput, PostponeInput, RescheduleInput, SettleEffect, SettleInput,
+    CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
+    SettleEffect, SettleInput,
 };
 use loans::loans::{
     CompletedVia, InstallmentState, InstallmentStatus, Loan, LoanFilter, LoanInput, LoanKind,
@@ -2036,4 +2040,571 @@ async fn the_approver_sees_what_a_loan_change_asks() {
         })
     );
     w.db.drop_database().await;
+}
+
+// --- T-0196: correcting the payout record, an approved early payment nobody paid -----------------
+
+const CLOSING: &str = "Synthetic closing reason";
+
+fn correction(
+    day: u32,
+    method: PayoutMethod,
+    reference: Option<&str>,
+    seen: i32,
+) -> CorrectDisbursementInput {
+    CorrectDisbursementInput {
+        paid_on: civil(2026, 12, day),
+        method,
+        reference: reference.map(str::to_owned),
+        reason: "Synthetic correction reason".to_owned(),
+        corrections_seen: seen,
+    }
+}
+
+async fn correct(
+    w: &World,
+    who: &Principal,
+    loan: Uuid,
+    input: &CorrectDisbursementInput,
+) -> Result<Loan, kernel::AppError> {
+    loans::lifecycle::correct_disbursement(&w.loans, &caller(who), &meta(), loan, input).await
+}
+
+async fn close(
+    w: &World,
+    who: &Principal,
+    loan: Uuid,
+    request: Uuid,
+) -> Result<loans::changes::LoanChangeRequest, kernel::AppError> {
+    let input = CloseLoanChangeInput {
+        reason: CLOSING.to_owned(),
+    };
+    loans::changes::close(&w.loans, &caller(who), &meta(), loan, request, &input).await
+}
+
+async fn withdraw(
+    w: &World,
+    who: &Principal,
+    loan: Uuid,
+    request: Uuid,
+) -> Result<loans::changes::LoanChangeRequest, kernel::AppError> {
+    let input = WithdrawLoanChangeInput { reason: None };
+    loans::changes::withdraw(&w.loans, &caller(who), &meta(), loan, request, &input).await
+}
+
+/// The HR administrator of another company.
+async fn stranger(w: &World) -> Principal {
+    let elsewhere = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        elsewhere,
+        DefaultRole::HrAdmin,
+    )
+    .await
+}
+
+/// An approved request of the senior to pay 1,000.00 of `loan` early.
+async fn approved_settle(w: &World, loan: Uuid) -> loans::changes::LoanChangeRequest {
+    let mut wanted = asks(LoanChangeKind::Settle);
+    wanted.amount = Some(Money::from_halalas(100_000));
+    let change = ask(w, loan, &wanted).await.unwrap();
+    say_yes(w, &change).await;
+    drain(w).await;
+    let change = change_by_id(w, loan, change.id).await;
+    assert_eq!(change.status, LoanChangeStatus::Approved);
+    change
+}
+
+/// The SQLSTATE the database refuses `sql` with ($1 = `id`), run as the api's own role.
+async fn refused_by_the_database(w: &World, sql: &'static str, id: Uuid) -> String {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query(sql)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .expect_err(sql);
+    tx.rollback().await.unwrap();
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .unwrap()
+        .into_owned()
+}
+
+/// Date, method and reference can be put right with a reason; the first entry, the amount and the
+/// schedule stay, and of two people at once one is told that the record changed.
+#[tokio::test]
+async fn a_payout_record_is_corrected_and_its_first_entry_stays() {
+    use PayoutMethod::{BankTransfer, Cash, Cheque};
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loans SET decided_at = '2026-12-01T06:00:00Z' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let run = calculated_run(&w, "2027-03").await;
+    let held = payslip_line(&w, run, w.senior, "LOAN_INSTALLMENT").await;
+    assert!(held.is_some());
+    let before = loan_of(&w, loan.id).await;
+    let shown = serde_json::to_value(before.disbursement.as_ref().unwrap()).unwrap();
+    assert!(shown.get("first_entry").is_none() && shown.get("corrections").is_none());
+
+    let mut before_approval = correction(1, Cash, None, 0);
+    before_approval.paid_on = civil(2026, 11, 30);
+    let mut short = correction(5, Cash, None, 0);
+    short.reason = " قصير ".to_owned();
+    for (input, expected) in [
+        (correction(12, Cash, None, 0), "IN_THE_FUTURE"),
+        (before_approval, "BEFORE_APPROVAL"),
+        (correction(5, BankTransfer, Some("  "), 0), "REQUIRED"),
+        (correction(5, Cheque, Some(&"1".repeat(61)), 0), "TOO_LONG"),
+        (short, "LENGTH"),
+        (correction(11, Cash, None, 0), "NOTHING_CHANGED"),
+        (correction(5, Cash, None, 1), "STALE"),
+        (correction(5, Cash, None, -1), "STALE"),
+    ] {
+        let refused = correct(&w, &w.hr, loan.id, &input).await.unwrap_err();
+        assert_eq!(code(&refused), expected);
+    }
+    // No right to pay out, another company.
+    let right = correction(5, Cash, None, 0);
+    for who in [&w.officer, &w.staff] {
+        let refused = correct(&w, who, loan.id, &right).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+    let refused = correct(&w, &stranger(&w).await, loan.id, &right)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+
+    // The date alone, then method and reference.
+    let first = correct(&w, &w.hr, loan.id, &right).await.unwrap();
+    let paid = first.disbursement.unwrap();
+    assert_eq!((paid.paid_on, paid.method), (civil(2026, 12, 5), Cash));
+    assert_eq!(paid.first_entry.unwrap().paid_on, civil(2026, 12, 11));
+    let transfer = correction(5, BankTransfer, Some(" SYN-REF-1 "), 1);
+    correct(&w, &w.owner, loan.id, &transfer).await.unwrap();
+    // The reference alone, by two people who saw the same record.
+    let (one, two) = (
+        correction(5, BankTransfer, Some("SYN-REF-2"), 2),
+        correction(5, BankTransfer, Some("SYN-REF-3"), 2),
+    );
+    let (a, b) = tokio::join!(
+        correct(&w, &w.hr, loan.id, &one),
+        correct(&w, &w.owner, loan.id, &two),
+    );
+    assert!(a.is_ok() != b.is_ok(), "exactly one correction");
+    let refused = a.err().or(b.err()).unwrap();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(code(&refused), "STALE");
+
+    let after = loan_of(&w, loan.id).await;
+    let paid = after.disbursement.clone().unwrap();
+    assert_eq!(
+        (paid.paid_on, paid.method),
+        (civil(2026, 12, 5), BankTransfer)
+    );
+    assert!(["SYN-REF-2", "SYN-REF-3"].contains(&paid.reference.as_deref().unwrap()));
+    let entry = paid.first_entry.clone().unwrap();
+    assert_eq!(
+        (entry.paid_on, entry.method, entry.reference),
+        (civil(2026, 12, 11), Cash, None)
+    );
+    let references: Vec<Option<&str>> = paid
+        .corrections
+        .iter()
+        .map(|c| c.reference.as_deref())
+        .collect();
+    assert_eq!(
+        references,
+        vec![None, Some("SYN-REF-1"), paid.reference.as_deref()]
+    );
+    assert_eq!(paid.corrections[0].reason, "Synthetic correction reason");
+    assert_eq!(
+        paid.recorded_at,
+        before.disbursement.as_ref().unwrap().recorded_at
+    );
+    // The list and the employee see the same record; nothing else moved.
+    let page = kernel::PageRequest::new(Some(10), None).unwrap();
+    let his = LoanFilter {
+        employee_id: Some(w.senior),
+        ..LoanFilter::default()
+    };
+    let listed = loans::loans::list(&w.loans, &caller(&w.staff), his, &page)
+        .await
+        .unwrap();
+    assert_eq!(listed.items[0].disbursement, after.disbursement);
+    assert_eq!(after.principal, before.principal);
+    assert_eq!(after.outstanding, before.outstanding);
+    assert_eq!(after.schedule_version, before.schedule_version);
+    assert_eq!(after.installments, before.installments);
+    assert_eq!(
+        payslip_line(&w, run, w.senior, "LOAN_INSTALLMENT").await,
+        held
+    );
+    let timeline = loans::timeline::timeline(&w.loans, &caller(&w.staff), loan.id)
+        .await
+        .unwrap();
+    let corrected: Vec<_> = timeline
+        .items
+        .iter()
+        .filter(|e| e.kind == LoanEventKind::DisbursementCorrected)
+        .collect();
+    assert_eq!(corrected.len(), 3);
+    assert_eq!(
+        corrected[0].reason.as_deref(),
+        Some("Synthetic correction reason")
+    );
+    assert_eq!(notices(&w, &w.staff, "LOAN_DISBURSED").await, 1);
+
+    // Neither the reference nor the reason reaches the audit log, and the records stay.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT to_jsonb(audit_events)::text FROM audit_events WHERE tenant_id = $1 \
+         AND action = 'loans.loan.correct_disbursement'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(audited.len(), 3);
+    assert!(
+        audited
+            .iter()
+            .all(|row| !row.contains("SYN-REF") && !row.contains("Synthetic correction"))
+    );
+    for sql in [
+        "UPDATE loan_disbursement_corrections SET paid_on = DATE '2026-12-02' WHERE loan_id = $1",
+        "DELETE FROM loan_disbursement_corrections WHERE loan_id = $1",
+    ] {
+        assert_eq!(refused_by_the_database(&w, sql, loan.id).await, "42501");
+    }
+    w.db.drop_database().await;
+}
+
+/// Only a recorded payout can be corrected, and nobody corrects the one of his own loan.
+#[tokio::test]
+async fn only_a_recorded_payout_of_somebody_else_is_corrected() {
+    let w = world().await;
+    let input = correction(11, PayoutMethod::Cheque, Some("SYN-1"), 0);
+    let waiting = approved(&w, &w.staff, &input_of(2)).await;
+    let refused = correct(&w, &w.hr, waiting.id, &input).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(code(&refused), "NOT_DISBURSED");
+    // As the loans from before 0036: repaying without a payment record.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let old: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, status, \
+         decided_at, payout_required) VALUES ($1, $2, 'LOAN', 100000, 1, DATE '2027-01-01', 'ACTIVE', now(), false) \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.senior)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let refused = correct(&w, &w.hr, old, &input).await.unwrap_err();
+    assert_eq!(code(&refused), "NOT_DISBURSED");
+
+    let own = own_paid_loan(&w).await;
+    let refused = correct(&w, &w.hr, own.id, &input).await.unwrap_err();
+    assert_eq!(code(&refused), "OWN_LOAN");
+    correct(&w, &w.owner, own.id, &input).await.unwrap();
+    w.db.drop_database().await;
+}
+
+fn input_of(count: i32) -> LoanInput {
+    input(None, 200_000, count, "2027-03")
+}
+
+/// HR's own loan, approved and paid out by the owner.
+async fn own_paid_loan(w: &World) -> Loan {
+    let own = approved(w, &w.hr, &input_of(2)).await;
+    assert_eq!(own.employee_id, w.junior);
+    loans::lifecycle::disburse(
+        &w.loans,
+        &caller(&w.owner),
+        &meta(),
+        own.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::Cash,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// HR ends an approved early payment nobody paid: the employee is told, and afterwards a payment is
+/// recorded without a request and a new request can be sent.
+#[tokio::test]
+async fn hr_closes_an_approved_early_payment_nobody_paid() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let m = meta();
+    let hr = caller(&w.hr);
+
+    // Not while it waits for its approver, and not another kind of request.
+    let pending = ask(&w, loan.id, &asks(LoanChangeKind::Settle))
+        .await
+        .unwrap();
+    for refused in [
+        close(&w, &w.hr, loan.id, pending.id).await,
+        withdraw(&w, &w.staff, loan.id, pending.id).await,
+    ] {
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Conflict);
+        assert_eq!(code(&refused), "NOT_OPEN");
+    }
+    let approval = pending.approval_request_id.unwrap();
+    let no_comment = CancelInput { comment: None };
+    let staff = caller(&w.staff);
+    approvals::requests::cancel(&w.loans.approvals, &staff, &m, approval, &no_comment)
+        .await
+        .unwrap();
+    drain(&w).await;
+    let mut later = asks(LoanChangeKind::Postpone);
+    later.installment_seqs = Some(vec![3]);
+    let postponed = ask(&w, loan.id, &later).await.unwrap();
+    say_yes(&w, &postponed).await;
+    drain(&w).await;
+    let refused = close(&w, &w.hr, loan.id, postponed.id).await.unwrap_err();
+    assert_eq!(code(&refused), "NOT_OPEN");
+
+    let told = notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await;
+    let change = approved_settle(&w, loan.id).await;
+    let other = approved(&w, &w.staff, &input_of(2)).await;
+    for who in [&w.officer, &w.staff] {
+        let refused = close(&w, who, loan.id, change.id).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+    let elsewhere = stranger(&w).await;
+    for refused in [
+        close(&w, &elsewhere, loan.id, change.id).await,
+        close(&w, &w.hr, loan.id, Uuid::now_v7()).await,
+        close(&w, &w.hr, other.id, change.id).await,
+    ] {
+        assert_eq!(refused.unwrap_err().code, ErrorCode::NotFound);
+    }
+    let short = CloseLoanChangeInput {
+        reason: "قصير".to_owned(),
+    };
+    let refused = loans::changes::close(&w.loans, &hr, &m, loan.id, change.id, &short)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "LENGTH");
+
+    let closed = close(&w, &w.hr, loan.id, change.id).await.unwrap();
+    assert_eq!(closed.status, LoanChangeStatus::NotApplied);
+    assert_eq!(closed.outcome_code.as_deref(), Some("NOT_PAID"));
+    assert_eq!(closed.close_reason.as_deref(), Some(CLOSING));
+    assert!(closed.closed_at.is_some());
+    assert_eq!(closed.decided_at, change.decided_at);
+    // Approved, then closed: two notices about this request.
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, told + 2);
+    let timeline = loans::timeline::timeline(&w.loans, &caller(&w.staff), loan.id)
+        .await
+        .unwrap();
+    let last = timeline.items.last().unwrap();
+    assert_eq!(last.kind, LoanEventKind::ChangeClosed);
+    assert_eq!(last.change_request_id, Some(change.id));
+    assert_eq!(last.reason.as_deref(), Some(CLOSING));
+
+    // Closed once; nothing can be paid on it, but the loan is free again.
+    let refused = close(&w, &w.hr, loan.id, change.id).await.unwrap_err();
+    assert_eq!(code(&refused), "NOT_OPEN");
+    let now = loan_of(&w, loan.id).await;
+    let linked = payment(&now, 100_000, Some(change.id));
+    let refused = loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&linked))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), "NOT_APPROVED");
+    let unlinked = payment(&now, 100_000, None);
+    loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&unlinked))
+        .await
+        .unwrap();
+    let next = approved_settle(&w, loan.id).await;
+
+    // The database keeps a closed request closed and closes nothing that was not approved to be paid.
+    for (sql, id) in [
+        (
+            "UPDATE loan_change_requests SET status = 'APPROVED', outcome_code = NULL, closed_at = NULL, \
+             closed_by_membership_id = NULL, close_reason = NULL WHERE id = $1",
+            change.id,
+        ),
+        (
+            "UPDATE loan_change_requests SET close_reason = 'Synthetic other reason' WHERE id = $1",
+            change.id,
+        ),
+        (
+            "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'NOT_PAID' WHERE id = $1",
+            next.id,
+        ),
+        (
+            "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'NOT_PAID', closed_at = now(), \
+             closed_by_membership_id = requested_by_membership_id WHERE id = $1",
+            next.id,
+        ),
+        (
+            "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'WITHDRAWN', closed_at = now(), \
+             closed_by_membership_id = requested_by_membership_id WHERE id = $1",
+            postponed.id,
+        ),
+    ] {
+        assert_eq!(refused_by_the_database(&w, sql, id).await, "23514", "{sql}");
+    }
+    w.db.drop_database().await;
+}
+
+/// The employee withdraws his own; a payment and a closing at the same moment never both count.
+#[tokio::test]
+async fn an_approved_early_payment_is_withdrawn_or_paid_never_both() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let change = approved_settle(&w, loan.id).await;
+    // Not his: HR may read it, so he learns that it exists; another company does not.
+    let refused = withdraw(&w, &w.hr, loan.id, change.id).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let refused = withdraw(&w, &stranger(&w).await, loan.id, change.id)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    let withdrawn = withdraw(&w, &w.staff, loan.id, change.id).await.unwrap();
+    assert_eq!(withdrawn.status, LoanChangeStatus::NotApplied);
+    assert_eq!(withdrawn.outcome_code.as_deref(), Some("WITHDRAWN"));
+    let shown = serde_json::to_value(&withdrawn).unwrap();
+    assert!(shown["closed_at"].is_string() && shown.get("close_reason").is_none());
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+
+    // HR's own request on his own loan: he may withdraw it, not close it.
+    let own = own_paid_loan(&w).await;
+    let change = loans::changes::create(
+        &w.loans,
+        &caller(&w.hr),
+        &meta(),
+        own.id,
+        &asks(LoanChangeKind::Settle),
+    )
+    .await
+    .unwrap();
+    let approval = change.approval_request_id.unwrap();
+    decide_all(&w.loans.approvals, &w, approval, &[&w.owner]).await;
+    drain(&w).await;
+    let refused = close(&w, &w.hr, own.id, change.id).await.unwrap_err();
+    assert_eq!(code(&refused), "OWN_LOAN");
+    withdraw(&w, &w.hr, own.id, change.id).await.unwrap();
+
+    // Recorded by the owner while HR closes it.
+    let change = approved_settle(&w, loan.id).await;
+    let (m, owner) = (meta(), caller(&w.owner));
+    let linked = payment(&loan, 100_000, Some(change.id));
+    let (paid, closed) = tokio::join!(
+        loans::lifecycle::settle(&w.loans, &owner, &m, loan.id, Some(&linked)),
+        close(&w, &w.hr, loan.id, change.id),
+    );
+    let after = change_by_id(&w, loan.id, change.id).await;
+    match (paid, closed) {
+        (Ok(_), Err(refused)) => {
+            assert_eq!(code(&refused), "NOT_OPEN");
+            assert_eq!(after.status, LoanChangeStatus::Applied);
+            assert_eq!(payments(&w, loan.id).await, 1);
+        }
+        (Err(refused), Ok(_)) => {
+            assert_eq!(code(&refused), "NOT_APPROVED");
+            assert_eq!(after.status, LoanChangeStatus::NotApplied);
+            assert_eq!(payments(&w, loan.id).await, 0);
+        }
+        (paid, closed) => panic!("both or neither: {paid:?} {closed:?}"),
+    }
+    assert_balanced(&loan_of(&w, loan.id).await);
+
+    // Closed at the moment its approval is applied: refused or done, and neither waits for ever.
+    let change = ask(&w, loan.id, &asks(LoanChangeKind::Settle))
+        .await
+        .unwrap();
+    say_yes(&w, &change).await;
+    let (closed, ()) = tokio::join!(close(&w, &w.hr, loan.id, change.id), drain(&w));
+    let after = change_by_id(&w, loan.id, change.id).await;
+    if let Err(refused) = closed {
+        assert_eq!(code(&refused), "NOT_OPEN");
+        assert_eq!(after.status, LoanChangeStatus::Approved);
+    } else {
+        assert_eq!(after.outcome_code.as_deref(), Some("NOT_PAID"));
+    }
+    w.db.drop_database().await;
+}
+
+/// Migration 0047 on a database with loans: what was recorded stays as it was and can be used.
+#[tokio::test]
+async fn loans_from_before_0047_keep_their_requests_and_history() {
+    let db = TestDb::create_empty().await;
+    db::migrations::MIGRATOR
+        .run_to(42, db.migrator())
+        .await
+        .unwrap();
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let request: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'E') RETURNING id), \
+         p AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) SELECT $1, 'OLD1', 'موظف', 'تجريبي', \
+           'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', id FROM e RETURNING id), \
+         l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+           SELECT $1, id, 'LOAN', 100000, 1, DATE '2027-01-01' FROM p RETURNING id, employee_id), \
+         r AS (INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+           SELECT $1, id, employee_id, 'SETTLE', $2 FROM l RETURNING id, loan_id), \
+         h AS (INSERT INTO loan_events (tenant_id, loan_id, kind, change_request_id) \
+           SELECT $1, loan_id, 'CHANGE_REQUESTED', id FROM r) \
+         SELECT id FROM r",
+    )
+    .bind(t)
+    .bind(hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE loan_change_requests SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
+
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let kept: (String, bool, i64) = sqlx::query_as(
+        "SELECT r.status, r.closed_at IS NULL, (SELECT count(*) FROM loan_events e WHERE e.tenant_id = $1 \
+         AND e.loan_id = r.loan_id) FROM loan_change_requests r WHERE r.tenant_id = $1 AND r.id = $2",
+    )
+    .bind(t)
+    .bind(request)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(kept, ("APPROVED".to_owned(), true, 1));
+    // The release before this one still records the payment.
+    sqlx::query("UPDATE loan_change_requests SET status = 'APPLIED' WHERE id = $1")
+        .bind(request)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    db.drop_database().await;
 }
