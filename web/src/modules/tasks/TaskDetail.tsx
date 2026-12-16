@@ -16,6 +16,7 @@ import { useDateFormatters } from '@/lib/date';
 import { Link } from '@/app/router';
 import { useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
 import { ConfirmDialog, EditTaskDialog, ReassignDialog, ReasonDialog, knownFailureKey } from './TaskDialogs';
+import { AnswerDialog, AsksFor, EarlierSteps, ResultSection } from './TaskAnswers';
 import { TaskChecklist } from './TaskChecklist';
 import { TaskComments } from './TaskComments';
 import { TASKS_CHANGED_EVENT } from './TaskNavBadge';
@@ -43,6 +44,7 @@ type Dialog =
   | { kind: 'reassign' }
   | { kind: 'edit' }
   | { kind: 'confirm-done' }
+  | { kind: 'answer' }
   | { kind: 'stop-repeat' };
 
 /** The repeat rule in words (G3): «شهريًا · في اليوم 1 · ينتهي بعد 5 مرات», or «تتكرر» when unknown. */
@@ -114,6 +116,10 @@ export function TaskDetail({
 
   const actions = task.actions;
   const open = isOpenState(task.state);
+  const toldOnly = task.result_only === true;
+  const asks = (task.result_fields?.length ?? 0) > 0;
+  // The server takes the answers only when every item is ticked.
+  const mayFinish = actions.done && !(asks && task.checklist_done < task.checklist_total);
   const kind = proofKind(task);
   const record = task.record_summary;
   const href = task.record ? recordHref(task.record, task.subject?.id) : null;
@@ -169,7 +175,8 @@ export function TaskDetail({
   }
 
   function onDone() {
-    if (task.checklist_done < task.checklist_total) setDialog({ kind: 'confirm-done' });
+    if (asks) setDialog({ kind: 'answer' });
+    else if (task.checklist_done < task.checklist_total) setDialog({ kind: 'confirm-done' });
     else void run('done', 'notice.done');
   }
 
@@ -178,7 +185,7 @@ export function TaskDetail({
     ? 'take'
     : open && kind === 'record' && href
       ? 'record'
-      : actions.done && kind === 'self'
+      : mayFinish && kind === 'self'
         ? 'done'
         : actions.start
           ? 'start'
@@ -207,7 +214,7 @@ export function TaskDetail({
   const menu: Array<{ key: string; label: string; onSelect: () => void; danger?: boolean; disabled?: boolean }> = [];
   if (actions.start && primaryKey !== 'start')
     menu.push({ key: 'start', label: t('action.start'), onSelect: () => void run('start', 'notice.started') });
-  if (actions.done && kind === 'self' && primaryKey !== 'done')
+  if (mayFinish && kind === 'self' && primaryKey !== 'done')
     menu.push({ key: 'done', label: t('action.done'), onSelect: onDone });
   if (actions.wait) menu.push({ key: 'wait', label: t('action.wait'), onSelect: () => setDialog({ kind: 'reason', action: 'wait' }) });
   if (actions.reassign) menu.push({ key: 'reassign', label: t('action.reassign'), onSelect: () => setDialog({ kind: 'reassign' }) });
@@ -308,113 +315,121 @@ export function TaskDetail({
       ) : null}
       {actions.remind && blockedHours !== null ? <p className="text-xs text-muted-foreground">{t('remind.blocked')}</p> : null}
 
-      <section aria-labelledby={`task-${task.id}-proof`} className="rounded-card border border-info-border bg-info-bg p-4 text-info-fg">
-        <h3 id={`task-${task.id}-proof`} className="mb-1 text-base font-semibold">
-          {t('proof.title')}
-        </h3>
-        {kind === 'record' ? (
-          <>
-            <p className="text-sm">
-              {t('proof.record', {
-                record: recordLabel ?? t('record.generic'),
-                state: task.proof_state ? proofStateText(task.proof_state) : t('proof.target_unknown'),
-              })}
-            </p>
-            {open ? <p className="mt-1 text-sm">{t('proof.record_why')}</p> : null}
-          </>
-        ) : kind === 'checklist' ? (
-          <p className="text-sm">{t('proof.checklist')}</p>
-        ) : (
-          <p className="text-sm">{t('proof.manual')}</p>
-        )}
-      </section>
+      {toldOnly ? <ResultOnly task={task} /> : <EarlierSteps task={task} />}
+      <ResultSection task={task} />
 
-      {task.record ? (
-        <section aria-labelledby={`task-${task.id}-record`} className="flex flex-col gap-2 rounded-card border border-border p-4">
-          <h3 id={`task-${task.id}-record`} className="text-base font-semibold">
-            {t('record.title')}
-          </h3>
-          {record && !record.access ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <LockIcon className="size-4" aria-hidden="true" />
-              {t('record.no_access')}
-            </p>
-          ) : (
-            <>
-              <p className="text-sm font-medium">
-                {recordLabel}
-                {record?.state ? <span className="text-muted-foreground"> · {proofStateText(record.state)}</span> : null}
-              </p>
-              {facts.length ? (
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
-                  {facts.slice(0, 3).map((fact) => (
-                    <div key={fact.code} className="flex flex-col">
-                      <dt className="text-xs text-muted-foreground">{factLabel(fact.code)}</dt>
-                      <dd>{factValue(fact)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-              {href ? (
-                <Link href={href} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-                  {t('action.open_record', { record: recordLabel })}
-                </Link>
-              ) : null}
-            </>
-          )}
-        </section>
-      ) : null}
+      {toldOnly ? null : (
+        <>
+          <section aria-labelledby={`task-${task.id}-proof`} className="rounded-card border border-info-border bg-info-bg p-4 text-info-fg">
+            <h3 id={`task-${task.id}-proof`} className="mb-1 text-base font-semibold">
+              {t('proof.title')}
+            </h3>
+            {kind === 'record' ? (
+              <>
+                <p className="text-sm">
+                  {t('proof.record', {
+                    record: recordLabel ?? t('record.generic'),
+                    state: task.proof_state ? proofStateText(task.proof_state) : t('proof.target_unknown'),
+                  })}
+                </p>
+                {open ? <p className="mt-1 text-sm">{t('proof.record_why')}</p> : null}
+              </>
+            ) : kind === 'checklist' ? (
+              <p className="text-sm">{t('proof.checklist')}</p>
+            ) : (
+              <p className="text-sm">{t('proof.manual')}</p>
+            )}
+            <AsksFor task={task} />
+          </section>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section aria-labelledby={`task-${task.id}-details`} className="flex flex-col gap-2">
-          <h3 id={`task-${task.id}-details`} className="text-base font-semibold">
-            {t('detail.details')}
-          </h3>
-          <dl className="flex flex-col gap-2 text-sm">
-            <Row label={t('detail.source')}>{t(`source.${task.source}`)}</Row>
-            <Row label={t('detail.due')}>
-              {task.due_on ? dates.civil(task.due_on) : t('detail.no_due')}
-              {task.due_at ? <span className="text-muted-foreground"> · {dates.instant(task.due_at)}</span> : null}
-            </Row>
-            <Row label={t('detail.priority')}>{t(`priority.${task.priority}`)}</Row>
-            <Row label={t('detail.repeat')}>{task.series_id ? seriesText(task.series) : t('repeat.NONE')}</Row>
-            {task.details ? (
-              <Row label={t('detail.description')}>
-                <span className="whitespace-pre-line break-words">{task.details}</span>
-              </Row>
-            ) : null}
-          </dl>
-        </section>
-        <section aria-labelledby={`task-${task.id}-people`} className="flex flex-col gap-2">
-          <h3 id={`task-${task.id}-people`} className="text-base font-semibold">
-            {t('people.title')}
-          </h3>
-          <dl className="flex flex-col gap-2 text-sm">
-            <Row label={t('people.subject')}>
-              {task.subject ? (
-                <Link href={`/people/employees/${task.subject.id}`} className="text-primary underline-offset-4 hover:underline">
-                  {employeeText(task.subject)}
-                </Link>
+          {task.record ? (
+            <section aria-labelledby={`task-${task.id}-record`} className="flex flex-col gap-2 rounded-card border border-border p-4">
+              <h3 id={`task-${task.id}-record`} className="text-base font-semibold">
+                {t('record.title')}
+              </h3>
+              {record && !record.access ? (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <LockIcon className="size-4" aria-hidden="true" />
+                  {t('record.no_access')}
+                </p>
               ) : (
-                t('people.none')
+                <>
+                  <p className="text-sm font-medium">
+                    {recordLabel}
+                    {record?.state ? <span className="text-muted-foreground"> · {proofStateText(record.state)}</span> : null}
+                  </p>
+                  {facts.length ? (
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                      {facts.slice(0, 3).map((fact) => (
+                        <div key={fact.code} className="flex flex-col">
+                          <dt className="text-xs text-muted-foreground">{factLabel(fact.code)}</dt>
+                          <dd>{factValue(fact)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  {href ? (
+                    <Link href={href} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                      {t('action.open_record', { record: recordLabel })}
+                    </Link>
+                  ) : null}
+                </>
               )}
-            </Row>
-            <Row label={t('people.requester')}>{task.requester ? memberText(task.requester) : t('people.none')}</Row>
-            <Row label={t('people.creator')}>
-              {task.creator
-                ? memberText(task.creator)
-                : task.rule
-                  ? t('creator.system_rule', { rule: pick(task.rule.name_ar, task.rule.name_en) })
-                  : t('creator.system')}
-            </Row>
-            <Row label={t('people.assignee')}>{assigneeText(task)}</Row>
-          </dl>
-        </section>
-      </div>
+            </section>
+          ) : null}
 
-      <TaskChecklist task={task} canEdit={isPartyToTask} onChanged={(next) => changed(next, 'notice.saved')} />
-      <TaskComments taskId={task.id} canComment={actions.comment} candidates={directory.mentionCandidates} />
-      <TaskTimeline taskId={task.id} refreshKey={timelineKey} />
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <section aria-labelledby={`task-${task.id}-details`} className="flex flex-col gap-2">
+              <h3 id={`task-${task.id}-details`} className="text-base font-semibold">
+                {t('detail.details')}
+              </h3>
+              <dl className="flex flex-col gap-2 text-sm">
+                <Row label={t('detail.source')}>{t(`source.${task.source}`)}</Row>
+                <Row label={t('detail.due')}>
+                  {task.due_on ? dates.civil(task.due_on) : t('detail.no_due')}
+                  {task.due_at ? <span className="text-muted-foreground"> · {dates.instant(task.due_at)}</span> : null}
+                </Row>
+                <Row label={t('detail.priority')}>{t(`priority.${task.priority}`)}</Row>
+                <Row label={t('detail.repeat')}>{task.series_id ? seriesText(task.series) : t('repeat.NONE')}</Row>
+                {task.details ? (
+                  <Row label={t('detail.description')}>
+                    <span className="whitespace-pre-line break-words">{task.details}</span>
+                  </Row>
+                ) : null}
+              </dl>
+            </section>
+            <section aria-labelledby={`task-${task.id}-people`} className="flex flex-col gap-2">
+              <h3 id={`task-${task.id}-people`} className="text-base font-semibold">
+                {t('people.title')}
+              </h3>
+              <dl className="flex flex-col gap-2 text-sm">
+                <Row label={t('people.subject')}>
+                  {task.subject ? (
+                    <Link href={`/people/employees/${task.subject.id}`} className="text-primary underline-offset-4 hover:underline">
+                      {employeeText(task.subject)}
+                    </Link>
+                  ) : (
+                    t('people.none')
+                  )}
+                </Row>
+                <Row label={t('people.requester')}>{task.requester ? memberText(task.requester) : t('people.none')}</Row>
+                <Row label={t('people.creator')}>
+                  {task.creator
+                    ? memberText(task.creator)
+                    : task.rule
+                      ? t('creator.system_rule', { rule: pick(task.rule.name_ar, task.rule.name_en) })
+                      : t('creator.system')}
+                </Row>
+                <Row label={t('people.assignee')}>{assigneeText(task)}</Row>
+              </dl>
+            </section>
+          </div>
+
+          <TaskChecklist task={task} canEdit={isPartyToTask} onChanged={(next) => changed(next, 'notice.saved')} />
+          <TaskComments taskId={task.id} canComment={actions.comment} candidates={directory.mentionCandidates} />
+          <TaskTimeline taskId={task.id} refreshKey={timelineKey} />
+        </>
+      )}
 
       {dialog?.kind === 'reason' ? (
         <ReasonDialog
@@ -429,6 +444,16 @@ export function TaskDetail({
       ) : null}
       {dialog?.kind === 'edit' ? (
         <EditTaskDialog task={task} onClose={() => setDialog(null)} onDone={(next) => changed(next, 'notice.saved')} />
+      ) : null}
+      {dialog?.kind === 'answer' ? (
+        <AnswerDialog
+          task={task}
+          onClose={(stale) => {
+            setDialog(null);
+            if (stale) onReload();
+          }}
+          onDone={(next) => changed(next, 'notice.done')}
+        />
       ) : null}
       {dialog?.kind === 'confirm-done' ? (
         <ConfirmDialog
@@ -468,6 +493,12 @@ export function TaskDetail({
     if (fact.date) return dates.civil(fact.date);
     return fact.text ?? '';
   }
+}
+
+/** In place of the work itself, for somebody who is only told the result. */
+function ResultOnly({ task }: { task: Task }) {
+  const { t } = useTasksTranslation();
+  return <p className="text-sm text-muted-foreground">{t(isOpenState(task.state) ? 'answers.told_open' : 'answers.told')}</p>;
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

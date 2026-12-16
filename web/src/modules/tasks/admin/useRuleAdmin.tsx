@@ -13,7 +13,8 @@ export function useRuleAdmin(forType?: RuleForType) {
   const { t } = useTasksTranslation();
   const pick = usePick();
   const client = useApiClient();
-  const load = useApiLoad(() => tasksApi.rules(client), [client]);
+  const typeCode = forType?.code;
+  const load = useApiLoad(() => tasksApi.rules(client, typeCode), [client, typeCode]);
   const lookups = useRuleLookups();
   const [dialog, setDialog] = useState<{ rule: TaskRule | null } | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -25,6 +26,12 @@ export function useRuleAdmin(forType?: RuleForType) {
     if (!data) return;
     const known = data.items.some((rule) => rule.id === saved.id);
     load.setData({ ...data, items: known ? data.items.map((rule) => (rule.id === saved.id ? saved : rule)) : [...data.items, saved] });
+  }
+
+  /** An edit can take a rule away from this request type: the server says which still act on it. */
+  async function recheck() {
+    const outcome = await callApi(() => tasksApi.rules(client, typeCode));
+    if (outcome.ok) load.setData(outcome.data);
   }
 
   async function toggle(rule: TaskRule) {
@@ -63,6 +70,7 @@ export function useRuleAdmin(forType?: RuleForType) {
           setDialog(null);
           put(saved);
           setNotice(t('rule.saved'));
+          if (typeCode) void recheck();
         }}
       />
     ) : null;

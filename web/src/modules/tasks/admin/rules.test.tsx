@@ -158,12 +158,13 @@ describe('Automatic tasks page (spec 11 §7)', () => {
 
 describe('Tasks after the approval, in the request type', () => {
   it('lists the rules that cover the type and adds one bound to it', async () => {
-    const { client, approvals, sent } = setup(
+    const { client, approvals, sent, asked } = setup(
       createTaskRulesDb([
         mockRule(1),
         mockRule(2, { condition: { request_type_codes: ['leave.annual', 'other'] } }),
         mockRule(3, { condition: { request_type_codes: ['other'] } }),
         mockRule(4, { event_code: 'LOAN_APPROVED' }),
+        mockRule(5, { event_code: 'LEAVE_APPROVED' }),
       ]),
     );
     const type = approvals.types.find((item) => item.code === 'leave.annual')!;
@@ -174,6 +175,8 @@ describe('Tasks after the approval, in the request type', () => {
     expect(within(section).getByRole('article', { name: 'Rule 2' })).toHaveTextContent('Shared with other types');
     expect(within(section).queryByRole('article', { name: 'Rule 3' })).toBeNull();
     expect(within(section).queryByRole('article', { name: 'Rule 4' })).toBeNull();
+    expect(within(section).getByRole('article', { name: 'Rule 5' })).toBeInTheDocument();
+    expect(asked.find((url) => url.pathname.endsWith('/v1/task-rules'))!.searchParams.get('request_type_code')).toBe('leave.annual');
 
     await user.click(within(section).getByRole('button', { name: 'Edit "Rule 1"' }));
     expect(await screen.findByText(/also covers other request types/)).toBeInTheDocument();
@@ -189,6 +192,20 @@ describe('Tasks after the approval, in the request type', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save rule' }));
     expect(await within(section).findByRole('article', { name: 'Tasks after approval: Annual leave request' })).toBeInTheDocument();
     expect(sent[0]?.body).toMatchObject({ event_code: 'REQUEST_APPROVED', condition: { request_type_codes: ['leave.annual'] } });
+  });
+
+  it('takes a rule off the list when an edit leaves this type out of it', async () => {
+    const { client, approvals } = setup(createTaskRulesDb([mockRule(2, { condition: { request_type_codes: ['leave.annual', 'other'] } })]));
+    const type = approvals.types.find((item) => item.code === 'leave.annual')!;
+    window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=after`);
+    const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en', permissions: ADMIN });
+    const section = await screen.findByRole('region', { name: 'Tasks that open after the approval' });
+    await user.click(await within(section).findByRole('button', { name: 'Edit "Rule 2"' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'Annual leave request' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save rule' }));
+    expect(await screen.findByText('Rule saved.')).toBeInTheDocument();
+    await waitFor(() => expect(within(section).queryByRole('article', { name: 'Rule 2' })).toBeNull());
   });
 });
 
