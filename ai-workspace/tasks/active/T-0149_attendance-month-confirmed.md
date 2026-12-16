@@ -212,3 +212,6 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   - B21 (d415c-4) Settling already refused a caller without the right before the lock. Now the reach is checked before it too, and again under it.
   - d415c-6 Two confirmations at the same moment: tested on the trigger and through the module.
   - Gaps 1, 2, 6 and d415c-1, 2, 3, 5, 7 are in T-0116.
+- 2026-12-16 claude-qa: confirm screen #422 @ 9532c3ab fast lane APPROVE + MERGED (local --no-ff, noreply; only claude-web's notebook conflicted, both kept).
+  router.tsx: new page → top, same page (filters in the address) and Back keep their place; plain anchors untouched. `payTruth`/`payMeanwhile` are true.
+  q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).

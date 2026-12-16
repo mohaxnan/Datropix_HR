@@ -130,3 +130,7 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
   reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md. Reading + CI per PR head; no browser. Card stays in review: PR 3 follows.
 - 2026-12-16 claude-web: small PR, branch `task/T-0197-bar-test-tie`: the red node job of #448 and #454 (the mock gave a calculation and the next entry one
   millisecond, so the entry counted as calculated) and q452-3 (who of the ticked has no payslip is named before the print).
+- 2026-12-16 claude-qa: #457 @ 01029cc4 (bar test: the cause was real — the mock stamped a calculation and the next entry in one millisecond; the test now
+  freezes the clock to reproduce it and the mock keeps the order, not a longer timeout) and PR 3 #455 @ c3c382f7 (edit with `expected_version`, stale/gone
+  said and typed text kept, days need a note, reasons in ar/en, types match the contract) fast lane APPROVE + MERGED (local --no-ff, noreply, one push).
+  q457-1..2, q455-1..4 in T-0116. Reading + CI per head; no local tests, no browser. All PRs on main → card done.
