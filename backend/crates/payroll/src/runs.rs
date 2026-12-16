@@ -511,12 +511,7 @@ pub async fn add_entry(
     run_id: Uuid,
     input: &RunEntryInput,
 ) -> Result<RunEntry, AppError> {
-    let (item, amount, minutes) = check_entry(input)?;
-    let note = input
-        .note
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty());
+    let item = check_entry(input)?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -525,14 +520,11 @@ pub async fn add_entry(
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
         if let Some(stored) = entry_with_key(&mut tx, key).await? {
-            let same = stored.run_id == run_id
-                && stored.employee_id == input.employee_id
-                && stored.kind == input.kind
-                && stored.amount.map(|a| a.halalas()) == amount
-                && stored.overtime_minutes == minutes
-                && stored.note.as_deref() == note
-                && is_item(&stored, &item);
-            return if same { Ok(stored) } else { Err(key_reused()) };
+            return if is_same(&stored, run_id, input, &item) {
+                Ok(stored)
+            } else {
+                Err(key_reused())
+            };
         }
         if is_deleted_key(&mut tx, key).await? {
             return Err(key_reused());
@@ -552,52 +544,47 @@ pub async fn add_entry(
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
-    let created = insert_entry(
-        &mut tx,
-        caller,
-        meta,
-        run_id,
-        NewEntry {
-            employee_id: input.employee_id,
-            kind: input.kind,
-            item,
-            amount,
-            minutes,
-            note,
-            idempotency_key: input.idempotency_key,
-        },
-    )
-    .await?;
+    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let created = insert_entry(&mut tx, caller, meta, run_id, input, &item).await?;
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
     Ok(created)
 }
 
-/// An entry that passed [`entry_problems`], for an employee the run pays.
-pub(crate) struct NewEntry<'a> {
-    pub employee_id: Uuid,
-    pub kind: EntryKind,
-    pub item: EntryItem,
-    pub amount: Option<i64>,
-    pub minutes: Option<i32>,
-    pub note: Option<&'a str>,
-    pub idempotency_key: Option<Uuid>,
+/// The note as it is stored: trimmed, `None` when nothing is left.
+fn note_of(input: &RunEntryInput) -> Option<&str> {
+    input
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
 }
 
-/// Remembers a typed name, stores the entry and audits it (the code; no name, no note). The caller holds
-/// the open run's row lock and marks the run for recalculation ([`mark_stale`]).
-pub(crate) async fn insert_entry(
+/// `stored` has the content of `input` (a repeat of the same save).
+fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryItem) -> bool {
+    stored.run_id == run_id
+        && stored.employee_id == input.employee_id
+        && stored.kind == input.kind
+        && stored.amount == input.amount
+        && stored.overtime_minutes == input.overtime_minutes
+        && stored.note.as_deref() == note_of(input)
+        && is_item(stored, item)
+}
+
+/// (code, name, English name) an entry is stored with. A typed name is remembered.
+pub(crate) type StoredItem = (String, Option<String>, Option<String>);
+
+pub(crate) async fn stored_item(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
-    meta: &RequestMeta,
-    run_id: Uuid,
-    new: NewEntry<'_>,
-) -> Result<RunEntry, AppError> {
-    let (code, name_ar, name_en) = match new.item {
+    kind: EntryKind,
+    item: EntryItem,
+) -> Result<StoredItem, AppError> {
+    Ok(match item {
         EntryItem::Name { name_ar, name_en } => {
             let (code, name_ar, name_en) = entry_names::remember(
                 tx,
-                new.kind,
+                kind,
                 &name_ar,
                 name_en.as_deref(),
                 caller.principal.membership_id,
@@ -606,13 +593,25 @@ pub(crate) async fn insert_entry(
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) if entry_names::is_remembered(&code) => {
-            let (code, name_ar, name_en) = entry_names::find(tx, new.kind, &code)
+            let (code, name_ar, name_en) = entry_names::find(tx, kind, &code)
                 .await?
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) => (code, None, None),
-    };
+    })
+}
+
+/// Stores one checked entry of an open run and audits it. The caller holds the run's row lock.
+pub(crate) async fn insert_entry(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntryInput,
+    (code, name_ar, name_en): &StoredItem,
+) -> Result<RunEntry, AppError> {
+    let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
          note, created_by_membership_id, name_ar, name_en, idempotency_key) \
@@ -621,16 +620,16 @@ pub(crate) async fn insert_entry(
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
-    .bind(new.employee_id)
-    .bind(new.kind.db_value())
-    .bind(&code)
-    .bind(new.amount)
-    .bind(new.minutes)
-    .bind(new.note)
+    .bind(input.employee_id)
+    .bind(input.kind.db_value())
+    .bind(code)
+    .bind(amount)
+    .bind(input.overtime_minutes)
+    .bind(note_of(input))
     .bind(caller.principal.membership_id)
     .bind(name_ar)
     .bind(name_en)
-    .bind(new.idempotency_key)
+    .bind(input.idempotency_key)
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
@@ -654,8 +653,8 @@ pub(crate) async fn insert_entry(
             entity_id: Some(created.id),
             before: None,
             after: Some(json!({
-                "run_id": run_id, "employee_id": new.employee_id, "kind": new.kind, "code": code,
-                "amount": new.amount, "overtime_minutes": new.minutes,
+                "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
+                "amount": amount, "overtime_minutes": input.overtime_minutes,
             })),
         },
     )
@@ -718,15 +717,13 @@ fn key_reused() -> AppError {
 pub const OTHER_ADDITION: &str = "OTHER_ADDITION";
 pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
-fn check_entry(input: &RunEntryInput) -> Result<CheckedEntry, AppError> {
+/// What a valid entry is; its amount fits its kind.
+fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     entry_problems(input).map_err(AppError::validation)
 }
 
-/// What it is, amount, minutes.
-pub(crate) type CheckedEntry = (EntryItem, Option<i64>, Option<i32>);
-
-/// Every problem of the entry at once; the file of entries (T-0170) checks its rows with it too.
-pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<FieldError>> {
+/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it.
+pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<FieldError>> {
     let mut problems = Vec::new();
     let item = entry_names::item_of(
         input.kind,
@@ -735,7 +732,7 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<
         input.name_en.as_deref(),
     )
     .map_err(|found| problems.extend(found));
-    let (amount, minutes) = match input.kind {
+    match input.kind {
         EntryKind::Overtime => {
             if input.amount.is_some() {
                 problems.push(field_error("amount", "NOT_ALLOWED"));
@@ -744,7 +741,6 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<
                 Some(m) if (1..=20_000).contains(&m) => {}
                 _ => problems.push(field_error("overtime_minutes", "OUT_OF_RANGE")),
             }
-            (None, input.overtime_minutes)
         }
         EntryKind::Addition | EntryKind::Deduction => {
             if input.overtime_minutes.is_some() {
@@ -754,9 +750,8 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<
                 Some(a) if (1..=MAX_AMOUNT).contains(&a.halalas()) => {}
                 _ => problems.push(field_error("amount", "OUT_OF_RANGE")),
             }
-            (input.amount.map(Money::halalas), None)
         }
-    };
+    }
     if input
         .note
         .as_deref()
@@ -770,7 +765,7 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<CheckedEntry, Vec<
         problems.push(field_error("note", "REQUIRED"));
     }
     match item {
-        Ok(item) if problems.is_empty() => Ok((item, amount, minutes)),
+        Ok(item) if problems.is_empty() => Ok(item),
         _ => Err(problems),
     }
 }
@@ -1779,10 +1774,7 @@ mod tests {
         assert!(check_entry(&overtime).is_err());
         overtime.amount = None;
         overtime.overtime_minutes = Some(90);
-        assert_eq!(
-            check_entry(&overtime).unwrap(),
-            (code("OVERTIME"), None, Some(90))
-        );
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         let mut bad = entry(EntryKind::Deduction);
         bad.code = Some("advance".to_owned());
         bad.amount = Some(Money::from_halalas(0));
@@ -1810,18 +1802,17 @@ mod tests {
                     assert_eq!(error.details[0].code, "REQUIRED");
                 }
                 input.note = Some("Keys".to_owned());
-                let (item, amount, _) = check_entry(&input).unwrap();
-                assert_eq!((item, amount), (code(expected), Some(100)));
+                assert_eq!(check_entry(&input).unwrap(), code(expected));
             }
             let mut named = entry(kind);
             named.code = Some("TRAFFIC_FINE".to_owned());
-            assert_eq!(check_entry(&named).unwrap().0, code("TRAFFIC_FINE"));
+            assert_eq!(check_entry(&named).unwrap(), code("TRAFFIC_FINE"));
         }
         let mut overtime = entry(EntryKind::Overtime);
         overtime.code = None;
         overtime.amount = None;
         overtime.overtime_minutes = Some(60);
-        assert_eq!(check_entry(&overtime).unwrap().0, code("OVERTIME"));
+        assert_eq!(check_entry(&overtime).unwrap(), code("OVERTIME"));
         // The defaults are valid codes and none is a code the calculation writes.
         for code in [OTHER_ADDITION, OTHER_DEDUCTION] {
             assert!(crate::is_code(code));

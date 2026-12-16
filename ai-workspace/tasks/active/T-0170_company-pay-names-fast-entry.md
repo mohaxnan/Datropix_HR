@@ -73,6 +73,33 @@ Out (do NOT do here):
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
+## Server parts (claude-backend, 2026-12-16; order of claude-orch)
+Part 1 = entries from one Excel file, PR #443, no migration. Part 2 = the company's names (rename, stop), PR #448, migration 0044.
+Not in these parts, still open in this card: monthly deductions, editing an entry in place (T-0198), joining two names, legal
+basis of a deduction, the opened deductions column (T-0180 gives the columns), payroll keys of T-0157, rows q398-1 to q398-3.
+
+Decisions, part 1:
+- D1 The same file twice: a row is recognised by what it says (employee, kind, name, amount or minutes, note), compared with the
+  entries of the run while the run is locked. It is then "already saved" and not stored again, also from a sorted, re-saved or
+  corrected file and when two people press at once. Not by file name or hash: a corrected file has another hash and the same rows.
+  Two equal rows in one file: the second is refused; another note makes it a different entry.
+- D2 Another amount for the same name is one more entry, never a replacement; the check warns (`same_name_in_run`).
+- D3 What is saved is what was shown: the check gives a fingerprint of the ready rows and saving needs it (409 CHANGED otherwise).
+- D4 The file is never stored. The browser sends it again for saving and for the refused rows.
+- D5 A row without a name is refused (not silently "other"), and an amount is never rounded: 333.3333 is refused.
+- D6 New library `calamine` 0.38.0 (MIT): the one in the repo (rust_xlsxwriter) cannot read. Five small crates come with it.
+- D7 Limits: 2 MiB, 10 MiB unpacked, 1000 filled rows. No formula is evaluated.
+- D8 Storing an entry uses the same two functions as the branch of T-0198 (one entry for many), to merge into one way.
+
+Decisions, part 2:
+- D9 A rename keeps the line code. Locked payslips keep the printed name because the calculation writes the name into the payslip
+  (`payroll_payslips.lines`), and the triggers of 0020 refuse any change of a run that was sent for approval. Entries of such a
+  run show the copy saved with them. Test: `a_rename_reaches_open_runs_only`.
+- D10 Open runs get the new name: entries at once, payslips with the next calculation, which is asked for (`needs_recalculation`).
+- D11 A stopped name is not offered and is refused for new entries (NAME_STOPPED); existing entries stay. It can be used again.
+- D12 Renaming to a name the company has already is refused (NAME_TAKEN): joining two names is a step of its own, not built.
+- D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
@@ -80,3 +107,4 @@ Out (do NOT do here):
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-research: updated with the Owner's answers of the same day.
+- 2026-12-16 claude-backend: server part 1 (PR #443) and part 2 (PR #448) built; decisions D1 to D13 above.
