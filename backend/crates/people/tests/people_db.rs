@@ -12,7 +12,6 @@ use db::TenantTx;
 use db::testing::TestDb;
 use kernel::{
     CivilDate, ErrorCode, HijriDate, Money, PageRequest, RecordedDate, TenantContext, TenantId,
-    UserId,
 };
 use people::Ctx;
 use people::contracts::{self, ContractInput, ContractType};
@@ -88,11 +87,8 @@ async fn company(db: &TestDb, name: &str) -> Company {
     .unwrap();
     tx.commit().await.unwrap();
     Company {
-        principal: Principal {
-            tenant,
-            user_id: UserId::generate(),
-            membership_id: Uuid::now_v7(),
-        },
+        // A stored membership: a job change keeps who entered it (foreign key of migration 0046).
+        principal: access::testing::member(db.migrator(), db.app_user(), tenant, &[]).await,
         legal_entity,
     }
 }
