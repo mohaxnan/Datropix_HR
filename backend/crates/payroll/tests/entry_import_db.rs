@@ -1,0 +1,551 @@
+//! T-0170: the entries of an open run from one Excel file, against a real PostgreSQL: template → check →
+//! save → refused rows → corrected file; the same file twice, at once and after a change; the closed run,
+//! other rights and another company. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use access::testing::{member_with_role, tenant_with_roles};
+use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use audit::RequestMeta;
+use calamine::{Data, Reader, Xlsx};
+use chrono::{TimeZone, Utc};
+use db::testing::TestDb;
+use kernel::{AppError, ErrorCode, FakeClock, Money, TenantContext};
+use payroll::Payroll;
+use payroll::entry_import::{
+    self, EntryFileCheck, EntryFileSaved, EntryRowStatus,
+    EntryRowStatus::{AlreadySaved, Ready, Refused},
+    EntryWorkbook,
+};
+use payroll::runs::{EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunStatus};
+use rust_xlsxwriter::Workbook;
+use secrets::{Keyring, LocalKek};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    alerts::PERMISSIONS,
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+]);
+const NAME: &str = "كسر جهاز تجريبي";
+const NOTE: &str = "seen by HR only";
+const HEADERS: [&str; 6] = [
+    "الرقم الوظيفي",
+    "النوع",
+    "اسم البند",
+    "المبلغ (ر.س)",
+    "دقائق الوقت الإضافي",
+    "ملاحظة",
+];
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    module: Payroll,
+    hr: Principal,
+    run: Uuid,
+    /// E001, E002 and 0003 in the run's legal entity.
+    people: [Uuid; 3],
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+/// A DRAFT run of 2026-11; OTH9 works in another legal entity of the company.
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    // Approves the runs.
+    member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let mut entities = Vec::new();
+    for name in ["Synthetic Main", "Synthetic Other"] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en, mhrsd_office_code, mhrsd_sequence) \
+             VALUES ($1, 'منشأة', $2, '1', '12345') RETURNING id",
+        )
+        .bind(t)
+        .bind(name)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        entities.push(id);
+    }
+    let mut people = Vec::new();
+    for (code, entity) in [("E001", 0), ("E002", 0), ("0003", 0), ("OTH9", 1)] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2020-01-01', $3) \
+             RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entities[entity])
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        people.push(id);
+    }
+    tx.commit().await.unwrap();
+    let module = Payroll::new(
+        db.app_user().clone(),
+        Arc::new(FakeClock::new(
+            Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+        )),
+        Arc::new(leave::calendar::LeaveCalendar),
+        Some(Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7))))),
+    );
+    let run = payroll::runs::create(
+        &module,
+        &caller(&hr),
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: entities[0],
+            month: "2026-11".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    World {
+        db,
+        tenant,
+        module,
+        hr,
+        run,
+        people: [people[0], people[1], people[2]],
+    }
+}
+
+/// A file with our headers; a text that is a number is written as a number, except the code.
+fn file(rows: &[[&str; 6]]) -> Vec<u8> {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    for (col, header) in (0..).zip(HEADERS) {
+        sheet.write_string(0, col, header).unwrap();
+    }
+    for (line, row) in (1..).zip(rows) {
+        for (col, value) in (0..).zip(*row) {
+            match value.parse::<f64>() {
+                Ok(number) if col > 0 => sheet.write_number(line, col, number).unwrap(),
+                _ => sheet.write_string(line, col, value).unwrap(),
+            };
+        }
+    }
+    book.save_to_buffer().unwrap()
+}
+
+/// Every cell of a sheet as text.
+fn cells(book: &EntryWorkbook, sheet: &str) -> Vec<Vec<String>> {
+    let mut book: Xlsx<_> = Xlsx::new(Cursor::new(book.bytes.clone())).unwrap();
+    book.worksheet_range(sheet)
+        .unwrap()
+        .rows()
+        .map(|row| row.iter().map(Data::to_string).collect())
+        .collect()
+}
+
+async fn check_as(w: &World, who: &Principal, file: &[u8]) -> Result<EntryFileCheck, AppError> {
+    entry_import::check(&w.module, &caller(who), w.run, file.to_vec()).await
+}
+
+async fn check(w: &World, file: &[u8]) -> EntryFileCheck {
+    check_as(w, &w.hr, file).await.unwrap()
+}
+
+async fn save(w: &World, file: &[u8], check: &str) -> Result<EntryFileSaved, AppError> {
+    entry_import::save(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.run,
+        file.to_vec(),
+        check,
+    )
+    .await
+}
+
+async fn refused(w: &World, file: &[u8]) -> Result<EntryWorkbook, AppError> {
+    entry_import::refused(&w.module, &caller(&w.hr), w.run, file.to_vec()).await
+}
+
+async fn template(w: &World, who: &Principal) -> Result<EntryWorkbook, AppError> {
+    entry_import::template(&w.module, &caller(who), &meta(), w.run).await
+}
+
+async fn entries(w: &World) -> Vec<RunEntry> {
+    payroll::runs::list_entries(&w.module, &caller(&w.hr), w.run)
+        .await
+        .unwrap()
+        .items
+}
+
+async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) -> RunEntry {
+    let input = RunEntryInput {
+        employee_id,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: Some(name.to_owned()),
+        name_en: None,
+        amount: Some(Money::from_halalas(amount)),
+        overtime_minutes: None,
+        note: Some(note.to_owned()),
+        idempotency_key: None,
+    };
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), w.run, &input)
+        .await
+        .unwrap()
+}
+
+async fn number(w: &World, statement: &'static str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(statement)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+async fn remembered(w: &World) -> i64 {
+    number(w, "SELECT count(*) FROM payroll_entry_names").await
+}
+
+/// Audit rows of the company that hold `text` anywhere.
+async fn audited(w: &World, text: &str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events a WHERE position($1 IN to_jsonb(a)::text) > 0",
+    )
+    .bind(text)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+fn problem(error: &AppError) -> (ErrorCode, String) {
+    let detail = error
+        .details
+        .first()
+        .map(|d| format!("{}:{}", d.field, d.code))
+        .unwrap_or_default();
+    (error.code, detail)
+}
+
+fn statuses(check: &EntryFileCheck) -> Vec<EntryRowStatus> {
+    check.rows.iter().map(|row| row.status).collect()
+}
+
+/// The whole way: what the check shows is what is saved, the refused rows come back with a reason, and
+/// their corrected file adds only them.
+#[tokio::test]
+async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
+    let w = world().await;
+    let upload = file(&[
+        ["E001", "إضافة", "مكافأة", "500", "", ""],
+        ["e002", "حسم", NAME, "١٥٠٫٥٠", "", NOTE],
+        ["0003", "وقت إضافي", "", "", "90", ""],
+        ["9999", "حسم", NAME, "10", "", ""],
+        ["E001", "حسم", "=1+1", "-5", "", ""],
+        ["E002", "", "", "", "", ""],
+    ]);
+    let shown = check(&w, &upload).await;
+    assert_eq!(statuses(&shown), [Ready, Ready, Ready, Refused, Refused]);
+    assert_eq!((shown.ready, shown.refused, shown.already_saved), (3, 2, 0));
+    assert_eq!(shown.ready_additions, Money::from_halalas(50_000));
+    assert_eq!(shown.ready_deductions, Money::from_halalas(15_050));
+    assert!(!shown.rows[0].new_name && shown.rows[1].new_name);
+    assert_eq!(shown.rows[1].row, 3);
+    assert_eq!(shown.rows[1].employee_id, Some(w.people[1]));
+    assert_eq!(shown.rows[3].employee_id, None);
+    assert_eq!(shown.rows[3].problems[0].code, "NOT_IN_RUN");
+    assert_eq!(shown.rows[4].problems[0].code, "OUT_OF_RANGE");
+    // The check wrote nothing.
+    assert!(entries(&w).await.is_empty());
+    assert_eq!(remembered(&w).await, 0);
+
+    let token = shown.check.unwrap();
+    let saved = save(&w, &upload, &token).await.unwrap();
+    assert_eq!((saved.saved, saved.refused, saved.already_saved), (3, 2, 0));
+    let stored = entries(&w).await;
+    let facts: Vec<_> = stored
+        .iter()
+        .map(|e| {
+            (
+                e.employee_id,
+                e.kind,
+                e.amount.map(Money::halalas),
+                e.overtime_minutes,
+                e.name_ar.as_deref(),
+                e.note.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            (
+                w.people[0],
+                EntryKind::Addition,
+                Some(50_000),
+                None,
+                None,
+                None
+            ),
+            (
+                w.people[1],
+                EntryKind::Deduction,
+                Some(15_050),
+                None,
+                Some(NAME),
+                Some(NOTE)
+            ),
+            (w.people[2], EntryKind::Overtime, None, Some(90), None, None),
+        ]
+    );
+    assert_eq!(stored[0].code, "BONUS");
+    assert_eq!(remembered(&w).await, 1);
+    // One audit row per entry and one for the file; no name and no note in any.
+    assert_eq!(audited(&w, "payroll.entry.create").await, 3);
+    assert_eq!(audited(&w, "payroll.entry_file.save").await, 1);
+    assert_eq!(audited(&w, NAME).await + audited(&w, NOTE).await, 0);
+
+    // The refused rows as typed, with the reason; text that looks like a formula is still text.
+    let book = refused(&w, &upload).await.unwrap();
+    assert_eq!(book.file_name, "payroll-entries-2026-11-refused.xlsx");
+    let rows = cells(&book, "البنود");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0][7], "سبب الرفض");
+    assert_eq!(rows[1][0], "9999");
+    assert!(rows[1][7].contains("لا يوجد"));
+    assert_eq!(rows[2][3], "=1+1");
+    assert_eq!(rows[2][4], "-5");
+
+    // Corrected and sent alone: only those two are new. They may carry a name known by now.
+    let corrected = file(&[
+        ["E001", "حسم", NAME, "10", "", ""],
+        ["E001", "حسم", "=1+1", "5", "", ""],
+    ]);
+    let shown = check(&w, &corrected).await;
+    assert_eq!(statuses(&shown), [Ready, Ready]);
+    assert!(!shown.rows[0].new_name);
+    let saved = save(&w, &corrected, &shown.check.unwrap()).await.unwrap();
+    assert_eq!(saved.saved, 2);
+    assert_eq!(entries(&w).await.len(), 5);
+    w.db.drop_database().await;
+}
+
+/// The same file again, the same rows in another file, and two clicks at once never double an amount.
+#[tokio::test]
+async fn the_same_rows_are_saved_once() {
+    let w = world().await;
+    let rows = [
+        ["E001", "حسم", NAME, "150", "", NOTE],
+        ["E002", "حسم", NAME, "150", "", NOTE],
+        ["0003", "وقت إضافي", "", "", "60", ""],
+    ];
+    let upload = file(&rows);
+    let token = check(&w, &upload).await.check.unwrap();
+    let (first, second) = tokio::join!(save(&w, &upload, &token), save(&w, &upload, &token));
+    let mut saved = [first.unwrap().saved, second.unwrap().saved];
+    saved.sort_unstable();
+    assert_eq!(saved, [0, 3]);
+    assert_eq!(entries(&w).await.len(), 3);
+
+    // Sorted again, the name in another spelling, the amount as text.
+    let again = file(&[
+        rows[2],
+        ["E002", "خصم", "كسر  جهاز تجريبى", "١٥٠", "", NOTE],
+        rows[0],
+    ]);
+    let shown = check(&w, &again).await;
+    assert_eq!(statuses(&shown), [AlreadySaved; 3]);
+    assert_eq!(shown.check, None);
+    assert_eq!(save(&w, &again, "").await.unwrap().saved, 0);
+    assert_eq!(entries(&w).await.len(), 3);
+
+    // Another amount for the same name is one more entry, with a warning; a row twice is refused.
+    let more = file(&[
+        rows[0],
+        ["E001", "حسم", NAME, "40", "", NOTE],
+        ["E001", "حسم", NAME, "40", "", NOTE],
+    ]);
+    let shown = check(&w, &more).await;
+    assert_eq!(statuses(&shown), [AlreadySaved, Ready, Refused]);
+    assert!(shown.rows[1].same_name_in_run);
+    assert_eq!(shown.rows[2].problems[0].code, "REPEATED_IN_FILE");
+    let saved = save(&w, &more, &shown.check.unwrap()).await.unwrap();
+    assert_eq!((saved.saved, saved.already_saved, saved.refused), (1, 1, 1));
+    assert_eq!(entries(&w).await.len(), 4);
+
+    // An entry that was deleted is not in the run any more: its row can be saved again.
+    let deleted = entries(&w).await[0].id;
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), w.run, deleted)
+        .await
+        .unwrap();
+    assert_eq!(check(&w, &upload).await.ready, 1);
+    w.db.drop_database().await;
+}
+
+/// Between the check and the confirmation something changed: nothing is saved, and it says so.
+#[tokio::test]
+async fn only_what_was_shown_is_saved() {
+    let w = world().await;
+    let upload = file(&[
+        ["E001", "حسم", NAME, "150", "", NOTE],
+        ["E002", "حسم", NAME, "150", "", NOTE],
+    ]);
+    let token = check(&w, &upload).await.check.unwrap();
+    add(&w, w.people[0], NAME, 15_000, NOTE).await;
+    let error = save(&w, &upload, &token).await.unwrap_err();
+    assert_eq!(
+        problem(&error),
+        (ErrorCode::Conflict, "check:CHANGED".to_owned())
+    );
+    assert_eq!(entries(&w).await.len(), 1);
+    // Another file with the token of this one.
+    let other = file(&[["E001", "حسم", NAME, "1500", "", NOTE]]);
+    let error = save(&w, &other, &token).await.unwrap_err();
+    assert_eq!(problem(&error).1, "check:CHANGED");
+    assert_eq!(entries(&w).await.len(), 1);
+
+    let all_wrong = file(&[["9999", "حسم", NAME, "150", "", NOTE]]);
+    let error = save(&w, &all_wrong, &token).await.unwrap_err();
+    assert_eq!(
+        problem(&error),
+        (
+            ErrorCode::ValidationFailed,
+            "file:NOTHING_TO_SAVE".to_owned()
+        )
+    );
+    let fine = file(&[["0003", "حسم", NAME, "1", "", ""]]);
+    let error = refused(&w, &fine).await.unwrap_err();
+    assert_eq!(problem(&error).1, "file:NOTHING_REFUSED");
+    assert_eq!(audited(&w, "payroll.entry_file.save").await, 0);
+    w.db.drop_database().await;
+}
+
+/// The run's employees and the names in use; untouched it has nothing to save.
+#[tokio::test]
+async fn the_template_holds_the_runs_employees_and_the_names() {
+    let w = world().await;
+    add(&w, w.people[0], NAME, 100, NOTE).await;
+    let book = template(&w, &w.hr).await.unwrap();
+    let rows = cells(&book, "البنود");
+    let codes: Vec<&str> = rows.iter().skip(1).map(|row| row[0].as_str()).collect();
+    assert_eq!(codes, ["0003", "E001", "E002"]);
+    assert!(rows[1][1].contains("تجريبي"));
+    let names: Vec<String> = cells(&book, "الأسماء").into_iter().flatten().collect();
+    assert!(names.iter().any(|name| name == NAME));
+    assert!(names.iter().any(|name| name == "مخالفة مرورية"));
+    assert_eq!(audited(&w, "payroll.entry_file.template").await, 1);
+    let error = check_as(&w, &w.hr, &book.bytes).await.unwrap_err();
+    assert_eq!(
+        problem(&error),
+        (ErrorCode::ValidationFailed, "file:EMPTY_FILE".to_owned())
+    );
+    w.db.drop_database().await;
+}
+
+/// A calculated run asks for a new calculation; a run sent for approval takes no file.
+#[tokio::test]
+async fn a_closed_run_takes_no_file() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    payroll::runs::calculate_run(&w.module, &hr, &meta(), w.run)
+        .await
+        .unwrap();
+    let upload = file(&[
+        ["E001", "إضافة", "مكافأة", "500", "", ""],
+        ["9999", "إضافة", "مكافأة", "500", "", ""],
+    ]);
+    let token = check(&w, &upload).await.check.unwrap();
+    save(&w, &upload, &token).await.unwrap();
+    let run = payroll::runs::get(&w.module, &hr, w.run).await.unwrap();
+    assert_eq!(
+        (run.status, run.needs_recalculation),
+        (RunStatus::Calculated, true)
+    );
+    // The same file again leaves a calculated run as it is.
+    payroll::runs::calculate_run(&w.module, &hr, &meta(), w.run)
+        .await
+        .unwrap();
+    assert_eq!(save(&w, &upload, &token).await.unwrap().saved, 0);
+    let run = payroll::runs::get(&w.module, &hr, w.run).await.unwrap();
+    assert!(!run.needs_recalculation);
+
+    payroll::runs::review(&w.module, &hr, &meta(), w.run)
+        .await
+        .unwrap();
+    let closed = (ErrorCode::Conflict, "status:RUN_NOT_OPEN".to_owned());
+    let errors = [
+        template(&w, &w.hr).await.unwrap_err(),
+        check_as(&w, &w.hr, &upload).await.unwrap_err(),
+        save(&w, &upload, &token).await.unwrap_err(),
+        refused(&w, &upload).await.unwrap_err(),
+        entry_import::begin(&w.module, &hr, w.run)
+            .await
+            .unwrap_err(),
+    ];
+    for error in &errors {
+        assert_eq!(problem(error), closed);
+    }
+    assert_eq!(entries(&w).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn another_right_or_company_gets_nothing() {
+    let w = world().await;
+    let upload = file(&[["E001", "إضافة", "مكافأة", "500", "", ""]]);
+    let token = check(&w, &upload).await.check.unwrap();
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let officer = member_with_role(migrator, app, w.tenant, DefaultRole::HrOfficer).await;
+    let other = tenant_with_roles(migrator, app, &REGISTRY).await;
+    let stranger = member_with_role(migrator, app, other, DefaultRole::Owner).await;
+    for (who, expected) in [
+        (officer, ErrorCode::Forbidden),
+        (stranger, ErrorCode::NotFound),
+    ] {
+        let as_him = caller(&who);
+        let errors = [
+            template(&w, &who).await.unwrap_err(),
+            check_as(&w, &who, &upload).await.unwrap_err(),
+            entry_import::save(&w.module, &as_him, &meta(), w.run, upload.clone(), &token)
+                .await
+                .unwrap_err(),
+            entry_import::refused(&w.module, &as_him, w.run, upload.clone())
+                .await
+                .unwrap_err(),
+            entry_import::begin(&w.module, &as_him, w.run)
+                .await
+                .unwrap_err(),
+        ];
+        for error in &errors {
+            assert_eq!(error.code, expected);
+        }
+    }
+    assert!(entries(&w).await.is_empty());
+    w.db.drop_database().await;
+}
