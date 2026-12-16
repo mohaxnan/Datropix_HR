@@ -1,0 +1,59 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { renderScreen } from '@/test/fakeApi';
+import { OvertimeRow } from './OvertimeExplanation';
+import type { PayLine } from './payrollTypes';
+
+// The figures of the card (T-0218): basic 12,000, full wage 16,850, 48 hours over five days, two hours of overtime.
+const LINE: PayLine = { code: 'OVERTIME', kind: 'EARNING', amount: 19_042, quantity: 120, unit: 'MINUTES', rate_bp: null };
+const BASIS: NonNullable<PayLine['overtime']> = {
+  day_rule: 'EIGHT_OR_CONTRACT',
+  month_days: 30,
+  day_minutes: 480,
+  monthly_wage: 1_685_000,
+  monthly_basic: 1_200_000,
+  hourly_wage: 7_021,
+  hourly_basic: 5_000,
+  premium_bp: 5000,
+  hour_amount: 9_521,
+};
+
+function show(line: PayLine, locale: 'ar' | 'en' = 'en') {
+  return renderScreen(
+    <table>
+      <tbody>
+        <OvertimeRow line={line} columns={3} />
+      </tbody>
+    </table>,
+    { client: createMockApiClient([]), locale },
+  );
+}
+/** Without the marks that keep a figure left to right. */
+const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent?.replace(/[\u2066\u2069]/g, '').replace('\u00a0', ' '));
+
+describe('how an overtime line was calculated', () => {
+  it('says it with the figures of the server', async () => {
+    show({ ...LINE, overtime: BASIS });
+    await screen.findByText('How the overtime was calculated');
+    expect(steps()).toEqual([
+      'Hour of the full wage: 16,850.00 ÷ 30 days ÷ 8 hours = 70.21',
+      'Hour of the basic salary: 12,000.00 ÷ 30 days ÷ 8 hours = 50.00',
+      'One overtime hour: 70.21 + 50% of 50.00 = 95.21',
+      'Hours 2:00 × 95.21 = 190.42',
+    ]);
+  });
+
+  it("the contract's day of 9.6 hours, in Arabic", async () => {
+    const overtime = { ...BASIS, day_rule: 'CONTRACT' as const, day_minutes: 576, hourly_wage: 5_851, hourly_basic: 4_167, hour_amount: 7_934 };
+    show({ ...LINE, amount: 15_868, overtime }, 'ar');
+    expect(await screen.findByText(/ساعات يوم العقد كما هي/)).toBeInTheDocument();
+    expect(steps()[0]).toBe('أجر الساعة من الأجر الكامل: 16,850.00 ÷ 30 يومًا ÷ 9.6 ساعة = 58.51');
+    expect(steps()[3]).toBe('الساعات 2:00 × 79.34 = 158.68');
+  });
+
+  it('a payslip without these figures shows nothing', () => {
+    show(LINE);
+    expect(screen.queryByRole('row')).toBeNull();
+  });
+});

@@ -169,6 +169,43 @@ describe('locking a run whose pay changed', () => {
   });
 });
 
+describe('somebody saves changes while the run is checked', () => {
+  /** Refused once as busy; the second press goes through to the mock server. */
+  const busyOnce = (path: 'review' | 'lock') => {
+    let asked = 0;
+    return http.post(`*/v1/payroll/runs/:runId/${path}`, () =>
+      ++asked === 1
+        ? HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'run', code: 'PAYROLL_BUSY' }] } }, { status: 409 })
+        : undefined,
+    );
+  };
+
+  it('not sent: says so in the dialog, the run is as it was, and the same button sends it', async () => {
+    const api = await setup([busyOnce('review')]);
+    const { user } = api.show();
+    await send(user);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^تتغيّر الآن بيانات تؤثر في رواتب هذا المسير، فلم يُرسل للاعتماد/);
+    expect(dialog.getAllByRole('alert')).toHaveLength(1);
+    expect(api.run).toMatchObject({ status: 'CALCULATED', needs_recalculation: false });
+    await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    expect(api.run.status).toBe('REVIEWED');
+  });
+
+  it('not locked: the same, and the run stays approved', async () => {
+    const api = await setup([busyOnce('lock')]);
+    approveRun(api.db, api.run.id);
+    const { user } = api.show(ALL, 'en');
+    await lock(user);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/being changed right now, so it was not locked/);
+    expect(api.run.status).toBe('APPROVED');
+    await user.click(dialog.getByRole('button', { name: 'Yes, lock the run' }));
+    await waitFor(() => expect(api.run.status).toBe('LOCKED'));
+  });
+});
+
 describe('reading the refusal', () => {
   const failure = (details: ApiFailure['details']): ApiFailure => ({ kind: 'error', code: 'CONFLICT', requestId: null, details });
   const changed = { field: 'run', code: 'INPUTS_CHANGED' };
