@@ -30,6 +30,7 @@ export function CorrectionDialog({
   workDate,
   employeeId,
   employeeName,
+  note,
   onClose,
   onSubmitted,
 }: {
@@ -37,6 +38,8 @@ export function CorrectionDialog({
   workDate: string;
   employeeId?: string;
   employeeName?: string;
+  /** Something to know before asking (the month's sheet is already confirmed). */
+  note?: string;
   onClose: () => void;
   onSubmitted: (correction: AttendanceCorrection) => void;
 }) {
@@ -95,6 +98,7 @@ export function CorrectionDialog({
       onSubmit={submit}
       submitLabel={t('correction.submit')}
     >
+      {note ? <InlineMessage tone="info">{note}</InlineMessage> : null}
       {personError ? (
         <InlineMessage tone="danger" role="alert">
           {t(personError)}

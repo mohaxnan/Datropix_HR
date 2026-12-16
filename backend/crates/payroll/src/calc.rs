@@ -9,12 +9,21 @@
 //! - sick days below full pay (Art. 117) lose the unpaid share of the same daily wage (T-0169);
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
-//!   when the company chose `MINUTE_RATE`;
-//! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage;
+//!   when the company chose `MINUTE_RATE`, never more than the wage of the day for one day;
+//! - days HR adds or takes off by hand are worth the same daily wage (T-0198d);
+//! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage. The
+//!   hourly wage is the monthly wage / 30 / 8, or / the contract's day when that is shorter; the
+//!   company may choose the contract's day also when it is longer (T-0218, [`OvertimeDayRule`]);
 //! - GOSI: contribution wage = basic + housing, bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
 
 use serde::{Deserialize, Serialize};
+use tenancy::settings::OvertimeDayRule;
+
+/// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
+const EIGHT_HOURS: i128 = 8 * 60;
+/// Art. 107: the part of the basic wage paid on top for an overtime hour, in basis points.
+const OVERTIME_PREMIUM_BP: i32 = 5_000;
 
 /// Days of the month the daily wage divides by (Saudi practice, D2).
 pub const DAYS_PER_MONTH_BASIS: i128 = 30;
@@ -46,7 +55,8 @@ pub enum LineUnit {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
+    /// WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -68,6 +78,35 @@ pub struct PayLine {
     /// The English name of `name_ar`. Not sent when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_en: Option<String>,
+    /// Only with OVERTIME: how the hour was priced. Not sent for payslips calculated before T-0218.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overtime: Option<OvertimeBasis>,
+}
+
+/// How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
+/// `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
+/// `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours × the hour
+/// amount. Every figure here is rounded for reading; the line itself is rounded once, at the end, so
+/// it can differ by a few halalas from the product of the rounded figures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct OvertimeBasis {
+    /// The company's rule when the run was calculated.
+    pub day_rule: OvertimeDayRule,
+    /// Days the month was divided by: 30.
+    pub month_days: i64,
+    /// Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
+    pub day_minutes: i64,
+    /// Every fixed component of a full month.
+    pub monthly_wage: i64,
+    /// The basic wage of a full month.
+    pub monthly_basic: i64,
+    pub hourly_wage: i64,
+    pub hourly_basic: i64,
+    /// The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
+    pub premium_bp: i32,
+    /// What one hour of overtime pays.
+    pub hour_amount: i64,
 }
 
 /// One GOSI rate version as the calculation needs it.
@@ -99,12 +138,17 @@ pub struct EmployeeMonth {
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
     pub overtime_minutes: i64,
+    /// Days HR added by hand, paid at the daily wage (T-0198d).
+    pub days_added: i64,
+    /// Days HR took off by hand, deducted at the daily wage (T-0198d).
+    pub days_deducted: i64,
     /// (code, amount) one-off additions.
     pub additions: Vec<(String, i64)>,
     /// (code, amount) one-off deductions.
     pub deductions: Vec<(String, i64)>,
     pub gosi: Option<GosiTerms>,
     pub late_rule: LateRule,
+    pub overtime_day: OvertimeDayRule,
 }
 
 /// Sick days of one pay tier and the share of the daily wage they lose (Art. 117, T-0169).
@@ -123,6 +167,14 @@ pub struct LateRule {
     pub allowance_minutes: i64,
 }
 
+/// Basis points of a day that is not paid at all.
+pub const WHOLE_DAY_BP: i32 = 10_000;
+
+/// Warning: days taken off by hand beside absence, unpaid leave or unpaid sick days (T-0216).
+pub const DEDUCTED_DAYS_MAY_REPEAT: &str = "DEDUCTED_DAYS_MAY_REPEAT";
+/// Warning: all those days together are more than the days of the employment in the month (T-0216).
+pub const UNPAID_DAYS_OVER_EMPLOYMENT: &str = "UNPAID_DAYS_OVER_EMPLOYMENT";
+
 /// A calculated payslip body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Calculated {
@@ -131,7 +183,7 @@ pub struct Calculated {
     pub deductions: i64,
     pub net: i64,
     pub employer: i64,
-    /// NET_NEGATIVE when the deductions exceed the gross pay.
+    /// NET_NEGATIVE when the deductions exceed the gross pay, then those of `day_warnings`.
     pub warnings: Vec<&'static str>,
 }
 
@@ -139,6 +191,17 @@ pub struct Calculated {
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
 /// due and is not an Art. 92 deduction from a wage (T-0169).
 const NOT_EARNED: [&str; 4] = ["ABSENCE", "UNPAID_LEAVE", SICK_LEAVE_REDUCED, "LATE"];
+
+/// The line codes of the days HR adds or takes off by hand (T-0198d). Taking days off is a deduction
+/// HR entered, like the other entries: it is not in [`NOT_EARNED`].
+pub const WORK_DAYS_ADDED: &str = "WORK_DAYS_ADDED";
+pub const WORK_DAYS_DEDUCTED: &str = "WORK_DAYS_DEDUCTED";
+
+/// What the run's own deduction entries take, the days taken off by hand included.
+pub fn manual_deductions(month: &EmployeeMonth) -> i64 {
+    let entered: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
+    entered + month.days_at_daily_wage(month.days_deducted)
+}
 
 /// The line code of the unpaid share of sick days.
 pub const SICK_LEAVE_REDUCED: &str = "SICK_LEAVE_REDUCED";
@@ -210,7 +273,19 @@ fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         rate_bp: None,
         name_ar: None,
         name_en: None,
+        overtime: None,
     }
+}
+
+/// The late minutes of a month, those of one day counted up to the length of his day (contract
+/// weekly hours / work days): being late never costs more than the wage of the day (T-0218).
+pub fn late_within_the_day(
+    late_by_day: impl Iterator<Item = i64>,
+    weekly_hours: i64,
+    work_days_per_week: i64,
+) -> i64 {
+    let day = weekly_hours.max(1) * 60 / work_days_per_week.max(1);
+    late_by_day.map(|minutes| minutes.min(day)).sum()
 }
 
 fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUnit) -> PayLine {
@@ -230,6 +305,36 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
+    /// `days` at the daily wage: the full monthly wage / 30 (D2), rounded once.
+    fn days_at_daily_wage(&self, days: i64) -> i64 {
+        mul_div(
+            i128::from(self.monthly_wage()),
+            i128::from(days.max(0)),
+            DAYS_PER_MONTH_BASIS,
+        )
+    }
+
+    /// Days taken off by hand have no date, so one can be a day that absence or leave already took
+    /// (T-0216). Nothing is refused or cut: HR decides. Sick days paid in part are paid days and are
+    /// not counted.
+    fn day_warnings(&self) -> impl Iterator<Item = &'static str> + use<> {
+        let unpaid_sick: i64 = self
+            .sick_reduced
+            .iter()
+            .filter(|s| s.deducted_bp == WHOLE_DAY_BP)
+            .map(|s| s.days)
+            .sum();
+        let not_paid = self.absent_days + self.unpaid_leave_days + unpaid_sick;
+        let repeat = self.days_deducted > 0 && not_paid > 0;
+        let over = not_paid + self.days_deducted > self.employed_days;
+        [
+            repeat.then_some(DEDUCTED_DAYS_MAY_REPEAT),
+            over.then_some(UNPAID_DAYS_OVER_EMPLOYMENT),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     fn prorate(&self, amount: i64) -> i64 {
         if self.employed_days >= self.days_in_period {
             amount
@@ -242,10 +347,57 @@ impl EmployeeMonth {
         }
     }
 
-    /// Minutes of one work day (contract weekly hours spread over the company's work days).
+    /// The month in minutes (× work days): contract weekly hours spread over his work days.
     fn minutes_per_month_basis(&self) -> i128 {
         // 30 days × daily minutes = 30 × weekly_hours × 60 / work_days  → kept as a fraction.
         DAYS_PER_MONTH_BASIS * i128::from(self.weekly_hours.max(1)) * 60
+    }
+
+    /// Minutes of the day an overtime hour is priced with, as a fraction (numerator, denominator).
+    fn overtime_day(&self) -> (i128, i128) {
+        let week = i128::from(self.weekly_hours.max(1)) * 60;
+        let days = i128::from(self.work_days_per_week.max(1));
+        match self.overtime_day {
+            OvertimeDayRule::EightOrContract if week > EIGHT_HOURS * days => (EIGHT_HOURS, 1),
+            OvertimeDayRule::EightOrContract | OvertimeDayRule::Contract => (week, days),
+        }
+    }
+
+    /// The OVERTIME line. Art. 107: the hourly wage + 50 % of the hourly basic wage.
+    fn overtime_line(&self) -> PayLine {
+        let wage = i128::from(self.monthly_wage());
+        let basic = i128::from(self.basic);
+        let (day, days) = self.overtime_day();
+        // `halves` / 2 of a monthly amount for `minutes`: one exact fraction, one rounding.
+        let priced = |halves: i128, minutes: i64| {
+            mul_div(
+                halves,
+                i128::from(minutes) * days,
+                DAYS_PER_MONTH_BASIS * day * 2,
+            )
+        };
+        let with_premium = wage * 2 + basic;
+        let basis = OvertimeBasis {
+            day_rule: self.overtime_day,
+            month_days: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
+            day_minutes: mul_div(day, 1, days),
+            monthly_wage: self.monthly_wage(),
+            monthly_basic: self.basic,
+            hourly_wage: priced(wage * 2, 60),
+            hourly_basic: priced(basic * 2, 60),
+            premium_bp: OVERTIME_PREMIUM_BP,
+            hour_amount: priced(with_premium, 60),
+        };
+        PayLine {
+            overtime: Some(basis),
+            ..counted(
+                "OVERTIME",
+                LineKind::Earning,
+                priced(with_premium, self.overtime_minutes),
+                self.overtime_minutes,
+                LineUnit::Minutes,
+            )
+        }
     }
 
     /// The amount of `minutes` at the minute wage of `wage` (exact fraction, one rounding).
@@ -286,18 +438,15 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         }
     }
     if input.overtime_minutes > 0 {
-        // Art. 107: hourly wage + 50 % of the hourly basic wage = (wage + basic / 2) per hour.
-        let amount = mul_div(
-            wage * 2 + i128::from(input.basic),
-            i128::from(input.overtime_minutes) * i128::from(input.work_days_per_week.max(1)),
-            input.minutes_per_month_basis() * 2,
-        );
+        lines.push(input.overtime_line());
+    }
+    if input.days_added > 0 {
         lines.push(counted(
-            "OVERTIME",
+            WORK_DAYS_ADDED,
             LineKind::Earning,
-            amount,
-            input.overtime_minutes,
-            LineUnit::Minutes,
+            input.days_at_daily_wage(input.days_added),
+            input.days_added,
+            LineUnit::Days,
         ));
     }
     for (code, amount) in &input.additions {
@@ -360,6 +509,15 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             LineUnit::Minutes,
         ));
     }
+    if input.days_deducted > 0 {
+        lines.push(counted(
+            WORK_DAYS_DEDUCTED,
+            LineKind::Deduction,
+            input.days_at_daily_wage(input.days_deducted),
+            input.days_deducted,
+            LineUnit::Days,
+        ));
+    }
     for (code, amount) in &input.deductions {
         lines.push(line(code, LineKind::Deduction, *amount));
     }
@@ -398,6 +556,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
+    warnings.extend(input.day_warnings());
     Calculated {
         lines,
         gross,
@@ -428,10 +587,13 @@ mod tests {
             unpaid_leave_days: 0,
             sick_reduced: vec![],
             overtime_minutes: 0,
+            days_added: 0,
+            days_deducted: 0,
             additions: vec![],
             deductions: vec![],
             gosi: None,
             late_rule: LateRule::default(),
+            overtime_day: OvertimeDayRule::default(),
         }
     }
 
@@ -463,6 +625,24 @@ mod tests {
         assert_eq!(result.deductions, 0);
         assert_eq!(result.net, 1_300_000);
         assert!(result.warnings.is_empty());
+    }
+
+    /// T-0198d: 1 300 000 / 30 a day, the same as a day of absence, whatever the month's length.
+    #[test]
+    fn days_by_hand_are_worth_the_daily_wage() {
+        let mut input = month();
+        input.days_added = 3;
+        input.days_deducted = 1;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, WORK_DAYS_ADDED), Some(130_000));
+        assert_eq!(amount(&result, WORK_DAYS_DEDUCTED), Some(43_333));
+        assert_eq!(result.net, 1_300_000 + 130_000 - 43_333);
+        let mut absent = month();
+        absent.absent_days = 1;
+        assert_eq!(amount(&calculate(&absent), "ABSENCE"), Some(43_333));
+        // HR's deduction, not pay that was never earned: it uses up the room of the half wage.
+        assert_eq!(wage_due(&result), 1_430_000);
+        assert_eq!(manual_deductions(&input), 43_333);
     }
 
     #[test]
@@ -583,6 +763,116 @@ mod tests {
         // = 2 083.33; per hour 7 500.00; 2 hours = 15 000.
         assert_eq!(amount(&result, "OVERTIME"), Some(15_000));
         assert_eq!(result.gross, 1_315_000);
+    }
+
+    /// T-0218, the example of the card: basic 12 000, full wage 16 850, 48 hours over five days.
+    fn long_day() -> EmployeeMonth {
+        EmployeeMonth {
+            basic: 1_200_000,
+            housing: 400_000,
+            other: 85_000,
+            work_days_per_week: 5,
+            overtime_minutes: 120,
+            ..month()
+        }
+    }
+
+    #[test]
+    fn a_day_longer_than_eight_hours_is_priced_as_eight() {
+        let mut input = long_day();
+        let result = calculate(&input);
+        // (16 850 + 6 000) / 240 × 2 = 190.4167
+        assert_eq!(amount(&result, "OVERTIME"), Some(19_042));
+        let line = result.lines.iter().find(|l| l.code == "OVERTIME").unwrap();
+        assert_eq!(
+            line.overtime,
+            Some(OvertimeBasis {
+                day_rule: OvertimeDayRule::EightOrContract,
+                month_days: 30,
+                day_minutes: 480,
+                monthly_wage: 1_685_000,
+                monthly_basic: 1_200_000,
+                hourly_wage: 7_021,
+                hourly_basic: 5_000,
+                premium_bp: 5_000,
+                hour_amount: 9_521,
+            })
+        );
+        assert!(
+            result
+                .lines
+                .iter()
+                .all(|l| (l.code == "OVERTIME") == l.overtime.is_some())
+        );
+        // The contract's own day: / 288.
+        input.overtime_day = OvertimeDayRule::Contract;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "OVERTIME"), Some(15_868));
+        let basis = result
+            .lines
+            .iter()
+            .find_map(|l| l.overtime.clone())
+            .unwrap();
+        assert_eq!((basis.day_minutes, basis.hourly_wage), (576, 5_851));
+    }
+
+    #[test]
+    fn the_overtime_hour_follows_the_ministry_example_and_shorter_days() {
+        let overtime = |input: &EmployeeMonth| amount(&calculate(input), "OVERTIME").unwrap();
+        // Total 6 000, basic 4 000, 3 hours: 33.33 an hour.
+        let ministry = EmployeeMonth {
+            basic: 400_000,
+            housing: 200_000,
+            other: 0,
+            work_days_per_week: 6,
+            overtime_minutes: 180,
+            ..month()
+        };
+        assert_eq!(overtime(&ministry), 10_000);
+        // (hours, days, the amount of two hours): 8, 8 and 7 hours a day, the same under both rules.
+        for (weekly_hours, work_days_per_week, expected) in
+            [(48, 6, 19_042), (40, 5, 19_042), (35, 5, 21_762)]
+        {
+            for overtime_day in [OvertimeDayRule::EightOrContract, OvertimeDayRule::Contract] {
+                let input = EmployeeMonth {
+                    weekly_hours,
+                    work_days_per_week,
+                    overtime_day,
+                    ..long_day()
+                };
+                assert_eq!(
+                    overtime(&input),
+                    expected,
+                    "{weekly_hours} h, {overtime_day:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn late_minutes_keep_the_real_day_under_both_overtime_rules() {
+        for overtime_day in [OvertimeDayRule::EightOrContract, OvertimeDayRule::Contract] {
+            let mut input = EmployeeMonth {
+                late_minutes: 30,
+                late_rule: LateRule {
+                    by_minute: true,
+                    allowance_minutes: 0,
+                },
+                overtime_day,
+                ..long_day()
+            };
+            // 16 850 / 288 / 2 = 29.25
+            assert_eq!(amount(&calculate(&input), "LATE"), Some(2_925));
+            // Late for the whole day of 9.6 hours: the wage of the day, 561.67.
+            input.late_minutes = late_within_the_day([700].into_iter(), 48, 5);
+            assert_eq!(input.late_minutes, 576);
+            assert_eq!(amount(&calculate(&input), "LATE"), Some(56_167));
+        }
+        // The limit is per day, not on the sum of the month.
+        assert_eq!(
+            late_within_the_day([500, 0, 20, 90].into_iter(), 40, 5),
+            590
+        );
     }
 
     #[test]
@@ -713,6 +1003,61 @@ mod tests {
         input.absent_days = 20;
         let result = calculate(&input);
         assert!(result.net < 0);
-        assert_eq!(result.warnings, vec!["NET_NEGATIVE"]);
+        assert_eq!(
+            result.warnings,
+            vec!["NET_NEGATIVE", UNPAID_DAYS_OVER_EMPLOYMENT]
+        );
+    }
+
+    /// T-0216: the days change no amount, they only warn.
+    #[test]
+    fn days_by_hand_beside_unpaid_days_are_flagged() {
+        let warned = |change: fn(&mut EmployeeMonth)| {
+            let mut input = month();
+            change(&mut input);
+            calculate(&input).warnings
+        };
+        assert!(warned(|m| m.days_deducted = 3).is_empty());
+        assert!(warned(|m| m.absent_days = 3).is_empty());
+        // Days given back for an absence are no second deduction.
+        let given_back = warned(|m| {
+            m.absent_days = 3;
+            m.days_added = 3;
+        });
+        assert!(given_back.is_empty());
+        let partly_paid = warned(|m| {
+            m.sick_reduced = vec![SickReduction {
+                days: 4,
+                deducted_bp: 2_500,
+            }];
+            m.days_deducted = 1;
+        });
+        assert!(partly_paid.is_empty());
+
+        let absent: fn(&mut EmployeeMonth) = |m| m.absent_days = 1;
+        let on_leave: fn(&mut EmployeeMonth) = |m| m.unpaid_leave_days = 1;
+        let sick: fn(&mut EmployeeMonth) = |m| {
+            m.sick_reduced = vec![SickReduction {
+                days: 1,
+                deducted_bp: WHOLE_DAY_BP,
+            }];
+        };
+        for other in [absent, on_leave, sick] {
+            let mut input = month();
+            other(&mut input);
+            input.days_deducted = 1;
+            assert_eq!(calculate(&input).warnings, [DEDUCTED_DAYS_MAY_REPEAT]);
+            // Ten days of employment: nine by hand and the other one fit, ten do not.
+            input.employed_days = 10;
+            input.days_deducted = 9;
+            let fits = calculate(&input).warnings;
+            assert!(!fits.contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+            input.days_deducted = 10;
+            let over = calculate(&input).warnings;
+            assert!(over.contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+        }
+        // By hand alone, in a full month of 31 days.
+        assert!(!warned(|m| m.days_deducted = 31).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+        assert!(warned(|m| m.days_deducted = 32).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
     }
 }

@@ -21,10 +21,14 @@ use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::calc::LineKind;
+use payroll::company_names::{CompanyEntryName, CompanyEntryNamePatch};
 use payroll::components::PayComponentInput;
 use payroll::entry_names::EntryNameList;
 use payroll::payslips::{ComparisonChange, Payslip};
-use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
+use payroll::runs::{
+    EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
+};
+use payroll::work_days::UnpaidReason;
 use payroll::wps::SkipReason;
 use secrets::{ColumnRef, FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
@@ -334,6 +338,7 @@ fn entry(
     minutes: i32,
 ) -> RunEntryInput {
     RunEntryInput {
+        days: None,
         employee_id,
         kind,
         code: Some(code.to_owned()),
@@ -2053,6 +2058,516 @@ async fn another_companys_punches_do_not_count() {
     w.db.drop_database().await;
 }
 
+// --- T-0198d: paid and unpaid days, days by hand -------------------------------------------------
+
+fn in_days(employee: Uuid, kind: EntryKind, days: i32) -> RunEntryInput {
+    RunEntryInput {
+        code: None,
+        days: Some(days),
+        note: Some(NOTE.to_owned()),
+        ..entry(employee, kind, "", 0, 0)
+    }
+}
+
+fn unpaid_days(payslip: &Payslip) -> Vec<(UnpaidReason, i64, Option<i64>)> {
+    payslip
+        .work_days
+        .unpaid
+        .iter()
+        .map(|u| (u.reason, u.days, u.amount.map(Money::halalas)))
+        .collect()
+}
+
+async fn set_basic_salary(w: &World, employee: Uuid, basic: i64) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let changed = sqlx::query("UPDATE contracts SET basic_salary = $2 WHERE employee_id = $1")
+        .bind(employee)
+        .bind(basic)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+/// Every day of the month that is not paid has its reason and its amount; a payslip from before
+/// this card still shows its days.
+#[tokio::test]
+async fn a_payslip_says_which_days_are_not_paid_and_why() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+
+    let saudi = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(
+        unpaid_days(&saudi),
+        [
+            (UnpaidReason::Absence, 1, Some(43_333)),
+            (UnpaidReason::UnpaidLeave, 2, Some(86_667)),
+        ]
+    );
+    let days = &saudi.work_days;
+    assert_eq!((days.days_in_month, days.day_divisor), (30, 30));
+    assert_eq!((days.days_not_paid, days.days_paid), (3, 27));
+    assert_eq!((days.days_added, days.days_deducted), (0, 0));
+
+    // Joined on the 16th and without a punch on his eleven work days.
+    let expat = payslip_of(&w, run, w.expat).await;
+    assert_eq!(
+        unpaid_days(&expat),
+        [
+            (UnpaidReason::Joined, 15, Some(300_000)),
+            (UnpaidReason::Absence, 11, Some(220_000)),
+        ]
+    );
+    assert_eq!(expat.work_days.days_paid, 4);
+    let employment = expat.facts.employment.as_ref().unwrap();
+    assert_eq!(
+        (employment.first_day, employment.last_day),
+        (
+            CivilDate::from_ymd(2026, 11, 16).unwrap(),
+            CivilDate::from_ymd(2026, 11, 30).unwrap()
+        )
+    );
+    assert_eq!(employment.monthly_wage, 600_000);
+
+    let none = payslip_of(&w, run, w.no_contract).await;
+    assert_eq!(unpaid_days(&none), [(UnpaidReason::NoContract, 30, None)]);
+    assert_eq!(none.work_days.days_paid, 0);
+
+    // The list of the run has the same days.
+    let page = payroll::payslips::list(
+        &w.module,
+        &caller(&w.hr),
+        run,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    for one in [&saudi, &expat, &none] {
+        let listed = page.items.iter().find(|p| p.id == one.id).unwrap();
+        assert_eq!(listed.work_days, one.work_days);
+    }
+
+    // Stored before T-0198d: no `employment`, so the reason and the amount are not known.
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let changed =
+        sqlx::query("UPDATE payroll_payslips SET facts = facts - 'employment' WHERE run_id = $1")
+            .bind(run)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(changed.rows_affected(), 3);
+    tx.commit().await.unwrap();
+    let old = payslip_of(&w, run, w.expat).await;
+    assert_eq!(old.facts.employment, None);
+    assert_eq!(
+        unpaid_days(&old),
+        [
+            (UnpaidReason::NotEmployed, 15, None),
+            (UnpaidReason::Absence, 11, Some(220_000)),
+        ]
+    );
+    assert_eq!(old.work_days.days_paid, 4);
+    w.db.drop_database().await;
+}
+
+/// HR adds and takes off days: the calculation makes the money of them at the daily wage, the
+/// payslip names them, a corrected wage corrects them, and a locked run keeps what it paid.
+#[tokio::test]
+async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated(&w, "2026-11").await;
+    let before = payslip_of(&w, run, w.saudi).await;
+
+    let added = add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
+    assert_eq!(added.code, "WORK_DAYS_ADDED");
+    assert_eq!((added.days, added.amount), (Some(2), None));
+    assert_eq!(added.note.as_deref(), Some(NOTE));
+    let taken = add(&w, run, &in_days(w.saudi, EntryKind::Deduction, 1)).await;
+    assert_eq!(taken.code, "WORK_DAYS_DEDUCTED");
+    let removed = add(&w, run, &in_days(w.expat, EntryKind::Deduction, 3)).await;
+    assert_review_refused(&w, run).await;
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, before.lines);
+
+    recalculate(&w, run).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    let slip = payslip_of(&w, run, w.saudi).await;
+    // 1 300 000 / 30 a day.
+    assert_eq!(amount(&slip, "WORK_DAYS_ADDED"), Some(86_667));
+    assert_eq!(amount(&slip, "WORK_DAYS_DEDUCTED"), Some(43_333));
+    assert_eq!(
+        slip.net_amount.halalas(),
+        before.net_amount.halalas() + 86_667 - 43_333
+    );
+    for code in ["GOSI_EMPLOYEE", "ABSENCE", "UNPAID_LEAVE"] {
+        assert_eq!(amount(&slip, code), amount(&before, code), "{code}");
+    }
+    let days = &slip.work_days;
+    assert_eq!((days.days_added, days.days_deducted), (2, 1));
+    assert_eq!(days.days_added_amount.halalas(), 86_667);
+    assert_eq!(days.days_deducted_amount.halalas(), 43_333);
+    assert_eq!((days.days_not_paid, days.days_paid), (3, 28));
+    assert_eq!(unpaid_days(&slip), unpaid_days(&before));
+    assert!(!serde_json::to_string(&slip).unwrap().contains(NOTE));
+    let expat = payslip_of(&w, run, w.expat).await;
+    assert_eq!(amount(&expat, "WORK_DAYS_DEDUCTED"), Some(60_000));
+
+    // Named columns that add up to the run.
+    let summary = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    let columns = payroll::columns::run_columns(&w.module, &hr, run)
+        .await
+        .unwrap()
+        .columns;
+    for (kind, total) in [
+        (LineKind::Earning, summary.gross_total),
+        (LineKind::Deduction, summary.deduction_total),
+    ] {
+        let sum: i64 = columns
+            .iter()
+            .filter(|c| c.kind == kind)
+            .map(|c| c.amount.halalas())
+            .sum();
+        assert_eq!(sum, total.halalas());
+    }
+    let column = columns
+        .iter()
+        .find(|c| c.code == "WORK_DAYS_DEDUCTED")
+        .unwrap();
+    assert_eq!(column.name_ar, "حسم أيام عمل");
+    assert_eq!(column.name_en, "Work days deducted");
+    assert_eq!(
+        (column.amount.halalas(), column.employee_count),
+        (103_333, 2)
+    );
+
+    // Deleting needs a calculation too.
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, removed.id)
+        .await
+        .unwrap();
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+    // The corrected wage (1 600 000) corrects the same two entries.
+    set_basic_salary(&w, w.saudi, 1_300_000).await;
+    recalculate(&w, run).await;
+    assert_eq!(
+        payslip_of(&w, run, w.expat).await.work_days.days_deducted,
+        0
+    );
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "WORK_DAYS_ADDED"), Some(106_667));
+    assert_eq!(amount(&slip, "WORK_DAYS_DEDUCTED"), Some(53_333));
+
+    // Audited with the days, without the note.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events a WHERE entity_type = 'payroll_run_entry' AND entity_id = $1 \
+         AND position('\"days\": 3' IN to_jsonb(a)::text) > 0",
+    )
+    .bind(removed.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(audited, 2, "added and deleted");
+    assert_eq!(traces_of(&w, NOTE).await, 0);
+
+    // Locked: nothing moves any more, whatever happens to the wage.
+    approve(&w, run).await;
+    lock(&w, run).await;
+    set_basic_salary(&w, w.saudi, 2_000_000).await;
+    let add_late = payroll::runs::add_entry(
+        &w.module,
+        &hr,
+        &meta(),
+        run,
+        &in_days(w.saudi, EntryKind::Addition, 1),
+    )
+    .await
+    .unwrap_err();
+    let delete_late = payroll::runs::delete_entry(&w.module, &hr, &meta(), run, added.id)
+        .await
+        .unwrap_err();
+    for error in [add_late, delete_late] {
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.details[0].code, "RUN_NOT_OPEN");
+    }
+    let locked = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(locked.lines, slip.lines);
+    assert_eq!(locked.work_days, slip.work_days);
+
+    // The employee sees his days, and the PDF prints.
+    let own = payroll::payslips::get_own(&w.module, &caller(&w.staff), run)
+        .await
+        .unwrap();
+    assert_eq!(own.work_days, slip.work_days);
+    let pdf = payroll::payslips::pdf(
+        &w.module,
+        &hr,
+        &meta(),
+        run,
+        w.saudi,
+        payroll::payslip_pdf::PayslipLanguage::Ar,
+    )
+    .await
+    .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+    w.db.drop_database().await;
+}
+
+/// T-0216: a day by hand has no date and may be a day already not paid: a warning, never a refusal.
+#[tokio::test]
+async fn days_by_hand_beside_unpaid_days_warn_and_refuse_nothing() {
+    const REPEAT: &str = "DEDUCTED_DAYS_MAY_REPEAT";
+    const OVER: &str = "UNPAID_DAYS_OVER_EMPLOYMENT";
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let warned = async |run: Uuid, employee: Uuid| -> Vec<String> {
+        payslip_of(&w, run, employee)
+            .await
+            .warnings
+            .into_iter()
+            .filter(|code| code == REPEAT || code == OVER)
+            .collect()
+    };
+    let warning_count = async |run: Uuid| {
+        let run = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        run.warning_count
+    };
+    // The Saudi has one day of absence and two of unpaid leave; the expat joined on the 16th and is
+    // absent on eleven days.
+    let run = calculated(&w, "2026-11").await;
+    assert!(payslip_of(&w, run, w.saudi).await.warnings.is_empty());
+    let count = warning_count(run).await;
+
+    // Days given back are no second deduction.
+    add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
+    recalculate(&w, run).await;
+    assert!(warned(run, w.saudi).await.is_empty());
+
+    let taken = add(&w, run, &in_days(w.saudi, EntryKind::Deduction, 1)).await;
+    recalculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.warnings, [REPEAT]);
+    assert_eq!(slip.work_days.days_deducted, 1);
+    assert_eq!(
+        unpaid_days(&slip),
+        [
+            (UnpaidReason::Absence, 1, Some(43_333)),
+            (UnpaidReason::UnpaidLeave, 2, Some(86_667)),
+        ]
+    );
+    assert_eq!(warning_count(run).await, count + 1);
+    let page = payroll::payslips::list(&w.module, &hr, run, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    let listed = page.items.iter().find(|p| p.id == slip.id).unwrap();
+    assert_eq!(listed.warnings, slip.warnings);
+
+    // 28 + 3 days in a month of 30; for the expat 5 + 11 in an employment of 15.
+    let more = RunEntryUpdate {
+        days: Some(28),
+        ..RunEntryUpdate::default()
+    };
+    change(&w, &taken, more).await.unwrap();
+    add(&w, run, &in_days(w.expat, EntryKind::Deduction, 5)).await;
+    recalculate(&w, run).await;
+    for employee in [w.saudi, w.expat] {
+        assert_eq!(warned(run, employee).await, [REPEAT, OVER]);
+    }
+    // Nothing was cut.
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.work_days.days_deducted, 28);
+
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, taken.id)
+        .await
+        .unwrap();
+    recalculate(&w, run).await;
+    assert!(warned(run, w.saudi).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// The columns T-0198 item 3 may correct, the ones nobody may, and a run that is not open any more.
+#[tokio::test]
+async fn the_database_lets_only_an_open_run_correct_an_entry() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let kept = add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
+    let correct = "UPDATE payroll_run_entries SET days = 3, note = 'corrected', version = version + 1 WHERE run_id = $1";
+    let refused = async |statement: &'static str| refused_state(&w, statement, run).await;
+    assert_eq!(refused(correct).await, None);
+    assert_eq!(
+        refused(
+            "UPDATE payroll_run_entries SET code = 'BONUS', name_ar = NULL, name_en = NULL, amount = 100, \
+             overtime_minutes = NULL, note = NULL, days = NULL WHERE run_id = $1"
+        )
+        .await,
+        None
+    );
+    // The rules of a new entry hold for a corrected one.
+    assert_eq!(
+        refused("UPDATE payroll_run_entries SET note = NULL WHERE run_id = $1")
+            .await
+            .as_deref(),
+        Some("23514")
+    );
+    for fixed in [
+        "UPDATE payroll_run_entries SET employee_id = employee_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET run_id = run_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET tenant_id = tenant_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET kind = kind WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET idempotency_key = NULL WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET created_by_membership_id = NULL WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET created_at = now() WHERE run_id = $1",
+    ] {
+        assert_eq!(refused(fixed).await.as_deref(), Some("42501"), "{fixed}");
+    }
+    let worker: bool = sqlx::query_scalar(
+        "SELECT has_any_column_privilege('app_worker', 'payroll_run_entries', 'UPDATE')",
+    )
+    .fetch_one(w.db.migrator())
+    .await
+    .unwrap();
+    assert!(!worker);
+
+    // Another company does not reach the row.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let reached = sqlx::query(correct).bind(run).execute(&mut *tx).await;
+    assert_eq!(reached.unwrap().rows_affected(), 0);
+    tx.rollback().await.unwrap();
+
+    recalculate(&w, run).await;
+    let closed = async |status: RunStatus| {
+        assert_eq!(state(&w, run).await.0, status);
+        assert_eq!(
+            refused(correct).await.as_deref(),
+            Some("23514"),
+            "{status:?}"
+        );
+    };
+    let reviewed = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    closed(RunStatus::Reviewed).await;
+    owner_approves(&w, reviewed.approval_request_id.unwrap()).await;
+    drain(&w).await;
+    closed(RunStatus::Approved).await;
+    lock(&w, run).await;
+    closed(RunStatus::Locked).await;
+    assert_eq!(entries(&w, run).await, [kept]);
+    w.db.drop_database().await;
+}
+
+/// Who may not, what is refused, and that a repeated save is one entry.
+#[tokio::test]
+async fn days_by_hand_are_refused_without_a_right_a_note_or_a_sound_number() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let two = in_days(w.saudi, EntryKind::Addition, 2);
+
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    for (who, code) in [
+        (&stranger, ErrorCode::NotFound),
+        (&w.officer, ErrorCode::Forbidden),
+        (&w.staff, ErrorCode::Forbidden),
+    ] {
+        let error = payroll::runs::add_entry(&w.module, &caller(who), &meta(), run, &two)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code);
+    }
+    let error = payroll::payslips::get(&w.module, &caller(&stranger), run, w.saudi)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    let refused = |field: &str, code: &str| (field.to_owned(), code.to_owned());
+    for days in [0, 32] {
+        let input = in_days(w.saudi, EntryKind::Addition, days);
+        assert_eq!(
+            refused_entry(&w, run, &input).await,
+            refused("days", "OUT_OF_RANGE")
+        );
+    }
+    let mut input = two.clone();
+    input.note = None;
+    assert_eq!(
+        refused_entry(&w, run, &input).await,
+        refused("note", "REQUIRED")
+    );
+    input = two.clone();
+    input.amount = Some(Money::from_halalas(100));
+    assert_eq!(
+        refused_entry(&w, run, &input).await,
+        refused("amount", "NOT_ALLOWED")
+    );
+    // The line of the calculation cannot be written as an amount, by its code or by its name.
+    let by_code = entry(w.saudi, EntryKind::Addition, "WORK_DAYS_ADDED", 100, 0);
+    assert_eq!(
+        refused_entry(&w, run, &by_code).await,
+        refused("code", "RESERVED_CODE")
+    );
+    let by_name = named(w.saudi, EntryKind::Addition, "إضافة أيام عمل", 100);
+    assert_eq!(
+        refused_entry(&w, run, &by_name).await,
+        refused("name_ar", "RESERVED_NAME")
+    );
+    assert!(entries(&w, run).await.is_empty());
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+
+    let key = Uuid::now_v7();
+    let first = add(&w, run, &with_key(key, two.clone())).await;
+    assert_eq!(add(&w, run, &with_key(key, two.clone())).await, first);
+    reused_key(
+        &w,
+        run,
+        &with_key(key, in_days(w.saudi, EntryKind::Addition, 3)),
+    )
+    .await;
+    assert_eq!(entries(&w, run).await, [first]);
+
+    // The database holds the same rules.
+    for (kind, amount, minutes, note, days) in [
+        ("ADDITION", None, None, None, Some(2)),
+        ("ADDITION", None, None, Some("  "), Some(2)),
+        ("ADDITION", Some(100i64), None, Some("n"), Some(2)),
+        ("OVERTIME", None, Some(60), Some("n"), Some(2)),
+        ("DEDUCTION", None, None, Some("n"), Some(32)),
+        ("DEDUCTION", None, None, Some("n"), None),
+    ] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let error = sqlx::query(
+            "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, \
+             overtime_minutes, note, days) VALUES ($1, $2, $3, $4, 'X', $5, $6, $7, $8)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(run)
+        .bind(w.saudi)
+        .bind(kind)
+        .bind(amount)
+        .bind(minutes)
+        .bind(note)
+        .bind(days)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{kind} {amount:?} {minutes:?} {note:?} {days:?}"
+        );
+        tx.rollback().await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
 // --- T-0180: free entry names ---------------------------------------------------------------------
 
 const NOTE: &str = "seen by HR only";
@@ -3075,6 +3590,304 @@ async fn the_worker_changes_no_names_and_no_keys() {
     w.db.drop_database().await;
 }
 
+// --- T-0170: the company's names, put in order -----------------------------------------------------
+
+async fn company_names(w: &World) -> Vec<CompanyEntryName> {
+    payroll::company_names::list(&w.module, &caller(&w.hr))
+        .await
+        .unwrap()
+        .items
+}
+
+async fn change_name(
+    w: &World,
+    code: &str,
+    patch: &CompanyEntryNamePatch,
+) -> Result<CompanyEntryName, kernel::AppError> {
+    payroll::company_names::update(&w.module, &caller(&w.hr), &meta(), code, patch).await
+}
+
+fn rename_to(name_ar: &str) -> CompanyEntryNamePatch {
+    CompanyEntryNamePatch {
+        name_ar: Some(name_ar.to_owned()),
+        ..CompanyEntryNamePatch::default()
+    }
+}
+
+fn stop(stopped: bool) -> CompanyEntryNamePatch {
+    CompanyEntryNamePatch {
+        stopped: Some(stopped),
+        ..CompanyEntryNamePatch::default()
+    }
+}
+
+fn first_refusal(error: &kernel::AppError) -> (ErrorCode, String) {
+    let first = &error.details[0];
+    (error.code, format!("{}:{}", first.field, first.code))
+}
+
+/// A rename reaches the open runs (entries at once, payslips with the next calculation) and nothing that
+/// was sent for approval or locked: those payslips, columns, history months and entries keep the old name.
+#[tokio::test]
+async fn a_rename_reaches_open_runs_only() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let (old_name, new_name) = ("عجز الصندوق", "فرق الصندوق");
+    let item = named(w.saudi, EntryKind::Deduction, old_name, 5_000);
+    let locked = calculated_for(&w, w.entity, "2026-09").await;
+    let code = add(&w, locked, &item).await.code;
+    calculate(&w, locked).await;
+    approve(&w, locked).await;
+    lock(&w, locked).await;
+    let sent = calculated_for(&w, w.entity, "2026-10").await;
+    add(&w, sent, &item).await;
+    calculate(&w, sent).await;
+    payroll::runs::review(&w.module, &hr, &meta(), sent)
+        .await
+        .unwrap();
+    let open = calculated_for(&w, w.entity, "2026-11").await;
+    add(&w, open, &item).await;
+    calculate(&w, open).await;
+    // A run that does not use the name is left alone.
+    let other = calculated_for(&w, w.other_entity, "2026-11").await;
+    let frozen = [
+        payslip_of(&w, locked, w.saudi).await,
+        payslip_of(&w, sent, w.saudi).await,
+    ];
+
+    let changed = change_name(&w, &code, &rename_to(new_name)).await.unwrap();
+    assert_eq!(
+        (changed.code.as_str(), changed.name_ar.as_str()),
+        (code.as_str(), new_name)
+    );
+    assert_eq!(changed.entry_count, 3);
+    assert_eq!(changed.last_month.as_deref(), Some("2026-11"));
+
+    for (run, before) in [locked, sent].into_iter().zip(&frozen) {
+        assert_eq!(payslip_of(&w, run, w.saudi).await, *before);
+        assert_eq!(before.component_names[0].name_ar, old_name);
+        assert_eq!(entries(&w, run).await[0].name_ar.as_deref(), Some(old_name));
+        let columns = payroll::columns::run_columns(&w.module, &hr, run)
+            .await
+            .unwrap()
+            .columns;
+        let column = columns.iter().find(|c| c.code == code).unwrap();
+        assert_eq!(column.name_ar, old_name);
+        assert!(!state(&w, run).await.1);
+    }
+    // The employee's own payslip (what he downloads) as well.
+    let own = payroll::payslips::get_own(&w.module, &caller(&w.staff), locked)
+        .await
+        .unwrap();
+    assert_eq!(own, frozen[0]);
+
+    assert_eq!(
+        entries(&w, open).await[0].name_ar.as_deref(),
+        Some(new_name)
+    );
+    assert_review_refused(&w, open).await;
+    assert_eq!(state(&w, other).await, (RunStatus::Calculated, false));
+    let before = payslip_of(&w, open, w.saudi).await;
+    calculate(&w, open).await;
+    let after = payslip_of(&w, open, w.saudi).await;
+    assert_eq!(after.component_names[0].name_ar, new_name);
+    assert_eq!(after.net_amount, before.net_amount);
+    let history = payroll::history::pay_history(&w.module, &hr, w.saudi, Some(2026))
+        .await
+        .unwrap();
+    let shown: Vec<_> = history
+        .months
+        .iter()
+        .map(|m| m.entries[0].name_ar.as_deref().unwrap())
+        .collect();
+    assert_eq!(shown, [new_name, old_name, old_name]);
+    // The trail says that a name changed, not which words.
+    assert_eq!(traces_of(&w, "payroll.entry_name.update").await, 1);
+    assert_eq!(
+        traces_of(&w, old_name).await + traces_of(&w, new_name).await,
+        0
+    );
+    w.db.drop_database().await;
+}
+
+/// A stopped name is offered nowhere and refused for new entries; what has it stays, and it can be used
+/// again.
+#[tokio::test]
+async fn a_stopped_name_takes_no_new_entries() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let item = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000);
+    let code = add(&w, run, &item).await.code;
+    calculate(&w, run).await;
+
+    let stopped = change_name(&w, &code, &stop(true)).await.unwrap();
+    assert!(stopped.stopped_at.is_some());
+    // Nothing changed for the run: no new calculation, the line stays.
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    assert_eq!(entries(&w, run).await.len(), 1);
+    let offered = suggested(&w, &w.hr, EntryKind::Deduction, "عجز").await;
+    assert!(remembered(&offered).is_empty());
+    assert_eq!(company_names(&w).await, std::slice::from_ref(&stopped));
+    for (input, field) in [
+        (item.clone(), "name_ar"),
+        (entry(w.saudi, EntryKind::Deduction, &code, 100, 0), "code"),
+    ] {
+        assert_eq!(
+            refused_entry(&w, run, &input).await,
+            (field.to_owned(), "NAME_STOPPED".to_owned())
+        );
+    }
+    // The entry that has the name can still be corrected (T-0198).
+    let kept = entries(&w, run).await.remove(0);
+    let corrected = change(&w, &kept, new_amount(6_000)).await.unwrap();
+    assert_eq!(corrected.amount, Some(Money::from_halalas(6_000)));
+    assert_eq!(
+        (&corrected.code, &corrected.name_ar),
+        (&code, &kept.name_ar)
+    );
+    // Stopping it twice keeps the first moment and leaves no second audit row.
+    assert_eq!(change_name(&w, &code, &stop(true)).await.unwrap(), stopped);
+    assert_eq!(traces_of(&w, "payroll.entry_name.update").await, 1);
+
+    let again = change_name(&w, &code, &stop(false)).await.unwrap();
+    assert_eq!(again.stopped_at, None);
+    assert_eq!(add(&w, run, &item).await.code, code);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_new_name_follows_the_rules_of_a_typed_one() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let mut codes = Vec::new();
+    for name in ["عجز الصندوق", "كسر جهاز"] {
+        let input = named(w.saudi, EntryKind::Deduction, name, 100);
+        codes.push(add(&w, run, &input).await.code);
+    }
+    let addition = named(w.saudi, EntryKind::Addition, "بدل تجريبي", 100);
+    add(&w, run, &addition).await;
+    for (name, expected) in [
+        ("كسر  جِهاز", (ErrorCode::Conflict, "name_ar:NAME_TAKEN")),
+        (
+            "مخالفة مرورية",
+            (ErrorCode::Conflict, "name_ar:LISTED_NAME"),
+        ),
+        (
+            "الغياب",
+            (ErrorCode::ValidationFailed, "name_ar:RESERVED_NAME"),
+        ),
+        (" ", (ErrorCode::ValidationFailed, "name_ar:REQUIRED")),
+    ] {
+        let error = change_name(&w, &codes[0], &rename_to(name))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            first_refusal(&error),
+            (expected.0, expected.1.to_owned()),
+            "{name}"
+        );
+    }
+    // A name of the other kind is another name.
+    change_name(&w, &codes[0], &rename_to("بدل تجريبي"))
+        .await
+        .unwrap();
+    let english = |name: &str| CompanyEntryNamePatch {
+        name_en: Some(name.to_owned()),
+        ..CompanyEntryNamePatch::default()
+    };
+    let with_english = change_name(&w, &codes[1], &english("Broken device"))
+        .await
+        .unwrap();
+    assert_eq!(with_english.name_en.as_deref(), Some("Broken device"));
+    assert_eq!(with_english.name_ar, "كسر جهاز");
+    let offered = suggested(&w, &w.hr, EntryKind::Deduction, "broken").await;
+    assert_eq!(remembered(&offered), ["كسر جهاز"]);
+    let without = change_name(&w, &codes[1], &english("")).await.unwrap();
+    assert_eq!(without.name_en, None);
+    let unknown = change_name(&w, "NAME_0000000000000000", &stop(true))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_names_belong_to_one_company_and_to_those_who_run_payroll() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let input = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let code = add(&w, run, &input).await.code;
+    let before = company_names(&w).await;
+    for who in [&w.officer, &w.staff] {
+        let who = caller(who);
+        let listed = payroll::company_names::list(&w.module, &who)
+            .await
+            .unwrap_err();
+        assert_eq!(listed.code, ErrorCode::Forbidden);
+        let changed = payroll::company_names::update(&w.module, &who, &meta(), &code, &stop(true))
+            .await
+            .unwrap_err();
+        assert_eq!(changed.code, ErrorCode::Forbidden);
+    }
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let stranger = caller(&stranger);
+    let listed = payroll::company_names::list(&w.module, &stranger)
+        .await
+        .unwrap();
+    assert!(listed.items.is_empty());
+    let patch = CompanyEntryNamePatch {
+        stopped: Some(true),
+        ..rename_to("اسم آخر")
+    };
+    let changed = payroll::company_names::update(&w.module, &stranger, &meta(), &code, &patch)
+        .await
+        .unwrap_err();
+    assert_eq!(changed.code, ErrorCode::NotFound);
+    assert_eq!(company_names(&w).await, before);
+
+    // 0044: the api may rename and stop, never change the code or the kind or delete; the worker nothing.
+    for (role, writes) in [("app_user", true), ("app_worker", false)] {
+        let found: (bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT has_column_privilege($1, 'payroll_entry_names', 'name_ar', 'UPDATE'), \
+                    has_column_privilege($1, 'payroll_entry_names', 'stopped_at', 'UPDATE'), \
+                    has_column_privilege($1, 'payroll_entry_names', 'code', 'UPDATE') \
+                        OR has_column_privilege($1, 'payroll_entry_names', 'kind', 'UPDATE'), \
+                    has_table_privilege($1, 'payroll_entry_names', 'DELETE')",
+        )
+        .bind(role)
+        .fetch_one(w.db.migrator())
+        .await
+        .unwrap();
+        assert_eq!(found, (writes, writes, false, false), "{role}");
+    }
+    w.db.drop_database().await;
+}
+
+/// A rename and a new entry at the same moment wait for each other: no deadlock, and the run is marked.
+#[tokio::test]
+async fn a_rename_and_a_new_entry_at_once_both_hold() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let first = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let code = add(&w, run, &first).await.code;
+    for round in 0..5 {
+        calculate(&w, run).await;
+        let by_code = entry(w.expat, EntryKind::Deduction, &code, 100 + round, 0);
+        let name = format!("فرق الصندوق {round}");
+        let patch = rename_to(&name);
+        let (saved, renamed) = tokio::join!(add(&w, run, &by_code), change_name(&w, &code, &patch));
+        assert_eq!(saved.code, code);
+        assert_eq!(renamed.unwrap().name_ar, name);
+        assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+        for item in entries(&w, run).await {
+            assert_eq!(item.name_ar.as_deref(), Some(name.as_str()));
+        }
+    }
+    w.db.drop_database().await;
+}
+
 // --- T-0198: the payslips of a run in one file -----------------------------------------------------
 
 async fn payslips_file(
@@ -3280,6 +4093,7 @@ fn for_all(
         name_en: like.name_en,
         amount: like.amount,
         overtime_minutes: like.overtime_minutes,
+        days: like.days,
         note: like.note,
         idempotency_key: key,
     }
@@ -3535,5 +4349,814 @@ async fn the_payslip_list_says_who_the_people_are() {
     // A page carries its own people only.
     let first = read(Some(1), None).await;
     assert_eq!(people(&first), slips[..1]);
+    w.db.drop_database().await;
+}
+
+// --- T-0198: changing an entry ---------------------------------------------------------------------
+
+async fn change_as(
+    w: &World,
+    who: &Principal,
+    entry: &RunEntry,
+    change: RunEntryUpdate,
+) -> Result<RunEntry, kernel::AppError> {
+    payroll::runs::update_entry(
+        &w.module,
+        &caller(who),
+        &meta(),
+        entry.run_id,
+        entry.id,
+        &change,
+    )
+    .await
+}
+
+/// A change by somebody who sees `entry`.
+async fn change(
+    w: &World,
+    entry: &RunEntry,
+    change: RunEntryUpdate,
+) -> Result<RunEntry, kernel::AppError> {
+    let change = RunEntryUpdate {
+        expected_version: entry.version,
+        ..change
+    };
+    change_as(w, &w.hr, entry, change).await
+}
+
+fn new_amount(halalas: i64) -> RunEntryUpdate {
+    RunEntryUpdate {
+        amount: Some(Money::from_halalas(halalas)),
+        ..RunEntryUpdate::default()
+    }
+}
+
+async fn is_stale(w: &World, run: Uuid) -> bool {
+    payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .needs_recalculation
+}
+
+/// (before, after) of the changes of an entry, oldest first.
+async fn changes_of(w: &World, entry: Uuid) -> Vec<(serde_json::Value, serde_json::Value)> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE entity_id = $1 AND action = 'payroll.entry.update' ORDER BY occurred_at, id",
+    )
+    .bind(entry)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+#[tokio::test]
+async fn an_entry_is_corrected_in_place() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let first = add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000),
+    )
+    .await;
+    assert_eq!(first.version, 1);
+    calculate(&w, run).await;
+
+    let second = change(&w, &first, new_amount(7_500)).await.unwrap();
+    assert_eq!(second.amount, Some(Money::from_halalas(7_500)));
+    assert_eq!(second.version, 2);
+    assert_eq!(
+        RunEntry {
+            amount: first.amount,
+            version: 1,
+            ..second.clone()
+        },
+        first,
+        "nothing else moved"
+    );
+    assert!(is_stale(&w, run).await);
+    calculate(&w, run).await;
+    assert!(!is_stale(&w, run).await);
+
+    // The note alone changes no pay.
+    let note = RunEntryUpdate {
+        note: Some("second look".to_owned()),
+        ..RunEntryUpdate::default()
+    };
+    let third = change(&w, &second, note).await.unwrap();
+    assert_eq!(third.note.as_deref(), Some("second look"));
+    assert!(!is_stale(&w, run).await);
+
+    // Another name, then a listed type; a listed type has no free name.
+    let name = RunEntryUpdate {
+        name_ar: Some("كسر زجاج".to_owned()),
+        ..RunEntryUpdate::default()
+    };
+    let fourth = change(&w, &third, name).await.unwrap();
+    assert_eq!(fourth.name_ar.as_deref(), Some("كسر زجاج"));
+    assert_ne!(fourth.code, first.code);
+    let listed = RunEntryUpdate {
+        code: Some("TRAFFIC_FINE".to_owned()),
+        ..RunEntryUpdate::default()
+    };
+    let fifth = change(&w, &fourth, listed).await.unwrap();
+    assert_eq!(
+        (fifth.code.as_str(), &fifth.name_ar),
+        ("TRAFFIC_FINE", &None)
+    );
+    assert_eq!(entries(&w, run).await, [fifth]);
+
+    // Who changed what, without names and note text.
+    let audit = changes_of(&w, first.id).await;
+    assert_eq!(audit.len(), 4);
+    assert_eq!(audit[0].0["amount"], 5_000);
+    assert_eq!(audit[0].1["amount"], 7_500);
+    assert_eq!(audit[0].1["note_changed"], false);
+    assert_eq!(audit[1].1["note_changed"], true);
+    let text = serde_json::to_string(&audit).unwrap();
+    for hidden in ["second look", "عجز الصندوق", "كسر زجاج"] {
+        assert!(!text.contains(hidden));
+    }
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn two_people_do_not_overwrite_each_other_and_a_repeat_changes_nothing() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let key = Uuid::now_v7();
+    let sent = with_key(
+        key,
+        named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000),
+    );
+    let seen = add(&w, run, &sent).await;
+    let mine = change(&w, &seen, new_amount(6_000)).await.unwrap();
+    // The answer got lost and the change is sent again.
+    assert_eq!(change(&w, &seen, new_amount(6_000)).await.unwrap(), mine);
+    assert_eq!(changes_of(&w, seen.id).await.len(), 1);
+    // Somebody else still sees the first version.
+    let stale = (
+        ErrorCode::Conflict,
+        vec![detail("expected_version", "STALE_VERSION")],
+    );
+    let error = change(&w, &seen, new_amount(9_000)).await.unwrap_err();
+    assert_eq!(refusal_of(error), stale);
+    let theirs = change(&w, &mine, new_amount(8_000)).await.unwrap();
+    // A late repeat of my change does not undo theirs.
+    let error = change(&w, &seen, new_amount(6_000)).await.unwrap_err();
+    assert_eq!(refusal_of(error), stale);
+    // A late repeat of the first save does not add the entry again.
+    reused_key(&w, run, &sent).await;
+    assert_eq!(entries(&w, run).await, std::slice::from_ref(&theirs));
+
+    // Two changes of the same version at once: one wins.
+    let (a, b) = tokio::join!(
+        change(&w, &theirs, new_amount(1_000)),
+        change(&w, &theirs, new_amount(2_000))
+    );
+    assert_eq!(u8::from(a.is_ok()) + u8::from(b.is_ok()), 1);
+    let lost = a.err().or(b.err()).unwrap();
+    assert_eq!(refusal_of(lost), stale);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_entry_turns_from_an_amount_into_days_and_back() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let amount = add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Addition, "مكافأة المشروع", 5_000),
+    )
+    .await;
+    let days = RunEntryUpdate {
+        days: Some(2),
+        ..RunEntryUpdate::default()
+    };
+    let in_days = change(&w, &amount, days).await.unwrap();
+    assert_eq!(
+        (in_days.days, in_days.amount, in_days.code.as_str()),
+        (Some(2), None, "WORK_DAYS_ADDED")
+    );
+    assert_eq!(in_days.name_ar, None);
+    let more = RunEntryUpdate {
+        days: Some(3),
+        ..RunEntryUpdate::default()
+    };
+    let in_days = change(&w, &in_days, more).await.unwrap();
+    assert_eq!(in_days.days, Some(3));
+    // Days keep their reason.
+    let no_note = RunEntryUpdate {
+        note: Some("  ".to_owned()),
+        ..RunEntryUpdate::default()
+    };
+    let error = change(&w, &in_days, no_note).await.unwrap_err();
+    assert_eq!(refusal_of(error).1, [detail("note", "REQUIRED")]);
+    let back = RunEntryUpdate {
+        code: Some("BONUS".to_owned()),
+        ..new_amount(4_000)
+    };
+    let back = change(&w, &in_days, back).await.unwrap();
+    assert_eq!((back.days, back.code.as_str()), (None, "BONUS"));
+    assert_eq!(back.amount, Some(Money::from_halalas(4_000)));
+
+    // Overtime has minutes and nothing else.
+    let overtime = add(
+        &w,
+        run,
+        &entry(w.expat, EntryKind::Overtime, "OVERTIME", 0, 60),
+    )
+    .await;
+    let minutes = RunEntryUpdate {
+        overtime_minutes: Some(90),
+        ..RunEntryUpdate::default()
+    };
+    let overtime = change(&w, &overtime, minutes).await.unwrap();
+    assert_eq!(overtime.overtime_minutes, Some(90));
+    let error = change(&w, &overtime, new_amount(100)).await.unwrap_err();
+    assert_eq!(refusal_of(error).1, [detail("amount", "NOT_ALLOWED")]);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_change_is_refused_without_the_right_or_an_open_run() {
+    let w = world().await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let other_run = calculated_for(&w, w.entity, "2026-10").await;
+    let stored = add(
+        &w,
+        run,
+        &named(w.saudi, EntryKind::Deduction, "كسر زجاج", 5_000),
+    )
+    .await;
+    let seen = |amount| RunEntryUpdate {
+        expected_version: 1,
+        ..new_amount(amount)
+    };
+    let error = change_as(&w, &w.staff, &stored, seen(1)).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let error = change_as(&w, &stranger, &stored, seen(1))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    // The entry of another run, and one that is not there.
+    for (run_id, id) in [(other_run, stored.id), (run, Uuid::now_v7())] {
+        let elsewhere = RunEntry {
+            run_id,
+            id,
+            ..stored.clone()
+        };
+        let error = change_as(&w, &w.hr, &elsewhere, seen(1)).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    let error = change(&w, &stored, new_amount(0)).await.unwrap_err();
+    assert_eq!(refusal_of(error).1, [detail("amount", "OUT_OF_RANGE")]);
+    let absence = RunEntryUpdate {
+        code: Some("ABSENCE".to_owned()),
+        ..RunEntryUpdate::default()
+    };
+    let error = change(&w, &stored, absence).await.unwrap_err();
+    assert_eq!(refusal_of(error).1, [detail("code", "RESERVED_CODE")]);
+
+    let stored = change(&w, &stored, new_amount(6_000)).await.unwrap();
+    calculate(&w, run).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let error = change(&w, &stored, new_amount(7_000)).await.unwrap_err();
+    assert_eq!(
+        refusal_of(error),
+        (ErrorCode::Conflict, vec![detail("status", "RUN_NOT_OPEN")])
+    );
+    // A late repeat of the last change is still answered.
+    assert_eq!(
+        change(&w, &stored, new_amount(6_000)).await.unwrap(),
+        stored
+    );
+    assert_eq!(entries(&w, run).await, [stored]);
+    w.db.drop_database().await;
+}
+
+/// The company's choice of the day an overtime hour is priced with; `None` = the default again.
+async fn set_overtime_day(w: &World, value: Option<&str>) {
+    tenancy::settings::update_settings(
+        w.db.app_user(),
+        &caller(&w.owner),
+        &meta(),
+        &[tenancy::settings::SettingChange {
+            key: "payroll.overtime_day_hours".to_owned(),
+            value: value.map(serde_json::Value::from),
+        }],
+    )
+    .await
+    .unwrap();
+}
+
+/// The stored basis of the overtime line.
+fn overtime_basis(payslip: &Payslip) -> payroll::calc::OvertimeBasis {
+    payslip
+        .lines
+        .iter()
+        .find(|l| l.code == "OVERTIME")
+        .and_then(|l| l.overtime.clone())
+        .unwrap()
+}
+
+/// T-0218, the example of the card: basic 12 000, full wage 16 850, 48 hours over five days, two
+/// hours of overtime. An open run asks for a calculation after the rule changes; a sent or approved
+/// run keeps its figures (the lock checks them, next test); a locked run never changes.
+#[tokio::test]
+async fn the_overtime_hour_follows_the_company_rule_until_the_run_is_sent() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE contracts SET basic_salary = 1200000, housing_allowance = 400000, other_allowances = 85000, \
+         weekly_hours = 48 WHERE employee_id = $1",
+    )
+    .bind(w.saudi)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let run = calculated(&w, "2026-11").await;
+    let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(19_042));
+    // 16 850 / 30 / 9.6 hours for 45 late minutes: the real day, under both rules.
+    assert_eq!(amount(&slip, "LATE"), Some(4_388));
+    let basis = overtime_basis(&slip);
+    assert_eq!((basis.month_days, basis.day_minutes), (30, 480));
+    assert_eq!((basis.hourly_wage, basis.hour_amount), (7_021, 9_521));
+
+    // The other rule: the run, the list of runs and the pay history all ask for a calculation.
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    assert_review_refused(&w, run).await;
+    let hr = caller(&w.hr);
+    let history = payroll::history::pay_history(&w.module, &hr, w.saudi, None)
+        .await
+        .unwrap();
+    assert!(history.months[0].needs_recalculation);
+    let runs = payroll::runs::list(
+        &w.module,
+        &hr,
+        payroll::runs::RunFilter::default(),
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(runs.items.iter().all(|r| r.needs_recalculation));
+    // Nothing is calculated behind anybody's back.
+    let unchanged = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(unchanged.lines, slip.lines);
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(15_868));
+    assert_eq!(amount(&slip, "LATE"), Some(4_388));
+    assert_eq!(overtime_basis(&slip).day_minutes, 576);
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+
+    // Approved, then locked: a change of the rule moves nothing.
+    approve(&w, run).await;
+    set_overtime_day(&w, None).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Approved, false));
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, slip.lines);
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    lock(&w, run).await;
+    set_overtime_day(&w, None).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
+    assert_eq!(payslip_of(&w, run, w.saudi).await.lines, slip.lines);
+    w.db.drop_database().await;
+}
+
+/// A run calculated before T-0218 has no basis on its overtime line: it may be priced with the old
+/// hour, so it asks for a calculation. A run without overtime is not touched.
+#[tokio::test]
+async fn an_open_run_from_before_the_overtime_rule_asks_for_a_calculation() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let without = calculated_for(&w, w.other_entity, "2026-11").await;
+    let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE payroll_payslips SET lines = (SELECT jsonb_agg(line - 'overtime') \
+         FROM jsonb_array_elements(lines) AS l(line)) WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(run)
+    .bind(w.saudi)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // The old payslip is still read.
+    assert!(amount(&payslip_of(&w, run, w.saudi).await, "OVERTIME").is_some());
+    assert_review_refused(&w, run).await;
+    assert_eq!(state(&w, without).await, (RunStatus::Calculated, false));
+    calculate(&w, run).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    w.db.drop_database().await;
+}
+
+/// An employee on a six-day pattern in a five-day company: his 40 hours are days of 6 h 40 min.
+#[tokio::test]
+async fn an_employee_is_divided_by_the_days_of_his_own_pattern() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let overtime = entry(w.expat, EntryKind::Overtime, "OVERTIME", 0, 120);
+    add(&w, run, &overtime).await;
+    calculate(&w, run).await;
+    // 9 000 / 240 × 2, the company's five days.
+    let slip = payslip_of(&w, run, w.expat).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(7_500));
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let six_days: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+         VALUES ($1, 'SIX', 'ستة أيام', 'Six days', '08:00', '15:00', ARRAY[6, 7, 1, 2, 3, 4]::smallint[]) \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+         VALUES ($1, $2, $3, DATE '2026-11-16')",
+    )
+    .bind(t)
+    .bind(six_days)
+    .bind(w.expat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    calculate(&w, run).await;
+    // 9 000 / 200 × 2.
+    let slip = payslip_of(&w, run, w.expat).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(9_000));
+    assert_eq!(overtime_basis(&slip).day_minutes, 400);
+    w.db.drop_database().await;
+}
+
+// --- T-0217: the inputs are checked when the run is sent ------------------------------------------
+
+/// Runs statements of other modules as the owner of the tables, inside the company.
+async fn elsewhere(w: &World, statements: &[&'static str], employee: Uuid) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for statement in statements {
+        let done = sqlx::query(*statement)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(employee)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(done.rows_affected() > 0, "{statement}");
+    }
+    tx.commit().await.unwrap();
+}
+
+/// Sends the run, which must be refused because of `employee`; the stored payslips stay as they
+/// are and the run is marked. Then it is calculated again.
+async fn assert_out_of_date(w: &World, run: Uuid, employee: &str, reason: &str) {
+    let hr = caller(&w.hr);
+    let slips = async || {
+        let page = PageRequest::new(None, None).unwrap();
+        let page = payroll::payslips::list(&w.module, &hr, run, &page).await;
+        page.unwrap().items
+    };
+    let before = slips().await;
+    assert_eq!(state(w, run).await, (RunStatus::Calculated, false));
+    let error = payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    let (code, details) = refusal_of(error);
+    assert_eq!(code, ErrorCode::Conflict);
+    assert_eq!(details[0], detail("run", "INPUTS_CHANGED"), "{reason}");
+    let person = format!("employee:{employee}");
+    assert!(details.contains(&detail(&person, reason)), "{details:?}");
+    assert!(
+        details[1..].iter().all(|(field, _)| *field == person),
+        "nobody else changed: {details:?}"
+    );
+    assert_eq!(state(w, run).await, (RunStatus::Calculated, true));
+    assert_eq!(slips().await, before, "the check leaves nothing behind");
+    assert_review_refused(w, run).await;
+    calculate(w, run).await;
+}
+
+/// Each thing that changes the pay after the calculation stops the run when it is sent.
+#[tokio::test]
+async fn a_run_is_not_sent_when_anything_changed_its_pay() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // A loan that is not paid out yet, with one installment this month that fits and one that does not.
+    elsewhere(
+        &w,
+        &[
+            "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+             VALUES ($1, $2, 'LOAN', 2030000, 2, DATE '2026-11-01')",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT l.tenant_id, l.id, s.seq, DATE '2026-11-01', s.amount FROM loans l, \
+             (VALUES (1, 30000::bigint), (2, 2000000::bigint)) AS s (seq, amount) \
+             WHERE l.tenant_id = $1 AND l.employee_id = $2",
+            "UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let loan_line = async || amount(&payslip_of(&w, run, w.saudi).await, "LOAN_INSTALLMENT");
+    assert_eq!(loan_line().await, None);
+
+    // The payout is recorded: the case of demo walk 6.
+    let paid_out = "UPDATE loans SET disbursed_on = DATE '2026-11-05', disbursement_method = 'CASH', \
+                    disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2";
+    elsewhere(&w, &[paid_out], w.saudi).await;
+    assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
+    assert_eq!(loan_line().await, Some(30_000));
+
+    // The installment that waits is postponed, then paid early.
+    let postponed = "UPDATE loan_installments i SET due_month = DATE '2026-12-01', \
+                     postponed_from_month = DATE '2026-11-01' FROM loans l WHERE l.id = i.loan_id \
+                     AND i.tenant_id = $1 AND l.employee_id = $2 AND i.seq = 2";
+    elsewhere(&w, &[postponed], w.saudi).await;
+    assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
+    elsewhere(
+        &w,
+        &["INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+           SELECT tenant_id, id, 3, DATE '2026-11-01', 1900000 FROM loans WHERE tenant_id = $1 AND employee_id = $2"],
+        w.saudi,
+    )
+    .await;
+    assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
+    let settled = "UPDATE loan_installments i SET status = 'SETTLED', closed_at = now() FROM loans l \
+                   WHERE l.id = i.loan_id AND i.tenant_id = $1 AND l.employee_id = $2 AND i.seq = 3";
+    elsewhere(&w, &[settled], w.saudi).await;
+    assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
+
+    // The wage: the contract, a recurring component, a first contract.
+    set_basic_salary(&w, w.saudi, 1_100_000).await;
+    assert_out_of_date(&w, run, "SAU01", "WAGE_CHANGED").await;
+    payroll::components::create(
+        &w.module,
+        &hr,
+        &meta(),
+        w.saudi,
+        &PayComponentInput {
+            code: "TRANSPORT".into(),
+            name_ar: "بدل نقل".into(),
+            name_en: "Transport".into(),
+            amount: Money::from_halalas(40_000),
+            effective_from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_out_of_date(&w, run, "SAU01", "WAGE_CHANGED").await;
+    let contract = "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, \
+                    basic_salary) VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 40, 500000)";
+    elsewhere(&w, &[contract], w.no_contract).await;
+    assert_out_of_date(&w, run, "NOC01", "WAGE_CHANGED").await;
+
+    // Leave, punches, a penalty.
+    approved_leave(&w, w.expat, "unpaid", "2026-11-17", "2026-11-18").await;
+    assert_out_of_date(&w, run, "EGY01", "LEAVE_CHANGED").await;
+    punch(&w, w.expat, 19, 5, "IN").await;
+    punch(&w, w.expat, 19, 14, "OUT").await;
+    assert_out_of_date(&w, run, "EGY01", "ATTENDANCE_CHANGED").await;
+    elsewhere(
+        &w,
+        &[
+            "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount, investigation_notes) \
+             VALUES ($1, $2, 'LATE_15', DATE '2026-11-10', DATE '2026-11-10', 0, 1, 'DEDUCTION', 1000, 33333, 3333, \
+             'Synthetic investigation')",
+            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), \
+             deduct_month = DATE '2026-11-01' WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+    assert_out_of_date(&w, run, "SAU01", "PENALTY_CHANGED").await;
+
+    // Joined earlier, left before the end of the month, moved to another legal entity.
+    let joined =
+        "UPDATE employees SET hire_date = DATE '2026-11-10' WHERE tenant_id = $1 AND id = $2";
+    elsewhere(&w, &[joined], w.expat).await;
+    assert_out_of_date(&w, run, "EGY01", "EMPLOYMENT_DATES_CHANGED").await;
+    let left = "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-11-25' \
+                WHERE tenant_id = $1 AND id = $2";
+    elsewhere(&w, &[left], w.expat).await;
+    assert_out_of_date(&w, run, "EGY01", "EMPLOYMENT_DATES_CHANGED").await;
+    let moved = "UPDATE employees SET legal_entity_id = (SELECT id FROM legal_entities \
+                 WHERE tenant_id = $1 AND name_en = 'Synthetic Other') WHERE tenant_id = $1 AND id = $2";
+    elsewhere(&w, &[moved], w.expat).await;
+    assert_out_of_date(&w, run, "EGY01", "EMPLOYEE_REMOVED").await;
+    let back = "UPDATE employees SET legal_entity_id = (SELECT id FROM legal_entities \
+                WHERE tenant_id = $1 AND name_en = 'Synthetic Main') WHERE tenant_id = $1 AND id = $2";
+    elsewhere(&w, &[back], w.expat).await;
+    assert_out_of_date(&w, run, "EGY01", "EMPLOYEE_ADDED").await;
+
+    // Social insurance: he is no Saudi, so another regime applies.
+    let nationality = "UPDATE employees SET nationality = 'EGY' WHERE tenant_id = $1 AND id = $2";
+    elsewhere(&w, &[nationality], w.saudi).await;
+    assert_out_of_date(&w, run, "SAU01", "GOSI_CHANGED").await;
+
+    // Each refusal is audited with the number of people, without a name or an amount.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.out_of_date'",
+    )
+    .bind(run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(audited, 15);
+
+    // Nothing changed since: it is sent as it was calculated. Once locked, nothing moves it.
+    let checked = payslip_of(&w, run, w.saudi).await;
+    approve(&w, run).await;
+    lock(&w, run).await;
+    set_basic_salary(&w, w.saudi, 2_000_000).await;
+    assert_eq!(payslip_of(&w, run, w.saudi).await, checked);
+    assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
+    w.db.drop_database().await;
+}
+
+/// A run of a month that is still running can be sent some days after its calculation: the days that
+/// passed are no change (its payslips say ATTENDANCE_PARTIAL), a corrected day is one.
+#[tokio::test]
+async fn days_that_pass_do_not_make_a_run_out_of_date() {
+    let mut w = world().await;
+    let december = |day, hour| Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap();
+    punch_at(&w, w.saudi, december(1, 5), "IN").await;
+    punch_at(&w, w.saudi, december(1, 14), "OUT").await;
+    let run = calculated_for(&w, w.entity, "2026-12").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert!(slip.warnings.contains(&"ATTENDANCE_PARTIAL".to_owned()));
+    assert!(amount(&slip, "ABSENCE").is_some());
+
+    w.module = Payroll::new(
+        w.db.app_user().clone(),
+        Arc::new(FakeClock::new(december(21, 9))),
+        Arc::new(leave::calendar::LeaveCalendar),
+        None,
+    );
+    punch_at(&w, w.saudi, december(2, 5), "IN").await;
+    punch_at(&w, w.saudi, december(2, 14), "OUT").await;
+    assert_out_of_date(&w, run, "SAU01", "ATTENDANCE_CHANGED").await;
+    w.module = Payroll::new(
+        w.db.app_user().clone(),
+        Arc::new(FakeClock::new(december(24, 9))),
+        Arc::new(leave::calendar::LeaveCalendar),
+        None,
+    );
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}
+
+/// T-0219: between the approval and the lock nothing may change the pay either. The refused run goes
+/// back to HR with the payslips the approver saw; it is locked after a new approval.
+#[tokio::test]
+async fn an_approved_run_is_not_locked_when_its_pay_changed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    approve(&w, run).await;
+    let first = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    let seen = [
+        payslip_of(&w, run, w.saudi).await,
+        payslip_of(&w, run, w.expat).await,
+    ];
+
+    set_basic_salary(&w, w.saudi, 1_100_000).await;
+    approved_leave(&w, w.expat, "unpaid", "2026-11-17", "2026-11-18").await;
+    let error = payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    let (code, details) = refusal_of(error);
+    assert_eq!(code, ErrorCode::Conflict);
+    assert_eq!(details[0], detail("run", "INPUTS_CHANGED"));
+    for wanted in [
+        detail("employee:SAU01", "WAGE_CHANGED"),
+        detail("employee:EGY01", "LEAVE_CHANGED"),
+    ] {
+        assert!(details.contains(&wanted), "{wanted:?}: {details:?}");
+    }
+    assert!(!details.iter().any(|(field, _)| field == "employee:NOC01"));
+
+    // Back to HR, with nothing calculated behind the approver's back.
+    let back = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    assert_eq!(
+        (back.status, back.needs_recalculation),
+        (RunStatus::Calculated, true)
+    );
+    assert_eq!(back.net_total, first.net_total);
+    assert_eq!(back.calculated_at, first.calculated_at);
+    assert_eq!(payslip_of(&w, run, w.saudi).await, seen[0]);
+    assert_eq!(payslip_of(&w, run, w.expat).await, seen[1]);
+    assert_review_refused(&w, run).await;
+
+    // Calculated, approved again as a new request, and locked with the new wage.
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    let second = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    assert_ne!(second.approval_request_id, first.approval_request_id);
+    lock(&w, run).await;
+    assert_eq!(
+        amount(&payslip_of(&w, run, w.saudi).await, "BASIC"),
+        Some(1_100_000)
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0218 with T-0219: a run approved with the old overtime hour (the contract's 9.6 hours) pays too
+/// little. The lock refuses it and it goes back to be calculated; a locked run keeps its figures.
+#[tokio::test]
+async fn an_approved_run_with_the_old_overtime_hour_is_not_locked() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    elsewhere(
+        &w,
+        &[
+            "UPDATE contracts SET basic_salary = 1200000, housing_allowance = 400000, other_allowances = 85000, \
+           weekly_hours = 48 WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    let mut runs = Vec::new();
+    for month in ["2026-10", "2026-11"] {
+        let run = calculated_for(&w, w.entity, month).await;
+        let overtime = entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120);
+        add(&w, run, &overtime).await;
+        calculate(&w, run).await;
+        approve(&w, run).await;
+        runs.push(run);
+    }
+    let (locked, approved) = (runs[0], runs[1]);
+    lock(&w, locked).await;
+    let paid = payslip_of(&w, locked, w.saudi).await;
+    let seen = payslip_of(&w, approved, w.saudi).await;
+    assert_eq!(amount(&paid, "OVERTIME"), Some(15_868));
+    assert_eq!(amount(&seen, "OVERTIME"), Some(15_868));
+
+    set_overtime_day(&w, None).await;
+    let error = payroll::runs::lock(&w.module, &hr, &meta(), approved)
+        .await
+        .unwrap_err();
+    let (code, details) = refusal_of(error);
+    assert_eq!(code, ErrorCode::Conflict);
+    assert_eq!(
+        details,
+        [
+            detail("run", "INPUTS_CHANGED"),
+            detail("employee:SAU01", "PAY_CHANGED")
+        ]
+    );
+    assert_eq!(state(&w, approved).await, (RunStatus::Calculated, true));
+    assert_eq!(payslip_of(&w, approved, w.saudi).await, seen);
+
+    calculate(&w, approved).await;
+    approve(&w, approved).await;
+    lock(&w, approved).await;
+    let slip = payslip_of(&w, approved, w.saudi).await;
+    assert_eq!(amount(&slip, "OVERTIME"), Some(19_042));
+
+    // The month that was locked before keeps what it paid, and is never calculated again.
+    let error = payroll::runs::calculate_run(&w.module, &hr, &meta(), locked)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(state(&w, locked).await, (RunStatus::Locked, false));
+    assert_eq!(payslip_of(&w, locked, w.saudi).await, paid);
     w.db.drop_database().await;
 }

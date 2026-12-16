@@ -5,10 +5,13 @@
 //! A rejected, returned or cancelled approval brings the run back to CALCULATED. The database enforces the
 //! state machine and freezes the payslips and entries of a reviewed run (migration 0020 triggers).
 //!
-//! One-off entries (additions, deductions, overtime minutes) belong to the run and change only
-//! while it is DRAFT or CALCULATED. Changing one after the calculation raises
+//! One-off entries (additions, deductions, overtime minutes, days more or less) belong to the run and
+//! change only while it is DRAFT or CALCULATED. Changing one after the calculation raises
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
-//! second layer: the status trigger of migration 0037).
+//! second layer: the status trigger of migration 0037). A calculated run whose overtime was priced with
+//! another company rule shows it too ([`crate::overtime`], T-0218). Every other input (loans, contracts,
+//! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
+//! ([`crate::inputs`], T-0217, T-0219).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,7 +21,7 @@ use attendance::compute::AttendanceTotals;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, FieldError, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -26,12 +29,13 @@ use uuid::Uuid;
 
 use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
-    monthly_penalty_cap,
+    late_within_the_day, manual_deductions, monthly_penalty_cap,
 };
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
+use crate::work_days::Employment;
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
     field_error, invalid, query_failed,
@@ -41,12 +45,17 @@ use discipline::payroll::CapReason;
 pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
 pub const RUN_REVIEWED: Action = Action::new("payroll.run.review");
+/// Sending was refused: the pay would be different now (T-0217).
+pub const RUN_OUT_OF_DATE: Action = Action::new("payroll.run.out_of_date");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
-/// The run went back to CALCULATED: a refused lock (T-0140) or a returned approval (T-0185).
+/// The run went back to CALCULATED: a refused lock (T-0219) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
+pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
 const MAX_AMOUNT: i64 = 100_000_000_000;
+/// Days of one entry: no month is longer.
+const MAX_DAYS: i32 = 31;
 
 macro_rules! run_columns {
     () => {
@@ -59,7 +68,8 @@ macro_rules! run_columns {
 
 macro_rules! entry_columns {
     () => {
-        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, note, created_at"
+        "id, run_id, employee_id, kind, code, name_ar, name_en, amount, overtime_minutes, days, note, created_at, \
+         version"
     };
 }
 
@@ -125,8 +135,9 @@ pub struct PayrollRun {
     pub employer_contribution_total: Money,
     /// Payslips with at least one warning.
     pub warning_count: i32,
-    /// An entry was added or deleted after the calculation (or a lock was refused): the totals are
-    /// out of date and the run cannot be sent for approval until it is calculated again.
+    /// An entry changed after the calculation, or sending or locking the run was refused because the pay
+    /// changed: the totals are out of date and the run cannot be sent for approval until it is
+    /// calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
     pub needs_recalculation: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub calculated_at: Option<Timestamp>,
@@ -183,7 +194,7 @@ impl EntryKind {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -208,18 +219,26 @@ pub struct RunEntry {
     /// The English name. Not sent when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_en: Option<String>,
-    /// ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null.
+    /// ADDITION / DEDUCTION: the amount (halalas). Null for OVERTIME and for an entry in `days`: the
+    /// calculation sets it, see the payslip line.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// OVERTIME: the minutes; otherwise null.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime_minutes: Option<i32>,
+    /// ADDITION / DEDUCTION in work days (T-0198d); `code` is then WORK_DAYS_ADDED or
+    /// WORK_DAYS_DEDUCTED. Not sent for any other entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
     /// `payroll_run_entry`).
     pub file_count: i64,
     pub created_at: Timestamp,
+    /// Grows by one on every change; sent back as `expected_version`.
+    #[serde(default)]
+    pub version: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -238,7 +257,7 @@ pub struct RunEntryInput {
     pub employee_id: Uuid,
     pub kind: EntryKind,
     /// A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+    /// `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
     /// both the entry is the "other" type of its kind, which needs a note. A code that the calculation
     /// writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
@@ -247,18 +266,24 @@ pub struct RunEntryInput {
     /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
     /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
     /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-    /// writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+    /// writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+    /// using. Not for OVERTIME.
     pub name_ar: Option<String>,
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
     pub name_en: Option<String>,
-    /// ADDITION / DEDUCTION: halalas, > 0.
+    /// ADDITION / DEDUCTION: halalas, > 0. Not together with `days`.
     pub amount: Option<Money>,
     /// OVERTIME: 1–20000 minutes.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
-    /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
-    /// OTHER_DEDUCTION (`note` REQUIRED).
+    /// Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
+    /// days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+    /// `amount`, `code` and names; the note is required. Not for OVERTIME.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
+    pub days: Option<i32>,
+    /// For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION,
+    /// OTHER_DEDUCTION and an entry in `days` (`note` REQUIRED).
     pub note: Option<String>,
     /// A UUID that the client makes once per opened form and sends again with every retry: the entry is
     /// stored once, and a repeat answers with the entry that is already there (also when the run has
@@ -359,12 +384,13 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_run)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(&mut tx, &mut items).await?;
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -415,10 +441,29 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find payroll run"))?;
-    row.as_ref()
+    let mut run = row
+        .as_ref()
         .map(to_run)
         .transpose()
-        .map_err(query_failed("decode payroll run"))
+        .map_err(query_failed("decode payroll run"))?;
+    flag_outdated(tx, run.as_mut_slice()).await?;
+    Ok(run)
+}
+
+/// T-0218: a calculated run priced its overtime with another rule than the company has now: it asks
+/// for a new calculation. Runs already sent or approved are checked at the
+/// lock ([`crate::inputs`]); locked runs keep their figures.
+async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
+    let calculated: Vec<Uuid> = runs
+        .iter()
+        .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
+        .map(|run| run.id)
+        .collect();
+    let outdated = crate::overtime::outdated(tx, &calculated).await?;
+    for run in runs {
+        run.needs_recalculation |= outdated.contains(&run.id);
+    }
+    Ok(())
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
@@ -435,7 +480,7 @@ pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRu
 /// T-0168: an entry of a calculated run changed, so its payslips no longer match its entries. Called
 /// under the run's row lock ([`lock_status`]), in the transaction that changes the entry: whoever
 /// waits for that lock (review, lock, calculate) then reads the flag together with the change.
-async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+pub(crate) async fn mark_stale(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     if run.status != RunStatus::Calculated {
         return Ok(());
     }
@@ -456,6 +501,13 @@ fn entries_changed() -> AppError {
         "run",
         "ENTRIES_CHANGED",
     )
+}
+
+/// 409 `run: INPUTS_CHANGED` with the employees and reasons of [`crate::inputs`] (T-0217, T-0219).
+fn inputs_changed(message: &str, employees: Vec<kernel::FieldError>) -> AppError {
+    let mut error = conflict(message, "run", "INPUTS_CHANGED");
+    error.details.extend(employees);
+    error
 }
 
 pub(crate) fn not_open() -> AppError {
@@ -572,11 +624,14 @@ pub struct RunEntriesInput {
     pub name_ar: Option<String>,
     /// As in RunEntryInput.
     pub name_en: Option<String>,
-    /// ADDITION / DEDUCTION: halalas for each employee, > 0.
+    /// ADDITION / DEDUCTION: halalas for each employee, > 0. Not together with `days`.
     pub amount: Option<Money>,
     /// OVERTIME: 1–20000 minutes for each employee.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
+    /// ADDITION / DEDUCTION: work days for each employee instead of an amount, as in RunEntryInput.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
+    pub days: Option<i32>,
     /// As in RunEntryInput; stored with each entry.
     pub note: Option<String>,
     /// One UUID per opened form for the whole call, sent again with every retry: the entries are stored
@@ -658,6 +713,7 @@ pub async fn add_entries(
             name_en: input.name_en.clone(),
             amount: input.amount,
             overtime_minutes: input.overtime_minutes,
+            days: input.days,
             note: input.note.clone(),
             idempotency_key: keys.as_ref().map(|keys| keys[index]),
         })
@@ -678,6 +734,7 @@ pub async fn add_entries(
             && stored.len() == wanted.len()
             && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
         {
+            count_files(&mut tx, &mut stored).await?;
             return Ok(RunEntryList { items: stored });
         }
         if used || !stored.is_empty() {
@@ -734,14 +791,15 @@ fn is_same(stored: &RunEntry, run_id: Uuid, input: &RunEntryInput, item: &EntryI
         && stored.kind == input.kind
         && stored.amount == input.amount
         && stored.overtime_minutes == input.overtime_minutes
+        && stored.days == input.days
         && stored.note.as_deref() == note_of(input)
         && is_item(stored, item)
 }
 
 /// (code, name, English name) an entry is stored with. A typed name is remembered.
-type StoredItem = (String, Option<String>, Option<String>);
+pub(crate) type StoredItem = (String, Option<String>, Option<String>);
 
-async fn stored_item(
+pub(crate) async fn stored_item(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     kind: EntryKind,
@@ -770,7 +828,7 @@ async fn stored_item(
 }
 
 /// Stores one checked entry of an open run and audits it. The caller holds the run's row lock.
-async fn insert_entry(
+pub(crate) async fn insert_entry(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -781,8 +839,8 @@ async fn insert_entry(
     let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
-         note, created_by_membership_id, name_ar, name_en, idempotency_key) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ",
+         note, created_by_membership_id, name_ar, name_en, idempotency_key, days) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ",
         entry_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -797,6 +855,7 @@ async fn insert_entry(
     .bind(name_ar)
     .bind(name_en)
     .bind(input.idempotency_key)
+    .bind(input.days)
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
@@ -821,7 +880,7 @@ async fn insert_entry(
             before: None,
             after: Some(json!({
                 "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
-                "amount": amount, "overtime_minutes": input.overtime_minutes,
+                "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
             })),
         },
     )
@@ -886,8 +945,18 @@ pub const OTHER_DEDUCTION: &str = "OTHER_DEDUCTION";
 
 /// What a valid entry is; its amount fits its kind.
 fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
+    entry_problems(input).map_err(AppError::validation)
+}
+
+/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it.
+pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<FieldError>> {
     let mut problems = Vec::new();
-    let item = entry_names::item_of(
+    let read = if input.days.is_some() {
+        entry_names::days_item
+    } else {
+        entry_names::item_of
+    };
+    let item = read(
         input.kind,
         input.code.as_deref(),
         input.name_ar.as_deref(),
@@ -909,6 +978,15 @@ fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
                 problems.push(field_error("overtime_minutes", "NOT_ALLOWED"));
             }
             match input.amount {
+                // In days: the calculation sets the amount.
+                amount if input.days.is_some() => {
+                    if amount.is_some() {
+                        problems.push(field_error("amount", "NOT_ALLOWED"));
+                    }
+                    if input.days.is_some_and(|d| !(1..=MAX_DAYS).contains(&d)) {
+                        problems.push(field_error("days", "OUT_OF_RANGE"));
+                    }
+                }
                 Some(a) if (1..=MAX_AMOUNT).contains(&a.halalas()) => {}
                 _ => problems.push(field_error("amount", "OUT_OF_RANGE")),
             }
@@ -923,12 +1001,14 @@ fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     }
     // "Other" says nothing by itself: the note is the only place that says what it was (q398-1).
     let other = matches!(&item, Ok(EntryItem::Code(c)) if [OTHER_ADDITION, OTHER_DEDUCTION].contains(&c.as_str()));
-    if other && input.note.as_deref().is_none_or(|n| n.trim().is_empty()) {
+    // Days by hand change the pay for a reason that stands nowhere else (T-0198d).
+    if (other || input.days.is_some()) && input.note.as_deref().is_none_or(|n| n.trim().is_empty())
+    {
         problems.push(field_error("note", "REQUIRED"));
     }
     match item {
         Ok(item) if problems.is_empty() => Ok(item),
-        _ => Err(AppError::validation(problems)),
+        _ => Err(problems),
     }
 }
 
@@ -943,13 +1023,215 @@ pub async fn list_entries(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    load(&mut tx, run_id)
+    let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
     let mut items = entries_of(&mut tx, run_id).await?;
     count_files(&mut tx, &mut items).await?;
+    if run.status.is_open() {
+        use_current_names(&mut tx, items.iter_mut()).await?;
+    }
     tx.commit().await?;
     Ok(RunEntryList { items })
+}
+
+/// A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+/// that. What is not sent stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntryUpdate {
+    /// The `version` of the entry that the person saw.
+    pub expected_version: i32,
+    /// ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+    /// `name_ar`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
+    pub code: Option<String>,
+    /// ADDITION / DEDUCTION: another free name, as in RunEntryInput.
+    pub name_ar: Option<String>,
+    /// The English name that goes with `name_ar`; only together with it.
+    pub name_en: Option<String>,
+    /// ADDITION / DEDUCTION: the new amount in halalas, > 0. An entry in `days` becomes one with an
+    /// amount.
+    pub amount: Option<Money>,
+    /// OVERTIME: the new minutes, 1–20000.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
+    pub overtime_minutes: Option<i32>,
+    /// ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+    /// its type or name goes. Not together with `amount`.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
+    pub days: Option<i32>,
+    /// The new note, up to 500 characters; an empty one removes it, where none is required.
+    pub note: Option<String>,
+}
+
+/// What `stored` would be as a new entry after `change`: it is then checked like one.
+fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
+    let sent = change.code.is_some() || change.name_ar.is_some() || change.name_en.is_some();
+    // Days and an amount replace each other, and the type of an entry in days is fixed.
+    let turns = (change.days.is_some() && stored.days.is_none())
+        || (change.amount.is_some() && stored.days.is_some());
+    let (code, name_ar, name_en) = if sent {
+        (
+            change.code.clone(),
+            change.name_ar.clone(),
+            change.name_en.clone(),
+        )
+    } else if turns {
+        (None, None, None)
+    } else {
+        (Some(stored.code.clone()), None, None)
+    };
+    let (amount, days) = if change.amount.is_some() || change.days.is_some() {
+        (change.amount, change.days)
+    } else {
+        (stored.amount, stored.days)
+    };
+    RunEntryInput {
+        employee_id: stored.employee_id,
+        kind: stored.kind,
+        code,
+        name_ar,
+        name_en,
+        amount,
+        overtime_minutes: change.overtime_minutes.or(stored.overtime_minutes),
+        days,
+        note: change.note.clone().or_else(|| stored.note.clone()),
+        idempotency_key: None,
+    }
+}
+
+/// What an audit row says about an entry: no name and no note text.
+fn audited(entry: &RunEntry) -> serde_json::Value {
+    json!({
+        "run_id": entry.run_id, "employee_id": entry.employee_id, "kind": entry.kind, "code": entry.code,
+        "amount": entry.amount, "overtime_minutes": entry.overtime_minutes, "days": entry.days,
+        "version": entry.version,
+    })
+}
+
+/// Needs `payroll.run.manage`. Changes one entry of an open run (T-0198). 404 unknown run or entry; 409
+/// RUN_NOT_OPEN; 409 STALE_VERSION when someone else changed it since it was read; the 400s of
+/// [`add_entry`]. The same change sent again finds the entry as it wants it and changes nothing, whatever
+/// the version and the run's status are. Audited with before and after.
+pub async fn update_entry(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    entry_id: Uuid,
+    change: &RunEntryUpdate,
+) -> Result<RunEntry, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    // The run's row lock serialises every change of its entries.
+    let run = lock_status(&mut tx, run_id).await?;
+    let mut stored = entry_of(&mut tx, run_id, entry_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
+    let wanted = changed(&stored, change);
+    let item = check_entry(&wanted)?;
+    let (code, name_ar, name_en) = match item {
+        // The entry keeps its name: also one the company stopped using, which only new entries may not take.
+        EntryItem::Code(code) if code == stored.code && entry_names::is_remembered(&code) => {
+            let ((code, name_ar, name_en), _) = entry_names::find_kept(&mut tx, stored.kind, &code)
+                .await?
+                .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
+            (code, Some(name_ar), name_en)
+        }
+        item => stored_item(&mut tx, caller, stored.kind, item).await?,
+    };
+    let same_pay = stored.code == code
+        && stored.name_ar == name_ar
+        && stored.name_en == name_en
+        && stored.amount == wanted.amount
+        && stored.overtime_minutes == wanted.overtime_minutes
+        && stored.days == wanted.days;
+    let same_note = stored.note.as_deref() == note_of(&wanted);
+    if same_pay && same_note {
+        return Ok(stored);
+    }
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    let row = sqlx::query(concat!(
+        "UPDATE payroll_run_entries SET code = $4, name_ar = $5, name_en = $6, amount = $7, \
+         overtime_minutes = $8, days = $9, note = $10, version = version + 1 \
+         WHERE tenant_id = $1 AND run_id = $2 AND id = $3 AND version = $11 RETURNING ",
+        entry_columns!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(entry_id)
+    .bind(code)
+    .bind(name_ar)
+    .bind(name_en)
+    .bind(wanted.amount.map(Money::halalas))
+    .bind(wanted.overtime_minutes)
+    .bind(wanted.days)
+    .bind(note_of(&wanted))
+    .bind(change.expected_version)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("update payroll entry"))?
+    .ok_or_else(|| {
+        conflict(
+            "Someone else changed this entry. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        )
+    })?;
+    let mut entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    // Its files stay with it; the run's lock holds them still.
+    entry.file_count = stored.file_count;
+    // The note is for HR only: it changes no payslip.
+    if !same_pay {
+        mark_stale(&mut tx, &run).await?;
+    }
+    let mut after = audited(&entry);
+    after["note_changed"] = json!(!same_note);
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: ENTRY_UPDATED,
+            entity_type: "payroll_run_entry",
+            entity_id: Some(entry_id),
+            before: Some(audited(&stored)),
+            after: Some(after),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+/// One entry of the run.
+async fn entry_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    entry_id: Uuid,
+) -> Result<Option<RunEntry>, AppError> {
+    sqlx::query(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(entry_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read payroll entry"))?
+    .as_ref()
+    .map(to_entry)
+    .transpose()
+    .map_err(query_failed("decode payroll entry"))
 }
 
 /// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
@@ -1020,6 +1302,7 @@ pub async fn delete_entry(
             before: Some(json!({
                 "run_id": run_id, "employee_id": deleted.employee_id, "kind": deleted.kind,
                 "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
+                "days": deleted.days,
             })),
             after: None,
         },
@@ -1029,6 +1312,8 @@ pub async fn delete_entry(
     Ok(())
 }
 
+/// The entries with the names saved with them; those of an open run are shown and calculated with the
+/// company's current names ([`use_current_names`]).
 pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<RunEntry>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -1044,6 +1329,30 @@ pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Ru
         .map(to_entry)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll entry"))
+}
+
+/// T-0170: entries of an OPEN run take the name the company gives their code now. The copy in the entry
+/// stays as it was saved: it is what a run shows once it was sent for approval.
+pub(crate) async fn use_current_names(
+    tx: &mut TenantTx,
+    entries: impl Iterator<Item = &mut RunEntry>,
+) -> Result<(), AppError> {
+    let mut named: Vec<&mut RunEntry> = entries.filter(|e| e.name_ar.is_some()).collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    let names: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+        .await?
+        .into_iter()
+        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .collect();
+    for entry in &mut named {
+        if let Some((name_ar, name_en)) = names.get(&entry.code) {
+            entry.name_ar = Some(name_ar.clone());
+            entry.name_en.clone_from(name_en);
+        }
+    }
+    Ok(())
 }
 
 /// The one-off entries of one employee in several runs, oldest first (T-0168).
@@ -1085,7 +1394,9 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         name_en: row.try_get("name_en")?,
         amount: amount.map(Money::from_halalas),
         overtime_minutes: row.try_get("overtime_minutes")?,
+        days: row.try_get("days")?,
         note: row.try_get("note")?,
+        version: row.try_get("version")?,
         // Not a column: filled by `count_files` where an entry is shown.
         file_count: 0,
         created_at: Timestamp::from_datetime(created),
@@ -1181,6 +1492,16 @@ pub async fn calculate_in(
     tx: &mut TenantTx,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
+    calculate_up_to(module, tx, run_id, None).await
+}
+
+/// [`calculate_in`] with the attendance of the month up to `counted_to`; None = up to yesterday.
+pub(crate) async fn calculate_up_to(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    counted_to: Option<NaiveDate>,
+) -> Result<PayrollRun, AppError> {
     let run = lock_status(tx, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
@@ -1192,7 +1513,8 @@ pub async fn calculate_in(
         people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     let settings = tenancy::current_settings(tx).await?;
-    let work_days_per_week = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    // For an employee without any work pattern.
+    let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
     let late_rule = LateRule {
         by_minute: settings.late_deduction_by_minute,
         allowance_minutes: i64::from(settings.late_allowance_minutes),
@@ -1201,13 +1523,14 @@ pub async fn calculate_in(
 
     // Attendance: the days of the month up to yesterday (today is still running).
     let today = module.today();
-    let attendance_to = to.min(today.pred_opt().unwrap_or(today));
+    let attendance_to = to.min(counted_to.unwrap_or(today.pred_opt().unwrap_or(today)));
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
         .await?
         .into_iter()
         .filter(|e| ids.contains(&e.id))
         .collect();
     attendance::ensure_setup(tx).await?;
+    let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
     // T-0182: when nobody in the run punched all month, the default shift would count every work day
     // as absent. Nobody loses pay because attendance was never recorded: it is left out, with the
     // warning NO_ATTENDANCE_RECORDED (the cause can also be a file nobody imported).
@@ -1242,7 +1565,8 @@ pub async fn calculate_in(
         .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    let entries = entries_of(tx, run_id).await?;
+    let mut entries = entries_of(tx, run_id).await?;
+    use_current_names(tx, entries.iter_mut()).await?;
     let free_names = free_names_of(&entries);
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
@@ -1267,8 +1591,12 @@ pub async fn calculate_in(
         let mut additions = Vec::new();
         let mut minus = Vec::new();
         let mut overtime_minutes = 0i64;
+        let (mut days_added, mut days_deducted) = (0i64, 0i64);
         for entry in mine {
+            let days = i64::from(entry.days.unwrap_or(0));
             match entry.kind {
+                EntryKind::Addition if days > 0 => days_added += days,
+                EntryKind::Deduction if days > 0 => days_deducted += days,
                 EntryKind::Addition => {
                     additions.push((entry.code.clone(), entry.amount.map_or(0, Money::halalas)))
                 }
@@ -1281,7 +1609,7 @@ pub async fn calculate_in(
             }
         }
         let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
-        let facts = PayslipFacts {
+        let mut facts = PayslipFacts {
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,
             unpaid_leave_days,
@@ -1292,7 +1620,17 @@ pub async fn calculate_in(
             attendance_computed_to: (attendance_to >= from && !unrecorded)
                 .then(|| CivilDate::from_naive(attendance_to)),
             carried_forward: Vec::new(),
+            employment: None,
         };
+        let work_days_per_week = own_work_days
+            .get(&employee.id)
+            .copied()
+            .unwrap_or(company_work_days);
+        let late_by_day = days
+            .get(&employee.id)
+            .into_iter()
+            .flatten()
+            .map(|day| day.result.late_minutes);
         let month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
@@ -1303,7 +1641,11 @@ pub async fn calculate_in(
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
-            late_minutes: attendance.late_minutes,
+            late_minutes: late_within_the_day(
+                late_by_day,
+                i64::from(contract.weekly_hours),
+                work_days_per_week,
+            ),
             unpaid_leave_days,
             sick_reduced: sick
                 .get(&employee.id)
@@ -1315,15 +1657,23 @@ pub async fn calculate_in(
                 })
                 .collect(),
             overtime_minutes,
+            days_added,
+            days_deducted,
             additions,
             deductions: minus,
             gosi: terms_on(&rates, regime, to),
             late_rule,
+            overtime_day: settings.overtime_day,
+        });
+        facts.employment = Some(Employment {
+            first_day: CivilDate::from_naive(first),
+            last_day: CivilDate::from_naive(last),
+            monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
         });
         // Without a contract there is no pay: nothing is held (the budget stays 0).
         if let Some(month) = &month {
             let half = deduction_budget(&calculate(month));
-            let manual: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
+            let manual = manual_deductions(month);
             if manual > half {
                 manual_over_half.push(employee.id);
             }
@@ -1517,7 +1867,10 @@ fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>
 // --- review / lock ------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED, and 409
-/// `run: ENTRIES_CHANGED` while an entry changed after the calculation (T-0168). Moves
+/// `run: ENTRIES_CHANGED` while an entry changed after the calculation (T-0168). 409
+/// `run: INPUTS_CHANGED` with one `employee:<code>` detail per reason when anything else the
+/// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
+/// `needs_recalculation`, and that is committed and audited. Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited.
 pub async fn review(
@@ -1541,6 +1894,32 @@ pub async fn review(
     }
     if run.needs_recalculation {
         return Err(entries_changed());
+    }
+    let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
+    if !changed.is_empty() {
+        mark_stale(&mut tx, &run).await?;
+        let employees: BTreeSet<&str> = changed.iter().map(|d| d.field.as_str()).collect();
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            AuditEvent {
+                action: RUN_OUT_OF_DATE,
+                entity_type: "payroll_run",
+                entity_id: Some(run_id),
+                before: Some(json!({ "needs_recalculation": false })),
+                after: Some(json!({
+                    "needs_recalculation": true, "reason": "INPUTS_CHANGED",
+                    "employees": employees.len(),
+                })),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(inputs_changed(
+            "The pay of some employees changed after this run was calculated. Calculate it again, check it, then send it.",
+            changed,
+        ));
     }
     ensure_setup(&mut tx).await?;
     // What the approver reads (T-0185): the company's legal entity, never a person's name.
@@ -1604,7 +1983,10 @@ pub async fn review(
 }
 
 /// Needs `payroll.run.lock`. 409 unless APPROVED. The manual confirmation (CONSTRAINTS: payroll
-/// confirmation stays a human click). Audited.
+/// confirmation stays a human click). 409 `run: INPUTS_CHANGED` with one `employee:<code>` detail per
+/// reason when the pay would be different now (T-0219, the check of [`review`]): the run goes back to
+/// CALCULATED with `needs_recalculation` and keeps the payslips the approver saw; HR calculates it,
+/// sends it as a new request, and it is locked after the new approval. Audited.
 pub async fn lock(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1624,15 +2006,19 @@ pub async fn lock(
             "NOT_APPROVED",
         ));
     }
-    // T-0164: checked under the run's row lock (taken above), which every loan change of this
-    // month also meets (`time_locks::LockedMonths`): no change can slip in before the commit.
+    // Checked under the run's row lock (taken above), which every loan change of this month also meets
+    // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit.
     let refusal = if run.needs_recalculation {
         // T-0168: only a run approved before migration 0037 can be in this state.
         Some(entries_changed())
     } else {
-        let penalty_refusal = penalties_changed(&mut tx, &run).await?;
-        let loan_refusal = loans_changed(&mut tx, &run).await?;
-        either_refusal(penalty_refusal, loan_refusal)
+        let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
+        (!changed.is_empty()).then(|| {
+            inputs_changed(
+                "The pay of some employees changed after this run was calculated. The run is back to CALCULATED: calculate it again, send it for approval, then lock it.",
+                changed,
+            )
+        })
     };
     if let Some(refused) = refusal {
         // The run goes back to CALCULATED (as after a rejected approval) so it can be
@@ -1642,11 +2028,12 @@ pub async fn lock(
             .first()
             .map_or("CHANGED", |d| d.code.as_str())
             .to_owned();
-        let employees = refused
+        let employees: BTreeSet<&str> = refused
             .details
             .iter()
-            .filter(|d| d.field.starts_with("employee:"))
-            .count();
+            .map(|d| d.field.as_str())
+            .filter(|field| field.starts_with("employee:"))
+            .collect();
         sqlx::query(
             "UPDATE payroll_runs SET status = 'CALCULATED', approved_at = NULL, \
              needs_recalculation = true WHERE tenant_id = $1 AND id = $2",
@@ -1667,7 +2054,7 @@ pub async fn lock(
                 before: Some(json!({ "status": run.status })),
                 after: Some(json!({
                     "status": RunStatus::Calculated, "reason": reason,
-                    "employees": employees,
+                    "employees": employees.len(),
                 })),
             },
         )
@@ -1714,139 +2101,6 @@ pub async fn lock(
     Ok(updated)
 }
 
-/// T-0140 (violations review): a run calculated BEFORE an objection was filed, accepted or amended
-/// would deduct the wrong penalty amount when locked. The refusal: 409 `PENALTIES_CHANGED` (field
-/// `run`) plus one `employee:<code>` / `OBJECTION_CHANGED` detail per affected employee; the user
-/// recalculates, sends it again, then locks (still by hand). `None` = nothing changed.
-async fn penalties_changed(
-    tx: &mut TenantTx,
-    run: &PayrollRun,
-) -> Result<Option<AppError>, AppError> {
-    let Some(calculated_at) = run.calculated_at else {
-        return Ok(None);
-    };
-    let paid: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT employee_id, employee_code FROM payroll_payslips \
-         WHERE tenant_id = $1 AND run_id = $2 AND NOT ('NO_CONTRACT' = ANY(warnings))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read paid employees"))?;
-    let ids: Vec<Uuid> = paid.iter().map(|(id, _)| *id).collect();
-    let changed = discipline::payroll::changed_since_calculation(
-        tx,
-        run.id,
-        calculated_at.as_datetime(),
-        &ids,
-    )
-    .await?;
-    if changed.is_empty() {
-        return Ok(None);
-    }
-    let mut error = conflict(
-        "An objection to a penalty changed after this run was calculated. The run is back to CALCULATED: recalculate it, send it for approval again, then lock it.",
-        "run",
-        "PENALTIES_CHANGED",
-    );
-    let code_of = |id: &Uuid| {
-        paid.iter()
-            .find(|(employee, _)| employee == id)
-            .map_or_else(|| id.to_string(), |(_, code)| code.clone())
-    };
-    for employee in &changed {
-        error.details.push(kernel::FieldError {
-            field: format!("employee:{}", code_of(employee)),
-            code: "OBJECTION_CHANGED".to_owned(),
-        });
-    }
-    Ok(Some(error))
-}
-
-/// One refusal for the lock: penalties first (its shape is unchanged for the web), the loan
-/// details appended when both changed.
-fn either_refusal(penalties: Option<AppError>, loan: Option<AppError>) -> Option<AppError> {
-    match (penalties, loan) {
-        (Some(mut first), Some(second)) => {
-            first.details.extend(second.details);
-            Some(first)
-        }
-        (first, second) => first.or(second),
-    }
-}
-
-/// T-0164 (s394-1, s394-2): a loan change after the calculation (an installment moved into or out
-/// of the month, a new loan paid out, a schedule replaced) would make the run deduct the wrong
-/// installments when locked: one missed here and taken twice by the next run. The run's held
-/// installments cannot move, so the run is stale exactly when the free installments due in or
-/// before its month differ from what its payslips carried forward (per employee and line code).
-/// The refusal: 409 `LOANS_CHANGED` (field `run`) plus one `employee:<code>` / `LOAN_CHANGED`
-/// detail per affected employee; the user recalculates, sends it again, then locks (by hand).
-async fn loans_changed(tx: &mut TenantTx, run: &PayrollRun) -> Result<Option<AppError>, AppError> {
-    let slips: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
-        "SELECT employee_id, employee_code, facts FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read payslip facts"))?;
-    let ids: Vec<Uuid> = slips.iter().map(|(id, _, _)| *id).collect();
-    let mut free = loans::payroll::due_not_held(tx, run.period_start.as_naive(), &ids).await?;
-    let mut changed = Vec::new();
-    for (employee, code, facts) in slips {
-        let carried: Vec<CarriedLine> = facts
-            .get("carried_forward")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|_| AppError::internal())?
-            .unwrap_or_default();
-        let carried: Vec<loans::payroll::Deduction> = carried
-            .into_iter()
-            .filter(|line| loans::payroll::is_line_code(&line.code))
-            .map(|line| (line.code, line.amount))
-            .collect();
-        let now = free.remove(&employee).unwrap_or_default();
-        if !same_lines(&carried, &now) {
-            changed.push(code);
-        }
-    }
-    if changed.is_empty() {
-        return Ok(None);
-    }
-    let mut error = conflict(
-        "A loan installment changed after this run was calculated. The run is back to CALCULATED: recalculate it, send it for approval again, then lock it.",
-        "run",
-        "LOANS_CHANGED",
-    );
-    for code in changed {
-        error.details.push(kernel::FieldError {
-            field: format!("employee:{code}"),
-            code: "LOAN_CHANGED".to_owned(),
-        });
-    }
-    Ok(Some(error))
-}
-
-/// The same amount per line code (order and zero lines do not matter).
-fn same_lines(a: &[(String, i64)], b: &[(String, i64)]) -> bool {
-    let sum = |lines: &[(String, i64)]| {
-        let mut out: Vec<(String, i64)> = Vec::new();
-        for (code, amount) in lines {
-            match out.iter_mut().find(|(c, _)| c == code) {
-                Some((_, total)) => *total += amount,
-                None => out.push((code.clone(), *amount)),
-            }
-        }
-        out.retain(|(_, total)| *total != 0);
-        out.sort();
-        out
-    };
-    sum(a) == sum(b)
-}
-
 /// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).
 /// No amount is part of the notification.
 async fn notify_payslips(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
@@ -1886,6 +2140,7 @@ mod tests {
 
     fn entry(kind: EntryKind) -> RunEntryInput {
         RunEntryInput {
+            days: None,
             employee_id: Uuid::nil(),
             kind,
             code: Some("BONUS".to_owned()),
@@ -1902,46 +2157,6 @@ mod tests {
         EntryItem::Code(code.to_owned())
     }
 
-    fn line(code: &str, amount: i64) -> (String, i64) {
-        (code.to_owned(), amount)
-    }
-
-    #[test]
-    fn loan_lines_compare_per_code() {
-        // Nothing carried, nothing free: unchanged (the common run).
-        assert!(same_lines(&[], &[]));
-        // Order and split lines do not matter, the sum per code does.
-        assert!(same_lines(
-            &[line("LOAN_INSTALLMENT", 100), line("ADVANCE_RECOVERY", 5)],
-            &[
-                line("ADVANCE_RECOVERY", 5),
-                line("LOAN_INSTALLMENT", 60),
-                line("LOAN_INSTALLMENT", 40)
-            ],
-        ));
-        // An installment moved into the month (free now, not carried then): changed.
-        assert!(!same_lines(&[], &[line("LOAN_INSTALLMENT", 100)]));
-        // A carried one moved out: changed (a later one may fit the budget now).
-        assert!(!same_lines(&[line("LOAN_INSTALLMENT", 100)], &[]));
-        // Same total, other kind: changed.
-        assert!(!same_lines(
-            &[line("LOAN_INSTALLMENT", 100)],
-            &[line("ADVANCE_RECOVERY", 100)]
-        ));
-    }
-
-    #[test]
-    fn both_refusals_become_one_with_penalties_first() {
-        let penalties = conflict("p", "run", "PENALTIES_CHANGED");
-        let loans = conflict("l", "run", "LOANS_CHANGED");
-        assert!(either_refusal(None, None).is_none());
-        let only = either_refusal(None, Some(loans.clone())).unwrap();
-        assert_eq!(only.details[0].code, "LOANS_CHANGED");
-        let both = either_refusal(Some(penalties), Some(loans)).unwrap();
-        let codes: Vec<&str> = both.details.iter().map(|d| d.code.as_str()).collect();
-        assert_eq!(codes, vec!["PENALTIES_CHANGED", "LOANS_CHANGED"]);
-    }
-
     #[test]
     fn entries_are_checked_by_kind() {
         assert!(check_entry(&entry(EntryKind::Addition)).is_ok());
@@ -1956,6 +2171,62 @@ mod tests {
         let error = check_entry(&bad).unwrap_err();
         let fields: Vec<_> = error.details.iter().map(|d| d.field.as_str()).collect();
         assert_eq!(fields, vec!["code", "amount"]);
+    }
+
+    /// T-0198d: days instead of an amount, always with the reason.
+    #[test]
+    fn days_by_hand_need_a_note_and_nothing_else() {
+        let in_days = |kind, days| RunEntryInput {
+            code: None,
+            amount: None,
+            days: Some(days),
+            note: Some("Worked on two rest days".to_owned()),
+            ..entry(kind)
+        };
+        let problems = |input: &RunEntryInput| -> Vec<String> {
+            check_entry(input)
+                .unwrap_err()
+                .details
+                .iter()
+                .map(|d| format!("{}:{}", d.field, d.code))
+                .collect()
+        };
+        for (kind, fixed) in [
+            (EntryKind::Addition, "WORK_DAYS_ADDED"),
+            (EntryKind::Deduction, "WORK_DAYS_DEDUCTED"),
+        ] {
+            let mut input = in_days(kind, 2);
+            assert_eq!(check_entry(&input).unwrap(), code(fixed));
+            input.code = Some(fixed.to_owned());
+            assert!(check_entry(&input).is_ok());
+            // Never as an amount.
+            input.days = None;
+            input.amount = Some(Money::from_halalas(100));
+            assert_eq!(problems(&input), ["code:RESERVED_CODE"]);
+        }
+        for days in [0, -1, 32] {
+            assert_eq!(
+                problems(&in_days(EntryKind::Addition, days)),
+                ["days:OUT_OF_RANGE"]
+            );
+        }
+        let mut all = in_days(EntryKind::Deduction, 1);
+        all.code = Some("TRAFFIC_FINE".to_owned());
+        all.name_ar = Some("اسم".to_owned());
+        all.amount = Some(Money::from_halalas(100));
+        all.note = Some("  ".to_owned());
+        assert_eq!(
+            problems(&all),
+            [
+                "code:NOT_ALLOWED",
+                "name_ar:NOT_ALLOWED",
+                "amount:NOT_ALLOWED",
+                "note:REQUIRED"
+            ]
+        );
+        let mut overtime = in_days(EntryKind::Overtime, 1);
+        overtime.overtime_minutes = Some(60);
+        assert_eq!(problems(&overtime), ["days:NOT_ALLOWED"]);
     }
 
     /// T-0167: the web form called the code optional, the server refused an empty one.
@@ -2025,9 +2296,11 @@ mod tests {
             name_en: name.and_then(|(_, en)| en).map(str::to_owned),
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
+            days: None,
             note: None,
             file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
+            version: 1,
         };
         let entries = [
             named("NAME_1", Some(("عجز الصندوق", None))),

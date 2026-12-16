@@ -170,6 +170,9 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("HOUSING", "بدل السكن", "Housing allowance"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
+    // Days HR adds or takes off by hand (T-0198d).
+    ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
+    ("WORK_DAYS_DEDUCTED", "حسم أيام عمل", "Work days deducted"),
     ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
@@ -618,6 +621,7 @@ mod tests {
             rate_bp: None,
             name_ar: None,
             name_en: None,
+            overtime: None,
         }
     }
 
@@ -654,6 +658,7 @@ mod tests {
         let mut gosi_employer = line("GOSI_EMPLOYER", LineKind::Employer, 147_500);
         gosi_employer.rate_bp = Some(1175);
         Payslip {
+            work_days: crate::work_days::work_days(30, 30, true, &[], None),
             id: Uuid::from_u128(0xabcdef12_0000_0000_0000_000000000000),
             run_id: Uuid::from_u128(1),
             employee_id: Uuid::from_u128(3),
@@ -675,6 +680,7 @@ mod tests {
                 gosi_employer,
             ],
             facts: PayslipFacts {
+                employment: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

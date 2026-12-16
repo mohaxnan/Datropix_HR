@@ -12,6 +12,7 @@ import {
   TriangleAlertIcon,
   UsersIcon,
 } from 'lucide-react';
+import type { ApiClient } from '@datropix/api-client';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -37,6 +38,8 @@ import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
+import { type LateChanges, type LatePerson, lateDifferences, lateNow, latePeopleOf, lockRefusalOf } from './lateChanges';
+import { LateChangesPanel } from './LateChangesPanel';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
   actionsFor,
@@ -52,6 +55,7 @@ import {
   itemKey,
   notPricedInRun,
   payslipColumns,
+  formatHours,
 } from './payrollModel';
 import {
   ENTRY_KINDS,
@@ -108,11 +112,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
-  /**
-   * The lock was refused because the inputs changed after the calculation (employee codes):
-   * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
-   */
-  const [refusal, setRefusal] = useState<LockRefusal | null>(null);
+  const [lateChanges, setLate] = useState<LateChanges | null>(null);
+  const late = lateNow(lateChanges, run);
+  const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -121,7 +123,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
-  const bar = open && !refusal && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
+  const bar = open && !refused && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
@@ -141,14 +143,24 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   async function calculate() {
     setCalculating(true);
     setCalculateFailure(null);
+    // After a refusal HR sees who changed and by how much: the payslips before and after.
+    const before = refused ? await readPayslips(client, run.id) : null;
     const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    const after = before?.ok && outcome.ok ? await readPayslips(client, run.id) : null;
     setCalculating(false);
     if (!outcome.ok) {
       setCalculateFailure(outcome.failure);
       if (entryRefusalOf(outcome.failure.details) === 'closed') void reread(null);
       return;
     }
-    setRefusal(null);
+    setLate(
+      refused && {
+        step: 'compared',
+        differences: before?.ok && after?.ok ? lateDifferences(refused.people, before.data.payslips, after.data.payslips) : null,
+        netBefore: run.net_total,
+        calculatedAt: outcome.data.calculated_at,
+      },
+    );
     onRun(outcome.data);
     setNotice(t('run.done.calculated'));
     void refreshEntries();
@@ -227,10 +239,10 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
-        refusal={refusal}
-        onRefusal={setRefusal}
+        late={late}
+        onRefused={(at, people) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1 })}
         calculating={calculating}
-        calculateHere={!bar}
+        calculateHere={!bar && !refused}
         calculateFailure={bar ? null : calculateFailure}
         onCalculate={() => void calculate()}
         onChanged={(next, message) => {
@@ -299,8 +311,8 @@ function RunActions({
   run,
   returned,
   entityName,
-  refusal,
-  onRefusal,
+  late,
+  onRefused,
   calculating,
   calculateHere,
   calculateFailure,
@@ -310,10 +322,11 @@ function RunActions({
   run: PayrollRun;
   returned: RunReturn;
   entityName: string;
-  refusal: LockRefusal | null;
-  onRefusal: (refusal: LockRefusal | null) => void;
+  /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
+  late: LateChanges | null;
+  onRefused: (at: 'send' | 'lock', people: LatePerson[]) => void;
   calculating: boolean;
-  /** False while the bar under the table has the button. */
+  /** False while the bar under the table or the refusal has the button. */
   calculateHere: boolean;
   calculateFailure: ApiFailure | null;
   onCalculate: () => void;
@@ -347,6 +360,7 @@ function RunActions({
   function askSend() {
     setSendFailure(null);
     // Known to be refused: say so here instead of asking first.
+    if (late?.step === 'refused') return onRefused(late.at, late.people);
     if (run.needs_recalculation) return setSendRefused((n) => n + 1);
     setConfirmSend(true);
   }
@@ -357,14 +371,15 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.review(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
-      if (!outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
+      const people = latePeopleOf(outcome.failure);
+      if (!people && !outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
         setSendFailure(outcome.failure);
         return false;
       }
       setConfirmSend(false);
-      onRefusal(null);
       onChanged({ ...run, needs_recalculation: true }, null);
-      setSendRefused((n) => n + 1);
+      if (people) onRefused('send', people);
+      else setSendRefused((n) => n + 1);
       return false;
     }
     setConfirmSend(false);
@@ -381,12 +396,12 @@ function RunActions({
     if (!outcome.ok) {
       const refused = lockRefusalOf(outcome.failure);
       if (refused) {
-        // The server put the run back to CALCULATED: close the dialog, say what to do next and
-        // show the run's real status (read again; the page keeps its place, no full reload).
+        // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
+        // show the run as it is now (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        onRefusal(refused);
+        onRefused('lock', refused);
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
-        if (fresh.ok) onChanged(fresh.data, null);
+        onChanged(fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true }, null);
         return false;
       }
       setLockFailure(outcome.failure);
@@ -457,20 +472,9 @@ function RunActions({
         </InlineMessage>
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
-      {refusal ? (
-        <InlineMessage tone="warning" role="alert">
-          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join(t('common.comma')) || '—' })}</p> : null}
-          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join(t('common.comma')) || '—' })}</p> : null}
-          {mayManage ? (
-            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={onCalculate}>
-              <CalculatorIcon aria-hidden="true" />
-              {busy === 'calculate' ? t('run.calculating') : t('lock.recalculateNow')}
-            </Button>
-          ) : null}
-        </InlineMessage>
-      ) : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
-      {run.needs_recalculation && sendRefused > 0 ? (
+      {late ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
+      {run.needs_recalculation && sendRefused > 0 && !late ? (
         <div
           key={sendRefused}
           ref={refusedRef}
@@ -538,27 +542,6 @@ function RunActions({
   );
 }
 
-/** Why a lock was refused and the run went back to CALCULATED: employee codes per cause. */
-export interface LockRefusal {
-  /** PENALTIES_CHANGED (T-0140): employee:CODE / OBJECTION_CHANGED details. */
-  penalties: string[] | null;
-  /** LOANS_CHANGED (T-0164): employee:CODE / LOAN_CHANGED details. */
-  loans: string[] | null;
-}
-
-function changedCodes(failure: ApiFailure, runCode: string, employeeCode: string): string[] | null {
-  if (!failure.details.some((detail) => detail.field === 'run' && detail.code === runCode)) return null;
-  return failure.details
-    .filter((detail) => detail.code === employeeCode && detail.field.startsWith('employee:'))
-    .map((detail) => detail.field.slice('employee:'.length));
-}
-
-/** A lock refused with PENALTIES_CHANGED and/or LOANS_CHANGED (one 409 may carry both); null for any other failure. */
-export function lockRefusalOf(failure: ApiFailure): LockRefusal | null {
-  const penalties = changedCodes(failure, 'PENALTIES_CHANGED', 'OBJECTION_CHANGED');
-  const loans = changedCodes(failure, 'LOANS_CHANGED', 'LOAN_CHANGED');
-  return penalties || loans ? { penalties, loans } : null;
-}
 /** What went into the downloaded bank file, and who was left out and why (by employee number only). */
 function WpsResult({ file }: { file: WpsFile }) {
   const { t } = usePayrollTranslation();
@@ -642,6 +625,21 @@ function RunTotals({ run }: { run: PayrollRun }) {
 
 // --- the table per employee --------------------------------------------------------------------------
 
+/** Every payslip of the run as it is stored now, page by page (200 each), while somebody `wants` it. */
+async function readPayslips(client: ApiClient, runId: string, wants: () => boolean = () => true) {
+  const payslips: Payslip[] = [];
+  const people = new Map<string, PayslipEmployee>();
+  let cursor: string | undefined;
+  for (;;) {
+    const outcome = await callApi(() => payrollApi.listPayslips(client, runId, { cursor, limit: PAYROLL_MAX_PAGE }));
+    if (!outcome.ok) return outcome;
+    payslips.push(...outcome.data.items);
+    for (const person of outcome.data.employees ?? []) people.set(person.employee_id, person);
+    cursor = outcome.data.page.next_cursor ?? undefined;
+    if (!outcome.data.page.has_more || !cursor || !wants()) return { ok: true as const, data: { payslips, people } };
+  }
+}
+
 /**
  * Every payslip of the run (pages of 200), so filters and totals cover the whole run. After a
  * recalculation the old ones stay until the new ones are read; `calculatedAt` says which they are.
@@ -655,19 +653,9 @@ function useAllPayslips(runId: string, calculatedAt: string | null) {
     let active = true;
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     void (async () => {
-      const payslips: Payslip[] = [];
-      const people = new Map<string, PayslipEmployee>();
-      let cursor: string | undefined;
-      for (;;) {
-        const outcome = await callApi(() => payrollApi.listPayslips(client, runId, { cursor, limit: PAYROLL_MAX_PAGE }));
-        if (!active) return;
-        if (!outcome.ok) return setState({ status: 'failed', failure: outcome.failure });
-        payslips.push(...outcome.data.items);
-        for (const person of outcome.data.employees ?? []) people.set(person.employee_id, person);
-        if (!outcome.data.page.has_more || !outcome.data.page.next_cursor) break;
-        cursor = outcome.data.page.next_cursor;
-      }
-      setState({ status: 'ready', data: { payslips, people, calculatedAt } });
+      const outcome = await readPayslips(client, runId, () => active);
+      if (!active) return;
+      setState(outcome.ok ? { status: 'ready', data: { ...outcome.data, calculatedAt } } : { status: 'failed', failure: outcome.failure });
     })();
     return () => {
       active = false;
@@ -928,7 +916,7 @@ function DraftTable({
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
-                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} />
+                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable />
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>
@@ -1149,7 +1137,7 @@ function EmployeesTable({
         <EmptyState icon={UsersIcon} title={t('table.emptyTitle')} description={t('table.empty')} />
       ) : (
         <TableRegion label={caption}>
-          <table className="w-full text-sm">
+          <table className="w-full text-sm [&_td]:px-2 [&_th]:px-2">
             <caption className="sr-only">{caption}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
@@ -1191,7 +1179,8 @@ function EmployeesTable({
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
                       <Sar halalas={amount} />
-                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} /> : null}
+                      {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
+                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                     </div>
                   </td>
@@ -1286,6 +1275,21 @@ function EmployeesTable({
         />
       ) : null}
     </>
+  );
+}
+
+/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. */
+function OvertimeRate({ payslip }: { payslip: Payslip }) {
+  const { t } = usePayrollTranslation();
+  const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
+  if (!line?.quantity || line.unit !== 'MINUTES') return null;
+  return (
+    <span className="flex flex-col items-end text-xs text-muted-foreground">
+      <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
+      <span>
+        × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
+      </span>
+    </span>
   );
 }
 

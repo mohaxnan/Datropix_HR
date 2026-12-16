@@ -397,7 +397,7 @@ function hubApi(overrides: Parameters<typeof fakeApi>[0] = {}) {
 describe('settings hub (spec 08 §1)', () => {
   it('shows only the sections the server lists, per cluster, with their status lines', async () => {
     const { client } = hubApi();
-    renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    renderScreen(<SettingsHubPage />, { client, locale: 'en', permissions: grantedPermissions([]) });
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     const company = await screen.findByRole('region', { name: 'Company and structure' });
     expect(within(company).getByRole('link', { name: /Org structure.*14 units/ })).toHaveAttribute('href', '/people/org');
@@ -413,6 +413,15 @@ describe('settings hub (spec 08 §1)', () => {
     expect(screen.queryByRole('link', { name: /Users/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Roles and permissions/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Processes and templates' })).not.toBeInTheDocument();
+  });
+
+  it('the holder of the task rules finds their card and its search words, though the server does not list it (T-0148 W2)', async () => {
+    const { client } = hubApi();
+    const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en', permissions: grantedPermissions(['tasks.rule.manage']) });
+    const processes = await screen.findByRole('region', { name: 'Processes and templates' });
+    expect(within(processes).getByRole('link', { name: /Automatic tasks/ })).toHaveAttribute('href', '/tasks/rules');
+    await user.type(screen.getByRole('combobox'), 'workflow');
+    expect(await screen.findByRole('option', { name: /Automatic tasks/ })).toBeInTheDocument();
   });
 
   it('the setup bar opens the checklist; each step is ticked by the server and links to its section', async () => {

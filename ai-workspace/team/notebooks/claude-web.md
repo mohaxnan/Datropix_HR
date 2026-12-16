@@ -709,3 +709,28 @@
 - A space at the edge inside a `span` is lost in the accessible name: put `{' '}` between the spans.
 - Never move the focus in `requestAnimationFrame` after a press: use `flushSync` and focus at once. A late frame takes the keys of the next field.
 - The payroll mock stamps with `nowAfter(...)`: an entry is always after the calculation before it. `new Date()` gives two quick calls one millisecond.
+
+## 43b. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, PR #422)
+- `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
+  `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
+- `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.
+- `goTo(SECTION.x)` opens a part of the page and focuses its title.
+- Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
+- Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
+  `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
+- After part 3: remove `payTruth`, `payMeanwhile`, `payLink`, `diff.help.ADD` (no notice), `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
+  ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
+- Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
+- Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.
+
+## 44. 2026-12-16 — T-0148 W2 part 1: task rules (IN REVIEW, branch `task/T-0148-w2-rules`, PR #449)
+- `tasks/admin/`: `ruleModel.ts` (draft, check, server field paths), `useRuleAdmin` (list, dialog, switch) is shared by `RulesPage` and `TypeRules`.
+- The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
+- Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
+- `timeout` in this Git Bash gives no output and no work: use a background run and a log.
+
+## 43c. 2026-12-16 — T-0217 / T-0219 web: the pay changed after the calculation (IN REVIEW, branch `task/T-0217-web-inputs-changed`)
+- `lateChanges.ts` reads the 409 `run: INPUTS_CHANGED` of sending AND locking; `LateChangesPanel` shows it. Two steps: refused (who, why, calculate) and
+  compared (net before and after). `lateNow` drops it when the run moved on. The differences come from the payslips read right before and after the calculation.
+- After a reload only `needs_recalculation` is left: the reasons exist in the refusal only. So the general texts no longer say "items changed".
+- The mock compares like the server (`inputsChanged`): a test that changes pay data after the calculation must calculate again before it sends.

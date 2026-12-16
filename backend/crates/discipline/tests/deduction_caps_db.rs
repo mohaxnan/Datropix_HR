@@ -459,6 +459,7 @@ async fn deduction_entries_over_half_the_wage_are_flagged_and_leave_no_room() {
         &meta(),
         run.id,
         &payroll::runs::RunEntryInput {
+            days: None,
             employee_id: w.employee,
             kind: payroll::runs::EntryKind::Deduction,
             code: Some("DAMAGE_RECOVERY".to_owned()),

@@ -43,6 +43,7 @@ export function CellEntriesDialog({
       >
         <DialogTitle>{t(`cell.title.${kind}`, { name })}</DialogTitle>
         <DialogDescription>{t(editable && !canEdit && entries.length > 0 ? 'cell.fix' : 'cell.readOnly')}</DialogDescription>
+        {kind === 'OVERTIME' ? <p className="text-sm">{t('cell.overtimeRate')}</p> : null}
         {entries.length === 0 ? <p className="text-sm">{t('cell.empty')}</p> : null}
         <EntryList {...list} run={run} items={items} entries={entries} editable={editable} onEmptied={onClose} />
       </DialogContent>

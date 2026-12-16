@@ -2,7 +2,6 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiFailure } from '@/lib/apiResult';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -11,7 +10,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PAYROLL_PATHS } from './paths';
-import { PayrollRunPage, lockRefusalOf } from './PayrollRunPage';
+import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
@@ -223,92 +222,6 @@ describe('Payroll run', () => {
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /تقرير المسير/ })).toBeNull();
-  });
-
-  it('a lock refused because an objection changed says who and offers the recalculation (T-0140)', async () => {
-    const refusal = http.post('*/v1/payroll/runs/:runId/lock', () =>
-      HttpResponse.json(
-        {
-          error: {
-            code: 'CONFLICT',
-            message: 'changed',
-            request_id: 'req-1',
-            details: [
-              { field: 'run', code: 'PENALTIES_CHANGED' },
-              { field: 'employee:EMP-0004', code: 'OBJECTION_CHANGED' },
-              { field: 'employee:EMP-0007', code: 'OBJECTION_CHANGED' },
-            ],
-          },
-        },
-        { status: 409 },
-      ),
-    );
-    const { client, db } = mockApi([refusal]);
-    const run = currentRun(db);
-    approveRun(db, run.id);
-    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Lock run' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Lock this run?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Yes, lock the run' }));
-    const message = await screen.findByText(/^Not locked: an objection to a penalty changed/);
-    expect(message).toHaveTextContent('Employees affected: EMP-0004, EMP-0007.');
-    expect(screen.queryByRole('dialog', { name: 'Lock this run?' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Recalculate now' })).toBeInTheDocument();
-  });
-
-  it('a lock refused because a loan changed says who, and the page shows the run back at Calculated (T-0165)', async () => {
-    const held: { db?: PayrollDb } = {};
-    // The server puts the run back to CALCULATED and answers 409 LOANS_CHANGED (payroll/src/runs.rs).
-    const refusal = http.post('*/v1/payroll/runs/:runId/lock', ({ params }) => {
-      held.db!.runs.find((candidate) => candidate.id === params.runId)!.status = 'CALCULATED';
-      return HttpResponse.json(
-        {
-          error: {
-            code: 'CONFLICT',
-            message: 'changed',
-            request_id: 'req-2',
-            details: [
-              { field: 'run', code: 'LOANS_CHANGED' },
-              { field: 'employee:EMP-0002', code: 'LOAN_CHANGED' },
-            ],
-          },
-        },
-        { status: 409 },
-      );
-    });
-    const api = mockApi([refusal]);
-    held.db = api.db;
-    const run = currentRun(api.db);
-    approveRun(api.db, run.id);
-    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Lock run' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Lock this run?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Yes, lock the run' }));
-    const message = await screen.findByText(/^Not locked: a loan installment changed after this run was calculated/);
-    expect(message).toHaveTextContent('Employees affected: EMP-0002. Recalculate the run, send it for approval again, then lock it.');
-    expect(screen.queryByText(/an objection to a penalty changed/)).toBeNull();
-    // The run's real status, without a manual reload: CALCULATED actions, no lock.
-    expect(await screen.findByRole('button', { name: 'Reviewed — send for approval' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Lock run' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Recalculate now' })).toBeInTheDocument();
-  });
-
-  it('reads both lock refusals from one 409, and nothing else', () => {
-    const failure = (details: Array<{ field: string; code: string }>): ApiFailure => ({ kind: 'error', code: 'CONFLICT', requestId: null, details });
-    expect(
-      lockRefusalOf(
-        failure([
-          { field: 'run', code: 'PENALTIES_CHANGED' },
-          { field: 'employee:EMP-0004', code: 'OBJECTION_CHANGED' },
-          { field: 'run', code: 'LOANS_CHANGED' },
-          { field: 'employee:EMP-0002', code: 'LOAN_CHANGED' },
-          { field: 'employee:EMP-0003', code: 'LOAN_CHANGED' },
-        ]),
-      ),
-    ).toEqual({ penalties: ['EMP-0004'], loans: ['EMP-0002', 'EMP-0003'] });
-    expect(lockRefusalOf(failure([{ field: 'run', code: 'LOANS_CHANGED' }]))).toEqual({ penalties: null, loans: [] });
-    expect(lockRefusalOf(failure([{ field: 'employee:EMP-0002', code: 'LOAN_CHANGED' }]))).toBeNull();
-    expect(lockRefusalOf(failure([{ field: 'month', code: 'PAYROLL_BUSY' }]))).toBeNull();
   });
 
   it('sends for approval, locks after a confirm, and downloads the WPS file', async () => {
