@@ -22,6 +22,7 @@ import type {
   RunEntryInput,
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
+import { createEntryFileHandlers } from './entryFileHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -511,6 +512,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
   const notOpen = () => error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_OPEN' }]);
 
   return [
+    ...createEntryFileHandlers(db, { paidIn, addEntry }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');

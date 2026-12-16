@@ -53,6 +53,12 @@ export const PAYROLL_PAGE_SIZE = 50;
 export const PAYROLL_MAX_PAGE = 200;
 
 const run = (runId: string) => ({ path: { run_id: runId } });
+/** The contract types binary content as `string`; the browser sends the bytes themselves. */
+const excelBody = (content: ArrayBuffer) => ({
+  headers: { 'Content-Type': 'application/octet-stream' },
+  body: content as unknown as string,
+  bodySerializer: (body: unknown) => body as BodyInit,
+});
 
 /** Every payroll call (PROTOCOL §4: the generated client only). */
 export const payrollApi = {
@@ -104,6 +110,16 @@ export const payrollApi = {
     draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: run(runId), body }),
   addEntries: (client: ApiClient, runId: string, body: RunEntriesInput) =>
     draft(client).POST<RunEntryList>('/v1/payroll/runs/{run_id}/entries/bulk', { params: run(runId), body }),
+  /** One Excel file with entries of many employees (T-0170): the same file goes to the next three calls. */
+  entryFileTemplate: (client: ApiClient, runId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/entries-excel/template', { params: run(runId), parseAs: 'blob' }),
+  checkEntryFile: (client: ApiClient, runId: string, content: ArrayBuffer) =>
+    client.POST('/v1/payroll/runs/{run_id}/entries-excel/check', { params: run(runId), ...excelBody(content) }),
+  /** `check` = the answer of the check that was shown: exactly its READY rows are saved, or none. */
+  saveEntryFile: (client: ApiClient, runId: string, check: string, content: ArrayBuffer) =>
+    client.POST('/v1/payroll/runs/{run_id}/entries-excel', { params: { ...run(runId), query: { check } }, ...excelBody(content) }),
+  refusedEntryRows: (client: ApiClient, runId: string, content: ArrayBuffer) =>
+    client.POST('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId), parseAs: 'blob', ...excelBody(content) }),
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
   entryNames: (client: ApiClient, kind: EntryKind, q: string) =>
     client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
