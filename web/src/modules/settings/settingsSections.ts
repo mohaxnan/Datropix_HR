@@ -215,7 +215,7 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'custody.asset.manage',
     readCodes: ['custody.asset.read', 'custody.asset.manage'],
-    links: [],
+    links: [{ id: 'custody_types', href: '/custody/types' }],
   },
   {
     section: 'ROLES',

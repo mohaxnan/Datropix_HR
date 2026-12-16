@@ -15,6 +15,19 @@
 - 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
   payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
   RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
+- 2026-12-16 IN REVIEW T-0206 slice 1, all requests of the company, server (branch task/T-0206-all-requests-of-the-company-s1, worktree
+  `.claude/worktrees/be-t0206`, no migration): `approvals/src/overview.rs` + `reports/src/all_requests.rs`. Slice 2 = branch `…-s2`, on top of it:
+  `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
+  LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
+  equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
+- 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
+  `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
+  `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
+- 2026-12-16 IN REVIEW T-0208 server: slice 1 (PR #484, `task/T-0208-s1-form-files`) and slice 2 on top of it (`task/T-0208-s2-leave-paper`), worktree
+  `.claude/worktrees/be-t0208`, migration 0050 for both. A file sent before its record is `files::UNSENT`; the module takes it over with
+  `files::lifecycle::set_of_record` in its own transaction; the 24-hour sweep removes what nobody took. Slice 3
+  (`task/T-0208-s3-loan-and-decision-papers`, on top, no migration): `loans::paper`, `people::papers`. Not compiled locally.
+  LESSON: a right on a paper narrower than its record = own `owner_type` + own permission, and the record's answer carries a state, never a name.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and

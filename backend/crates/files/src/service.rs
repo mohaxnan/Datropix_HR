@@ -17,9 +17,10 @@ use uuid::Uuid;
 
 use crate::content::{check_bytes, check_declaration, sha256_of};
 use crate::model::{
-    FileLink, FileList, FileRecord, FileStatus, LINK_SECONDS, MAX_FILES_PER_RECORD, NewFileInput,
+    FileLink, FileList, FileRecord, FileStatus, LINK_SECONDS, MAX_FILES_PER_RECORD,
+    MAX_UNSENT_PER_PERSON, NewFileInput,
 };
-use crate::owner::{FileAction, Owners};
+use crate::owner::{FileAction, Owners, UNSENT};
 use crate::storage::{Storage, StorageError};
 use crate::store::{self, FileRow};
 use crate::{query_failed, refused, unavailable};
@@ -28,7 +29,8 @@ use crate::{query_failed, refused, unavailable};
 /// it is encrypted. More callers wait [`TRANSFER_WAIT`], then get 503.
 const MAX_TRANSFERS: usize = 8;
 const TRANSFER_WAIT: Duration = Duration::from_secs(10);
-/// An upload that was registered and never finished is closed after this time.
+/// An upload that was registered and never finished is closed after this time, and so is a file that
+/// no record took.
 pub(crate) const ABANDONED_AFTER_HOURS: i32 = 24;
 
 /// What files need to work; built by the binaries when everything is set.
@@ -170,20 +172,24 @@ impl Files {
             .authorize(&mut tx, caller, owner_type, owner_id, FileAction::Attach)
             .await?;
         let tenant = store::tenant_of(&tx);
-        // Two registrations for one record wait for each other, so the limit holds.
+        let unsent = owner_type == UNSENT;
+        let me = caller.principal.membership_id;
+        // Two registrations for one record wait for each other, so the limit holds; before there is
+        // a record, those of one person do.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || $2::text, 0))")
             .bind(tenant)
-            .bind(owner_id)
+            .bind(if unsent { me } else { owner_id })
             .execute(&mut *tx)
             .await
             .map_err(query_failed("lock record files"))?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM files WHERE tenant_id = $1 AND owner_type = $2 AND owner_id = $3 \
-             AND status <> 'REMOVED'",
+             AND status <> 'REMOVED' AND ($4::uuid IS NULL OR uploaded_by_membership_id = $4)",
         )
         .bind(tenant)
         .bind(owner_type)
         .bind(owner_id)
+        .bind(unsent.then_some(me))
         .fetch_one(&mut *tx)
         .await
         .map_err(query_failed("count files"))?;
@@ -194,6 +200,26 @@ impl Files {
                 "owner_id",
                 "TOO_MANY_FILES",
             ));
+        }
+        if unsent {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM files WHERE tenant_id = $1 AND owner_type = $2 \
+                 AND uploaded_by_membership_id = $3 AND status NOT IN ('REMOVED', 'INFECTED')",
+            )
+            .bind(tenant)
+            .bind(UNSENT)
+            .bind(me)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(query_failed("count unsent files"))?;
+            if waiting >= MAX_UNSENT_PER_PERSON {
+                return Err(refused(
+                    ErrorCode::Conflict,
+                    "Too many files are waiting for a request that was not sent.",
+                    "owner_id",
+                    "TOO_MANY_UNSENT",
+                ));
+            }
         }
         let file_id: Uuid = sqlx::query_scalar(
             "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
@@ -339,7 +365,7 @@ impl Files {
         Ok(stored.record(caller.principal.membership_id))
     }
 
-    /// The files of one record.
+    /// The files of one record. Files without a record yet: the caller's own only.
     pub async fn list(
         &self,
         caller: &Caller<'_>,
@@ -356,6 +382,7 @@ impl Files {
         Ok(FileList {
             items: rows
                 .iter()
+                .filter(|row| seen_by_kind(row, caller))
                 .map(|row| row.record(caller.principal.membership_id))
                 .collect(),
         })
@@ -481,7 +508,7 @@ impl Files {
     }
 
     /// Has a file checked again whose check could not be done, for example while the scanner was down
-    /// (T-0222). The right is that of attaching. The file stays closed: it goes back to quarantine and
+    /// (T-0222). The owning module decides who may ask ([`FileAction::CheckAgain`]). The file stays closed: it goes back to quarantine and
     /// only the scanner opens it. Pressed again while it is checked, or after it passed: the file as it
     /// is. A harmful file is never checked again.
     pub async fn check_again(
@@ -502,7 +529,7 @@ impl Files {
                 caller,
                 &found.owner_type,
                 found.owner_id,
-                FileAction::Attach,
+                FileAction::CheckAgain,
             )
             .await?;
         let row = store::lock(&mut tx, file_id)
@@ -630,10 +657,19 @@ impl Files {
         row: &FileRow,
         action: FileAction,
     ) -> Result<(), AppError> {
+        if !seen_by_kind(row, caller) {
+            return Err(AppError::not_found());
+        }
         self.owners
             .authorize_existing(tx, caller, &row.owner_type, row.owner_id, action)
             .await
     }
+}
+
+/// A file without a record is seen only by the person who sent it, whoever else may open the record
+/// later. For every other file the owning module decides.
+fn seen_by_kind(row: &FileRow, caller: &Caller<'_>) -> bool {
+    !row.is_unsent() || row.uploaded_by_membership_id == caller.principal.membership_id
 }
 
 fn already_uploaded() -> AppError {

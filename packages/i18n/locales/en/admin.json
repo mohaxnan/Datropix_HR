@@ -643,7 +643,8 @@
       "role_compare": "Compare two roles",
       "alert_schedule": "Alert days and alert types",
       "work_locations": "Work locations",
-      "special_cases": "Special cases"
+      "special_cases": "Special cases",
+      "custody_types": "Custody types and undertaking"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -680,7 +681,8 @@
       "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
       "work_locations": "branches, sites, offices, الفروع، المواقع، مقر العمل",
       "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة",
-      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
+      "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
+      "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",

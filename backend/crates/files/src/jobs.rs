@@ -1,5 +1,5 @@
 //! The worker's side: [`ScanHandler`] decides a quarantined file, [`SweepHandler`] closes an
-//! abandoned upload and deletes bytes nobody may reach any more. Both are idempotent: they read
+//! abandoned upload, removes a file no request took, and deletes bytes nobody may reach any more. Both are idempotent: they read
 //! the state under the row lock, and a repeated run changes nothing. No database connection is
 //! held while storage or the scanner works.
 
@@ -196,7 +196,10 @@ async fn start_purge(job: &JobContext, file_id: Uuid) -> Result<bool, JobFailure
     }
     let unreachable = match row.status() {
         FileStatus::Removed | FileStatus::Infected => true,
-        FileStatus::AwaitingUpload => close_if_abandoned(&mut tx, &row).await?,
+        // The bytes never came, or they came and the request they were meant for was never sent.
+        status if status == FileStatus::AwaitingUpload || row.is_unsent() => {
+            close_if_abandoned(&mut tx, &row).await?
+        }
         _ => false,
     };
     let free_from = row.retain_until.and_then(day_after);
@@ -226,7 +229,8 @@ async fn start_purge(job: &JobContext, file_id: Uuid) -> Result<bool, JobFailure
     Ok(go)
 }
 
-/// The bytes never arrived within a day: the file is closed. `true` = closed now.
+/// The bytes never arrived, or no record took the file, within a day: the file is closed. `true` =
+/// closed now.
 async fn close_if_abandoned(tx: &mut db::TenantTx, row: &FileRow) -> Result<bool, JobFailure> {
     let tenant = store::tenant_of(tx);
     let abandoned: bool = sqlx::query_scalar(
@@ -247,7 +251,7 @@ async fn close_if_abandoned(tx: &mut db::TenantTx, row: &FileRow) -> Result<bool
             &RequestMeta::default(),
             store::REMOVE,
             row.id,
-            Some(row.facts(FileStatus::AwaitingUpload)),
+            Some(row.facts(row.status())),
             Some(row.facts(FileStatus::Removed)),
         )
         .await

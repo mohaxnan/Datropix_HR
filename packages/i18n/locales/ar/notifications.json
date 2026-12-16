@@ -51,7 +51,8 @@
     "discipline_penalty": "قرار الجزاء",
     "payroll_run": "مسير الرواتب",
     "eos_settlement": "تسوية نهاية الخدمة",
-    "loan_change": "طلب تغيير السلفة"
+    "loan_change": "طلب تغيير السلفة",
+    "custody_request": "طلب العهدة"
   },
   "payrollRun": {
     "name": {
@@ -110,7 +111,11 @@
     "LOAN_COMPLETED": "اكتمل سداد سلفتك.",
     "LOAN_CHANGE_DECIDED_NOT_APPLIED": "لم يُنفَّذ طلب تغيير سلفتك. افتح السلفة لترى السبب.",
     "LOAN_CHANGE_DECIDED": "صدر القرار في طلب تغيير سلفتك.",
-    "LEAVE_CANCELLED": "ألغت الموارد البشرية إجازتك المعتمدة التي تبدأ في {{date}}. السبب في صفحة إجازاتك."
+    "LEAVE_CANCELLED": "ألغت الموارد البشرية إجازتك المعتمدة التي تبدأ في {{date}}. السبب في صفحة إجازاتك.",
+    "CUSTODY_DISPUTED": "اعترض {{name}} على عهدة سُلّمت له في {{date}}. صحّح التسليم أو ألغه.",
+    "CUSTODY_REQUEST_WAITING": "طلب عهدة لـ{{name}} ينتظرك. المطلوب في {{date}}.",
+    "CUSTODY_RETURN_DUE": "موعد إعادة عهدة لديك: {{date}}.",
+    "CUSTODY_RETURN_OVERDUE": "لم يُعِد {{name}} عهدة كان موعد إعادتها {{date}}."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

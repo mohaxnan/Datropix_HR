@@ -18,7 +18,7 @@ use crate::chain::StepSpec;
 use crate::condition::{Facts, validate_facts};
 use crate::config::{RequestType, candidate, chains_of, find_type_by_code};
 use crate::engine::{self, Assignee, History, Parties, RequestRow, Resolution, request_columns};
-use crate::form::{EmployeeScope, FormField};
+use crate::form::{EmployeeScope, FieldType, FormField};
 use crate::{
     Approvals, REQUEST_CANCEL_ANY, REQUEST_READ, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
     conflict, cursor, field_error, query_failed, saudi_date,
@@ -28,6 +28,8 @@ pub const REQUEST_SUBMITTED: Action = Action::new("approvals.request.submit");
 pub const REQUEST_DECIDED: Action = Action::new("approvals.request.decide");
 pub const REQUEST_CANCELLED_ACTION: Action = Action::new("approvals.request.cancel");
 pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit");
+/// A request taken away on paper.
+pub const REQUEST_PRINTED: Action = Action::new("approvals.request.print");
 const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
@@ -334,6 +336,21 @@ pub struct RequestDetail {
     pub answers: Option<Value>,
     /// The field definitions of `form_version` (labels in both languages); empty without a form.
     pub form_fields: Vec<FormField>,
+    /// Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
+    /// right to see pay, loans or penalties (T-0206).
+    #[serde(default)]
+    pub facts_withheld: bool,
+    /// The waiting step is yours to decide now: it waits for you, for somebody whose delegate you are
+    /// today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+    #[serde(default)]
+    pub can_decide: bool,
+    /// When the approver was last reminded; null = never (T-0206).
+    #[serde(default)]
+    pub last_reminded_at: Option<Timestamp>,
+    /// You may remind him now (`POST …/remind`): `approvals.request.read` covers the subject, the request
+    /// waits for somebody else and no reminder went out today.
+    #[serde(default)]
+    pub can_remind: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -478,8 +495,12 @@ async fn submit_core(
         }
     }
     let subject = engine.org.subject(tx, subject_ref).await?;
-    let (facts, form_version, answers) =
-        facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
+    let FormAnswers {
+        facts,
+        form_version,
+        answers,
+        files: sent_files,
+    } = facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
     let (chain_id, chain_version, steps) =
         select(engine, tx, &request_type, subject_ref, &facts).await?;
@@ -517,6 +538,9 @@ async fn submit_core(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert request"))?;
+    if !sent_files.is_empty() {
+        crate::request_files::take(tx, caller, meta, id, &sent_files).await?;
+    }
     engine::insert_history(
         tx,
         history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
@@ -674,7 +698,7 @@ pub async fn is_party(tx: &mut TenantTx, id: Uuid, member: Uuid) -> Result<Optio
 /// owning module or by code. The module writes them with its record, which does not change while the
 /// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
 /// facts are what the requester says. For the same reason only the module starts one (T-0188).
-fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
+pub(crate) fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
     module.is_some() || crate::money::is_classified_builtin(code)
 }
 
@@ -851,7 +875,10 @@ pub async fn cancel(
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let view = named(engine, &mut tx, &after).await?;
+    let mut view = named(engine, &mut tx, &after).await?;
+    if !requester_may {
+        withhold_pay(engine, &mut tx, caller, &after, &mut view).await?;
+    }
     tx.commit().await?;
     Ok(view)
 }
@@ -931,6 +958,13 @@ pub async fn resubmit(
         }
         facts.extend(answers.facts);
         validate_facts(&facts)?;
+        // The files the corrected answers no longer name go; new ones come in.
+        if fields
+            .iter()
+            .any(|field| field.field_type == FieldType::Attachment)
+        {
+            crate::request_files::take(&mut tx, caller, meta, id, &answers.files).await?;
+        }
         new_answers = Some(Value::Object(answers.values));
     }
     let (chain_id, chain_version, steps) =
@@ -1027,27 +1061,16 @@ pub async fn get(
     let request = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::not_found)?;
+    let sees_answers = sees_answers(engine, &mut tx, caller, &request).await?;
+    // A party to the request sees its amounts; anyone else needs the module's right (T-0206).
     let me = caller.principal.membership_id;
-    let decider = acted_on(&mut tx, id, me).await?
-        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
-            .await?
-            .is_some();
-    let involved = request.requester == me || request.subject_membership == Some(me) || decider;
-    // Answers (T-0147): the requester, the deciders, and holders of `approvals.request.read` in
-    // reach — not the subject alone.
-    let mut sees_answers = request.requester == me || decider;
-    if !involved {
-        let target = subject_target(engine, &mut tx, &request).await?;
-        caller.require_for(&mut tx, REQUEST_READ, &target).await?;
-        sees_answers = true;
-    } else if !sees_answers && request.form_version.is_some() {
-        let target = subject_target(engine, &mut tx, &request).await?;
-        sees_answers = caller
-            .access
-            .grants(&mut tx, &caller.principal, REQUEST_READ)
-            .await?
-            .covers(&caller.principal, &target);
-    }
+    let can_decide = authority(engine, &mut tx, &request, &caller.principal, engine.now())
+        .await?
+        .is_some();
+    let involved = request.requester == me
+        || request.subject_membership == Some(me)
+        || can_decide
+        || acted_on(&mut tx, id, me).await?;
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
             let fields =
@@ -1073,6 +1096,26 @@ pub async fn get(
     .map_err(query_failed("read history"))?;
     let mut history = rows.iter().map(to_entry).collect::<Result<Vec<_>, _>>()?;
     let mut view = to_api(&request);
+    let facts_withheld = if involved {
+        false
+    } else {
+        withhold_pay(engine, &mut tx, caller, &request, &mut view).await?
+    };
+    let last_reminded = crate::remind::last_sent(&mut tx, &[id]).await?.remove(&id);
+    let can_remind = crate::remind::may_remind(
+        request.status == RequestStatus::InApproval,
+        view.assignee_membership_id,
+        last_reminded,
+        me,
+        saudi_date(engine.now()),
+    ) && {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller
+            .access
+            .grants(&mut tx, &caller.principal, REQUEST_READ)
+            .await?
+            .covers(&caller.principal, &target)
+    };
     crate::names::fill(
         engine,
         &mut tx,
@@ -1088,7 +1131,95 @@ pub async fn get(
         history,
         answers,
         form_fields,
+        facts_withheld,
+        can_decide,
+        last_reminded_at: last_reminded.map(Timestamp::from),
+        can_remind,
     })
+}
+
+/// Leaves the amounts out of `view` for a reader who is no party to the request and lacks the module's
+/// right to them (T-0206): seeing that a request exists is not seeing what somebody is paid.
+async fn withhold_pay(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+    view: &mut ApprovalRequest,
+) -> Result<bool, AppError> {
+    let Some(pay) = crate::money::pay_facts(&request.type_code) else {
+        return Ok(false);
+    };
+    let target = if pay.company_wide {
+        Target::Tenant
+    } else {
+        subject_target(engine, tx, request).await?
+    };
+    let sees = caller
+        .access
+        .grants(tx, &caller.principal, pay.permission)
+        .await?
+        .covers(&caller.principal, &target);
+    if sees {
+        return Ok(false);
+    }
+    let mut facts = request.facts.clone();
+    let withheld = pay.take_from(&mut facts);
+    view.facts = Value::Object(facts);
+    Ok(withheld)
+}
+
+/// The audit event of a printed request (T-0206), for the caller who just read it with [`get`].
+pub async fn record_print(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        REQUEST_PRINTED,
+        id,
+        json!({"format": "PDF"}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Does the caller see what the form of this request was answered with, and open its files? The
+/// requester, the deciders and the holders of `approvals.request.read` in reach do; the subject alone
+/// does not (T-0147). 403 for a person who may not see the request at all.
+pub(crate) async fn sees_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    let me = caller.principal.membership_id;
+    let decider = acted_on(tx, request.id, me).await?
+        || authority(engine, tx, request, &caller.principal, engine.now())
+            .await?
+            .is_some();
+    if request.requester == me || decider {
+        return Ok(true);
+    }
+    let target = subject_target(engine, tx, request).await?;
+    if request.subject_membership == Some(me) {
+        let grants = caller
+            .access
+            .grants(tx, &caller.principal, REQUEST_READ)
+            .await?;
+        return Ok(grants.covers(&caller.principal, &target));
+    }
+    caller.require_for(tx, REQUEST_READ, &target).await?;
+    Ok(true)
 }
 
 /// The stored answers of one request. Only [`get`] reads them, after its visibility check.
@@ -1543,7 +1674,7 @@ async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<b
     .map_err(query_failed("check history actor"))
 }
 
-async fn subject_target(
+pub(crate) async fn subject_target(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
@@ -1568,6 +1699,26 @@ fn given(value: Option<&Value>) -> bool {
     })
 }
 
+/// What a submit takes from the form.
+#[derive(Default)]
+struct FormAnswers {
+    facts: Facts,
+    form_version: Option<i32>,
+    answers: Option<Value>,
+    /// File answers (field key, file id), to be taken over once the request has an id.
+    files: Vec<(String, Uuid)>,
+}
+
+impl FormAnswers {
+    /// No form, or none of its fields answered.
+    fn facts_only(facts: Facts) -> Self {
+        FormAnswers {
+            facts,
+            ..FormAnswers::default()
+        }
+    }
+}
+
 /// The facts, the form version and the stored answers of a submit (T-0147). A type without a
 /// published form takes no answers. A company-defined type with a form takes no `facts`: its
 /// condition facts are the scalar answers (D8). A built-in module that submits without answers keeps
@@ -1579,7 +1730,7 @@ async fn facts_and_answers(
     input: &SubmitRequest,
     subject: Option<&Subject>,
     today: chrono::NaiveDate,
-) -> Result<(Facts, Option<i32>, Option<Value>), AppError> {
+) -> Result<FormAnswers, AppError> {
     let Some(version) = request_type.published_form_version else {
         if given(input.answers.as_ref()) {
             return Err(AppError::validation(vec![field_error(
@@ -1587,11 +1738,11 @@ async fn facts_and_answers(
                 "NOT_ALLOWED",
             )]));
         }
-        return Ok((facts_of(input.facts.as_ref())?, None, None));
+        return Ok(FormAnswers::facts_only(facts_of(input.facts.as_ref())?));
     };
     let custom = request_type.module.is_none();
     if !custom && input.answers.is_none() {
-        return Ok((facts_of(input.facts.as_ref())?, None, None));
+        return Ok(FormAnswers::facts_only(facts_of(input.facts.as_ref())?));
     }
     if custom && given(input.facts.as_ref()) {
         return Err(AppError::validation(vec![field_error(
@@ -1610,7 +1761,12 @@ async fn facts_and_answers(
     };
     facts.extend(answers.facts);
     validate_facts(&facts)?;
-    Ok((facts, Some(version), Some(Value::Object(answers.values))))
+    Ok(FormAnswers {
+        facts,
+        form_version: Some(version),
+        answers: Some(Value::Object(answers.values)),
+        files: answers.files,
+    })
 }
 
 /// EMPLOYEE answers: an employee of this company, inside the field's scope.

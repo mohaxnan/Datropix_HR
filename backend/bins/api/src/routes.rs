@@ -187,7 +187,11 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             approvals::list_my_requests,
             approvals::submit_request
         ))
+        .routes(routes!(approvals::list_all_requests))
+        .routes(routes!(approvals::export_all_requests))
         .routes(routes!(approvals::get_request))
+        .routes(routes!(approvals::remind_request))
+        .routes(routes!(approvals::download_request_pdf))
         .routes(routes!(approvals::decide_request))
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
@@ -538,6 +542,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
+        .routes(routes!(reports::export_employees))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))

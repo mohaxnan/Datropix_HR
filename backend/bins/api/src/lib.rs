@@ -71,8 +71,29 @@ pub fn build_app_with_files(
 
 /// The modules that own records with files, as `main` registers them (T-0111). A file of any other
 /// type of record is refused.
-pub fn file_owners() -> files::Owners {
-    files::Owners::none().with(std::sync::Arc::new(payroll::entry_files::EntryFiles))
+///
+/// Who may send a request may also send its files before the request exists (T-0208).
+pub fn file_owners(database: &Database) -> files::Owners {
+    let approvals = approvals::Approvals::new(
+        database.clone(),
+        std::sync::Arc::new(people::directory::PeopleDirectory),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
+    files::Owners::none()
+        .with(std::sync::Arc::new(payroll::entry_files::EntryFiles))
+        .with(std::sync::Arc::new(approvals::request_files::RequestFiles(
+            approvals,
+        )))
+        .with(std::sync::Arc::new(leave::paper::LeavePapers))
+        .with(std::sync::Arc::new(loans::paper::LoanPapers))
+        .with(std::sync::Arc::new(people::papers::ChangePapers))
+        .with(std::sync::Arc::new(people::papers::EventPapers))
+        .with_unsent(&[
+            approvals::REQUEST_SUBMIT,
+            approvals::REQUEST_SUBMIT_ON_BEHALF,
+            leave::REQUEST_SUBMIT,
+            leave::REQUEST_SUBMIT_ON_BEHALF,
+        ])
 }
 
 /// [`build_router_with_access`] with the tenant keyring; for tests.

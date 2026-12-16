@@ -17,6 +17,8 @@ alerts = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+# File fields of the company's own request forms (T-0208).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 serde = { workspace = true }

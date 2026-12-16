@@ -15,10 +15,12 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage, StaleNotice } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { Ltr, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { ReceiptDialog } from '@/modules/custody/ReceiptDialog';
 import { custodyApi } from '@/modules/custody/custodyApi';
+import { stageOf } from '@/modules/custody/custodyModel';
 import type { Assignment } from '@/modules/custody/custodyTypes';
 import { dayWords, formatDaysX100 } from '@/modules/leave/leaveModel';
 import { useLeaveTypes } from '@/modules/leave/leaveUi';
@@ -271,22 +273,9 @@ function UnacknowledgedCustody({ employeeId }: { employeeId: string }) {
   const client = useApiClient();
   const list = useApiLoad(() => custodyApi.listAssignments(client, { employee_id: employeeId, status: 'OPEN' }), [client, employeeId]);
   const [done, setDone] = useState<Record<string, Assignment>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** He reads what he confirms (and the undertaking) first, as on "My custody". */
+  const [reading, setReading] = useState<Assignment | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  async function acknowledge(item: Assignment) {
-    setBusy(item.id);
-    setFailure(null);
-    const outcome = await callApi(() => custodyApi.acknowledge(client, item.id));
-    setBusy(null);
-    if (!outcome.ok) {
-      setFailure(outcome.failure);
-      return;
-    }
-    setDone((prev) => ({ ...prev, [item.id]: outcome.data }));
-    setNotice(t('custody.done', { name: item.asset_name }));
-  }
 
   if (list.state.status === 'loading') return <LoadingState lines={2} />;
   if (list.state.status === 'failed') return <ApiFailureState failure={list.state.failure} onRetry={list.reload} headingLevel={3} />;
@@ -294,10 +283,9 @@ function UnacknowledgedCustody({ employeeId }: { employeeId: string }) {
   return (
     <>
       <Notice text={notice} />
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
       <ul aria-label={t('custody.caption')} className="flex flex-col divide-y divide-border">
-        {items.map((item) => {
-          const confirmed = done[item.id]?.acknowledged ?? item.acknowledged;
+        {items.map((read) => {
+          const item = done[read.id] ?? read;
           return (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
               <span className="flex min-w-0 flex-col">
@@ -306,21 +294,37 @@ function UnacknowledgedCustody({ employeeId }: { employeeId: string }) {
                   <Ltr>{item.asset_code}</Ltr>
                 </span>
               </span>
-              {confirmed ? (
+              {item.acknowledged ? (
                 <span className="inline-flex items-center gap-1 text-xs text-success-fg">
                   <BadgeCheckIcon aria-hidden="true" className="size-4" />
                   {t('custody.acknowledged')}
                 </span>
+              ) : stageOf(item) === 'DISPUTED' ? (
+                <span className="text-xs text-muted-foreground">{t('custody.disputed')}</span>
               ) : (
-                <Button type="button" size="sm" disabled={busy === item.id} onClick={() => void acknowledge(item)}>
+                <Button type="button" size="sm" className="max-sm:h-11" onClick={() => setReading(item)}>
                   <BadgeCheckIcon aria-hidden="true" />
-                  {t('custody.acknowledge')} <span className="sr-only">{item.asset_name}</span>
+                  {t('custody.review')} <span className="sr-only">{item.asset_name}</span>
                 </Button>
               )}
             </li>
           );
         })}
       </ul>
+      {reading ? (
+        <ReceiptDialog
+          assignment={reading}
+          onClose={(stale) => {
+            setReading(null);
+            if (stale) list.reload();
+          }}
+          onSaved={(saved) => {
+            setReading(null);
+            setDone((prev) => ({ ...prev, [saved.id]: saved }));
+            setNotice(t(saved.acknowledged ? 'custody.done' : 'custody.objected', { name: saved.asset_name }));
+          }}
+        />
+      ) : null}
     </>
   );
 }

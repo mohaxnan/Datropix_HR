@@ -8,7 +8,7 @@ mod common;
 use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
 use access::{DataScope, DefaultRole, Principal};
 use api::routes::PERMISSION_REGISTRY;
-use common::matrix::{Case, assert_covers_every_operation, check};
+use common::matrix::{Case, assert_covers_every_operation, check, check_hidden};
 use db::testing::TestDb;
 use kernel::TenantContext;
 use serde_json::json;
@@ -91,6 +91,20 @@ const SHEET_ONCE: [(&str, &str); 4] = [
     ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
 ];
 
+/// T-0154 (s486-1): operations on ONE custody assignment or request that a manager and an employee may
+/// use for the people in their reach. The fixture employee is nobody's own and in no team, so to them
+/// the record does not exist: 404, not the 403 of a missing right.
+const CUSTODY_HIDDEN: [(&str, &str); 5] = [
+    ("GET", "/v1/custody/assignments/{assignment_id}"),
+    (
+        "POST",
+        "/v1/custody/assignments/{assignment_id}/acknowledge",
+    ),
+    ("GET", "/v1/custody/assignments/{assignment_id}/receipt/pdf"),
+    ("GET", "/v1/custody/requests/{request_id}"),
+    ("POST", "/v1/custody/requests/{request_id}/cancel"),
+];
+
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
@@ -122,6 +136,10 @@ const TASK_OWNED: [(&str, &str); 24] = [
     // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
     ("GET", "/v1/task-progress"),
 ];
+
+/// T-0206: one reminder a day for a request, so no second role could get a 2xx here. Who may press it
+/// is tested in crates/reports tests/all_requests_db.rs.
+const REMIND_ONCE: [(&str, &str); 1] = [("POST", "/v1/approvals/requests/{request_id}/remind")];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
@@ -2495,6 +2513,12 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/xlsx",
+            "/v1/people/employees/xlsx?nationality=SAU&columns=NAME_AR,CONTRACT_END".into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
@@ -3172,11 +3196,33 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
         ),
+        // T-0206: every request of the people in the reader's reach.
+        case(
+            "GET",
+            "/v1/approvals/all-requests",
+            "/v1/approvals/all-requests?status=IN_APPROVAL&overdue=false&from=2026-01-01".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/xlsx",
+            "/v1/approvals/all-requests/xlsx?q=synthetic".into(),
+            None,
+            HR,
+        ),
         // `target`'s request: HR scope reads it, the `owner` role pool also may decide it.
         case(
             "GET",
             "/v1/approvals/requests/{request_id}",
             format!("/v1/approvals/requests/{decide}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/pdf",
+            format!("/v1/approvals/requests/{decide}/pdf?language=EN"),
             None,
             HR,
         ),
@@ -3627,6 +3673,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
             start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             note: None,
+            paper_file_ids: Vec::new(),
         },
     )
     .await
@@ -3856,6 +3903,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
+        .chain(REMIND_ONCE.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .copied()
@@ -3956,7 +4004,11 @@ async fn every_default_role_against_every_endpoint() {
         let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
-            check(db.app_user(), role.code(), principal, &case, allowed).await;
+            if !allowed && CUSTODY_HIDDEN.contains(&(case.method, case.template)) {
+                check_hidden(db.app_user(), role.code(), principal, &case).await;
+            } else {
+                check(db.app_user(), role.code(), principal, &case, allowed).await;
+            }
         }
     }
     db.drop_database().await;
