@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
+  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
+  `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.
+  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
+  languages, so a column for hours is a text column.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
