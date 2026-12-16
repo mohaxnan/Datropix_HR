@@ -214,6 +214,50 @@ describe('entries from one Excel file', () => {
     expect(await screen.findByText('لم يُحسب بعد: بند جديد واحد')).toBeInTheDocument();
   });
 
+  it('a lost save and then a changed run: says that the first try may have saved, and shows what it saved', async () => {
+    let lose = true;
+    const page = setup([
+      http.post(FILE, async ({ request }) => {
+        if (!lose) return undefined;
+        lose = false;
+        await payrollApi.saveEntryFile(
+          createMockApiClient(createPayrollHandlers(page.db)),
+          page.run.id,
+          new URL(request.url).searchParams.get('check')!,
+          await request.clone().arrayBuffer(),
+        );
+        // One of the two is deleted by somebody else before the second press.
+        page.db.entries.pop();
+        return HttpResponse.error();
+      }),
+    ]);
+    const { user } = await page.start();
+    await openDialog(user);
+    await pick(user, page.file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'إضافة,مكافأة نجاح,200,,']));
+    const save = await dialog().findByRole('button', { name: 'احفظ الصفين الجاهزين' });
+    await user.click(save);
+    await dialog().findByText(/لا نعرف هل حُفظت البنود/);
+    await user.click(save);
+    expect(await dialog().findByText(/لم يصل رد على محاولة الحفظ الأولى، وقد تكون حفظت بنودًا/)).toBeInTheDocument();
+    expect(dialog().queryByText(/فلم تحفظ هذه المحاولة شيئًا/)).toBeNull();
+    expect(dialog().getByRole('region', { name: 'صف واحد محفوظ من قبل' })).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'احفظ الصف الجاهز' }));
+    await dialog().findByText('حُفظ بند واحد في المسير.');
+    expect(page.db.entries).toHaveLength(2);
+  });
+
+  it('says how to write a deduction when the amount is negative, and a second equal item', async () => {
+    const { start, file } = setup();
+    const { user } = await start();
+    await openDialog(user);
+    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,-50,,']));
+    expect(await dialog().findByText(/الحسم يُكتب بمبلغ موجب والنوع «حسم»/)).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'احفظ الصف الجاهز' }));
+    await dialog().findByText('حُفظ بند واحد في المسير.');
+    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,']));
+    expect(await dialog().findByText(/فاكتب له ملاحظة مختلفة في الملف/)).toBeInTheDocument();
+  });
+
   it('says what became of the file when the run closes meanwhile', async () => {
     const { db, run, start, file } = setup([], { calculated: true });
     const { user } = await start();

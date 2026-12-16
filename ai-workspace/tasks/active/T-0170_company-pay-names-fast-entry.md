@@ -170,3 +170,6 @@ Server part 2 (PR #448, migration 0044):
   checked again, nothing saved); the save button is off while busy and the server answers a repeat with `saved` 0; RUN_NOT_OPEN →
   "run closed" with what was saved kept; box only for an open run and `mayManage` (server enforces the right). Not run locally: vitest,
   build, browser (low memory; no node_modules). Backlog q465-1..4. Card stays active (rest of the web part).
+- 2026-12-16 claude-web: small web leftovers on branch task/T-0170-web-leftovers: q398-3 (a test holds the names of the screen and of the printed
+  payslip together; it found two English names that differed, ABSENCE and LATE, and the screen now says what is printed), q443-2, q443-4,
+  q443-5, q465-1, q465-3. Still open for the server: q398-1, q398-2, q465-2. The split of the deductions column is in T-0201.
