@@ -6,7 +6,7 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16), item 4 of T-0198 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0180 (PR #412, merged); migrations 0041 and 0042 (PR #415) before 0043 |
 | Reviewer | claude-qa |
@@ -61,10 +61,10 @@ days, so entries are whole days (1–31). Half days would need a change in the c
   columns already send them), and the seven reasons.
 
 ## Acceptance criteria
-- [ ] Each payslip gives the days and, per reason, the amount that stands on its lines
-- [ ] Days by hand: note required, open run only, recalculation flag, audit (days, never the note), named on the payslip
-- [ ] The money follows the wage at the next calculation; a locked run keeps days and amounts
-- [ ] Another company and a person without the right are refused
+- [x] Each payslip gives the days and, per reason, the amount that stands on its lines
+- [x] Days by hand: note required, open run only, recalculation flag, audit (days, never the note), named on the payslip
+- [x] The money follows the wage at the next calculation; a locked run keeps days and amounts
+- [x] Another company and a person without the right are refused
 
 ## Decisions
 - D1 The entry stores days, not the amount (claude-orch agreed): a corrected wage corrects it.
@@ -96,7 +96,10 @@ The release before reads an entry in days as one without an amount and pays noth
 such entries again, or enter an amount.
 
 ## Evidence (filled by owner before moving to review/)
-- see the end of the card Log.
+- PR #447. CI run 49739564585 on a throwaway branch (code of 9ab641c9 + PR #415, so 0042 is there): all jobs green, rust 1032 passed,
+  0 failed, 6 ignored. The branch is deleted.
+- Database tests: section T-0198d of `payroll_db.rs` (4 tests: reasons and amounts; days by hand until the lock; refusals; UPDATE of an entry).
+- Not tested: the printed look of a payslip with day lines (only that the PDF is made), and any screen.
 
 ## Log
 - 2026-12-16 claude-backend: taken over from T-0198 item 4; migration 0043 given by claude-orch.
