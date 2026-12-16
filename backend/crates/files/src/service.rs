@@ -227,7 +227,7 @@ impl Files {
         )
         .await?;
         tx.commit().await?;
-        Ok(row.record())
+        Ok(row.record(caller.principal.membership_id))
     }
 
     /// Step 2a: may this person send the bytes of this file now? Only who registered it, while it
@@ -336,7 +336,7 @@ impl Files {
         let stored = store::find(&mut tx, file_id).await?;
         tx.commit().await?;
         tracing::info!(file_id = %file_id, size = row.size_bytes, "file received");
-        Ok(stored.record())
+        Ok(stored.record(caller.principal.membership_id))
     }
 
     /// The files of one record.
@@ -354,7 +354,10 @@ impl Files {
         let rows = store::of_record(&mut tx, owner_type, owner_id).await?;
         tx.commit().await?;
         Ok(FileList {
-            items: rows.iter().map(FileRow::record).collect(),
+            items: rows
+                .iter()
+                .map(|row| row.record(caller.principal.membership_id))
+                .collect(),
         })
     }
 
@@ -366,7 +369,7 @@ impl Files {
         self.authorize_row(&mut tx, caller, &row, FileAction::Open)
             .await?;
         tx.commit().await?;
-        Ok(row.record())
+        Ok(row.record(caller.principal.membership_id))
     }
 
     /// A download link for this person and this file, for [`LINK_SECONDS`].

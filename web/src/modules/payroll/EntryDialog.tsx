@@ -36,7 +36,7 @@ interface LostSave {
   before: ReadonlySet<string>;
 }
 
-const NO_FILES: AttachmentsSummary = { pending: 0, notUploaded: 0, attached: 0 };
+const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0 };
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
@@ -139,7 +139,8 @@ export function EntryDialog({
     setSaving(true);
     // Someone may have calculated the run while the dialog was open: the message follows its state now.
     const fresh = await callApi(() => payrollApi.getRun(client, target.id));
-    onSaved({ ...entry, file_count: Math.max(entry.file_count, filesNow.current.attached) }, fresh.ok ? fresh.data : target);
+    const { loaded, attached } = filesNow.current;
+    onSaved(loaded ? { ...entry, file_count: attached } : entry, fresh.ok ? fresh.data : target);
   }
 
   async function finish(entry: RunEntry, target: PayrollRun) {
@@ -149,7 +150,7 @@ export function EntryDialog({
   }
 
   // Every chosen file arrived. One that was refused, cancelled or not sent keeps the dialog open.
-  const allArrived = saved !== null && files.pending === 0 && files.notUploaded === 0 && files.attached >= saved.files;
+  const allArrived = saved !== null && files.loaded && files.pending === 0 && files.notUploaded === 0 && files.attached >= saved.files;
   const leaveNow = useRef(leave);
   useEffect(() => {
     leaveNow.current = leave;
@@ -401,8 +402,8 @@ export function EntryDialog({
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {saved ? (
-          <InlineMessage tone={!uploading && files.notUploaded > 0 ? 'warning' : 'success'}>
-            {t(uploading ? 'files.savedUploading' : files.notUploaded > 0 ? 'files.savedNotUploaded' : 'files.saved')}
+          <InlineMessage tone={uploading || allArrived ? 'success' : 'warning'}>
+            {t(uploading || allArrived ? 'files.savedUploading' : 'files.savedNotUploaded')}
           </InlineMessage>
         ) : preview ? (
           <InlineMessage tone="info">

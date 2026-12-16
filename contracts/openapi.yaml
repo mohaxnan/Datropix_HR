@@ -22264,7 +22264,7 @@ components:
           description: SHA-256 of the bytes, 64 lower-case hex characters.
     FileRecord:
       type: object
-      description: One file of a record (never its content or its hash).
+      description: One file of a record (never its content).
       required: [id, owner_type, owner_id, file_name, content_type, size_bytes, status, uploaded_by_membership_id, uploaded_at, created_at]
       properties:
         id:
@@ -22292,6 +22292,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        sha256:
+          type: [string, "null"]
+          description: |-
+            The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+            person who registered the file: after a lost answer his screen finds this registration again.
         created_at:
           $ref: "#/components/schemas/Timestamp"
     FileList:

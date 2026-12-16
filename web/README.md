@@ -46,13 +46,14 @@ import { Attachments } from '@/components/attachments';
   ownerType="…"            // code the owning module registered in the backend (`api::file_owners()`)
   ownerId={entry?.id ?? null} // null until the record is saved: chosen files wait, then go by themselves
   readOnly={monthIsLocked}  // open only
-  onSummaryChange={setFiles} // { pending, notUploaded, attached }
+  onSummaryChange={setFiles} // { loaded, pending, notUploaded, attached }
 />
 ```
 
 - Save the record first, set `ownerId`, and keep the control on the screen until `pending` is 0. Leaving earlier stops
   the upload; the file then shows as "upload not finished" next time.
 - Never block the save on files: with the storage off (503) the record is saved without them.
+- `attached` counts only once `loaded` is true (the server's list was read).
 - It holds no form field and submits nothing, so it may sit inside a `<form>` or a dialog.
 - A file that is being checked cannot be opened. "Open" asks for the 60-second link at the click and downloads the file.
 - Tests and `--mode mock`: `createFilesHandlers(createFilesDb({ storageOff, closed, hidden, checks }))` and `seedFile` in

@@ -34,6 +34,8 @@ declare module 'react' {
 
 /** What the surrounding screen may want to know, e.g. before it closes a dialog. */
 export interface AttachmentsSummary {
+  /** The server's list was read: before that (or without storage) `attached` is not known yet. */
+  readonly loaded: boolean;
   /** Files still waiting or on their way: keep the control on the screen until this is 0. */
   readonly pending: number;
   /** Files the person has to try again or give up. */
@@ -84,9 +86,10 @@ const TONES: Readonly<Record<AttachmentState, string>> = {
 const PENDING: ReadonlySet<AttachmentState> = new Set<AttachmentState>(['preparing', 'waiting', 'uploading']);
 const ATTACHED: ReadonlySet<AttachmentState> = new Set<AttachmentState>(['checking', 'ready', 'harmful', 'check_failed']);
 
-function summaryOf(items: readonly Attachment[]): AttachmentsSummary {
+function summaryOf(items: readonly Attachment[], loaded: boolean): AttachmentsSummary {
   const count = (test: (item: Attachment) => boolean) => items.filter(test).length;
   return {
+    loaded,
     pending: count((item) => PENDING.has(item.state)),
     notUploaded: count((item) => item.state === 'not_uploaded'),
     attached: count((item) => ATTACHED.has(item.state)),
@@ -119,14 +122,14 @@ export default function AttachmentControl({
     return () => queue.stop();
   }, [queue, ownerId]);
 
-  const summary = summaryOf(items);
+  const summary = summaryOf(items, load === 'ready');
   const report = useRef(onSummaryChange);
   useEffect(() => {
     report.current = onSummaryChange;
   });
   useEffect(() => {
-    report.current?.({ pending: summary.pending, notUploaded: summary.notUploaded, attached: summary.attached });
-  }, [summary.pending, summary.notUploaded, summary.attached]);
+    report.current?.({ loaded: summary.loaded, pending: summary.pending, notUploaded: summary.notUploaded, attached: summary.attached });
+  }, [summary.loaded, summary.pending, summary.notUploaded, summary.attached]);
 
   // A pressed button may leave with its file or its state. The focus then goes to the file's row, or to the
   // control when the row left too, never to the top of the page (WCAG 2.4.3).

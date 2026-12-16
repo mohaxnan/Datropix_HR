@@ -275,15 +275,9 @@ impl World {
     }
 
     async fn delete(&self, entry_id: Uuid) {
-        payroll::runs::delete_entry(
-            &self.module,
-            &caller(&self.hr),
-            &meta(),
-            self.run,
-            entry_id,
-        )
-        .await
-        .unwrap();
+        payroll::runs::delete_entry(&self.module, &caller(&self.hr), &meta(), self.run, entry_id)
+            .await
+            .unwrap();
     }
 
     async fn listed_count(&self) -> i64 {

@@ -1,7 +1,8 @@
 {
   "common": {
     "sar": "SAR",
-    "unknownEmployee": "Unknown employee"
+    "unknownEmployee": "Unknown employee",
+    "close": "Close"
   },
   "status": {
     "DRAFT": "Draft",
@@ -473,8 +474,7 @@
     "wait": "Uploading. Keep this window open until it finishes.",
     "uploading": "Uploading…",
     "savedUploading": "The item is saved. Its files are uploading now; keep this window open until they finish.",
-    "savedNotUploaded": "The item is saved, but not every file was uploaded. Try again here, or finish now and attach the file later from the list of items.",
-    "saved": "The item is saved.",
+    "savedNotUploaded": "The item is saved, but not every file was uploaded. Try again here, or finish now. While the run is open you can attach the file later from the list of items.",
     "done": "Done"
   }
 }

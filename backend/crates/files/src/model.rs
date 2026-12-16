@@ -78,7 +78,7 @@ pub struct NewFileInput {
     pub sha256: String,
 }
 
-/// One file of a record (never its content or its hash).
+/// One file of a record (never its content).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FileRecord {
@@ -93,6 +93,10 @@ pub struct FileRecord {
     /// When the bytes arrived; null while they have not.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub uploaded_at: Option<Timestamp>,
+    /// The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+    /// person who registered the file: after a lost answer his screen finds this registration again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
     pub created_at: Timestamp,
 }
 

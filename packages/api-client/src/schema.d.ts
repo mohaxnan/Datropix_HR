@@ -5885,7 +5885,7 @@ export interface components {
         FileList: {
             items: components["schemas"]["FileRecord"][];
         };
-        /** @description One file of a record (never its content or its hash). */
+        /** @description One file of a record (never its content). */
         FileRecord: {
             content_type: string;
             created_at: components["schemas"]["Timestamp"];
@@ -5895,6 +5895,11 @@ export interface components {
             /** Format: uuid */
             owner_id: string;
             owner_type: string;
+            /**
+             * @description The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+             *     person who registered the file: after a lost answer his screen finds this registration again.
+             */
+            sha256?: string | null;
             /** Format: int64 */
             size_bytes: number;
             status: components["schemas"]["FileStatus"];

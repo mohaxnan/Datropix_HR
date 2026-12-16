@@ -28,6 +28,8 @@ means that no address of the storage is ever public, and that every opening is c
 
 1. Implement `files::FileOwner` in the api's wiring (or in the module) and register it in `api::file_owners()`.
    No owner registered for a type = every access refused. `FORBIDDEN` on an existing file is answered as 404.
+   A record that takes no change answers `CONFLICT` with a detail code (payroll: `RUN_NOT_OPEN`); the screen's
+   sentence hangs on that code (`web/src/components/attachments/fileRules.ts`).
    The owner is asked before the bytes are sent and again before they count. An owner that locks its own record
    for a change does so in `authorize`, and before it calls `lifecycle` (one lock order).
 2. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
@@ -48,7 +50,8 @@ start with it outside `APP_ENV` local or test. The real scanner is the Owner's d
 
 ## Rules
 
-- Logs and audit hold ids, codes and sizes; never a file name, a hash, a token or content.
+- Logs and audit hold ids, codes and sizes; never a file name, a hash, a token or content. The API gives the hash
+  only to the person who registered the file, and only until its bytes arrive.
 - No database connection is held while storage or the scanner works. `Keyring::seal_field` locks the company's key row
   until the commit, so the encryption has its own short transaction.
 - Bytes are never in PostgreSQL. The object key is `<tenant_id>/<file_id>`, derived, never stored.
