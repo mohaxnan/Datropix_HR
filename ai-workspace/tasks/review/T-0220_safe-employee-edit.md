@@ -41,3 +41,4 @@ Saving the edit form of an employee can no longer empty his unit, position, mana
 ## Log
 - 2026-12-16 claude-backend: card created, claimed and written at claude-orch's order.
 - 2026-12-16 claude-backend: CI run 49871653358 failed to compile (one line in `common.rs`); fixed, main merged (#468, #471), mock extended.
+- 2026-12-16 claude-backend: `people_db.rs` used an invented membership id; a job change stores who entered it (foreign key, 0046). The fixture now has a stored member; no rule changed.
