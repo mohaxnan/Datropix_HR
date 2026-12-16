@@ -17,6 +17,7 @@ use approvals::requests::{CancelInput, Decision, DecisionInput, RequestStatus, R
 use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
+use files::{FileAction, FileOwner};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, TenantContext, TenantId};
 use loans::Loans;
@@ -32,6 +33,7 @@ use loans::loans::{
     CompletedVia, InstallmentState, InstallmentStatus, Loan, LoanFilter, LoanInput, LoanKind,
     LoanStage, LoanStatus, PayoutMethod,
 };
+use loans::paper::{LoanPapers, PAPER_OWNER_TYPE};
 use loans::statement::StatementLanguage;
 use loans::timeline::LoanEventKind;
 use payroll::Payroll;
@@ -2616,4 +2618,154 @@ async fn loans_from_before_0047_keep_their_requests_and_history() {
         .unwrap();
     tx.commit().await.unwrap();
     db.drop_database().await;
+}
+
+/// T-0208: the signed paper of a loan. The employee and HR open and add it, only HR with the right to
+/// change loans removes it, never on his own loan; a manager learns only that it is there.
+#[tokio::test]
+async fn the_paper_of_a_loan_is_for_the_employee_and_hr() {
+    let w = world().await;
+    let loan = loans::loans::request(
+        &w.loans,
+        &caller(&w.staff),
+        &meta(),
+        &input(None, 300_000, 3, "2027-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!((loan.file_count, loan.unusable_file_count), (0, 0));
+
+    // A manager of the senior who sees the loans of his team, and a colleague who sees his own.
+    let mut team = Vec::new();
+    for (code, role, scope) in [
+        ("LN03", "manager", DataScope::Team),
+        ("LN04", "employee", DataScope::OwnSelf),
+    ] {
+        let person = member(w.db.migrator(), w.db.app_user(), w.tenant, &[(role, scope)]).await;
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) \
+             RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(code)
+        .bind(w.entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        people::directory::seed_user_link(&mut tx, id, person.membership_id)
+            .await
+            .unwrap();
+        if role == "manager" {
+            sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(w.tenant.tenant_id.as_uuid())
+                .bind(w.senior)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        team.push(person);
+    }
+    let elsewhere = stranger(&w).await;
+    let (yes, no, nothing) = (Ok(()), Err(ErrorCode::Forbidden), Err(ErrorCode::NotFound));
+    // Open, have a failed check repeated, add, remove.
+    for (who, rights, name) in [
+        (&w.staff, [yes, yes, yes, no], "the employee"),
+        (&w.officer, [yes, yes, yes, no], "HR officer"),
+        (&w.hr, [yes; 4], "HR administrator"),
+        (&team[0], [no; 4], "manager"),
+        (&team[1], [nothing; 4], "colleague"),
+        (&elsewhere, [nothing; 4], "another company"),
+    ] {
+        assert_eq!(paper_rights(&w, who, loan.id).await, rights, "{name}");
+    }
+    let own = loans::loans::request(
+        &w.loans,
+        &caller(&w.hr),
+        &meta(),
+        &input(None, 100_000, 1, "2027-01"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        paper_rights(&w, &w.hr, own.id).await,
+        [yes, yes, yes, no],
+        "his own loan"
+    );
+
+    // Everyone who sees the loan sees that there is a paper.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, $2, $3, 'synthetic-agreement.pdf', 'application/pdf', 10, \
+         sha256('synthetic'::bytea), $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(PAPER_OWNER_TYPE)
+    .bind(loan.id)
+    .bind(w.staff.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE files SET status = 'QUARANTINED', uploaded_at = now() WHERE tenant_id = $1 AND owner_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let seen = loans::loans::get(&w.loans, &caller(&team[0]), loan.id)
+        .await
+        .unwrap();
+    assert_eq!((seen.file_count, seen.unusable_file_count), (1, 0));
+
+    // Refused: the paper stays, and nothing more changes.
+    let request = loan.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&w.loans.approvals, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    approvals::requests::decide(
+        &w.loans.approvals,
+        &caller(&w.hr),
+        &meta(),
+        request,
+        &DecisionInput {
+            decision: Decision::Reject,
+            activation: detail.request.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    let closed = Err(ErrorCode::Conflict);
+    assert_eq!(
+        paper_rights(&w, &w.hr, loan.id).await,
+        [yes, yes, closed, closed]
+    );
+    w.db.drop_database().await;
+}
+
+/// The answers of the files module's question for: open, check again, add, remove.
+async fn paper_rights(w: &World, who: &Principal, loan: Uuid) -> [Result<(), ErrorCode>; 4] {
+    let mut answers = [Ok(()); 4];
+    for (answer, action) in answers.iter_mut().zip([
+        FileAction::Open,
+        FileAction::CheckAgain,
+        FileAction::Attach,
+        FileAction::Remove,
+    ]) {
+        let mut tx = w.db.app_user().begin_tenant(&who.tenant).await.unwrap();
+        *answer = LoanPapers
+            .authorize(&mut tx, &caller(who), loan, action)
+            .await
+            .map_err(|error| error.code);
+    }
+    answers
 }

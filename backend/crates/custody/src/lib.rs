@@ -168,6 +168,49 @@ pub(crate) async fn require_on_employee(
     Ok(facts)
 }
 
+/// May the caller act with `permission` on a record of `employee_id`? A record out of his reach answers
+/// 404, as an unknown one does; one he may read (`custody.assignment.read`) but not act on, 403. He
+/// holds one of the two somewhere: the caller checked that first. Nothing is locked here.
+pub(crate) async fn require_on_record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    employee_id: uuid::Uuid,
+) -> Result<(), AppError> {
+    let subject = people::directory::subject_of_employee(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let target = Target::Subject(subject);
+    if covers(tx, caller, permission, &target).await? {
+        Ok(())
+    } else if permission != ASSIGNMENT_READ && covers(tx, caller, ASSIGNMENT_READ, &target).await? {
+        Err(access::AccessDenied.into())
+    } else {
+        Err(AppError::not_found())
+    }
+}
+
+async fn covers(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    target: &Target,
+) -> Result<bool, AppError> {
+    match caller.grants(tx, permission).await {
+        Ok(grants) => Ok(grants.covers(&caller.principal, target)),
+        Err(error) if error.code == kernel::ErrorCode::Forbidden => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// The caller's own employee file, if he has one.
+pub(crate) async fn own_employee(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Option<uuid::Uuid>, AppError> {
+    people::directory::employee_of_membership(tx, caller.principal.membership_id).await
+}
+
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
 pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
     move |error| {

@@ -460,6 +460,7 @@ async fn leave_waits(w: &World) -> leave::requests::LeaveRequest {
             start_date: day(11, 22).unwrap(),
             end_date: day(11, 23).unwrap(),
             note: None,
+            paper_file_ids: Vec::new(),
         },
     )
     .await

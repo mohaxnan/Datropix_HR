@@ -9247,7 +9247,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The OPEN assignment; the asset is now ASSIGNED.
+          description: The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY).
           content:
             application/json:
               schema:
@@ -9484,7 +9484,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited."
+          description: "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited."
           content:
             application/json:
               schema:
@@ -13069,6 +13069,9 @@ components:
           description: The days this type counts (calendar or working days).
         leave_type_code:
           type: string
+        paper_required:
+          type: boolean
+          description: A request for these days is not taken without a paper.
         working_days:
           type: integer
           format: int64
@@ -13348,6 +13351,10 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveCancellationRefusal"
           description: Null = it can be taken back.
+    LeavePaper:
+      type: string
+      description: "ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked."
+      enum: [ ATTACHED, BEING_CHECKED, UNUSABLE ]
     LeaveRequest:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
@@ -13387,6 +13394,15 @@ components:
           description: The type version the request was counted with.
         note:
           type: [ string, "null" ]
+        paper:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeavePaper"
+          description: |-
+            Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
+            `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
+            with him in scope; 403 for others who see the request. More papers can be added there while the request is
+            PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
         pay_breakdown:
           type: array
           items:
@@ -13416,6 +13432,15 @@ components:
         note:
           type: [ string, "null" ]
           description: Up to 500 characters.
+        paper_file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
+            REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
+            NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
         start_date:
           $ref: "#/components/schemas/CivilDate"
       additionalProperties: false
@@ -13479,6 +13504,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: A paper must come with a request of more counted days than this (0 = always). Left out = never.
         pay_bp:
           type: integer
           format: int32
@@ -13535,6 +13564,10 @@ components:
           type: string
         once_per_employment:
           type: boolean
+        paper_after_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "0–366: a paper must come with a request of more counted days than this (0 = always). Omit = never, also when the version before had a rule."
         pay_bp:
           type: integer
           format: int32
@@ -14735,6 +14768,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
+        history_event_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists."
         housing_allowance:
           $ref: "#/components/schemas/Money"
         id:
@@ -16492,6 +16531,14 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmploymentChangeFailure"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED)."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
     EmploymentChangeList:
       type: object
       description: An employee's present placement and his changes, latest date first (at most 200).
@@ -16540,8 +16587,22 @@ components:
         employee_id:
           type: string
           format: uuid
+        employment_change_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The dated employment change the line comes from. Left out when there is none.
         event_type:
           $ref: "#/components/schemas/EmploymentEventType"
+        file_count:
+          type: integer
+          format: int64
+          description: "Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         id:
           type: string
           format: uuid
@@ -24614,6 +24675,14 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: "Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Papers nobody can open: harmful, or the check could not be done."
         first_month:
           type: string
           description: "`YYYY-MM` of the first installment."
