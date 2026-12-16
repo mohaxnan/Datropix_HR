@@ -636,3 +636,13 @@
 - `people/ForChosenEmployee.tsx`: wrap a staff screen's request dialog in it to open the screen with `?for=<employee>`. It renders nothing until the name is known.
 - After `navigate(..., { replace })` a page that still shows re-reads the new address. Guard an effect that redirects by the path it belongs to.
 - The web has only early settlement for loans: no payout, cancel, postpone, reschedule or change request (list in the card).
+
+## 37. 2026-12-16 — T-0154 W1, loan part (IN REVIEW, branch `task/T-0154-loan-screens`)
+- `loans/loansModel.ts` `loanActions(loan, { own, can })` is the one place that says what is offered; `useLoanSave` turns a refusal into field errors, a
+  sentence (`refused.*`) or the general message, and reads the loan again. A new server code needs a line in `FIELD_ERRORS` or `REFUSALS` + `refused.*`.
+- `ReschedulePlan.tsx` `usePlan`: a preview belongs to the typed values and the `schedule_version`; changing either puts it away.
+- `LoanPage` `revision` grows with every change: the requests and the history are read again.
+- Mock: `mocks/loansRules.ts` holds the server's rules; `decideChange(db, id, approved)`, `holdInRun`, `db.lockedMonths`. Seed 4 awaits its payout.
+- Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
+- A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
+- Git Bash refuses a very long command: create files with Write and run a short command.
