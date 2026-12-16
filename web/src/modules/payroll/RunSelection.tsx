@@ -240,7 +240,16 @@ export function SelectionBar({
 }
 
 /** Shows or hides the columns with facts of the employee; the choice stays in this browser. */
-export function ColumnChooser({ shown, onChange }: { shown: readonly RowFact[]; onChange: (next: RowFact[]) => void }) {
+export function ColumnChooser({
+  offered,
+  shown,
+  onChange,
+}: {
+  /** What this server sends. */
+  offered: readonly RowFact[];
+  shown: readonly RowFact[];
+  onChange: (next: RowFact[]) => void;
+}) {
   const { t } = usePayrollTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -252,7 +261,7 @@ export function ColumnChooser({ shown, onChange }: { shown: readonly RowFact[]; 
       {open ? (
         <fieldset className="flex basis-full flex-wrap gap-x-6 rounded-card border border-border bg-card px-4 py-2">
           <legend className="sr-only">{t('facts.choose')}</legend>
-          {ROW_FACTS.map((fact) => (
+          {offered.map((fact) => (
             <CheckboxField
               key={fact}
               name={`column-${fact}`}

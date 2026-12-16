@@ -45,6 +45,13 @@ export function parseOvertime(input: string): number | null {
   return minutes > 0 && minutes <= 200 * 60 ? minutes : null;
 }
 
+/** Whole work days, 1–31 (contract T-0198d). */
+export function parseDays(input: string): number | null {
+  const text = toLatinDigits(input).trim();
+  const days = /^\d{1,2}$/.test(text) ? Number(text) : 0;
+  return days >= 1 && days <= 31 ? days : null;
+}
+
 /** Minutes → "H:MM". */
 export function formatHours(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${(minutes % 60).toString().padStart(2, '0')}`;
@@ -157,6 +164,8 @@ export const KNOWN_LINE_CODES = [
   'GOSI_EMPLOYER',
   'ADDITION',
   'DEDUCTION',
+  'WORK_DAYS_ADDED',
+  'WORK_DAYS_DEDUCTED',
 ] as const;
 
 /**
@@ -304,12 +313,15 @@ export interface EntryValues {
   name: string;
   /** Only asked for a new Arabic name, and optional. */
   name_en: string;
+  /** An addition or a deduction is an amount with a name, or a number of work days. */
+  unit: 'AMOUNT' | 'DAYS';
   amount: string;
+  days: string;
   hours: string;
   note: string;
 }
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', amount: '', hours: '', note: '' };
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '' };
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
@@ -333,6 +345,13 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
   if (values.kind === 'OVERTIME') {
     minutes = parseOvertime(values.hours);
     if (minutes === null) errors.hours = values.hours.trim() ? 'entries.error.hours' : 'form.required';
+  } else if (values.unit === 'DAYS') {
+    const days = parseDays(values.days);
+    if (days === null) errors.days = values.days.trim() ? 'entries.error.days' : 'form.required';
+    if (!note && !errors.note) errors.note = 'entries.error.daysNote';
+    if (Object.keys(errors).length > 0) return { errors };
+    // No amount, code or name beside the days: the server refuses them.
+    return { errors, body: { employee_id: values.employee_id, kind: values.kind, days, note } };
   } else {
     code = values.code || null;
     if (!code) {
@@ -428,7 +447,7 @@ export function serverErrors(details: ReadonlyArray<{ field: string; code: strin
 
 /** {@link serverErrors} for the entry form: what is said about the name stands under the name. */
 export function entryServerErrors(details: ReadonlyArray<{ field: string; code: string }>): EntryErrors {
-  const { name_ar, code, overtime_minutes, ...fields } = serverErrors(details) as Record<string, string | undefined>;
+  const { name_ar, code, overtime_minutes, days, ...fields } = serverErrors(details) as Record<string, string | undefined>;
   const nameCodes: Record<string, string> = {
     TOO_LONG: 'entries.error.nameLong',
     INVALID_VALUE: 'entries.error.nameSymbols',
@@ -446,6 +465,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
   if (english) out.name_en = english;
   if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
   if (overtime_minutes) out.hours = 'entries.error.hours';
+  if (days) out.days = 'entries.error.days';
   return out;
 }
 

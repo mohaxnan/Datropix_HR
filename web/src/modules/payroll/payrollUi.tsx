@@ -18,8 +18,8 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
 import { payrollApi } from './payrollApi';
-import { formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
-import type { PayrollRun, Payslip, RunStatus } from './payrollTypes';
+import { formatHours, formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
+import type { PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -84,6 +84,23 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     const own = names.find((name) => name.code === code);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
   };
+}
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/** What an entry is worth as text: hours, work days, or riyals. */
+export function entryText(entry: Pick<RunEntry, 'kind' | 'amount' | 'overtime_minutes' | 'days'>, t: Translate): string {
+  if (entry.kind === 'OVERTIME') return t('entries.hours', { h: formatHours(entry.overtime_minutes ?? 0) });
+  if (entry.days) return t('payslip.days', { count: entry.days });
+  return `${formatSar(entry.amount ?? 0)} ${t('common.sar')}`;
+}
+
+/** The same in a list; `signed` = riyals with their sign, a deduction below zero. */
+export function EntryValue({ entry, signed = false }: { entry: RunEntry; signed?: boolean }) {
+  const { t } = usePayrollTranslation();
+  if (entry.kind === 'OVERTIME' || entry.days) return entryText(entry, t);
+  const amount = entry.amount ?? 0;
+  return <Sar halalas={signed && entry.kind === 'DEDUCTION' ? -amount : amount} signed={signed} unit />;
 }
 
 /** The net under the row's name on a phone, where the net column is off the screen (T-0184). Hidden when the column is in view. */

@@ -8,7 +8,7 @@ import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { formatHours, formatSar } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayrollRun } from './payrollTypes';
 import type { RunReturn } from './ReturnedRun';
-import type { UncalculatedChanges } from './runEntries';
+import type { Entered, UncalculatedChanges } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
@@ -46,14 +46,14 @@ export function EntryMarks({
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
   const marks = [
-    { key: 'calculated', sign: '', amount: changes.calculated(employeeId, kind), label: t('cell.entered') },
-    { key: 'added', sign: '+', amount: cell?.added ?? 0, label: t('row.uncalculated') },
-    { key: 'removed', sign: '-', amount: cell?.removed ?? 0, label: t('row.uncalculated') },
+    { key: 'calculated', sign: '', sum: changes.calculated(employeeId, kind), label: t('cell.entered') },
+    { key: 'added', sign: '+', sum: cell?.added, label: t('row.uncalculated') },
+    { key: 'removed', sign: '-', sum: cell?.removed, label: t('row.uncalculated') },
   ];
   return (
     <>
-      {marks.map(({ key, sign, amount, label }) => {
-        if (amount <= 0) return null;
+      {marks.map(({ key, sign, sum, label }) => {
+        if (!sum || (sum.value === 0 && sum.days === 0)) return null;
         // In a column on two lines, so that the first mark does not widen the table under the hand.
         const look = cn(
           'inline-flex border px-2 py-0.5 text-xs whitespace-nowrap',
@@ -63,11 +63,7 @@ export function EntryMarks({
         const content = (
           <>
             {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
-            <span className="text-sm font-semibold tabular-nums">
-              <bdi dir="ltr">{`${sign}${kind === 'OVERTIME' ? formatHours(amount) : formatSar(amount)}`}</bdi>{' '}
-              {/* The column is in riyals; the hours are not. */}
-              {kind === 'OVERTIME' ? <span className="font-normal">{t('cell.hours')}</span> : null}
-            </span>{' '}
+            <EnteredSum sum={sum} sign={sign} kind={kind} />{' '}
           </>
         );
         // Nothing is left to open behind a deletion.
@@ -94,6 +90,22 @@ export function EntryMarks({
       })}
     </>
   );
+}
+
+/** The column is in riyals; hours and work days say what they are. */
+function EnteredSum({ sum, sign, kind }: { sum: Entered; sign: string; kind: EntryKind }) {
+  const { t } = usePayrollTranslation();
+  const parts = [
+    sum.value > 0
+      ? { text: kind === 'OVERTIME' ? formatHours(sum.value) : formatSar(sum.value), unit: kind === 'OVERTIME' ? t('cell.hours') : null }
+      : null,
+    sum.days > 0 ? { text: String(sum.days), unit: t('cell.days', { count: sum.days }) } : null,
+  ].filter((part) => part !== null);
+  return parts.map(({ text, unit }) => (
+    <span key={unit ?? 'money'} className="text-sm font-semibold tabular-nums">
+      <bdi dir="ltr">{`${sign}${text}`}</bdi> {unit ? <span className="font-normal">{unit}</span> : null}
+    </span>
+  ));
 }
 
 /** Under the employee's name on a phone, where the money columns are off the screen. */
@@ -152,6 +164,7 @@ export function UncalculatedBar({
   const draft = run.status === 'DRAFT';
   const counts = [
     changes.added > 0 ? t('bar.added', { count: changes.added }) : null,
+    changes.edited > 0 ? t('bar.edited', { count: changes.edited }) : null,
     changes.removed > 0 ? t('bar.removed', { count: changes.removed }) : null,
   ].filter(Boolean);
   return (

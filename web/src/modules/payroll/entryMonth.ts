@@ -46,7 +46,11 @@ export function findSameEntry(
       (entry) =>
         entry.employee_id === body.employee_id &&
         entry.kind === body.kind &&
-        (body.kind === 'OVERTIME' ? entry.overtime_minutes === body.overtime_minutes : entry.amount === body.amount && sameName(entry)),
+        (body.kind === 'OVERTIME'
+          ? entry.overtime_minutes === body.overtime_minutes
+          : body.days
+            ? entry.days === body.days
+            : !entry.days && entry.amount === body.amount && sameName(entry)),
     ) ?? null
   );
 }
