@@ -646,3 +646,11 @@
 - Tests: `loans.testApi.ts` (`mockApi`, `ALL`, `HR` = signed in as someone else than the loan's owner).
 - A new worktree without an install: move `node_modules` from a finished worktree and re-create the five junctions in `node_modules/@datropix`.
 - Git Bash refuses a very long command: create files with Write and run a short command.
+
+## 37. 2026-12-16 — T-0191w: departments of an entity, payroll notices (IN REVIEW, branch `task/T-0191w-report-names`)
+- Replaces the last line of section 35: the server now filters (`GET /v1/people/org-units?legal_entity_id=`). Use `useUnitOptions(entity)` from
+  `reports/reportsUi.tsx`; it tells a list of an earlier entity from the present one. `useApiLoad` drops late answers, but for one render after
+  its inputs change it still gives the old data.
+- The report form remounts on every URL change. What must outlive that (chosen entity, the "department removed" message) lives in `ReportScreen`.
+- Notices of a payroll run: `payrollRunKey()` picks the words. In one written before #429 `employee` is the sender, not whose pay it is.
+- Mock data: the second entity has people only in Operations and Riyadh Branch (count 8).

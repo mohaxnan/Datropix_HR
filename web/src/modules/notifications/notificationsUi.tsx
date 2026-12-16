@@ -20,7 +20,7 @@ import { currentLocale } from '@/app/i18n';
 import { useDateFormatters } from '@/lib/date';
 import { useBilingual } from '@/modules/people/peopleUi';
 import type { Notification } from './notificationsApi';
-import { sentenceKey } from './notificationsModel';
+import { isPayrollRun, payrollRunKey, sentenceKey } from './notificationsModel';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
 const KIND_ICONS: Record<string, LucideIcon> = {
@@ -83,13 +83,16 @@ export function useNotificationText() {
     }
     const { key, counted } = sentenceKey(n);
     const phrase = counted ? t(counted.key, { count: counted.count }) : '';
+    const period = formatPeriod(p.period, locale);
+    const entity = n.legal_entity ? pick(n.legal_entity.name_ar, n.legal_entity.name_en) : '';
     return t(key, {
+      run: isPayrollRun(n) ? t(payrollRunKey(n), { period, entity, name }) : '',
       name,
       type,
       doc,
       letter,
       date,
-      period: formatPeriod(p.period, locale),
+      period,
       // T-0148: tasks carry their number only (the title is read on the task page).
       task: p.task_number ?? '',
       within: phrase,
