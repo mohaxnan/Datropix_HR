@@ -9,6 +9,7 @@
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
+//! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
 //! - [`entry_names`] — what an entry is called: a listed type or a free name the company remembers,
 //!   and the names and codes reserved for the calculation's own lines (T-0180);
 //! - [`columns`] — one column per named item of a run, adding up to its totals (T-0180);
@@ -30,6 +31,7 @@ pub mod columns;
 pub mod components;
 pub mod decision;
 pub mod demo;
+pub mod entry_files;
 pub mod entry_names;
 pub mod gosi;
 pub mod history;

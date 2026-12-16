@@ -11,6 +11,7 @@ use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::entry_files::count_files;
 use crate::runs::{RunEntry, RunStatus, entries_of_employee};
 use crate::{Payroll, RUN_READ, invalid, query_failed};
 
@@ -103,7 +104,9 @@ pub async fn pay_history(
         .unwrap_or_else(|| module.today().year());
     let mut months = months_of(&mut tx, employee_id, year).await?;
     let runs: Vec<Uuid> = months.iter().map(|m| m.run_id).collect();
-    for entry in entries_of_employee(&mut tx, &runs, employee_id).await? {
+    let mut entries = entries_of_employee(&mut tx, &runs, employee_id).await?;
+    count_files(&mut tx, &mut entries).await?;
+    for entry in entries {
         if let Some(month) = months.iter_mut().find(|m| m.run_id == entry.run_id) {
             month.entries.push(entry);
         }

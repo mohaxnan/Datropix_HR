@@ -6157,7 +6157,7 @@ export interface components {
         FileList: {
             items: components["schemas"]["FileRecord"][];
         };
-        /** @description One file of a record (never its content or its hash). */
+        /** @description One file of a record (never its content). */
         FileRecord: {
             content_type: string;
             created_at: components["schemas"]["Timestamp"];
@@ -6167,6 +6167,11 @@ export interface components {
             /** Format: uuid */
             owner_id: string;
             owner_type: string;
+            /**
+             * @description The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+             *     person who registered the file: after a lost answer his screen finds this registration again.
+             */
+            sha256?: string | null;
             /** Format: int64 */
             size_bytes: number;
             status: components["schemas"]["FileStatus"];
@@ -9149,6 +9154,12 @@ export interface components {
             days?: number | null;
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: int64
+             * @description Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+             *     `payroll_run_entry`).
+             */
+            file_count: number;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["EntryKind"];
@@ -16748,7 +16759,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted, with its files. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -28,6 +28,7 @@ use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
     manual_deductions, monthly_penalty_cap,
 };
+use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
@@ -225,6 +226,9 @@ pub struct RunEntry {
     pub days: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+    /// `payroll_run_entry`).
+    pub file_count: i64,
     pub created_at: Timestamp,
     /// Grows by one on every change; sent back as `expected_version`.
     #[serde(default)]
@@ -436,7 +440,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 }
 
 /// The run's status, row-locked for the rest of the transaction (404 unknown).
-async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
+pub(crate) async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
     sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -472,7 +476,7 @@ fn entries_changed() -> AppError {
     )
 }
 
-fn not_open() -> AppError {
+pub(crate) fn not_open() -> AppError {
     conflict(
         "The payroll run is no longer open for changes.",
         "status",
@@ -537,7 +541,8 @@ pub async fn add_entry(
     caller.require(&mut tx, RUN_MANAGE).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
-        if let Some(stored) = entry_with_key(&mut tx, key).await? {
+        if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
+            count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
             return if is_same(&stored, run_id, input, &item) {
                 Ok(stored)
             } else {
@@ -695,6 +700,7 @@ pub async fn add_entries(
             && stored.len() == wanted.len()
             && stored_with_bulk_key(&mut tx, run_id, keys[0]).await? == stored.len()
         {
+            count_files(&mut tx, &mut stored).await?;
             return Ok(RunEntryList { items: stored });
         }
         if used || !stored.is_empty() {
@@ -981,7 +987,8 @@ pub async fn list_entries(
     load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let items = entries_of(&mut tx, run_id).await?;
+    let mut items = entries_of(&mut tx, run_id).await?;
+    count_files(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(RunEntryList { items })
 }
@@ -1080,9 +1087,10 @@ pub async fn update_entry(
     caller.require(&mut tx, RUN_MANAGE).await?;
     // The run's row lock serialises every change of its entries.
     let run = lock_status(&mut tx, run_id).await?;
-    let stored = entry_of(&mut tx, run_id, entry_id)
+    let mut stored = entry_of(&mut tx, run_id, entry_id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
     let wanted = changed(&stored, change);
     let item = check_entry(&wanted)?;
     let (code, name_ar, name_en) = stored_item(&mut tx, caller, stored.kind, item).await?;
@@ -1126,7 +1134,9 @@ pub async fn update_entry(
             "STALE_VERSION",
         )
     })?;
-    let entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    let mut entry = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    // Its files stay with it; the run's lock holds them still.
+    entry.file_count = stored.file_count;
     // The note is for HR only: it changes no payslip.
     if !same_pay {
         mark_stale(&mut tx, &run).await?;
@@ -1173,7 +1183,8 @@ async fn entry_of(
     .map_err(query_failed("decode payroll entry"))
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. Audited.
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
+/// in the same transaction. Audited.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1220,6 +1231,15 @@ pub async fn delete_entry(
         .map_err(query_failed("keep deleted entry key"))?;
     }
     mark_stale(&mut tx, &run).await?;
+    files::lifecycle::remove_of_record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        Some(caller.principal.membership_id),
+        meta,
+        ENTRY_OWNER_TYPE,
+        entry_id,
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1300,6 +1320,8 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         days: row.try_get("days")?,
         note: row.try_get("note")?,
         version: row.try_get("version")?,
+        // Not a column: filled by `count_files` where an entry is shown.
+        file_count: 0,
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -2308,6 +2330,7 @@ mod tests {
             overtime_minutes: None,
             days: None,
             note: None,
+            file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
             version: 1,
         };

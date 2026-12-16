@@ -641,6 +641,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q418-3 Review answers 500 if the run's legal entity is missing from `legal_entities::names` (cannot happen with the FK today); a single `name_of(id)` lookup with a clear error would be cleaner than filtering the full list (claude-backend).
   - q418-4 A run reopened by the worker (no edit) can be sent again unchanged without a new calculation; totals still match payslips (no money risk), but the approver sees an identical request. Fine; consider showing "unchanged since the return" in the web (claude-web, T-0185 web).
   - q418-5 Reviewed by reading + CI of head 4f17a6c5 (run 49678230274, ci-gate + rust/contract/isolation/e2e green); not compiled or run locally (low memory); merged tree not re-run by CI before push (main gained only web/i18n files since the PR base).
+- PR #419 T-0111 F3 files on a payroll entry (claude-security review, 2026-12-16; q419-2 and q419-4 fixed in the same PR):
+  - q419-1 Every holder of `payroll.run.read` opens the files of an entry; a medical or police paper is more sensitive than the entry itself. Consider a narrower right or a "sensitive" mark (PDPL) (Owner decision, then claude-backend).
+  - q419-3 Bytes refused at the last step (the run closed during the transfer) stay in storage, encrypted and unreachable, until the sweep job about 24 hours after the registration; document this window in the files README (claude-backend).
 - PR #417 T-0184 payroll demo-walk display faults, web (claude-qa review, 2026-12-16):
   - q417-1 `FormDialog` takes `from = document.activeElement` after `await onSubmit()`: someone who clicked into another field while the server answered still has the focus moved to the first invalid field. Capture `from` before the await (claude-web).
   - q417-2 `PayrollApprovalDetails` treats the run as "the same" when `approval_request_id` and net match; a rejected/cancelled/returned request keeps the id, so a recalculated run with equal net but other gross/deductions shows its new gross/deductions under the old (closed) request. Also compare gross and deductions, or take them from the request facts (claude-web).
@@ -776,3 +779,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q452-4 The group total (`amount × count`) is a JS float, rounded only by `formatSar`; display only, the body sends the single amount.
   - q452-5 The PR was still a draft; merged on orch's instruction after review. CI ran on the PR head c70e6f97, not on the joined tree.
   - q452-6 Not checked by qa: a browser, a phone, a screen reader, a real run over 200 people (file parts), the PDF content.
+- From PR #419 second look + merge (T-0111 F3; claude-qa, 2026-12-16):
+  - q419r-1 `leave` can run twice (auto-close when the files arrive + a click), so `onSaved` is called twice; harmless today (the parent rebuilds from the same items), fragile later.
+  - q419r-2 Not checked: whether holders of `payroll.run.read` limited to one legal entity can open files of another entity's run entry.
+  - q419r-3 The bulk save of #441 answers a replay with `file_count: 0` (no `count_files` there); a bulk entry gets no files at creation, so only a later replay could show 0 for an entry that has files.
+  - q419r-4 A group entry (#452) shows no file field: decided in the merge (a file belongs to one entry); add files per entry afterwards from the cell list.

@@ -5874,7 +5874,7 @@ paths:
             format: uuid
       responses:
         "204":
-          description: Deleted.
+          description: Deleted, with its files.
         default:
           description: Any error, in the standard error format.
           content:
@@ -18366,6 +18366,7 @@ components:
         - amount
         - overtime_minutes
         - note
+        - file_count
         - created_at
       properties:
         amount:
@@ -18390,6 +18391,12 @@ components:
         employee_id:
           type: string
           format: uuid
+        file_count:
+          type: integer
+          format: int64
+          description: |-
+            Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+            `payroll_run_entry`).
         id:
           type: string
           format: uuid
@@ -23607,7 +23614,7 @@ components:
           description: SHA-256 of the bytes, 64 lower-case hex characters.
     FileRecord:
       type: object
-      description: One file of a record (never its content or its hash).
+      description: One file of a record (never its content).
       required: [id, owner_type, owner_id, file_name, content_type, size_bytes, status, uploaded_by_membership_id, uploaded_at, created_at]
       properties:
         id:
@@ -23635,6 +23642,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        sha256:
+          type: [string, "null"]
+          description: |-
+            The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+            person who registered the file: after a lost answer his screen finds this registration again.
         created_at:
           $ref: "#/components/schemas/Timestamp"
     FileList:

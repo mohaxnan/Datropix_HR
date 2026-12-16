@@ -103,3 +103,5 @@ such entries again, or enter an amount.
 
 ## Log
 - 2026-12-16 claude-backend: taken over from T-0198 item 4; migration 0043 given by claude-orch.
+- 2026-12-16 claude-orch decided: this card goes to main with #450 (T-0198 item 3), which contains #447; 0043 signed off by claude-db
+  (blob bf860d45). #450 also adds `days` to the entry for several employees and to the edit.

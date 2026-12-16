@@ -6,11 +6,11 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0180 (PR #412) |
 | Reviewer | claude-qa |
-| Branch | item 1: task/T-0198-payslips-pdf; the next items get their own branch |
+| Branch | item 3: task/T-0198-edit-entry (#450, also brings T-0198d); items 1, 2, 5 are on main |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -61,6 +61,8 @@ person counts once) instead of `employee_id`. 201: the entries stored. All or no
   400 as for a new entry. Sent twice: the same answer, one change.
 - The run gets `needs_recalculation`, except when only the note changed.
 - Items 2 and 3 take `days` (T-0198d) since this branch.
+- Files of the entry (T-0111 F3) stay with it; the answer has the right `file_count`.
+- **Mark a corrected entry after a reload:** `version` > 1. There is no `updated_at`: it needs a column, so a migration.
 
 ### Item 5: facts per table row (branch task/T-0198-row-facts)
 `GET /v1/payroll/runs/{run_id}/payslips` (`payroll.run.read`) also answers `employees`, one per payslip of the page, matched by
@@ -69,10 +71,15 @@ person counts once) instead of `employee_id`. 201: the entries stored. All or no
 
 ## Acceptance criteria
 Item 1
-- [ ] Whole run and selection give one PDF; every page of an unlocked run says DRAFT
-- [ ] A clear refusal above the limit, for an empty list and per person not in the run
-- [ ] One audit row per file: language, whole run or not, how many, the employees' ids
-- [ ] Tests incl. another company, another legal entity and no right
+- [x] Whole run and selection give one PDF; every page of an unlocked run says DRAFT
+- [x] A clear refusal above the limit, for an empty list and per person not in the run
+- [x] One audit row per file: language, whole run or not, how many, the employees' ids
+- [x] Tests incl. another company, another legal entity and no right
+
+Item 3
+- [x] Name, type, amount, days, minutes and note change in place; open run only; audit with before and after, no names or note text
+- [x] Two people do not overwrite each other; the same change sent twice is one change
+- [x] The run asks for a new calculation; the entry keeps its files
 
 ## Decisions
 - Limit 200 payslips a file. The accessibility tags stay up to 40; above that the file has none (they are most of its size), as
@@ -85,6 +92,8 @@ Item 1
 ## Evidence (filled by owner before moving to review/)
 - Item 1: #440. Size (scratch run 49735519708): 40 tagged payslips 1.16 MB, 200 untagged 1.53 MB, limit 2 MB; sample looked at.
 - Item 2: #441. Item 5: #442. CI results in the PRs.
+- Item 3: #450. CI run 49747570755 on 169656c6 (before the last merge of main) all green; the result after that merge is in the PR.
+- Not tested: the edit from a screen; the time of a run with 200 payslips or 500 entries.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order; item 4 handed to T-0198d.
@@ -96,3 +105,4 @@ Item 1
   branch as eef8d4a2 (CI green), then merged to main (noreply, merge 5faa0e43); review in reports/reviews/PR-441_T-0198-bulk-entry_review.md; q441-1..6 in T-0116. Card stays active for items 3, 5.
 - 2026-12-16 claude-qa: item 5 (#442 @ c9602f98, ci-gate green) reviewed → APPROVE, merged to main (noreply, one push with #451/#452);
   review in reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md; q442-1..4 in T-0116. Card stays active for item 3.
+- 2026-12-16 claude-backend: item 3 in #450, to review. #450 goes to main in place of #447 and brings T-0198d (claude-orch).
