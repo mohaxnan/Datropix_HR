@@ -1300,3 +1300,6 @@
 - 2026-12-17: fast lane #484 (T-0208 slice 1 server, 0050) @ 986b7827 → APPROVE, merged locally (noreply) with records/db-0050-0055;
   q484-1..3. Lesson: for "file deleted after N hours", follow every `enqueue_sweep` call and the job's status match — the delayed job set
   at register is the only thing that ends an unsent file, so make sure no path drops it.
+- 2026-12-17: fast lane #505 (T-0202 web, the payroll month page) @ 4ac10f69 → APPROVE, merged locally (noreply) after main runs
+  49913915352/49913915323 completed; card done, BOARD row; q505-1..4. Lesson: for "no failing button", walk every branch of the
+  place→link switch and ask which right the TARGET page needs — the loan and approval-request branches had no check at all.

@@ -92,6 +92,9 @@ const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((mo
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
 );
+const PayrollMonthPage = lazy(() =>
+  import('@/modules/payroll/MonthPage').then((module) => ({ default: module.MonthPage })),
+);
 const EntryNamesPage = lazy(() =>
   import('@/modules/payroll/EntryNamesPage').then((module) => ({ default: module.EntryNamesPage })),
 );
@@ -235,6 +238,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/time/special-cases': SpecialCasesPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
+  '/payroll/month': PayrollMonthPage,
   '/payroll/names': EntryNamesPage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,

@@ -48,7 +48,7 @@ HR sees a possibly wrong salary before sending it, and is not asked for things o
 - `web/src/modules/payroll/` `MoneyWarnings.tsx`, `WorkDays.tsx`, `PayTab.tsx`, `PayrollRunsPage.tsx`, `payrollModel.ts` (allowances), and in
   `PayrollRunPage.tsx` the name cell, the filter boxes and the send question; `packages/i18n/locales/*/payroll.json`
 
-T-0202 (#505) adds a line beside the preselected entity in `PayrollRunsPage.tsx`: whoever merges second keeps both.
+T-0202 (#505) changed the line beside the preselected entity in `PayrollRunsPage.tsx`: merged in, both kept.
 
 ## How an HR person tries it (invented data only)
 1. Give somebody one day of unpaid leave and take one day off by hand, calculate: his row says that the same day may be deducted twice. Press send:

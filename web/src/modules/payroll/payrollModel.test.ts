@@ -358,9 +358,13 @@ describe('paths', () => {
     expect(readPayrollPath(`/payroll/runs/${RUN}/payslips/${EMP}/`)).toEqual({ runId: RUN, employeeId: EMP });
     expect(readPayrollPath('/payroll/runs/not-an-id')).toBeNull();
   });
-  it('keeps only a valid entity id from the query', () => {
-    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN });
-    expect(readRunsQuery('?entity=x')).toEqual({ entity: null });
+  it('keeps only a valid entity id and a valid month from the query', () => {
+    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN, newMonth: null });
+    expect(readRunsQuery('?entity=x')).toEqual({ entity: null, newMonth: null });
+    expect(readRunsQuery('?new=2026-12')).toEqual({ entity: null, newMonth: '2026-12' });
+    for (const month of ['2026-13', '2026-00', '2026-1', '12-2026', '2026-12-01', 'x', '']) {
+      expect(readRunsQuery(`?entity=${RUN}&new=${month}`)).toEqual({ entity: RUN, newMonth: null });
+    }
   });
 });
 
