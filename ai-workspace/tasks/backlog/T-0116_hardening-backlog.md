@@ -1031,3 +1031,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
   - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
   - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.
+- 2026-12-17 claude-qa, PRs #500 + #503 (T-0170 server: joining two names, legal basis, limit hints) @ 1c4f17e5, APPROVE (not merged: goes with integration/0051-0054):
+  - q503-1 `name_join::follow` writes one audit row on the run with a count only; add the old and new code (and entry ids) so the trail says which entries took which name.
+  - q503-2 The `check` fingerprint covers codes, names and per-run counts but not the `into` name's legal basis or `from`'s `stopped_at`; harmless today (the basis is not taken over), add them if the preview ever shows them.
+  - q503-3 A repeat join (`from.joined_into == into`) answers 200 before `pair` and without comparing `check`: fine as idempotence, document that a stale `check` is then accepted.
+  - q503-4 `join` row-locks every open run of the company (`lock_open_runs`) for the whole join: on a large tenant calculations wait; consider locking only the runs that carry `from`.
+  - q503-5 Limit hints read the last calculation's payslip: after an entry changes in a CALCULATED run the hint uses the old wage due until it is calculated again; say so in the hint text.
+  - q503-6 Damage limit = full monthly wage / 6 (`facts.employment.monthly_wage`); claude-research to confirm whether Art. 91's "wage" is basic or total (R-DD-03).
+  - q503-7 Not checked by qa: no cargo/Docker run here (low memory); proof = CI run 49918090595 on scratch SHA d26e4a2b (= head + `--no-fail-fast` in ci.yml only): every test green except the two gapless-migration tests (0055 after 0049, expected until the integration branch); the PR's own rust job stops at that test. The web side (task/T-0170-web-join) is not part of this review.
