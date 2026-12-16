@@ -519,7 +519,7 @@ pub async fn review_payroll_run(
     operation_id = "lockPayrollRun",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The run, LOCKED (the manual payroll confirmation).", body = PayrollRun),
+        (status = 200, description = "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -4500,3 +4500,58 @@ async fn days_that_pass_do_not_make_a_run_out_of_date() {
     assert_eq!(sent.status, RunStatus::Reviewed);
     w.db.drop_database().await;
 }
+
+/// T-0219: between the approval and the lock nothing may change the pay either. The refused run goes
+/// back to HR with the payslips the approver saw; it is locked after a new approval.
+#[tokio::test]
+async fn an_approved_run_is_not_locked_when_its_pay_changed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    approve(&w, run).await;
+    let first = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    let seen = [
+        payslip_of(&w, run, w.saudi).await,
+        payslip_of(&w, run, w.expat).await,
+    ];
+
+    set_basic_salary(&w, w.saudi, 1_100_000).await;
+    approved_leave(&w, w.expat, "unpaid", "2026-11-17", "2026-11-18").await;
+    let error = payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    let (code, details) = refusal_of(error);
+    assert_eq!(code, ErrorCode::Conflict);
+    assert_eq!(details[0], detail("run", "INPUTS_CHANGED"));
+    for wanted in [
+        detail("employee:SAU01", "WAGE_CHANGED"),
+        detail("employee:EGY01", "LEAVE_CHANGED"),
+    ] {
+        assert!(details.contains(&wanted), "{wanted:?}: {details:?}");
+    }
+    assert!(!details.iter().any(|(field, _)| field == "employee:NOC01"));
+
+    // Back to HR, with nothing calculated behind the approver's back.
+    let back = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    assert_eq!(
+        (back.status, back.needs_recalculation),
+        (RunStatus::Calculated, true)
+    );
+    assert_eq!(back.net_total, first.net_total);
+    assert_eq!(back.calculated_at, first.calculated_at);
+    assert_eq!(payslip_of(&w, run, w.saudi).await, seen[0]);
+    assert_eq!(payslip_of(&w, run, w.expat).await, seen[1]);
+    assert_review_refused(&w, run).await;
+
+    // Calculated, approved again as a new request, and locked with the new wage.
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    let second = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+    assert_ne!(second.approval_request_id, first.approval_request_id);
+    lock(&w, run).await;
+    assert_eq!(
+        amount(&payslip_of(&w, run, w.saudi).await, "BASIC"),
+        Some(1_100_000)
+    );
+    w.db.drop_database().await;
+}

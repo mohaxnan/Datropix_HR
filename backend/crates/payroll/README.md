@@ -25,7 +25,8 @@ A run approved before 0037 with a newer entry is sent back to `CALCULATED` by th
 settings raise no flag. Sending the run calculates it once more inside a savepoint, compares the payslips and rolls back: a
 difference is 409 `run: INPUTS_CHANGED` with `employee:<code>` details and the reason, and the run gets `needs_recalculation`. A
 new input of the calculation is covered without any code here. Attendance is compared up to the day the stored payslips counted.
-The lock still has its own two checks (loans, objections); it does not repeat this one.
+The manual lock makes the same check (T-0219; it replaced its own checks of loans and objections): the refused run goes back to
+`CALCULATED` with the payslips the approver saw, and is calculated and sent again by HR.
 
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of

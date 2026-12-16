@@ -1,4 +1,5 @@
-//! Is a calculated run still what its inputs say? (card T-0217). Loans, contracts, employment dates,
+//! Is a calculated run still what its inputs say? (cards T-0217: when it is sent, T-0219: when it is
+//! locked). Loans, contracts, employment dates,
 //! leave, punches, penalties, GOSI rates and company settings belong to other modules, and none of them
 //! tells payroll about a change. So nothing here lists them: the run is calculated once more inside a
 //! savepoint, its payslips are compared with the stored ones, and the savepoint is rolled back. What
@@ -21,7 +22,7 @@ use crate::runs::{PayrollRun, calculate_up_to};
 use crate::{Payroll, field_error, query_failed};
 
 /// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
-/// empty = the stored payslips still hold. The caller holds the run's row lock and the run is open.
+/// empty = the stored payslips still hold. The caller holds the run's row lock; the run is not locked.
 /// Nothing of the second calculation stays: no payslip, no held installment, no notification.
 pub(crate) async fn changed_since_calculation(
     module: &Payroll,
@@ -34,6 +35,18 @@ pub(crate) async fn changed_since_calculation(
         .execute(&mut **tx)
         .await
         .map_err(query_failed("open the input check"))?;
+    if !run.status.is_open() {
+        // Only an open run takes payslips (triggers of 0020). Undone below with everything else: the
+        // run stays sent or approved.
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'CALCULATED' WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("open the run for the input check"))?;
+    }
     // An error leaves the transaction to its caller, who drops it: that rolls everything back.
     // Boxed: the calculation is a large future inside the one that sends the run.
     Box::pin(calculate_up_to(module, tx, run.id, counted_to)).await?;

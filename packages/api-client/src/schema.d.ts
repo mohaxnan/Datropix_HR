@@ -8108,7 +8108,7 @@ export interface components {
             /**
              * @description An entry changed after the calculation, or sending or locking the run was refused because the pay
              *     changed: the totals are out of date and the run cannot be sent for approval until it is
-             *     calculated again. False is no promise: the inputs are checked when the run is sent (T-0217).
+             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
@@ -16859,7 +16859,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. */
             200: {
                 headers: {
                     [name: string]: unknown;
