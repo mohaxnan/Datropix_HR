@@ -49,6 +49,9 @@ const LAST_ENTITY = 'datropix.time.sheet.entity';
 /** How many undo calls run side by side (a bulk undo is one call a decision). */
 const UNDO_AT_ONCE = 5;
 
+/** The line with the state of the sheet (focus target). */
+const STATE_ID = 'sheet-state';
+
 function rememberEntity(id: string) {
   try {
     safeLocalStorage()?.setItem(LAST_ENTITY, id);
@@ -237,6 +240,8 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   const [stale, setStale] = useState(false);
   const [person, setPerson] = useState<SheetEmployee['employee'] | null>(null);
   const [footer, setFooter] = useState<HTMLElement | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const monthLabel = useMonthLabel();
   const [jump, setJump] = useState<SheetContextValue['jump']>(null);
   const goTo = useCallback((section: SectionId) => setJump((prev) => ({ n: (prev?.n ?? 0) + 1, section })), []);
   const confirmed = useRef(onConfirmed);
@@ -349,6 +354,17 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
     [canDecide, canReview, manages, reviews, confirms, isOwner, punch, leave, roster],
   );
   const sheet = state.status === 'ready' ? state.sheet : null;
+  // Confirmed or reopened: the button that did it is gone, so the focus goes to the state of the sheet.
+  const status = sheet?.status;
+  const shown = useRef(status);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = status;
+    if (!before || !status || before === status) return;
+    window.setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) document.getElementById(STATE_ID)?.focus();
+    }, 0);
+  }, [status]);
   const value = useMemo<SheetContextValue | null>(
     () =>
       sheet && {
@@ -386,11 +402,24 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
           <div ref={setFooter} className="peer border-t border-border py-3 empty:hidden" />
           {confirms && value.sheet.status === 'OPEN' && value.sheet.counts.employees > 0 ? (
             <div className="border-t border-border py-3 peer-[:not(:empty)]:hidden">
-              <ConfirmBar />
+              <ConfirmBar onOpen={() => setConfirming(true)} />
             </div>
           ) : null}
           <div className={message && !person ? 'pb-3' : undefined}>{person ? null : <MessageBar />}</div>
         </div>
+        {/* Not inside the bar: that goes away when the sheet turns out to be confirmed, and the dialog says by whom. */}
+        {confirming ? (
+          <ConfirmDialog
+            onClose={() => setConfirming(false)}
+            onDone={() => {
+              setConfirming(false);
+              setMessage({ tone: 'success', text: t('confirm.done', { month: monthLabel(month) }) });
+              changed('confirm');
+              // Keeps this month on screen: without a month in the link the page moves on to the next one.
+              navigate(TIME_PATHS.sheet(entity, month), { replace: true });
+            }}
+          />
+        ) : null}
         {person ? <EmployeePanel key={person.id} employee={person} onClose={() => setPerson(null)} /> : null}
       </SheetContext.Provider>
     </SheetAccessContext.Provider>
@@ -555,7 +584,7 @@ function SheetHead() {
   const isConfirmed = sheet.status === 'CONFIRMED';
   const status = isConfirmed ? (isPaySent(sheet.pay_run_state) ? 'sent' : 'confirmed') : sheet.reopened ? 'reopened' : sheet.month_running ? 'running' : 'open';
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+    <div id={STATE_ID} tabIndex={-1} className="flex scroll-mt-24 flex-wrap items-center gap-x-4 gap-y-2 text-sm outline-none">
       <StatusBadge status={status} />
       <span>{t('unit.employees', { count: counts.employees })}</span>
       <span>{sheet.computed_to ? t('head.computedTo', { date: dates.civil(sheet.computed_to) }) : t('head.notComputed')}</span>
@@ -603,13 +632,11 @@ function Steps() {
 }
 
 /** «تأكيد الكشف», always in reach. It opens also when something stops the confirmation: the dialog names it. */
-function ConfirmBar() {
+function ConfirmBar({ onOpen }: { onOpen: () => void }) {
   const { t } = useSheetTranslation();
-  const { sheet, sheetKey, say, changed } = useSheet();
+  const { sheet } = useSheet();
   const today = useTodayCivilDate();
   const dates = useDateFormatters();
-  const monthLabel = useMonthLabel();
-  const [open, setOpen] = useState(false);
   const blockers = confirmBlockers(sheet, today);
   const ready = blockers.length === 0;
   return (
@@ -621,21 +648,9 @@ function ConfirmBar() {
             ? t('confirm.notOver', { date: dates.civil(addDays(sheet.closes_on, 1)) })
             : t('confirm.notReady')}
       </p>
-      <Button type="button" variant={ready ? 'default' : 'outline'} className="max-sm:h-11 max-sm:w-full" onClick={() => setOpen(true)}>
+      <Button type="button" variant={ready ? 'default' : 'outline'} className="max-sm:h-11 max-sm:w-full" onClick={onOpen}>
         {t(ready && isWithoutPunches(sheet) ? 'confirm.withoutEffect' : 'confirm.button')}
       </Button>
-      {open ? (
-        <ConfirmDialog
-          onClose={() => setOpen(false)}
-          onDone={() => {
-            setOpen(false);
-            say({ tone: 'success', text: t('confirm.done', { month: monthLabel(sheetKey.month) }) });
-            changed('confirm');
-            // Keeps this month on screen: without a month in the link the page moves on to the next one.
-            navigate(TIME_PATHS.sheet(sheetKey.entity, sheetKey.month), { replace: true });
-          }}
-        />
-      ) : null}
     </div>
   );
 }

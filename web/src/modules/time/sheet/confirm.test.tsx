@@ -1,0 +1,531 @@
+import { addDays, todayCivilDate } from '@datropix/date-utils';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { saveBlob } from '@/modules/letters/lettersModel';
+import { renderScreen } from '@/test/fakeApi';
+import { AttendanceCalendarPage } from '../AttendanceCalendarPage';
+import { sheetApi } from './sheetApi';
+import { DAYS, ENTITY, MANAGER, MONTH, type Setup, open, setUp } from './sheetTestKit';
+import type { SheetDifference } from './sheetTypes';
+
+vi.mock('@/modules/letters/lettersModel', async (original) => ({ ...(await original<object>()), saveBlob: vi.fn() }));
+
+const KEY = { entity: ENTITY, month: MONTH };
+const THIS_MONTH = monthOf(todayCivilDate());
+const inWords = (month: string) =>
+  new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+/** HR who prepares the sheet and may not confirm it. */
+const PREPARES = grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeSheetManage]);
+
+const at = (month: string) => window.history.replaceState(null, '', `/time/sheet?entity=${ENTITY}&month=${month}`);
+const posts = (setup: Setup, end: string) => setup.seen.filter((call) => call.method === 'POST' && call.path.endsWith(end));
+
+type User = Awaited<ReturnType<typeof open>>['user'];
+async function ask(user: User) {
+  await user.click(screen.getByRole('button', { name: 'Confirm the sheet' }));
+  return screen.findByRole('dialog');
+}
+const send = (user: User, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: 'Confirm the sheet' }));
+
+/** Confirms the sheet through the API, as a colleague would. */
+async function confirmNow(setup: Setup) {
+  const sheet = await sheetApi.get(setup.client, KEY);
+  const done = await sheetApi.confirm(setup.client, KEY, { facts_key: sheet.data!.facts_key! });
+  if (!done.data) throw new Error('not confirmed');
+}
+async function firstDifference(setup: Setup): Promise<SheetDifference> {
+  const list = await sheetApi.differences(setup.client, ENTITY, { month: MONTH });
+  return list.data!.items[0]!;
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  at(MONTH);
+});
+afterEach(() => {
+  vi.mocked(saveBlob).mockClear();
+});
+
+describe('confirming the month', () => {
+  it('shows the summary first, confirms only after it, and turns the sheet read only', async () => {
+    const setup = setUp();
+    setup.drop(1, DAYS[2]!);
+    setup.drop(2, DAYS[3]!, 'OUT');
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: /^Confirm absence: / }));
+    await screen.findByText(/^Saved: /);
+
+    const dialog = await ask(user);
+    expect(await within(dialog).findByRole('heading', { name: `Confirm the ${inWords(MONTH)} attendance sheet` })).toHaveFocus();
+    const line = (label: string) => within(dialog).getByText(label).closest('div')!;
+    expect(line('Legal entity')).toHaveTextContent('Example Trading Co.');
+    expect(line('Month')).toHaveTextContent(inWords(MONTH));
+    expect(line('Employees on the sheet')).toHaveTextContent('4 employees');
+    expect(line('Absence without leave')).toHaveTextContent('1 day (1 employee)');
+    expect(line('Days with a missing punch')).toHaveTextContent('1 day');
+    expect(within(dialog).getByText('1 row is still undecided. Its day is confirmed as computed.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This does not change any pay now.')).toBeInTheDocument();
+    expect(posts(setup, '/confirm')).toHaveLength(0);
+
+    await send(user, dialog);
+    expect(await screen.findByText(`The ${inWords(MONTH)} sheet is confirmed. No pay has changed.`)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`^Confirmed by ${setup.name(0)} on .* · version 1$`))).toBeInTheDocument();
+    expect(screen.getByText(/stored and read only/)).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('sheet-state')).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Confirm the sheet' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Left undecided at confirmation (1)' }));
+    expect(await screen.findByText(/^Missing punch · In/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Add the missing time|Other options): / })).not.toBeInTheDocument();
+    expect(window.location.search).toBe(`?entity=${ENTITY}&month=${MONTH}`);
+  });
+
+  it('names what must be decided and leads to it, without asking the server', async () => {
+    const setup = setUp();
+    setup.drop(1, DAYS[2]!);
+    const { user } = await open(setup);
+    expect(screen.getByText('Something still stops the confirmation.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Needs your decision (1)' }));
+    const dialog = await ask(user);
+    expect(await within(dialog).findByText('1 row changes pay and is not decided yet (absence or overtime).')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Show the rows' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const section = screen.getByRole('button', { name: 'Needs your decision (1)' });
+    expect(section).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(section).toHaveFocus());
+    expect(posts(setup, '/confirm')).toHaveLength(0);
+  });
+
+  it('stops at any open row when the company chose so', async () => {
+    const setup = setUp();
+    setup.sheet.policy.open_exceptions = 'STOP';
+    setup.drop(1, DAYS[2]!, 'OUT');
+    const { user } = await open(setup);
+    expect(await within(await ask(user)).findByText(/^1 row is not decided\. The company chose to stop/)).toBeInTheDocument();
+  });
+
+  it('says from when a running month can be confirmed', async () => {
+    at(THIS_MONTH);
+    const { user } = await open(setUp());
+    expect(screen.getByText(/^You can confirm from /)).toBeInTheDocument();
+    expect(await within(await ask(user)).findByText(/^The days of this sheet are not over yet\. You can confirm from /)).toBeInTheDocument();
+  });
+
+  it('says who can confirm when the caller does not reach everybody', async () => {
+    const setup = setUp();
+    setup.sheet.narrowReach = true;
+    const { user } = await open(setup);
+    expect(await within(await ask(user)).findByText(/your access must cover every employee on the sheet/)).toBeInTheDocument();
+  });
+
+  it('shows was and now when the facts changed meanwhile, and confirms only the new numbers', async () => {
+    const setup = setUp();
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    setup.drop(3, DAYS[2]!); // another entity: no effect here
+    setup.drop(1, DAYS[4]!, 'IN');
+    setup.punch(1, DAYS[4]!, '08:40', 'IN');
+    await send(user, dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The numbers changed after you read them, so the sheet was not confirmed.');
+    const late = within(dialog).getByText('Late').closest('div')!;
+    expect(late).toHaveTextContent('40 minutes');
+    expect(late).toHaveTextContent('Was: 0 minutes');
+    await send(user, dialog);
+    expect(await screen.findByText(/sheet is confirmed\. No pay has changed\.$/)).toBeInTheDocument();
+    expect(posts(setup, '/confirm')).toHaveLength(2);
+  });
+
+  it('says so when the facts changed and the totals did not', async () => {
+    const setup = setUp();
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    const real = setup.sheet.exclusions;
+    // The key covers more than the totals.
+    real.set('x', { reason: 'other', excluded_by: null, excluded_at: '2026-12-01T00:00:00Z' });
+    await send(user, dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The totals below are the same.');
+  });
+
+  it('names the colleague who confirmed first', async () => {
+    const setup = setUp();
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    await confirmNow(setup);
+    await send(user, dialog);
+    expect(await within(dialog).findByRole('heading', { name: `The ${inWords(MONTH)} sheet is already confirmed` })).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`^Confirmed by ${setup.name(0)} on .*Nothing new was saved\\.$`))).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Back to the sheet' }));
+    expect(await screen.findByText(/· version 1$/)).toBeInTheDocument();
+  });
+
+  it('waits for a pay run that is being processed, and for a difference on another sheet', async () => {
+    const setup = setUp();
+    setup.sheet.payrollBusy = true;
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    await send(user, dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The pay run of this month is being processed.');
+    setup.sheet.payrollBusy = false;
+    setup.sheet.differenceElsewhere = true;
+    await send(user, dialog);
+    expect(await within(dialog).findByText(/has a difference waiting on the sheet of the earlier entity/)).toBeInTheDocument();
+  });
+
+  it('a failure that is not a refusal keeps the summary and can be sent again', async () => {
+    let calls = 0;
+    const setup = setUp({
+      extra: [
+        http.post('*/v1/time/sheets/:entity/:month/confirm', () => {
+          calls += 1;
+          return calls === 1 ? HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 }) : undefined;
+        }),
+      ],
+    });
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    await within(dialog).findByText('0 days');
+    await send(user, dialog);
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    await send(user, dialog);
+    expect(await screen.findByText(/· version 1$/)).toBeInTheDocument();
+  });
+
+  it('confirms a month without punches with no effect, and only with a reason', async () => {
+    const setup = setUp({ punches: false });
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Confirm with no effect on pay' }));
+    const dialog = await screen.findByRole('dialog');
+    const submit = await within(dialog).findByRole('button', { name: 'Confirm with no effect on pay' });
+    await user.click(submit);
+    expect(within(dialog).getByText('Write the reason.')).toBeInTheDocument();
+    expect(posts(setup, '/confirm')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText(/Why it is confirmed without punches/), 'No device yet');
+    // A punch arrives before it is sent.
+    setup.punch(1, DAYS[2]!, '08:00', 'IN');
+    await user.click(submit);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Punches have arrived for this month');
+    setup.drop(1, DAYS[2]!);
+    await user.click(within(dialog).getByRole('button', { name: 'Back to the sheet' }));
+    const again = await ask(user);
+    await user.type(await within(again).findByLabelText(/Why it is confirmed without punches/), 'No device yet');
+    await user.click(within(again).getByRole('button', { name: 'Confirm with no effect on pay' }));
+    expect(await screen.findByText('Confirmed with no effect on pay, because the month has no punches.')).toBeInTheDocument();
+    expect(posts(setup, '/confirm').at(-1)!.body).toMatchObject({ without_effect: true, reason: 'No device yet' });
+  });
+
+  it('is offered only to someone who may confirm; the others read who does it', async () => {
+    const setup = setUp();
+    await open(setup, { permissions: PREPARES });
+    expect(await screen.findByText('Someone with access to confirm the sheet does that.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm the sheet' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a confirmed sheet', () => {
+  it('turns read only for someone who still had it open', async () => {
+    const setup = setUp();
+    setup.drop(1, DAYS[2]!, 'OUT');
+    const { user } = await open(setup);
+    const other = await screen.findByRole('button', { name: /^Other options: / });
+    await confirmNow(setup);
+    await user.click(other);
+    await user.click(await screen.findByRole('menuitem', { name: 'Keep the day as it is' }));
+    expect(await screen.findByText(/stored and read only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Other options: / })).not.toBeInTheDocument();
+    expect(setup.sheet.decisions).toHaveLength(0);
+  });
+
+  it('is opened again with a reason, and the history keeps each step', async () => {
+    const setup = setUp();
+    await confirmNow(setup);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: 'Reopen the sheet' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Why you reopen it/), 'Short');
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen the sheet' }));
+    expect(within(dialog).getByText('Write 10 to 300 characters.')).toBeInTheDocument();
+    expect(posts(setup, '/reopen')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText(/Why you reopen it/), ' of one employee');
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen the sheet' }));
+    expect(await screen.findByText('Open · reopened')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sheet history' }));
+    const items = within(await screen.findByRole('list', { name: 'Sheet history' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent(/^Reopened · after version 1.*Reason: Short of one employee$/);
+    expect(items[1]).toHaveTextContent(new RegExp(`^Confirmed · version 1${setup.name(0)}`));
+  });
+
+  it.each([
+    ['SENT', /with the approver/],
+    ['APPROVED', /is approved/],
+    ['LOCKED', /is locked/],
+  ] as const)('says why it cannot be opened again: pay run %s', async (state, words) => {
+    const setup = setUp();
+    await confirmNow(setup);
+    setup.sheet.payRuns.set(`${ENTITY}|${MONTH}`, state);
+    await open(setup);
+    expect(screen.getByText('Confirmed · pay run sent')).toBeInTheDocument();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reopen the sheet' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['PAYROLL_SENT', (setup: Setup): void => void setup.sheet.payRuns.set(`${ENTITY}|${MONTH}`, 'SENT'), /was sent for approval/],
+    ['PAYROLL_BUSY', (setup: Setup): void => void (setup.sheet.payrollBusy = true), /is being processed/],
+    ['OUT_OF_REACH', (setup: Setup): void => void (setup.sheet.narrowReach = true), /must cover every employee/],
+    ['NOT_CONFIRMED', (setup: Setup): void => void (setup.sheet.records.get(`${ENTITY}|${MONTH}`)!.confirmed = null), /already open/],
+  ] as const)('shows a refused reopening with what to do: %s', async (_, change, words) => {
+    const setup = setUp();
+    await confirmNow(setup);
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: 'Reopen the sheet' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Why you reopen it/), 'A late correction');
+    change(setup);
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen the sheet' }));
+    expect(await within(dialog).findByText(words)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Why you reopen it/)).toHaveValue('A late correction');
+  });
+
+  it('downloads both files, and says what to do when one is too long', async () => {
+    const setup = setUp();
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Download PDF' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(`attendance-sheet-${MONTH}-draft.pdf`, expect.anything()));
+    await act(() => confirmNow(setup));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await screen.findByText(/· version 1$/);
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(`attendance-sheet-${MONTH}.xlsx`, expect.anything()));
+    setup.sheet.tooManyRows = true;
+    await user.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose one department, then download its file.');
+  });
+
+  it('offers a manager neither files, nor history, nor answers', async () => {
+    const setup = setUp();
+    await confirmNow(setup);
+    await open(setup, { permissions: MANAGER });
+    expect(screen.getByText('The sheet is confirmed, so it no longer takes your answers.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download|Reopen|Sheet history|My team is reviewed/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('differences after the confirmation', () => {
+  /** Employee 1 is found to have been absent on a confirmed day (against him). */
+  async function changedDay(employee = 1) {
+    const setup = setUp();
+    await confirmNow(setup);
+    setup.drop(employee, DAYS[2]!);
+    return setup;
+  }
+  const choose = async (user: User, action: RegExp) => {
+    await user.click(await screen.findByRole('button', { name: action }));
+    return screen.findByRole('dialog');
+  };
+
+  it('lists was and now, and records one for the next salary without changing any pay', async () => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    expect(screen.getByText(/^1 change arrived after the confirmation\./)).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'Changes after the confirmation' });
+    expect(within(list).getByText('Was: Present · In 08:00 · Out 17:00')).toBeInTheDocument();
+    expect(within(list).getByText('Now: Absent')).toBeInTheDocument();
+    expect(within(list).getByText('Against the employee')).toBeInTheDocument();
+    const dialog = await choose(user, new RegExp(`^Record for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}`));
+    expect(within(dialog).getByText(/so no pay changes now\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Check its legal basis/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
+    expect(await screen.findByText(new RegExp(`^The difference is recorded for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}.*No pay changes now\\.$`))).toBeInTheDocument();
+    expect(await screen.findByText('No differences with this status.')).toBeInTheDocument();
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Status' })[0]!, 'ADDED');
+    expect(await screen.findByText(`Recorded for the ${inWords(THIS_MONTH)} salary`)).toBeInTheDocument();
+    expect(setup.sheet.differences[0]).toMatchObject({ status: 'ADDED', added_to_month: THIS_MONTH });
+  });
+
+  it.each([
+    ['Do not count', 'IGNORED', /^The difference is not counted: /],
+    ['Settled outside payroll', 'SETTLED_OUTSIDE', /^Saved as settled outside payroll: /],
+  ] as const)('%s needs a reason', async (label, status, saved) => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    const dialog = await choose(user, new RegExp(`^${label}: `));
+    await user.click(within(dialog).getByRole('button', { name: label }));
+    expect(within(dialog).getByText('Write the reason.')).toBeInTheDocument();
+    expect(posts(setup, '/decide')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed with him');
+    await user.click(within(dialog).getByRole('button', { name: label }));
+    expect(await screen.findByText(saved)).toBeInTheDocument();
+    expect(setup.sheet.differences[0]).toMatchObject({ status, reason: 'Agreed with him' });
+  });
+
+  it('asks how many overtime minutes are accepted, and why not all', async () => {
+    const setup = setUp();
+    await confirmNow(setup);
+    setup.punch(1, DAYS[2]!, '19:00', 'OUT');
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Record for the /);
+    const submit = within(dialog).getByRole('button', { name: /^Record for the / });
+    await user.click(submit);
+    expect(within(dialog).getByText('Enter a whole number from 0 to 120.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Accepted overtime minutes/), '٦٠');
+    await user.click(submit);
+    expect(within(dialog).getByText('Write why not all minutes are accepted.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), 'One hour was assigned');
+    await user.click(submit);
+    expect(await screen.findByText(/^The difference is recorded /)).toBeInTheDocument();
+    expect(posts(setup, '/decide').at(-1)!.body).toMatchObject({ action: 'ADD', accepted_minutes: 60, reason: 'One hour was assigned' });
+  });
+
+  it('nobody settles his own day', async () => {
+    const setup = await changedDay(0);
+    await open(setup);
+    expect(await screen.findByText('This is your own day. A colleague with access decides it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Record for|Do not count|Settled outside)/ })).not.toBeInTheDocument();
+  });
+
+  it('someone who does not manage sheets sees them and decides nothing', async () => {
+    const setup = await changedDay();
+    await open(setup, { permissions: MANAGER });
+    expect(await screen.findByText('Now: Absent')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Record for|Do not count|Settled outside)/ })).not.toBeInTheDocument();
+  });
+
+  it('offers no recording while no later sheet is open', async () => {
+    const setup = await changedDay();
+    setup.sheet.payRuns.set(`${ENTITY}|${THIS_MONTH}`, 'LOCKED');
+    await open(setup);
+    expect(await screen.findByText(/^No later month has an open sheet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Record for/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Do not count: / })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['RECOVERY_OFF', (setup: Setup): void => void (setup.sheet.policy.difference_recovery = 'OFF'), /the company chose not to take back/],
+    ['PAYROLL_BUSY', (setup: Setup): void => void (setup.sheet.payrollBusy = true), /is being processed/],
+    ['NO_OPEN_SHEET', (setup: Setup): void => void setup.sheet.payRuns.set(`${ENTITY}|${THIS_MONTH}`, 'SENT'), /^No later month has an open sheet/],
+    [
+      'NOT_ON_SHEET',
+      // He left at the end of the confirmed month.
+      (setup: Setup): void => void (setup.time.employees.find((row) => row.id === setup.people.employees[1]!.id)!.end_date = addDays(`${THIS_MONTH}-01`, -1)),
+      /is not on the sheet of the next salary/,
+    ],
+    ['OWN_RECORD', (setup: Setup): void => void (setup.sheet.me = setup.people.employees[1]!.id), /^This is your own day\. You cannot decide it/],
+  ] as const)('shows a refused recording with what to do: %s', async (_, change, words) => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Record for the /);
+    change(setup);
+    await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
+    expect(await within(dialog).findByText(words)).toBeInTheDocument();
+    expect(setup.sheet.differences[0]!.status).toBe('PENDING');
+  });
+
+  it('shows the new day when it changed while the dialog was open, and saves only after another look', async () => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Do not count: /);
+    setup.punch(1, DAYS[2]!, '09:00', 'IN');
+    setup.punch(1, DAYS[2]!, '17:00', 'OUT');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await within(dialog).findByText(/^This day changed after you opened it\. It is now: Present · In 09:00/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Agreed');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await screen.findByText(/^The difference is not counted: /)).toBeInTheDocument();
+  });
+
+  it('closes the dialog when a colleague was faster, and when the day went back', async () => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    let dialog = await choose(user, /^Do not count: /);
+    const row = await firstDifference(setup);
+    await sheetApi.decideDifference(setup.client, row.id, { action: 'IGNORE', reason: 'Earlier', facts_key: row.facts_key });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Later');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await screen.findByText('This difference was decided a moment ago. The list is updated.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(setup.sheet.differences[0]!.reason).toBe('Earlier');
+
+    setup.drop(2, DAYS[3]!);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    dialog = await choose(user, /^Do not count: /);
+    setup.punch(2, DAYS[3]!, '08:00', 'IN');
+    setup.punch(2, DAYS[3]!, '17:00', 'OUT');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(setup.sheet.differences.at(-1)!.status).toBe('VOID');
+  });
+
+  it('stops the next month until it is decided there', async () => {
+    const setup = await changedDay();
+    at(THIS_MONTH);
+    const { user } = await open(setup);
+    const dialog = await ask(user);
+    expect(await within(dialog).findByText('1 difference from an earlier month waits for a decision.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Show the differences' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Differences from earlier months (1)' })).toHaveFocus());
+    expect(await screen.findByText('Now: Absent')).toBeInTheDocument();
+  });
+
+  it('a settled difference refuses the reopening, with the way that is left', async () => {
+    const setup = await changedDay();
+    const row = await firstDifference(setup);
+    await sheetApi.decideDifference(setup.client, row.id, { action: 'ADD', facts_key: row.facts_key });
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: 'Reopen the sheet' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Why you reopen it/), 'A late correction');
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen the sheet' }));
+    expect(await within(dialog).findByText(/would count the effect twice/)).toBeInTheDocument();
+  });
+});
+
+describe('my own month', () => {
+  const mine = async (setup: Setup, permissions = grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.timeCorrectionSubmit])) => {
+    window.history.replaceState(null, '', `/time/attendance?month=${MONTH}`);
+    const view = renderScreen(<AttendanceCalendarPage />, { client: setup.client, permissions, locale: 'en' });
+    return { ...view, section: await screen.findByRole('region', { name: 'My monthly sheet' }) };
+  };
+
+  it('lists the days to check with a way to ask for a correction', async () => {
+    const setup = setUp();
+    setup.drop(0, DAYS[2]!);
+    const { user, section } = await mine(setup);
+    expect(within(section).getByText(/is not confirmed yet\. Check your days/)).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: /^Request a correction: / }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('input[name="work_date"]')).toHaveValue(DAYS[2]);
+    expect(within(dialog).queryByText(/sheet is confirmed/)).not.toBeInTheDocument();
+  });
+
+  it('shows the confirmed totals and says that no pay changed and that a late request is reviewed', async () => {
+    const setup = setUp();
+    setup.drop(0, DAYS[2]!, 'OUT');
+    await confirmNow(setup);
+    const { user, section } = await mine(setup);
+    expect(within(section).getByText(/^This month's sheet was confirmed on /)).toBeInTheDocument();
+    expect(within(section).getByText(/does not change your pay now/)).toBeInTheDocument();
+    expect(within(section).getByRole('heading', { name: 'Your confirmed totals' })).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: /^Request a correction: / }));
+    expect(within(await screen.findByRole('dialog')).getByText(/the difference is reviewed for a later salary/)).toBeInTheDocument();
+  });
+
+  it('leaves the rest of the page in place when it cannot be read', async () => {
+    const failing = http.get('*/v1/me/attendance-months/:month', () =>
+      HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 }),
+    );
+    const setup = setUp({ extra: [failing] });
+    window.history.replaceState(null, '', `/time/attendance?month=${MONTH}`);
+    renderScreen(<AttendanceCalendarPage />, { client: setup.client, permissions: grantedPermissions([PERMISSION.timeAttendanceRead]), locale: 'en' });
+    expect(await screen.findByText(/The state of your sheet could not be shown/)).toBeInTheDocument();
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+  });
+});

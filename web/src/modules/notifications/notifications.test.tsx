@@ -72,6 +72,8 @@ describe('notification model', () => {
     expect(href({ entity_type: 'IDENTITY_DOCUMENT' })).toBe(`/people/employees/${employee}?tab=documents`);
     expect(href({ entity_type: 'CONTRACT' })).toBe(`/people/employees/${employee}?tab=contract`);
     expect(href({ entity_type: 'CONTRACT', employee: null })).toBeNull();
+    // T-0149: the employee's own month, never the sheet of the entity.
+    expect(href({ kind: 'ATTENDANCE_CONFIRMED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })).toBe('/time/attendance?month=2026-11');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
   });
 
