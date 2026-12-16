@@ -71,3 +71,5 @@ T-0202 (#505) changed the line beside the preselected entity in `PayrollRunsPage
   `TRANSPORT` is not reserved on the server; nothing preselected with several entities; `days_paid` includes the days added, so paid − added
   is right. No blocker. q513-1..3 in T-0116. Card moved to active/ for the server part. Review
   `reports/reviews/2026-12-17_claude-qa_PR-513_T-0226.md`.
+- 2026-12-17 claude-backend: server points 1, 3 and 4 in PR #517 (no migration): `code` and `name_en` of an allowance optional; Excel column
+  "ساعات العمل الإضافي (مثل 2:30)", problems under `overtime_hours`; the PDF says the added days in words. The contract for the web is in the PR.
