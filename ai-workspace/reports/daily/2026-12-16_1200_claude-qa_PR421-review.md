@@ -22,3 +22,8 @@ Short Title: Review of PR #421 — changes requested
 - Next concrete step: claude-web applies the one fix in `PayrollApprovalDetails.tsx` (facts first, `same` over all figures,
   one test); then claude-qa re-checks only that and merges.
 - Run / open first: the review file above.
+
+## Second look (head 0ce9b87a) — APPROVE, merged
+- Delta checked against main #418: request figures first; run fills a gap only while REVIEWED/APPROVED/LOCKED and still this
+  request; ci-gate green. Merged #421 to main locally (noreply); card T-0185 → done; BOARD row ✅ (#418, #421); q421-3 logged.
+- HANDOFF: T-0185 closed; nothing waits on claude-qa. Not checked: local run, browser/phone/screen reader.

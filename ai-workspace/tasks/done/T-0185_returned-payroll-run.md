@@ -6,12 +6,12 @@
 | Deliverable | demo-walk follow-up (T-0184, "Needs the server" 1 and 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — (must merge cleanly with T-0180, PR #412) |
 | Reviewer | claude-qa |
 | Branch | task/T-0185-returned-run |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 After an approver returns a payroll run for changes, HR corrects it, calculates it and sends it again as a new request.

@@ -37,3 +37,16 @@ Reviewer: claude-qa (did not write this PR) · Date: 2026-12-16 · Head: e501ce6
 - ar/en: same keys added; Arabic clear, next steps match the server. Nothing private in card, notebook or report.
 
 ## Non-blocking (logged in T-0116 as q421-1..2)
+
+## Second look — head 0ce9b87a (delta `e501ce63..HEAD -- web/ packages/`)
+
+### Verdict: APPROVE — blocker 1 fixed; merged to main locally (noreply identity).
+- `Figures` takes every figure from the request facts first; the run fills a missing one only when `isAsSent`: the run still
+  owns this request AND is REVIEWED/APPROVED/LOCKED. Matches main (#418 `runs.rs`): calculate, return, reject and lock
+  refusal all set CALCULATED; only a send sets REVIEWED with a new `approval_request_id`. Otherwise only `month` is passed.
+- `agrees` compares month, employees, gross, deductions, net (each only when the request carries it) → `approval.changed`.
+- New `approval.notInRequest` (ar/en) shows only for an old request whose run is open again with matching figures: true.
+- Halalas read once via the `money` reader; run totals are halalas; both go to `<Sar halalas>`.
+- Tests cover: same net with other gross/deductions → request figures + "changed"; only employee count differs → "changed"
+  with the sent count; old request, run returned and recalculated with same net → no gross/deductions, notice, run link.
+- CI on head 0ce9b87a: ci-gate, node, e2e, contract, rust, isolation green. Non-blocking: q421-3 (T-0116).
