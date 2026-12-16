@@ -12,11 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 DRAFT PR: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`, stacked on
+- 2026-12-16 DRAFT PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`, stacked on
   #412). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
   `files::lifecycle::count_of_records` for lists. The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
-  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build.
+  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
+  `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.
 - 2026-12-16 IN REVIEW (PR #412, backend + web): T-0180 free entry names + `idempotency_key` on a new entry (q406-1) (branch
   task/T-0180-free-entry-name, worktree `.claude/worktrees/be-t0180`). Migration 0041 `payroll_entry_names`; `payroll/src/entry_names.rs` (match key, reserved codes
   and names, suggestions), `columns.rs` (one column per code + kind). Names are frozen on entry and payslip line; group by

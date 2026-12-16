@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (F1 merged, PR #408; F2 merged, PR #416; F3 draft PR, stacked on #412) |
+| Status | ACTIVE (F1 merged, PR #408; F2 merged, PR #416; F3 draft PR #419, stacked on #412) |
 | Priority | P0 (Owner, 2026-12-15: a file beside an addition or deduction) |
 | Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
 | Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
@@ -140,5 +140,6 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   without a known code has a neutral sentence; payroll's `RUN_NOT_OPEN` says "locked"). For q416-2 the API now returns the
   declared `sha256` of a file, only to the person who registered it and only until its bytes arrive. q416-4 and q416-5 stay open.
   **Open, for the Owner: may the employee see the file of his own deduction?** Today he cannot, and the screen says so to HR.
-  F3 evidence: see the daily report `reports/daily/2026-12-16_0330_claude-backend_T-0111-F3.md`.
+  F3 evidence, PR #419, CI on 6a11c576: `ci-gate` green; payroll `entry_files_db` 4 of 4, api `files_api` 3 of 3, web 1234 of 1234.
+  Details: `reports/daily/2026-12-16_0330_claude-backend_T-0111-F3.md`.
   Not tested: a real storage server, the demo, a real phone and its camera, a screen reader, Safari and Firefox.
