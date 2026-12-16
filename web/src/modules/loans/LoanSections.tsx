@@ -104,7 +104,7 @@ function EntryLine({ entry }: { entry: LoanPayoutEntry }) {
   const dates = useDateFormatters();
   return (
     <p>
-      <bdi>{dates.civil(entry.paid_on)}</bdi> · {t(`method.${entry.method}`)} · {entry.reference ? <bdi dir="ltr">{entry.reference}</bdi> : t('correct.noReference')}
+      <bdi>{dates.civil(entry.paid_on)}</bdi> · {t(`method.${entry.method}`)} · {entry.reference ? <bdi dir="ltr" className="inline-block">{entry.reference}</bdi> : t('correct.noReference')}
     </p>
   );
 }

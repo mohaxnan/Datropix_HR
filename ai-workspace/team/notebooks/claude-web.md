@@ -728,3 +728,11 @@
 - The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
+
+## 46. 2026-12-16 — T-0196 web: payout correction, closing an early payment (IN REVIEW, branch `task/T-0196-web-loan-corrections`, stands on #470)
+- `recordActions` (loansModel) decides correct / close / withdraw; `loanActions` stays for the buttons of the page header.
+- `refusalKey`: the same code can mean another thing on another field (`ABOUT`): `status NOT_OPEN` is the request, `installment_seqs NOT_OPEN` an installment.
+- `disbursement` shows the valid record; `first_entry` and `corrections` are left out when nothing was corrected. `corrections_seen` = the number shown.
+- A correction changes no amount, no installment and no payroll run; the server reads only whether a payout exists.
+- A new `outcome_code` needs a text under `change.outcome` AND its name in `OUTCOMES`.
+- Sections 43 to 45 are in PR #458 and #465: keep all when merging.

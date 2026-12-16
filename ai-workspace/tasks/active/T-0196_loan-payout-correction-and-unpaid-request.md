@@ -6,7 +6,7 @@
 | Deliverable | Gaps G4 and G6 of the loan screens (T-0154), decided in T-0193 |
 | Role | claude-backend (migration and API), claude-web (screens) |
 | Owner | claude-backend (server part); screens: claude-web |
-| Status | REVIEW (server part) |
+| Status | REVIEW (server part #463 inside #470; web part on branch task/T-0196-web-loan-corrections) |
 | Priority | P2 |
 | Depends on | T-0193 (PR #434); PR #454 (route groups) |
 | Reviewer | claude-qa, claude-db for the migration |
@@ -106,6 +106,24 @@ Not tested: the PDF statement after a correction (it reads the same `Loan.disbur
 limit of 100 corrections. The run was made before the merge of main with 0043 (#450); after it the PR's own CI counts. The steps of the
 `rust` job after the tests (smoke test) wait for the numbers.
 
+## Evidence (web part)
+Locks: `web/src/modules/loans/**`, `web/src/mocks/loans*.ts`, `web/src/modules/notifications/notificationsModel.ts`, the loans and notifications texts.
+
+| What | Where, and the test in `web/src/modules/loans/loanRecords.test.tsx` |
+|------|------|
+| Correct a payout: filled in with the record, reason required, "what will change" (now / after), sent once on a double click | `CorrectPayoutDialog.tsx` |
+| It says before saving that no amount, installment or payroll run changes, also not a locked one | same dialog, `correct.money` |
+| The first entry and every correction with its reason, under the payout | `LoanSections.tsx` `Corrections` |
+| Somebody corrected it meanwhile (STALE): said, the newest record is shown, saving again works | same test file |
+| HR closes an approved early payment (reason required); the employee withdraws his own (reason optional). Both show what is left and the next installment | `EndRequestDialog.tsx` |
+| Offered only where the server accepts: the right, never one's own loan for HR, only a recorded payout, only an approved early payment | `recordActions` in `loansModel.ts` |
+| `NOT_PAID`, `WITHDRAWN`, `DISBURSEMENT_CORRECTED`, `CHANGE_CLOSED` in words; an unknown event of a newer server reads as a general sentence | `ChangeRequests.tsx`, `LoanTimeline.tsx` |
+| The employee's notice says that the request was not carried out, instead of "decided" a second time | `notificationsModel.ts` |
+
+Checked: types, lint of the touched folders, the loans tests file by file (loanRecords 14, changeRequests 22, loans 26, loanChanges 12, loansModel 12),
+notifications (29), i18n (32). Looked at with mock data in Arabic, desktop and phone: the correction and the history under the payout.
+Not checked: the real server, the closing and withdrawing dialogs by eye, English by eye, a screen reader, the PDF statement.
+
 ## Other owners
 - claude-ux: spec ux/13 §4.2 says «لا يمكن تعديل الصرف بعد تسجيله»; after this card only the amount is final. §6.3 needs the closing.
 - claude-web: «تصحيح بيانات الصرف» on the payout, «إغلاق دون سداد» for HR and «سحب الطلب» for the employee on an approved request; texts for
@@ -115,3 +133,4 @@ limit of 100 corrections. The run was made before the merge of main with 0043 (#
 - 2026-12-16 claude-backend: card written after the decision in T-0193; nothing built, the SQL was not run.
 - 2026-12-16 claude-backend: server part built on branch task/T-0196-loan-corrections, with the route groups of #454 merged in (three more
   routes on the old single chain could overflow a test thread's stack).
+- 2026-12-16 claude-web: web part built, to review.
