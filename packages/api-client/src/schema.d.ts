@@ -3180,6 +3180,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/task-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer. */
+        get: operations["getTaskProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-rule-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. What each rule did for each event and why, newest first (T-0199): the plan as it was that day, each step with its outcome and task number. No answers and no names: those are read on the task. */
+        get: operations["listTaskRuleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-rules": {
         parameters: {
             query?: never;
@@ -3291,7 +3325,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than `state` is refused (422 NOT_ALLOWED). */
         get: operations["listTasks"];
         put?: never;
         /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
@@ -3309,7 +3343,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told the result of a done task reads that alone (`result_only`). */
         get: operations["getTask"];
         put?: never;
         post?: never;
@@ -3432,7 +3466,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). */
+        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). A task with `result_fields` (T-0199) needs its answers in `result` (422 `result.f1` REQUIRED / INVALID_VALUE / …; nothing changes) and every checklist item ticked first (409 NEEDS_CHECKLIST); the close then opens the next steps of its rule. */
         post: operations["completeTask"];
         delete?: never;
         options?: never;
@@ -10579,6 +10613,8 @@ export interface components {
             /** Format: int32 */
             overdue_days: number | null;
             pool_role: components["schemas"]["TaskRoleRef"] | null;
+            /** @description The results of the earlier steps that led to this task, oldest first. */
+            previous_results?: components["schemas"]["TaskResult"][];
             priority: components["schemas"]["TaskPriority"];
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
@@ -10586,6 +10622,12 @@ export interface components {
             record: components["schemas"]["TaskRecordLink"] | null;
             record_summary: components["schemas"]["TaskRecordSummary"] | null;
             requester: components["schemas"]["TaskMember"] | null;
+            /** @description The answers by field key; kept as the earlier answer after a reopening. */
+            result?: Record<string, never> | null;
+            /** @description What closing this task asks for (T-0199); absent = nothing. */
+            result_fields?: components["schemas"]["FormField"][];
+            /** @description The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             rule: components["schemas"]["TaskRuleRef"] | null;
             /** @description The repeat rule of the task's series; absent for a single task. */
             series?: components["schemas"]["TaskSeries"] | null;
@@ -10625,10 +10667,10 @@ export interface components {
             wait: boolean;
         };
         /**
-         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only).
+         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only) / REQUESTER (who sent the request; rules only).
          * @enum {string}
          */
-        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER";
+        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER" | "REQUESTER";
         /** @description Whom the caller may give a task to (D6). */
         TaskAssigneeOptions: {
             people: components["schemas"]["TaskMember"][];
@@ -10725,6 +10767,13 @@ export interface components {
         TaskCommentUpdateInput: {
             body: string;
         };
+        /** @description Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used. */
+        TaskDoneInput: {
+            reason?: string | null;
+            result?: Record<string, never> | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
         /**
          * @description AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
          * @enum {string}
@@ -10774,6 +10823,8 @@ export interface components {
         };
         /** @description A task row. `in_pool` = waiting in the role pool `pool_role` (nobody took it). */
         TaskListItem: {
+            /** @description Closing this task asks for a result (T-0199); absent = no. */
+            asks_result?: boolean;
             assignee: components["schemas"]["TaskMember"] | null;
             /** Format: int32 */
             checklist_done: number;
@@ -10799,6 +10850,8 @@ export interface components {
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
             record: components["schemas"]["TaskRecordLink"] | null;
+            /** @description A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             /** Format: uuid */
             series_id: string | null;
             source: components["schemas"]["TaskSource"];
@@ -10824,6 +10877,19 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /** @description How far the tasks of an approved request are (T-0199). */
+        TaskProgress: {
+            /**
+             * Format: int64
+             * @description The opened tasks that are done.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+             */
+            total: number;
+        };
         /**
          * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
          * @enum {string}
@@ -10899,6 +10965,18 @@ export interface components {
             to: components["schemas"]["CivilDate"];
             unproven: components["schemas"]["TaskUnprovenRow"][];
         };
+        /** @description The result of an earlier step of the same plan (T-0199). */
+        TaskResult: {
+            closed_at: components["schemas"]["Timestamp"] | null;
+            closed_by: components["schemas"]["TaskMember"] | null;
+            number: string;
+            /** @description The answers by field key. */
+            result: Record<string, never>;
+            result_fields: components["schemas"]["FormField"][];
+            /** Format: uuid */
+            task_id: string;
+            title: string;
+        };
         TaskRoleRef: {
             code: string;
             /** Format: uuid */
@@ -10928,6 +11006,13 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        TaskRuleAfter: {
+            /**
+             * Format: int32
+             * @description Index in `lines`, from 0; always a line above this one.
+             */
+            line: number;
+        };
         /** @description Every non-empty part must match (empty = any). `min_amount` applies to events with an amount. */
         TaskRuleCondition: {
             legal_entity_ids?: string[];
@@ -10951,17 +11036,25 @@ export interface components {
             /** Format: int32 */
             version?: number | null;
         };
-        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). */
+        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). Without `after` the line opens with the event. */
         TaskRuleLine: {
+            /** @description This line opens when the task of that earlier line closes as done. */
+            after?: components["schemas"]["TaskRuleAfter"] | null;
             assignee: components["schemas"]["TaskAssigneeSpec"];
             /** @description Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3). */
             blocks_settlement?: boolean;
             checklist?: string[];
+            /** @description Must hold when the line's turn comes, else the line is skipped. The approval-chain condition (`all` / `any` / `{field, op, value}`) on `request.*`, `employee.*` and, with `after`, `result.*` = the answers of that line's task (a DATE answer as days from the day of closing). */
+            condition?: Record<string, never> | null;
             /** @description Plans — create this line only for these contract type codes (empty = any). */
             contract_types?: string[];
             details?: string | null;
             due: components["schemas"]["TaskDueSpec"];
             priority?: components["schemas"]["TaskPriority"] | null;
+            /** @description What closing the task asks for (empty = the template's). At most 10 fields, EMPLOYEE not allowed. */
+            result_fields?: components["schemas"]["FormField"][];
+            /** @description Who is told when the task is done and may read its result (at most 10). */
+            result_to?: components["schemas"]["TaskAssigneeSpec"][];
             /** Format: uuid */
             template_id?: string | null;
             /** @description Plans — create this line only for these termination reason codes (empty = any). */
@@ -10972,12 +11065,66 @@ export interface components {
             events: components["schemas"]["TaskEventDef"][];
             items: components["schemas"]["TaskRule"][];
         };
+        /**
+         * @description The part of the rule's condition that did not match.
+         * @enum {string}
+         */
+        TaskRuleMismatch: "ENTITY" | "ORG_UNIT" | "AMOUNT";
         TaskRuleRef: {
             /** Format: uuid */
             id: string;
             name_ar: string;
             name_en: string;
         };
+        /** @description What one rule did for one event (T-0199). `steps` is empty when the rule did not match. */
+        TaskRuleRun: {
+            created_at: components["schemas"]["Timestamp"];
+            event_code: string;
+            /** Format: uuid */
+            id: string;
+            mismatch: components["schemas"]["TaskRuleMismatch"] | null;
+            outcome: components["schemas"]["TaskRuleRunOutcome"];
+            rule: components["schemas"]["TaskRuleRef"];
+            /**
+             * Format: uuid
+             * @description The request the event was about.
+             */
+            source_ref: string;
+            steps: components["schemas"]["TaskRuleStep"][];
+        };
+        /** @enum {string} */
+        TaskRuleRunOutcome: "MATCHED" | "NOT_MATCHED";
+        TaskRuleRunPage: {
+            items: components["schemas"]["TaskRuleRun"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One line of the plan of a run. No answers and no names (those are read on the task). */
+        TaskRuleStep: {
+            /** Format: int32 */
+            after_line: number | null;
+            at: components["schemas"]["Timestamp"] | null;
+            condition: Record<string, never> | null;
+            /** Format: int32 */
+            line: number;
+            note: components["schemas"]["TaskRuleStepNote"] | null;
+            outcome: components["schemas"]["TaskRuleStepOutcome"];
+            /** Format: uuid */
+            task_id: string | null;
+            task_number: string | null;
+            task_state: components["schemas"]["TaskState"] | null;
+            /** @description The title pattern, placeholders not filled in. */
+            title: string;
+        };
+        /**
+         * @description ASSIGNEE_FALLBACK = nobody fitted the line, so the HR admin role got the task.
+         * @enum {string}
+         */
+        TaskRuleStepNote: "ASSIGNEE_FALLBACK";
+        /**
+         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled).
+         * @enum {string}
+         */
+        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "WAITING" | "NOT_REACHED";
         TaskSeries: {
             ends: components["schemas"]["TaskRepeatEnd"];
             /** Format: int32 */
@@ -11046,6 +11193,8 @@ export interface components {
             name_ar: string;
             name_en: string;
             priority: components["schemas"]["TaskPriority"];
+            /** @description What a task of this template asks for when it closes; absent = nothing. */
+            result_fields?: components["schemas"]["FormField"][];
             seeded: boolean;
             /** @description Placeholders: {employee}, {record_number}, {date}. */
             title_pattern: string;
@@ -11067,6 +11216,8 @@ export interface components {
             name_ar: string;
             name_en: string;
             priority?: components["schemas"]["TaskPriority"] | null;
+            /** @description At most 10 fields, EMPLOYEE not allowed. */
+            result_fields?: components["schemas"]["FormField"][];
             title_pattern: string;
             /** Format: int32 */
             version?: number | null;
@@ -19184,9 +19335,81 @@ export interface operations {
             };
         };
     };
+    getTaskProgress: {
+        parameters: {
+            query: {
+                /** @description The approval request. */
+                request_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The two numbers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskProgress"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskRuleRuns: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                rule_id?: string;
+                /** @description The request the event was about. */
+                source_ref?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of runs, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRuleRunPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listTaskRules: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the rules that act on an approved request of this type (rules for every type, and of its module's own event such as LEAVE_APPROVED, included). */
+                request_type_code?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19470,7 +19693,7 @@ export interface operations {
                 source?: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
                 state?: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
                 subject_employee_id?: string;
-                view?: "MINE" | "GIVEN" | "ALL";
+                view?: "MINE" | "GIVEN" | "ALL" | "RECEIVED";
             };
             header?: never;
             path?: never;
@@ -19886,7 +20109,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskActionInput"];
+                "application/json": components["schemas"]["TaskDoneInput"];
             };
         };
         responses: {

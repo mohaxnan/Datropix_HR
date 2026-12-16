@@ -85,7 +85,7 @@ const SHEET_ONCE: [(&str, &str); 4] = [
 /// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
 /// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
 /// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
-const TASK_OWNED: [(&str, &str); 23] = [
+const TASK_OWNED: [(&str, &str); 24] = [
     ("POST", "/v1/tasks"),
     ("GET", "/v1/tasks/{task_id}"),
     ("PATCH", "/v1/tasks/{task_id}"),
@@ -109,6 +109,8 @@ const TASK_OWNED: [(&str, &str); 23] = [
     ("PUT", "/v1/task-templates/{template_id}"),
     ("POST", "/v1/task-templates/{template_id}/archive"),
     ("PUT", "/v1/task-rules/{rule_id}"),
+    // T-0199 D8: the requester and the deciders of one request; tested in tests/workflow_db.rs.
+    ("GET", "/v1/task-progress"),
 ];
 
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
@@ -186,6 +188,13 @@ fn tasks_cases() -> Vec<Case> {
             ADMINS,
         ),
         case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
+        case(
+            "GET",
+            "/v1/task-rule-runs",
+            "/v1/task-rule-runs?limit=10",
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/task-rules",
@@ -3639,6 +3648,29 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     every_type.sort_unstable();
     assert_eq!(requests.keys().collect::<Vec<_>>(), every_type);
     assert_eq!(fact_check(&db, tenant).await, BTreeMap::new());
+    // Each fact a module sends has a name a task rule may ask about (T-0199 W3).
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for (code, id) in &requests {
+        let facts: BTreeMap<String, serde_json::Value> = serde_json::from_value(
+            sqlx::query_scalar(
+                "SELECT facts FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(t)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let known = approvals::request_names::builtin_facts(code).unwrap();
+        for name in facts.keys() {
+            let of_form = approvals::form::is_field_key(name);
+            assert!(of_form || known.contains(&name.as_str()), "{code}: {name}");
+        }
+    }
+    tx.commit().await.unwrap();
 
     // One fact of each request changed; a fact the module never sends on one of them.
     let changes = [

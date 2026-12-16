@@ -506,6 +506,8 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::archive_task_template))
         .routes(routes!(tasks::list_task_rules, tasks::create_task_rule))
         .routes(routes!(tasks::update_task_rule))
+        .routes(routes!(tasks::list_task_rule_runs))
+        .routes(routes!(tasks::get_task_progress))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

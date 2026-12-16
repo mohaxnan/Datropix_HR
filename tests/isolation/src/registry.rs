@@ -51,6 +51,15 @@ macro_rules! task_cte {
     };
 }
 
+/// T-0199: `r` = a new (disabled) task rule of `p.tenant_id` (`tenant_id, id`).
+macro_rules! rule_cte {
+    () => {
+        ", r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                SELECT tenant_id, 'REQUEST_APPROVED', 'قاعدة', marker, \
+                jsonb_build_array(jsonb_build_object('title', marker)), false FROM p RETURNING tenant_id, id)"
+    };
+}
+
 /// T-0148: the start of a probe INSERT of a SELF manual task of tenant `$2` by membership `$3`; the
 /// probe appends `, <probed column>) VALUES (…, $2, <number>, 'probe', 'MANUAL', $3, $3, 'SELF', <value>)`.
 macro_rules! task_probe {
@@ -774,6 +783,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              jsonb_build_array(jsonb_build_object('title', marker)), false FROM p"
         ),
     },
+    // T-0199: a run of a rule created in the same statement, and a step of such a run.
+    TenantTable {
+        name: "public.task_rule_runs",
+        insert: with_params!(
+            rule_cte!(),
+            " INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+             SELECT r.tenant_id, r.id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', \
+             jsonb_build_object('marker', p.marker) FROM r, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_rule_steps",
+        insert: with_params!(
+            rule_cte!(),
+            ", u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    SELECT r.tenant_id, r.id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', \
+                    jsonb_build_object('marker', p.marker) FROM r, p RETURNING tenant_id, id) \
+             INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+             SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u"
+        ),
+    },
     TenantTable {
         name: "public.task_series",
         insert: with_params!(
@@ -993,6 +1023,7 @@ pub enum FkTarget {
     TaskTemplate,
     TaskRule,
     TaskSeries,
+    TaskRuleRun,
     Task,
     /// T-0154: a loan change request and a loan payment of B.
     LoanChangeRequest,
@@ -1958,6 +1989,29 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, created_by_membership_id) \
                     VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid)",
+    },
+    // T-0199: the runs and steps of a rule.
+    FkProbe {
+        constraint: "public.task_rule_runs.task_rule_runs_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    VALUES ($2, $1::uuid, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}')",
+    },
+    FkProbe {
+        constraint: "public.task_rule_steps.task_rule_steps_run_fk",
+        target: FkTarget::TaskRuleRun,
+        statement: "INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
+                    VALUES ($2, $1::uuid, 1, 'CONDITION_FALSE')",
+    },
+    FkProbe {
+        constraint: "public.task_rule_steps.task_rule_steps_task_fk",
+        target: FkTarget::Task,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', false) RETURNING id), \
+                    u AS (INSERT INTO task_rule_runs (tenant_id, rule_id, event_code, source_ref, outcome, plan) \
+                    SELECT $2, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}' FROM r RETURNING id) \
+                    INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
+                    SELECT $2, id, 1, 'OPENED', $1::uuid FROM u",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",

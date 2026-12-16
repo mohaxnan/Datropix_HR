@@ -12,6 +12,19 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 T-0199 server follow-up (branch task/T-0199-progress, stacked on #438, worktree `.claude/worktrees/be-t0199p`): `GET /v1/task-progress`,
+  a receiver sees the result only on every path, `approvals/src/request_names.rs` = the facts of each built-in type (a module that sends a new
+  fact adds it there, else the api test is red).
+  LESSONS: "sees X only" needs a test that compares the WHOLE answer, on every path: one item, list, search, filters, notice; a race test
+  holds a row lock, waits in `pg_stat_activity` until both sessions stand at it, then lets go.
+- 2026-12-16 PR #438: T-0199 slice 1, an approved request opens tasks, a task gives a result back, the result opens the next task
+  (branch task/T-0199-workflow, worktree `.claude/worktrees/be-t0199`). Migration 0045 (after 0042 to 0044). `tasks/src/runs.rs` = the run
+  with its frozen plan and the log; `results.rs` = fields and answers (reuses `approvals::form`); `engine.rs` = `task.closed` → receivers, then
+  the lines after it. Conditions: `Condition::parse_with_result` (only a line with `after`). A receiver reads the result only (`reach.rs`).
+  A rule of another request type writes no run; a rule of the right type that does not fit writes NOT_MATCHED and the part.
+  LESSONS: the scratchpad is shared by all agents: use a folder named after the branch; `TENANT_TABLES` in `db/tests/common` has its length
+  in the type: raise it with each new table; run `rustfmt --check` on every changed file before the push; a full CI result while a
+  migration number is missing: a throwaway branch with the file renumbered and `gh workflow run ci.yml --ref`.
 - 2026-12-16 PR #443 (part 1) and PR #448 (part 2, contains part 1): T-0170 entries of a run from one Excel file, and the company's own
   entry names (worktrees `.claude/worktrees/be-t0170`, `be-t0170b`). `payroll/src/entry_import.rs` + `entry_import/workbook.rs` (calamine reads,
   rust_xlsxwriter writes), `company_names.rs`, migration 0044. A row is recognised by what it says, not by the file. A rename reaches open runs only.
