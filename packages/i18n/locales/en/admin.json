@@ -212,6 +212,10 @@
         "label": "Grace minutes per month",
         "desc": "Late minutes forgiven each month before any deduction (0–600)."
       },
+      "payroll_overtime_day_hours": {
+        "label": "Hours in a day for the overtime rate",
+        "desc": "To get the wage of an hour, the monthly wage is divided by 30 days, then by the hours of a day. A longer day means a lower hourly wage."
+      },
       "payroll_attendance_source": {
         "label": "Where does payroll take attendance from?",
         "desc": "Payroll does not follow this yet: a run uses attendance as it is at calculation time, even when the monthly attendance sheet is confirmed."
@@ -334,6 +338,10 @@
         "NONE": "No deduction",
         "MINUTE_RATE": "The wage of the minutes"
       },
+      "overtime_day": {
+        "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
+        "CONTRACT": "The contract's day as it is"
+      },
       "difference_recovery": {
         "ONE_BY_ONE": "Yes, with a decision for each difference",
         "OFF": "No, a difference against the employee is not deducted"
@@ -414,6 +422,29 @@
     "links": "Related lists",
     "no_keys": "This section has no settings of its own yet. Use the related lists below.",
     "not_found": "This settings page does not exist.",
+    "overtime_day": {
+      "caption": "Pay for two overtime hours under each choice",
+      "example": "Example: an employee with a basic salary of SAR 12,000 and a full wage of SAR 16,850 works 48 hours over five days (9.6 hours a day). For two hours of overtime:",
+      "choice": "Choice",
+      "hours": "The day's wage is divided by",
+      "pay": "Pay for the two hours",
+      "hoursOf": {
+        "EIGHT_OR_CONTRACT": "8 hours",
+        "CONTRACT": "9.6 hours"
+      },
+      "payOf": {
+        "EIGHT_OR_CONTRACT": "SAR 190.42",
+        "CONTRACT": "SAR 158.68"
+      },
+      "same": "When the contract's day is 8 hours or less, both choices pay the same.",
+      "lawyer": "No labour lawyer has confirmed yet that this choice is allowed when the day is longer than 8 hours, and it pays less than the ministry's example. Ask a lawyer before you use it.",
+      "runs": {
+        "title": "What this does to payroll runs with overtime",
+        "calculated": "A calculated run must be calculated again before it is sent for approval.",
+        "sent": "A run that was sent or approved stays as it is until it is locked. Locking is then refused if anyone's pay would differ, and the run is calculated and sent again.",
+        "locked": "A locked run keeps its figures."
+      }
+    },
     "review": {
       "deduction": "You are choosing a deduction from pay. Verify the legal basis at the official source before turning this on.",
       "title": "Review changes",
@@ -659,6 +690,7 @@
       "work_weekly_hours": "working hours, hours per week, ساعات العمل",
       "payroll_late_deduction": "late, deduction, التأخير، الخصم على التأخير",
       "payroll_late_allowance_minutes": "grace, late minutes, السماحية، دقائق السماح",
+      "payroll_overtime_day_hours": "overtime, hourly rate, day hours, العمل الإضافي، الأوفر تايم، أجر الساعة، ساعات اليوم",
       "payroll_attendance_source": "attendance source, sheet, كشف الحضور، مصدر الحضور",
       "payroll_early_leave_deduction": "early leave, deduction, الخروج المبكر، خصم",
       "payroll_short_hours_deduction": "short hours, deduction, نقص الساعات، خصم",
@@ -704,6 +736,7 @@
     },
     "affects": {
       "sheet": "The monthly attendance sheet",
+      "overtime_day": "The overtime hour in the payroll run",
       "sheet_payroll": "Payroll from the monthly attendance sheet",
       "late_rounding": "Late minutes in attendance · the late deduction",
       "weekend_days": "leave day counts · the default schedule · the Today board",

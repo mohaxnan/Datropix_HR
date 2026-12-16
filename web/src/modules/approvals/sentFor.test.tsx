@@ -177,8 +177,9 @@ describe('what the loan and the letter say (T-0194)', () => {
         HttpResponse.json({ custody_type: { name_ar: 'حاسب للتصميم', name_en: 'Design laptop' }, wanted_on: '2027-01-10', expected_return_on: null, reason: 'مشروع جديد' }),
       ),
     ]);
-    const request = submitMockRequest(db, MOCK_COLLEAGUE, { request_type_code: 'custody_request', facts: asApiObject({ kind: 'ISSUE', category: 'LAPTOP' }) }, '2026-12-10T08:00:00Z');
-    request.entity_ref = LOAN.id;
+    const request = submitMockRequest(db, MOCK_COLLEAGUE, { request_type_code: 'loan', facts: asApiObject({}) }, '2026-12-10T08:00:00Z');
+    // The mock's catalogue has no such type.
+    Object.assign(request, { request_type_code: 'custody_request', facts: asApiObject({ kind: 'ISSUE', category: 'LAPTOP' }), entity_ref: LOAN.id });
     renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: grantedPermissions([PERMISSION.custodyAssignmentRead]) });
     const box = await details();
     expect(await box.findByText('مشروع جديد')).toBeInTheDocument();
