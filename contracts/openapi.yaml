@@ -4233,6 +4233,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/hand-over:
+    post:
+      tags:
+        - "approvals"
+      operationId: "handOverRequestStep"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandOverInput"
+        required: true
+      responses:
+        "200":
+          description: "The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/decide-for:
+    post:
+      tags:
+        - "approvals"
+      operationId: "decideRequestFor"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideForInput"
+        required: true
+      responses:
+        "200":
+          description: "The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (approved another step of this round), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/requests/{request_id}/pdf:
     get:
       tags:
@@ -16666,6 +16728,13 @@ components:
           description: |-
             You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
             request waits for somebody else and no reminder went out today.
+        can_act_for:
+          type: "boolean"
+          description: |-
+            The step waits for a person or role that is not you, and `approvals.request.act_for` covers the subject: you
+            may give it to somebody else or decide it in his place (T-0206). The server may still refuse, with the reason.
+            In the history: DELEGATE with `reason` handed_over, or the decision with `reason` in_place; the absent
+            approver is `on_behalf_of`, the sentence that was typed is `comment`.
         history:
           type: "array"
           items:
@@ -16798,6 +16867,44 @@ components:
           description: "How many requests fit the filter, all pages together: only those the reader may see."
         page:
           $ref: "#/components/schemas/PageInfo"
+    HandOverInput:
+      type: "object"
+      description: "Give the waiting step to somebody else."
+      required:
+        - "to_membership_id"
+        - "activation"
+        - "reason"
+      properties:
+        to_membership_id:
+          type: "string"
+          format: "uuid"
+          description: "Who decides this step instead: an active member, not the approver himself and not you."
+        activation:
+          type: "integer"
+          format: "int32"
+          description: "The request's `activation` you saw; a different current value → 409."
+        reason:
+          type: "string"
+          description: "10 to 500 characters. Everybody who may open the request reads it."
+      additionalProperties: false
+    DecideForInput:
+      type: "object"
+      description: "Decide the waiting step in the approver's place."
+      required:
+        - "decision"
+        - "activation"
+        - "reason"
+      properties:
+        decision:
+          $ref: "#/components/schemas/Decision"
+        activation:
+          type: "integer"
+          format: "int32"
+          description: "The request's `activation` you saw; a different current value → 409."
+        reason:
+          type: "string"
+          description: "10 to 500 characters. Everybody who may open the request reads it."
+      additionalProperties: false
     RequestReminder:
       type: "object"
       description: "A reminder that was sent."
@@ -20582,7 +20689,8 @@ components:
         not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
         approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
-        `pending_days` = days since it was sent).
+        `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody
+        else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED).
         Custody (T-0154): CUSTODY_DISPUTED (to the custody
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
@@ -20627,6 +20735,7 @@ components:
         - ATTENDANCE_DIFFERENCE_ADDED
         - LEAVE_CANCELLED
         - APPROVAL_REMINDER
+        - APPROVAL_STEP_TAKEN
         - CUSTODY_DISPUTED
         - CUSTODY_REQUEST_WAITING
         - CUSTODY_RETURN_DUE

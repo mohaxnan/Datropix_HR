@@ -70,6 +70,17 @@ opens the request. The company's value is on the settings page "التنبيها
 
 **Who decides on the request page.** Approve, return and reject are shown only when the server says `can_decide` (T0206-W1, solved in #490).
 Everybody else reads the request: whom it waits for, the history, the reminder where allowed, and the print.
+**The approver is away (slice 3).** The right `approvals.request.act_for`, held by default by the **owner and the HR admin** (the HR
+admin can already delegate anybody's approvals, so nothing new opens to him); it can be given to other roles, with a reach. With it
+one gives this one step to another person, or decides it in the approver's place. A reason of 10 to 500 characters; everybody who
+may open the request reads it. Both names stand in the history and on the paper; the absent approver is told, and so is the person
+who got the step. The system does not ask for proof that the approver is away: the reason says it, and he is told.
+- Never on a request one sent or that is about oneself, neither for the one who acts nor for the one who gets the step.
+- Nobody decides two steps of one round this way: refused if he approved one already or if a later one waits for him alone, and
+  asked again when he approves. A path that itself names a person twice stays as it was.
+- Payroll: whoever opened, calculated or sent the run, or wrote, changed, took out or uploaded an entry, cannot approve it this way.
+- A step that waits for a role: only while one person alone could decide it. With two, the other one decides.
+- Two at the same moment: one decision counts, the other one gets "changed since you opened it".
 
 Open ideas, not built: the requester reminds by himself; sorting by waiting time.
 
@@ -115,6 +126,9 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.
 - 2026-12-17 claude-web: web of slices 1 and 2 built on branch task/T-0206-web, on top of -s2. Also locked: web/src/modules/{notifications,settings}
   (one kind, one key). `can_decide` of the server is used. Slice 3 is open.
+- 2026-12-17 claude-backend: server of slice 3 built on branch -s3, on top of -s2: `POST …/{id}/hand-over` and `…/{id}/decide-for`.
+  Migration 0052 = one permission row (claude-db sign-off needed). Also locked: `backend/crates/{audit,payroll,access}` (one file or
+  entry each). For the web: the two dialogs, words for the right, the notice APPROVAL_STEP_TAKEN and the reason `handed_over`.
 - 2026-12-17 claude-qa: PR #483 (server of slice 1) reviewed: APPROVE (fast lane). Rows, total, search and file share one
   condition (`overview_rows!` with the reach list from `covers` per subject; subjects unknown to the directory are left out, stricter
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
