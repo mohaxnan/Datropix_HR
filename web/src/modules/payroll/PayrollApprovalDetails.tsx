@@ -40,10 +40,35 @@ function submittedFacts(request: ApprovalRequest) {
 
 type Facts = ReturnType<typeof submittedFacts>;
 
+/** What the run may add to the request: only what is certain to be what was sent. */
+type FromRun = Partial<Pick<PayrollRun, 'month' | 'employee_count' | 'gross_total' | 'deduction_total' | 'net_total'>>;
+
+/** False when any figure the request carries differs from the run's. */
+function agrees(facts: Facts, run: PayrollRun): boolean {
+  const pairs = [
+    [facts.month, run.month],
+    [facts.employees, run.employee_count],
+    [facts.gross, run.gross_total],
+    [facts.deductions, run.deduction_total],
+    [facts.net, run.net_total],
+  ];
+  return pairs.every(([sent, now]) => sent === null || sent === now);
+}
+
+/**
+ * The server calculates only an open run, and every sending makes a new request. So a run that is not
+ * open and still belongs to this request has the very figures that were sent. An open one (returned,
+ * rejected, cancelled, refused lock) may have been calculated again, even with the same net.
+ */
+function isAsSent(request: ApprovalRequest, run: PayrollRun): boolean {
+  return run.approval_request_id === request.id && (run.status === 'REVIEWED' || run.status === 'APPROVED' || run.status === 'LOCKED');
+}
+
 /**
  * Request detail: what the approver of a payroll run decides on — legal entity, month, employees,
  * earnings, deductions, net — and the way to the run (T-0184). All of it is in the request since T-0185;
- * an older one has only month, employees and net, and the run fills in the rest for those who may read it.
+ * an older one has only month, employees and net, and the run fills in the rest for those who may read it,
+ * as long as its figures are certain to be the ones sent.
  */
 export function PayrollApprovalDetails({ request }: { request: ApprovalRequest }) {
   const { t } = usePayrollTranslation();
@@ -103,16 +128,22 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
   }
   const run = state.data;
   // A run that was rejected, corrected and sent again belongs to a newer request: its numbers are not these.
-  const same = run.approval_request_id === request.id && (facts.net === null || facts.net === run.net_total);
+  const same = run.approval_request_id === request.id && agrees(facts, run);
+  const asSent = same && isAsSent(request, run);
   return (
     <>
-      <Figures facts={facts} run={same ? run : null} entity={entities.name(run.legal_entity_id)} />
+      <Figures facts={facts} run={asSent ? run : { month: run.month }} entity={entities.name(run.legal_entity_id)} />
       {same ? null : (
         <InlineMessage tone="warning" className="mt-4">
           {t('approval.changed')}
         </InlineMessage>
       )}
-      {same && run.warning_count > 0 ? (
+      {same && !asSent && !complete ? (
+        <InlineMessage tone="info" className="mt-4">
+          {t('approval.notInRequest')}
+        </InlineMessage>
+      ) : null}
+      {asSent && run.warning_count > 0 ? (
         <InlineMessage tone="warning" className="mt-4">
           {t('run.keptWarnings', { count: run.warning_count })}
         </InlineMessage>
@@ -129,16 +160,16 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
   );
 }
 
-function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: PayrollRun | null; entity: string | null }) {
+function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun | null; entity: string | null }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const entity = facts.entity ? pick(facts.entity.ar, facts.entity.en) : fromRun;
-  const gross = run?.gross_total ?? facts.gross;
-  const deductions = run?.deduction_total ?? facts.deductions;
+  const gross = facts.gross ?? run?.gross_total ?? null;
+  const deductions = facts.deductions ?? run?.deduction_total ?? null;
   const monthLabel = useMonthLabel();
-  const month = run?.month ?? facts.month;
-  const employees = run?.employee_count ?? facts.employees;
-  const net = run?.net_total ?? facts.net;
+  const month = facts.month ?? run?.month ?? null;
+  const employees = facts.employees ?? run?.employee_count ?? null;
+  const net = facts.net ?? run?.net_total ?? null;
   const items: Array<{ label: string; value: ReactNode; strong?: boolean }> = [
     ...(entity ? [{ label: t('col.entity'), value: entity }] : []),
     ...(month ? [{ label: t('col.month'), value: monthLabel(month) }] : []),

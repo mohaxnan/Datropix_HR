@@ -12,6 +12,8 @@ Short Title: A payroll run returned for changes, on the screen
 - T-0185 web: see "Web part" in the card.
 - Results (one worker): approvals, payroll, notifications, reports, me, app 304 passed; i18n 32 passed; tsc, eslint, stylelint, build clean.
 
+- After the review of #421: the request page shows the request's own figures first; see the card.
+
 ## Files Changed
 - web: approvals, payroll, mocks; i18n: approvals, payroll.
 

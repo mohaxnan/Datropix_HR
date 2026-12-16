@@ -25,6 +25,7 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
 const NOTE = 'راجع بدل النقل للموظف الثاني';
+const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 const TITLE = 'أعاد المعتمِد المسير للتعديل.';
 
 /** This month's run, calculated and sent by `sender`; `close` is the approver's decision through the API mock. */
@@ -202,5 +203,52 @@ describe('what the request itself says since T-0185', () => {
     card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
     expect(card.getByText(/لا تملك صلاحية فتح المسير/)).toBeInTheDocument();
     expect(card.queryByText('إجمالي الاستحقاقات')).toBeNull();
+  });
+
+  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+  /** An earning and an equal deduction added after the return: other totals, the same net. */
+  const recalculate = (run: { gross_total: number; deduction_total: number }) =>
+    Object.assign(run, { gross_total: run.gross_total + 12_345, deduction_total: run.deduction_total + 12_345 });
+
+  it('a returned run calculated again with the same net: the request keeps its own figures and says the run changed', async () => {
+    const api = await setup();
+    const sent = { gross: api.run.gross_total, deductions: api.run.deduction_total };
+    await api.close('RETURN');
+    recalculate(api.run);
+    expect(api.run).toMatchObject({ approval_request_id: api.request.id, net_total: sent.gross - sent.deductions });
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
+    expect(shown.getByText(riyals(sent.gross))).toBeInTheDocument();
+    expect(shown.getByText(riyals(sent.deductions))).toBeInTheDocument();
+    expect(shown.queryByText(riyals(api.run.gross_total))).toBeNull();
+    expect(shown.queryByText(riyals(api.run.deduction_total))).toBeNull();
+  });
+
+  it('only the employee count differs: that is a changed run too', async () => {
+    const api = await setup();
+    await api.close('RETURN');
+    const sent = api.run.employee_count;
+    api.run.employee_count += 1;
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
+    expect(shown.getByText('عدد الموظفين', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent));
+  });
+
+  it('an older request whose run was opened again: no figure of the run is shown as sent', async () => {
+    const api = await setup();
+    const { month, employee_count, net_total } = api.request.facts as Record<string, unknown>;
+    Object.assign(api.request, { facts: asApiObject({ month, employee_count, net_total }) });
+    await api.close('RETURN');
+    recalculate(api.run);
+    renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
+    const shown = await card();
+    expect(await shown.findByText(/لا يظهر هنا ما لم يُحفظ في الطلب نفسه/)).toBeInTheDocument();
+    expect(shown.getByText(riyals(api.run.net_total))).toBeInTheDocument();
+    expect(shown.queryByText('إجمالي الاستحقاقات')).toBeNull();
+    expect(shown.queryByText('إجمالي الحسميات')).toBeNull();
+    expect(shown.queryByText(/تغيّر المسير بعد هذا الطلب/)).toBeNull();
+    expect(shown.getByRole('link', { name: 'افتح المسير' })).toBeInTheDocument();
   });
 });

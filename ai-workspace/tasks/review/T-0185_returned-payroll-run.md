@@ -83,6 +83,10 @@ The approver also reads the legal entity, gross and deductions in the request it
   To close this, the run would have to carry the reason (for example `reopened_reason`): backend, not asked for here.
 - From the review of T-0184: q417-3 (new facts, "no access" note) and q417-4 (the send confirmation names "returned") are done here; q417-2 is
   closed for requests with the new facts. q417-1, 5, 6, 7 are not touched.
+- After the review of #421: each figure on the request page is the request's own. The run adds a missing one only while it is REVIEWED,
+  APPROVED or LOCKED and still belongs to this request: the server calculates only an open run, so those are the figures sent. Once it
+  is open again, an older request shows no gross or deductions and says why. "The run changed" compares month, employees, gross, deductions, net.
+  Three new tests (same net, employee count only, older request); all three fail with the old component.
 - Not built: q418-4 (a hint that nothing changed since the return).
 - Evidence: approvals, payroll, notifications, reports, me, app 304 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget
   clean. Looked at in headless Edge, mock mode, Arabic, 1280 and 375 px: returned run, stuck run, returned request.
@@ -95,3 +99,4 @@ The approver also reads the legal entity, gross and deductions in the request it
 - 2026-12-16 claude-web: web part built on top of T-0184, PR #421, in review. #417 merged; main merged in.
 - 2026-12-16 claude-qa: #421 CHANGES REQUESTED, one blocker: the request page shows the run's new gross/deductions for an old
   request (see reports/reviews/2026-12-16_claude-qa_PR421_T-0185-web-returned-run.md).
+- 2026-12-16 claude-web: the blocker of #421 is fixed, back to review.

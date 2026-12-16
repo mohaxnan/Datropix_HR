@@ -597,6 +597,8 @@
 ## 32. 2026-12-16 — T-0185 web: a payroll run returned for changes (IN REVIEW, branch `task/T-0185-web`, on top of T-0184)
 - `payroll/ReturnedRun.tsx`: `useRunReturn(run)` reads the run's request only while the run is CALCULATED or REVIEWED; `returnOf(history)` =
   the last event that is not CANCEL is RETURN. `unreadable` (403/404) is not "returned": the web cannot know, so it does not say so.
+- Rule (QA blocker on #421): a request shows its OWN figures; its record may have moved on while it still carries the request id. Use the
+  record only when its state proves it is unchanged (`isAsSent` in `PayrollApprovalDetails`), and never compare one total alone.
 - `requestFacts.ts`: `isSentFromRecord(type)` = types that are never resubmitted from the request. A new one needs a line there.
 - Mocks: `linkPayrollApprovals(payroll, approvals)` joins both mocks; `sendRun(db, run, requester)` sends; `ApprovalsDb.onClosed` moves the run.
 - Looking at a state that needs another person: put the mock dbs on `window` by a local edit, act from the CDP script, then undo the edit.
