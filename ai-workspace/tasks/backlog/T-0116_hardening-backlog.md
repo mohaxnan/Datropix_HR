@@ -719,3 +719,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q436-4 No T-0195 file has been opened in Excel: check in the next demo walk that the bold notes above the header read well (RTL, long text over empty cells).
   - q436-5 The web `DisciplineReportPage.tsx` still shows the violation code column (the card's web follow-up); the file no longer does.
   - q436-6 #436 (CI green at c3c8f6fd with #412) merged onto a main with #434/#440 without a CI run of the combined tree: `loans.rs` and `reports_db.rs` auto-merged, #434 only adds a loans column and test, no overlap with T-0195 words or notes; main CI after the push is the check.
+- From PR #446 (T-0201..T-0215 gap cards, roadmap 1.2; claude-qa, 2026-12-16):
+  - q446-1 Card IDs T-0058 and T-0109 each have two card files under `tasks/` (on main before #446); give one of each a new ID or a suffix.
+  - q446-2 QUALITY A.9 ("a first-time user finds it without help") needs a named check: who tries it, and where the result is recorded.
