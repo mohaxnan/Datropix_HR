@@ -79,6 +79,8 @@
   "profile": {
     "tabs": "Employee record sections",
     "tab": {
+      "overview": "Summary",
+      "qualifications": "Qualifications",
       "personal": "Personal",
       "documents": "Documents",
       "contract": "Contract",
@@ -86,7 +88,7 @@
       "custody": "Custody",
       "discipline": "Violations",
       "history": "History",
-      "org": "Organization"
+      "job": "Job and work location"
     },
     "backToList": "Back to employees",
     "notFoundTitle": "Employee not found",
@@ -155,6 +157,8 @@
     "titleNew": "Add employee",
     "titleEdit": "Edit {{name}}",
     "requiredNote": "Fields marked * are required.",
+    "jobElsewhere": "Department, position, manager and work location change with a date and a reason, under",
+    "jobElsewhereLink": "Job and work location",
     "section": {
       "names": "Name",
       "personal": "Personal details",
@@ -467,6 +471,331 @@
       "unreadable": "This file could not be read. Save it again as .xlsx and retry.",
       "empty": "The first sheet of this file is empty.",
       "duplicateInFile": "Repeated in this file."
+    }
+  },
+  "file": {
+    "saved": "Saved.",
+    "deleted": "Removed from the file.",
+    "deleteTitle": "Delete {{name}}?",
+    "addNamed": "Add {{name}}",
+    "missing": {
+      "title": "Still missing from this file",
+      "add": "Add",
+      "none": "All the main data is recorded.",
+      "unchecked": "Some parts could not be checked, so something else may be missing.",
+      "private": "Home address, emergency contacts and family are private, so they are not checked here. Open them under “Personal”.",
+      "item": {
+        "contact": "Work e-mail and phone",
+        "mobile": "Mobile number",
+        "birth_date": "Date of birth",
+        "iban": "IBAN",
+        "org_unit_id": "Department",
+        "position_id": "Position",
+        "work_location_id": "Work location",
+        "contract": "Contract",
+        "documents": "Identity documents",
+        "qualifications": "Qualifications"
+      }
+    },
+    "contents": {
+      "title": "What is in this file?",
+      "personal": "Name, ID number, mobile and IBAN, home address, emergency contacts and family.",
+      "qualifications": "Degrees, professional licences and courses, and when they end.",
+      "documents": "National ID or iqama, passport and other documents, with their expiry dates.",
+      "contract": "Contract type and dates, probation, working hours and agreed salary.",
+      "pay": "What the salary is made of, what is added or deducted, and payslips.",
+      "custody": "Devices and tools handed over and not returned yet.",
+      "discipline": "Recorded violations and what was decided.",
+      "history": "When they were hired, what changed since then and when.",
+      "job": "Department, position, manager and work location, and moving them from a day you choose."
+    },
+    "contact": {
+      "title": "Contact at work",
+      "description": "Everyone who opens the file sees it. Leave empty what you do not know.",
+      "email": "Work e-mail",
+      "phone": "Work phone",
+      "extension": "Extension",
+      "missing": "No work e-mail or phone yet.",
+      "add": "Add work e-mail or phone",
+      "edit": "Edit work e-mail and phone",
+      "failed": "The work e-mail and phone could not be shown."
+    },
+    "private": {
+      "note": "The parts below are private. They open only when you ask, and every opening and change is written to the audit log.",
+      "show": "Show",
+      "closed": "This part is closed to you; it may hold data. It opens with the right to private data. Ask whoever manages roles in your company."
+    },
+    "person": {
+      "name": "Name",
+      "phone": "Phone number",
+      "phoneHint": "Start with + and the country code for a number outside Saudi Arabia.",
+      "secondPhone": "Another number"
+    },
+    "home": {
+      "title": "Home and private e-mail",
+      "about": "For official notices, and to reach the person after they leave.",
+      "national": "National address",
+      "nationalMissing": "No national address yet.",
+      "nationalAdd": "The short address is enough when it is known.",
+      "nationalEdit": "To remove the address, empty every field and save.",
+      "email": "Private e-mail",
+      "emailMissing": "No private e-mail yet.",
+      "emailWhy": "To reach the person after they leave. To remove it, empty the field and save.",
+      "abroad": "Address in the home country",
+      "abroadMissing": "No address outside Saudi Arabia.",
+      "abroadAdd": "For people who also have a home outside Saudi Arabia.",
+      "abroadEdit": "To remove the address, empty every field and save.",
+      "shortHint": "4 English letters, then 4 digits.",
+      "parts": "Full address (optional)",
+      "field": {
+        "short_address": "Short address",
+        "building_no": "Building number",
+        "street": "Street",
+        "district": "District",
+        "city": "City",
+        "postal_code": "Postal code",
+        "additional_no": "Additional number",
+        "country": "Country",
+        "address": "Address"
+      }
+    },
+    "emergency": {
+      "title": "Who to call in an emergency",
+      "about": "Used only when there is an accident at work.",
+      "missing": "No emergency contact yet.",
+      "add": "Add emergency contact",
+      "edit": "Edit {{name}}",
+      "description": "Someone to call if there is an accident at work.",
+      "relationship": "Relation to the employee",
+      "order": "Calling order",
+      "orderOption": {
+        "1": "Call first",
+        "2": "Call second",
+        "3": "Call third",
+        "4": "Call fourth",
+        "5": "Call fifth"
+      },
+      "full": "This is the most the file can hold: {{n}} contacts. Delete one to add another.",
+      "deleteDescription": "This person will no longer appear when there is an accident."
+    },
+    "family": {
+      "title": "Family",
+      "about": "People the employee supports. Nobody is kept without a stated reason.",
+      "missing": "Nobody from the family is recorded yet.",
+      "add": "Add family member",
+      "edit": "Edit {{name}}",
+      "relationship": "Relation to the employee",
+      "purpose": "Why do we keep this data?",
+      "purposeHint": "Choose at least one reason; family data is not kept without one.",
+      "more": "Date of birth and ID number (optional)",
+      "birthDate": "Date of birth",
+      "calendar": "Calendar",
+      "identity": "National ID, iqama or passport number",
+      "born": "Born: {{date}}",
+      "noBirthDate": "Date of birth not recorded",
+      "noIdentity": "ID number not recorded",
+      "keptFor": "Kept for: {{purposes}}",
+      "deleteDescription": "The data of this person is removed from this employee's file."
+    },
+    "qualification": {
+      "title": "Qualifications",
+      "about": "Degrees, professional licences and courses.",
+      "missing": "No qualifications recorded yet.",
+      "add": "Add qualification",
+      "edit": "Edit {{name}}",
+      "level": "Kind of qualification",
+      "subject": "Subject or name of the licence",
+      "subjectHint": "For example: Accounting, or Safety practitioner licence.",
+      "expires": "Ends on",
+      "expiresHint": "Leave empty when it does not end.",
+      "more": "Institution, country and date obtained (optional)",
+      "institution": "Issued by",
+      "country": "Country",
+      "obtained": "Date obtained",
+      "noInstitution": "Institution not recorded",
+      "obtainedOn": "Obtained: {{date}}",
+      "noDate": "Date obtained not recorded",
+      "expiresOn": "Ends: {{date}}",
+      "deleteDescription": "The qualification is removed from this employee's file."
+    },
+    "emergencyRelationship": {
+      "SPOUSE": "Husband or wife",
+      "PARENT": "Father or mother",
+      "SIBLING": "Brother or sister",
+      "CHILD": "Son or daughter",
+      "RELATIVE": "Relative",
+      "FRIEND": "Friend",
+      "OTHER": "Other"
+    },
+    "dependantRelationship": {
+      "WIFE": "Wife",
+      "HUSBAND": "Husband",
+      "SON": "Son",
+      "DAUGHTER": "Daughter",
+      "FATHER": "Father",
+      "MOTHER": "Mother",
+      "OTHER": "Other"
+    },
+    "purpose": {
+      "MEDICAL_INSURANCE": "Medical insurance",
+      "TRAVEL_TICKET": "Travel tickets",
+      "RESIDENCE_FEES": "Residence fees"
+    },
+    "level": {
+      "SECONDARY": "Secondary school",
+      "DIPLOMA": "Diploma",
+      "BACHELOR": "Bachelor",
+      "HIGHER_DIPLOMA": "Higher diploma",
+      "MASTER": "Master",
+      "DOCTORATE": "Doctorate",
+      "PROFESSIONAL_LICENSE": "Professional licence",
+      "TRAINING": "Training course",
+      "OTHER": "Other qualification"
+    },
+    "error": {
+      "email": "Write a full e-mail address, e.g. name@example.com.",
+      "emailTaken": "Another active employee has this e-mail.",
+      "phone": "A phone number has 8 to 15 digits and may start with +.",
+      "extension": "An extension has 1 to 6 digits.",
+      "extensionAlone": "An extension needs a phone number.",
+      "shortAddress": "4 English letters, then 4 digits, e.g. ABCD1234.",
+      "fourDigits": "Exactly 4 digits.",
+      "fiveDigits": "Exactly 5 digits.",
+      "purpose": "Choose at least one reason.",
+      "future": "This date cannot be in the future.",
+      "beforeObtained": "The end date is before the date obtained."
+    }
+  },
+  "job": {
+    "glance": "Place in the company",
+    "details": "Details and changes",
+    "next": "Coming change from {{date}}",
+    "andMore": "More changes after it: {{n}}",
+    "today": "Place today",
+    "none": "None",
+    "unknown": "Unknown",
+    "to": "to",
+    "from": "From {{date}}",
+    "reason": "Reason",
+    "enteredBy": "Entered by",
+    "failed": "Not done on its day.",
+    "nothingLeft": "Nothing was left to change on that day.",
+    "field": {
+      "ORG_UNIT": "Department",
+      "POSITION": "Position",
+      "MANAGER": "Manager",
+      "WORK_LOCATION": "Work location"
+    },
+    "status": {
+      "SCHEDULED": "Coming",
+      "APPLIED": "Done",
+      "CANCELLED": "Cancelled",
+      "FAILED": "Not done"
+    },
+    "coming": {
+      "title": "Coming changes",
+      "none": "No coming changes."
+    },
+    "earlier": {
+      "title": "Earlier changes",
+      "about": "What was done, cancelled or could not be done, with the reason.",
+      "none": "No dated changes yet."
+    },
+    "change": {
+      "action": "Move or change",
+      "title": "Move or change: {{name}}",
+      "description": "Change only what will be different, then say from which day and why.",
+      "save": "Make the change",
+      "schedule": "Schedule the change",
+      "date": "From which day?",
+      "today": "Today",
+      "nextMonth": "First of next month",
+      "atOnce": "Done as soon as you save.",
+      "waits": "Done by itself on {{date}}, after midnight. It can be cancelled before that.",
+      "reasonHint": "Shown in the employment history, e.g. Opening of a new branch.",
+      "notes": "Nobody is told about this change automatically. Pay and attendance already calculated do not move.",
+      "noLocations": "The company has no work locations yet. Add them in:",
+      "findManager": "Find the manager by name or number",
+      "tooMany": "Too many results to show them all. Type part of the name.",
+      "done": "The change is done.",
+      "scheduled": "The change is saved and will be done on its day."
+    },
+    "now": "Now: {{name}}",
+    "cancel": {
+      "action": "Cancel change",
+      "title": "Cancel this change?",
+      "description": "{{name}} stays where they are, and the change stays in the list as cancelled.",
+      "confirm": "Yes, cancel the change",
+      "keep": "Keep it",
+      "done": "The change is cancelled."
+    },
+    "error": {
+      "nothing": "Nothing is different yet. Change at least one field.",
+      "shortReason": "Write the reason in at least 3 letters.",
+      "LATER_CHANGE": "The same field was changed after this date. Check the history and choose a later date.",
+      "ALREADY_WAITING": "A change of the same field is already coming on this day. Cancel it first or choose another day.",
+      "NO_CHANGE": "This will already be the value on that day.",
+      "BEFORE_HIRE_DATE": "This day is before the start date.",
+      "TOO_FAR_AHEAD": "Choose a day within a year from today.",
+      "INACTIVE": "This employee has left, so no move is possible.",
+      "EMPLOYEE_INACTIVE": "The employee had left by that day.",
+      "OWN_RECORD": "This is your own file. Ask a colleague in HR to make the change.",
+      "MANAGER_INACTIVE": "This manager no longer works here.",
+      "MANAGER_CYCLE": "This manager reports to the employee, directly or through others.",
+      "WORK_LOCATION_ARCHIVED": "This work location is closed.",
+      "NOT_SCHEDULED": "This change is no longer coming: it was done or cancelled. Reload the page."
+    }
+  },
+  "jobChanges": {
+    "title": "Moves and changes",
+    "subtitle": "What will change in where people work, and what could not be done on its day.",
+    "show": "Show",
+    "filter": {
+      "SCHEDULED": "Coming",
+      "FAILED": "Not done",
+      "APPLIED": "Done",
+      "CANCELLED": "Cancelled"
+    },
+    "empty": {
+      "SCHEDULED": "No coming changes",
+      "FAILED": "Every change was done on its day",
+      "APPLIED": "No changes done yet",
+      "CANCELLED": "No cancelled changes"
+    },
+    "emptyHelp": "A change is entered in the employee's file, under “Job and work location”."
+  },
+  "workLocation": {
+    "title": "Work locations",
+    "subtitle": "The branches and sites where employees work.",
+    "add": "Add work location",
+    "edit": "Edit {{name}}",
+    "formHelp": "Use the name employees know, e.g. Jeddah branch.",
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "more": "City and code (optional)",
+    "city": "City",
+    "noCity": "City not recorded",
+    "code": "Code",
+    "codeTaken": "Another location has this code.",
+    "people": "Employees: {{n}}",
+    "saved": "Work location saved.",
+    "emptyTitle": "No work locations yet",
+    "empty": "Add the first one, then move employees there from their files.",
+    "status": {
+      "ACTIVE": "Open",
+      "ARCHIVED": "Closed"
+    },
+    "archive": {
+      "action": "Close",
+      "title": "Close {{name}}?",
+      "description": "Nobody new can be moved there. Whoever works there stays until you move them: {{n}}.",
+      "done": "Work location closed."
+    },
+    "reopen": {
+      "action": "Open again",
+      "title": "Open {{name}} again?",
+      "description": "It comes back to the list when employees are moved.",
+      "done": "Work location open again."
     }
   }
 }

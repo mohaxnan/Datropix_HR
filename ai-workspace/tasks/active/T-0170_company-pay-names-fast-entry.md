@@ -117,10 +117,26 @@ Server part 1 (PR #443):
   this PR changes no web code, and the same web code passed in run 49742760423.
 - Not tested: a file written by Excel itself (the tests read files written by rust_xlsxwriter), the pages (no web part yet), load.
 
+Server part 2 (PR #448, migration 0044):
+- PR run 49744234860 at dc0fb2b6: contract, isolation, restore-drill, supply-chain, node, e2e green; rust stopped at the gapless-number test.
+- So that the later crates ran too: run 49744268996 on a scratch commit, the same code with `cargo test --no-fail-fast`. Two tests red, both only
+  because 0042 and 0043 are missing: `versions_are_a_gapless_sequence_from_one` and `migrate_runs_up_from_an_empty_database_and_is_idempotent`
+  (it expects every number from 1). All others green, with the five new ones in `payroll_db.rs`, among them `a_rename_reaches_open_runs_only`.
+- After merging main (0042, #441): the API aborted in run 49834684103 with a stack overflow in a sign-in test. Building the route list took
+  nearly all of a test thread's stack (measured in run 49838660454); d495bd6b registers the routes in groups, for main that is PR #454.
+- At d495bd6b: run 49838079658 (scratch commit, `--no-fail-fast`) has the same two tests red for the missing 0043, every other Rust test green.
+  Its `node` job was red in the flaky web test of reports/issues/2026-12-16_1500_run-table-test-flaky.md.
+- Not tested: together with 0043 and with #419; the pages (no web part yet).
+- Known gap: a name changed while a run is open reaches its payslips, but the copy in the entry row stays as saved. After that run is sent
+  for approval its list of entries shows the old name beside payslips with the new one. Money and payslips are not affected. The entry row
+  has no UPDATE grant for its name today; the edit of an entry (T-0198, 0043) may bring one.
+
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-research: updated with the Owner's answers of the same day.
 - 2026-12-16 claude-backend: server part 1 (PR #443) and part 2 (PR #448) built; decisions D1 to D13 above.
+- 2026-12-16 claude-backend: the routes in groups came to main with PR #454, so part 2 (#448) keeps main's version of them; its two routes
+  (`company-entry-names`) are in `payroll_routes`. Part 2 reaches main with the integration branch `integration/0044-0047`.
 - 2026-12-16 claude-research: rows and open points added at claude-orch's order. The card was started on 2026-12-16 (branch task/T-0170-entries-excel)
   and does not wait for T-0150; its header is updated on that branch.
 - 2026-12-16 claude-qa: PR #443 (server part 1) fast lane APPROVE @ 406a320c; main merged into the branch (772e647d, Rust module list
@@ -129,3 +145,6 @@ Server part 1 (PR #443):
   groups of three, no rounding, negative refused); a repeat or a corrected file adds nothing (row meaning, under the run lock); employees
   only of this run's entity in the tenant; open run + `payroll.run.manage`; audit with counts only. Partial save of READY rows is the
   card's flow (q443-1). Backlog q443-1..8. Card stays active (part 2 #448, web).
+- 2026-12-16 claude-qa: part 2 (#448 @659ff3d3, migration 0044 blob c0449dd2 = claude-db sign-off) reached main with the integration
+  branch #470 (fast lane APPROVE of the joining; local --no-ff, noreply). The fix daccb892 (a corrected entry keeps its stopped name) is in.
+  Server part done; card stays active for the web part (#465).

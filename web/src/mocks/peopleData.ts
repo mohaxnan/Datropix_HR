@@ -1,6 +1,8 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
+import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
+import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { syntheticIban } from './synthetic';
 
 /**
@@ -68,6 +70,10 @@ export interface PeopleDb {
   /** Copies of MOCK_ORG_UNITS / MOCK_POSITIONS (the mock's create/update change these, not the constants). */
   orgUnits: OrgUnit[];
   positions: Position[];
+  /** The fuller file (T-0200): contact, home, emergency, family, qualifications. */
+  file: EmployeeFileDb;
+  /** Dated job changes and work locations (T-0200). */
+  job: JobDb;
   /** Head per org unit id (T-0171); `headOf` in `departmentHeads.ts` builds the API shape. */
   heads: Map<string, { employee_id: string; since: string }>;
   /** Employee id → his user in this company. An employee without one cannot sign in or approve. */
@@ -234,6 +240,8 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     events,
     orgUnits: MOCK_ORG_UNITS.map((u) => ({ ...u })),
     positions: MOCK_POSITIONS.map((p) => ({ ...p })),
+    file: createEmployeeFileDb(employees, today),
+    job: createJobDb(employees, today),
     heads,
     memberships,
     today,

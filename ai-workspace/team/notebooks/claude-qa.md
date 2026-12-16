@@ -13,9 +13,21 @@
   W4 approved leave does not mark a calculated run. Report `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`. An unpaid leave stays on EMP-0028.
   Lesson: before creating test data, check that the product can take it back (an approved leave and a loan payout cannot).
   Correction: W2 of walk 6 is caught at the lock step (`loans_changed`); read every later step before saying money is lost.
+- 2026-12-16 (newest): worktree qa-int (review) + qa-int-merge (merge). #470 integration 0044–0047 (#448, #438+#469, #445, #463) and
+  #462 (absence 11–14 days, dismissal at the 3rd) fast lane APPROVE + merged with the four records branches; one push. q470-1..2,
+  q462-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-470-462.md`. Reading + git + CI only.
+  Lessons: "nothing lost" of a multi-merge = (a) each merge's 2nd parent equals the approved head, (b) `git diff <part head> HEAD`
+  on the part's files shows no removed line, (c) union of handler names = final names. Here, `sh script` and loops with `$var` need
+  approval: use single pipelines. Never `git add` in the same call as a fix that may be blocked (markers got committed once; amended
+  before the push).
 - 2026-12-16 (newest): worktree qa-merge466. #466 (T-0197 walk 6 faults) + #459 (T-0216 warnings) fast lane APPROVE + merged with
   #460 and records/qa-walk6 (documents). q466-1..5, q459-1..3. Review `reports/reviews/2026-12-16_claude-qa_PR-466-459.md`.
   Lesson: for "did the new e2e run", grep the CI job log for the test titles, not just the job's green.
+- 2026-12-16 (newest): worktree rev-3srv, review only (no merge): #448 @659ff3d3, #463 @8ed65ec1, #445 @e791a06e, #469 @d0995d76
+  all APPROVE (fast lane). #448 conflicts with main (no CI); #469 CI red but inherited (migration gap from stacked base #438 +
+  flaky runTable test fixed by #457) → green integration CI is the condition for main. q448-1..3, q463-1..2, q445-1..3, q469-1..3.
+  Review `reports/reviews/2026-12-16_claude-qa_PR-448-463-445-469.md`, records branch records/claude-qa-rev-3srv-1216.
+  Lesson: a red CI on a stacked PR — compare with the base PR's CI and grep the failing test name before calling it a blocker.
 - 2026-12-16 (newest): train 3 in worktree qa-train3-1216 (branch qa/train3-merge): #457 (T-0197 bar test: real cause = same
   millisecond in the mock, reproduced with a frozen Date, not a timeout), #455 (T-0197 PR 3) and #422 (T-0149 confirm web) fast lane
   APPROVE + merged (local --no-ff, noreply), one push after main's release run. T-0197 → done; T-0149 stays active. q457-1..2,
@@ -1201,3 +1213,6 @@
   the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
   prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —
   only the conflict resolutions remain to read.
+- 2026-12-16: review #468 + #471 (T-0200 web W1/W2, stacked) → APPROVE, merged locally (noreply). Scope = trial `merge --no-commit` of the
+  stack head onto origin/main and `diff --cached` (three-dot showed main's own payroll files because of multiple merge bases). Lesson: for a
+  full-replace PUT, check both that every contract field is sent AND whether the base object is re-read before save (q468-1/2).

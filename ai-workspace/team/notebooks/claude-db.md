@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-15 (T-0149 part 1)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-16 (T-0200 slice 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,18 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16: **T-0200 slice 1, server** (employee file; card PR #437, code PR #445, worktree `.claude/worktrees/db-t0200`).
+  Migration `0046_employee_file.sql`: 6 tables, 2 permissions, columns on `employees` and `employment_events`. Numbers 0043 to 0045
+  belong to T-0198d, T-0170, T-0199: the gapless check is red until they are on main.
+  Lessons: (1) `x BETWEEN a AND b AND …` in a CHECK comes back from pg_dump with other brackets and the restore drill fails: write
+  `x >= a AND x <= b`. (2) The static scan accepts only literals or `concat!(…)` inside `sqlx::query(…)`: a macro may give the text
+  of a part, not the whole query, and a variable is refused. (3) Scratch folder and `/tmp` are shared by agents that run at
+  the same time: use a subfolder per card. (4) `cargo test` in CI stops at the first red binary, so the expected-red gapless check hides
+  everything after `db`: push a copy with the next free number to a scratch branch and start `ci.yml` by hand on it. (5) `routes.rs`:
+  routes are registered in groups, because one function for all of them overflowed the 2 MB test stack; add to a group, not to `documented()`.
+- 2026-12-16: SQL sign-off of **0044** (#448, blob c0449dd2), **0046** (#445, blob 6f1173e7), **0047** (#463, blob 08145223):
+  all SIGNED OFF, no blockers; notes d448-1..2, d445-1..3, d463-1..3 in T-0116; records branch `records/db-signoff-0044-0047`.
+  Lesson: a `CREATE OR REPLACE` of a trigger function must be diffed against the earlier body line by line (0047 kept 0036's).
 - 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
   `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
   `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run
@@ -97,6 +109,8 @@
   set once, `password_hash` nullable+unreadable — DROP is a follow-up, `mfa_enabled` mirror; `tenants.mfa_required`; session
   auth_time/mfa/idle/`kc_sid`; global `auth_login_states`, `auth_backchannel_jti`, `auth_idp_event_marks`, `auth_security_events`;
   tenant `user_invites` with `definer_read`) + 0012 D7 doors. 11 tenant tables now. Decisions D1–D13 in card. Follow-ups: drop password_hash card; A1.1 rows.
+- 2026-12-16 (review, PR #438 T-0199 slice 1): signed off migration 0045 `task_results_and_runs` blob 64090b54 (same blob
+  CI-green as 0042 in run 49744080442). 3 hardening lines d438-1..3 to T-0116. Records branch `records/claude-db-rev-438`.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 

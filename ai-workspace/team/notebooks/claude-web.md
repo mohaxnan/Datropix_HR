@@ -729,8 +729,16 @@
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
 
+## 45. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (IN REVIEW, branch `task/T-0200-web-job-changes`)
+- Each opening of a private part is recorded by the server: load only after "Show", and after a save use `setData`, never a reload.
+- Names of two scripts in one line turn the line around: `JoinedParts` in `people/file/fileUi.tsx`.
+- sr-only names double the texts in tests: query by role, or `selector: 'bdi'`.
+- `node_modules` was moved from `web-t0186` (finished, merged) to `web-t0200`; `web-t0186` has none now.
+- W2 lives in `people/job/` and `mocks/jobChangeHandlers.ts`.
+- The employee PUT empties a field that is left out. `EmployeeFormPage` reads him again before saving; drop that when the server rule in the card is built.
+- A `bdi` as a flex child stretches: `self-start`, or a left-to-right name stands at the wrong edge.
+
 ## 46. 2026-12-16 — T-0222 web faults of demo walk 7 (IN REVIEW, branch `task/T-0222-walk7-web`)
-- (43 and 45 are T-0200, on `task/T-0200-web-job-changes`.)
 - `uncalculatedChanges().correction()` = edited entries of a cell (before, after). `of()` now holds only added and deleted ones.
 - `paidDays()` in `WorkDays.tsx` writes "31 + 1" isolated left to right (U+2066, U+2069): between Arabic words the numbers change places.
 - `returnToRow.ts`: the payslip remembers whose it was, the run's table goes to `tr[data-employee]` once.

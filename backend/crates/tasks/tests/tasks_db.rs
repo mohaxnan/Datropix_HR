@@ -20,9 +20,9 @@ use serde_json::json;
 use tasks::Tasks;
 use tasks::model::{
     NewTaskInput, TaskActionInput, TaskAssigneeKind, TaskAssigneeSpec, TaskChecklistTickInput,
-    TaskClosure, TaskCommentInput, TaskDueKind, TaskDueSpec, TaskProofMode, TaskRecordLink,
-    TaskRecordSummary, TaskRecordType, TaskRepeatFrequency, TaskRepeatInput, TaskRuleInput,
-    TaskRuleLine, TaskSource, TaskState, TaskView,
+    TaskClosure, TaskCommentInput, TaskDoneInput, TaskDueKind, TaskDueSpec, TaskProofMode,
+    TaskRecordLink, TaskRecordSummary, TaskRecordType, TaskRepeatFrequency, TaskRepeatInput,
+    TaskRuleInput, TaskRuleLine, TaskSource, TaskState, TaskView,
 };
 use tasks::records::{RecordFuture, RecordReader};
 use tasks::tasks::TaskFilter;
@@ -219,6 +219,7 @@ async fn drain(w: &World) {
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
         tasks::engine::RECORD_STATE_CHANGED,
+        tasks::engine::TASK_CLOSED,
     ] {
         registry
             .subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(3))
@@ -302,6 +303,10 @@ async fn loan_rule(w: &World) -> Uuid {
             blocks_settlement: false,
             termination_reasons: Vec::new(),
             contract_types: Vec::new(),
+            after: None,
+            condition: None,
+            result_fields: Vec::new(),
+            result_to: Vec::new(),
         }],
         escalation_role_id: None,
         escalation_days: None,
@@ -406,9 +411,14 @@ async fn an_approved_loan_opens_one_record_proven_pool_task_that_closes_only_by_
     assert_eq!(code_of(&loser), "STATE_CHANGED");
 
     // Rule P: the assignee cannot tick it done.
-    let refused = tasks::actions::done(&w.module, &caller(&winner), task.id, &act())
-        .await
-        .unwrap_err();
+    let refused = tasks::actions::done(
+        &w.module,
+        &caller(&winner),
+        task.id,
+        &TaskDoneInput::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Conflict);
     assert_eq!(code_of(&refused), "NEEDS_PROOF");
 
@@ -689,7 +699,7 @@ async fn a_checklist_task_closes_on_the_last_tick_and_reopens_within_30_days() {
     let staff = caller(&w.staff);
     assert_eq!(
         code_of(
-            &tasks::actions::done(&w.module, &staff, task.id, &act())
+            &tasks::actions::done(&w.module, &staff, task.id, &TaskDoneInput::default())
                 .await
                 .unwrap_err()
         ),

@@ -3696,6 +3696,7 @@ dependencies = [
  "audit",
  "chrono",
  "db",
+ "jobs",
  "kernel",
  "secrets",
  "serde",

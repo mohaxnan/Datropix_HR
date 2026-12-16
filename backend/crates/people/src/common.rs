@@ -134,6 +134,45 @@ impl Check {
     }
 }
 
+/// The stored text of each variant of an enum (and back; an unknown stored text is a server error).
+macro_rules! db_text {
+    ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $name {
+            pub(crate) fn db_value(self) -> &'static str {
+                match self { $($name::$variant => $text),+ }
+            }
+
+            pub(crate) fn from_db(value: &str) -> Result<Self, sqlx::Error> {
+                match value {
+                    $($text => Ok($name::$variant),)+
+                    _ => Err(sqlx::Error::Decode(
+                        concat!("unknown ", stringify!($name)).into(),
+                    )),
+                }
+            }
+        }
+    };
+}
+pub(crate) use db_text;
+
+/// With `deserialize_with` a missing key is an error; its value may still be `null`.
+pub(crate) fn required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(deserializer)
+}
+
+/// 409 CONFLICT on one field.
+pub(crate) fn conflict(field: &str, code: &str, message: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
+}
+
 // --- formats --------------------------------------------------------------------------------------
 
 pub(crate) fn trimmed(value: &str) -> String {
@@ -189,6 +228,43 @@ pub(crate) fn is_document_number(value: &str) -> bool {
 pub(crate) fn is_mobile(value: &str) -> bool {
     let digits = value.strip_prefix('+').unwrap_or(value);
     all(digits, 8, 15, |c| c.is_ascii_digit())
+}
+
+/// Exactly `N` digits (building number, postal code).
+pub(crate) fn is_digits<const N: usize>(value: &str) -> bool {
+    all(value, N, N, |c| c.is_ascii_digit())
+}
+
+pub(crate) fn is_extension(value: &str) -> bool {
+    all(value, 1, 6, |c| c.is_ascii_digit())
+}
+
+/// Saudi short address: 4 letters and 4 digits.
+pub(crate) fn is_short_address(value: &str) -> bool {
+    value.is_ascii()
+        && value.len() == 8
+        && value[..4].chars().all(|c| c.is_ascii_uppercase())
+        && value[4..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// Lower case, without spaces around it (compared and stored this way).
+pub(crate) fn email_form(value: &str) -> String {
+    value.trim().to_lowercase()
+}
+
+/// A plausible address: one `@`, a dot in the domain, no spaces, at most 254 characters. Whether it
+/// receives mail is not known.
+pub(crate) fn is_email(value: &str) -> bool {
+    let Some((local, domain)) = value.split_once('@') else {
+        return false;
+    };
+    value.chars().count() <= 254
+        && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !local.is_empty()
+        && !domain.contains('@')
+        && domain
+            .rsplit_once('.')
+            .is_some_and(|(name, top)| !name.is_empty() && !top.is_empty())
 }
 
 pub(crate) fn is_country(value: &str) -> bool {
@@ -317,6 +393,17 @@ mod tests {
         assert!(!is_saudi_iban("DE03800000006080101675"));
         assert!(is_mobile("+966500000001"));
         assert!(!is_mobile("05-0000"));
+        assert!(is_email(&email_form(" Staff@Example.Test ")));
+        for bad in [
+            "staff",
+            "@example.test",
+            "a@b",
+            "a@b.",
+            "a b@example.test",
+            "a@b@c.test",
+        ] {
+            assert!(!is_email(bad), "{bad}");
+        }
         assert!(is_country("SAU"));
         assert!(!is_country("Sa"));
         assert!(is_passport("A1234567"));
