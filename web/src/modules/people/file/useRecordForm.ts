@@ -10,11 +10,14 @@ export function useRecordForm<V extends object, R>({
   initial,
   validate,
   send,
+  refusals = serverErrors,
   onSaved,
 }: {
   initial: () => V;
   validate: (values: V) => Errors<V>;
   send: (values: V) => Promise<ClientResult<R>>;
+  /** Server `details` → field errors, where the fields are not named like the values. */
+  refusals?: (details: ApiFailure['details'], values: V) => Errors<V>;
   onSaved: (saved: R) => void;
 }) {
   const { t } = usePeopleTranslation();
@@ -40,7 +43,7 @@ export function useRecordForm<V extends object, R>({
       onSaved(outcome.data);
       return false;
     }
-    const refused = serverErrors(outcome.failure.details, values);
+    const refused = refusals(outcome.failure.details, values);
     setErrors(refused);
     setFailure(outcome.failure);
     return Object.keys(refused).length > 0;

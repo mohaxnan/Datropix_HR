@@ -1,4 +1,4 @@
-import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
+import { ArrowRightIcon, FileTextIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { type FormEvent, type ReactNode, Suspense, lazy, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
@@ -21,18 +21,20 @@ import { FileOverview, type FileSection } from './file/FileOverview';
 import { PrivateParts } from './file/PrivateParts';
 import { QualificationsTab } from './file/QualificationsTab';
 import { FormDialog } from './FormDialog';
+import { jobApi } from './job/jobApi';
+import { JobTab } from './job/JobTab';
+import { HistoryTab } from './job/HistoryTab';
 import { nationalityName } from './nationalities';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { Contract, Employee, IdentityDocument } from './peopleTypes';
 import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
-import { usePeopleLookups } from './usePeopleLookups';
 import { usePeopleTranslation } from './usePeopleTranslation';
 
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['overview', 'personal', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history', 'org'] as const;
+const TABS = ['overview', 'personal', 'job', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history'] as const;
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
@@ -46,7 +48,9 @@ type Tab = (typeof TABS)[number];
 
 /** The tab named by `?tab=` when it is one of ours. */
 export function initialTab(search: string): Tab {
-  const wanted = new URLSearchParams(search).get('tab');
+  const asked = new URLSearchParams(search).get('tab');
+  // `org` was the name of this tab before T-0200.
+  const wanted = asked === 'org' ? 'job' : asked;
   return TABS.find((tab) => tab === wanted) ?? 'overview';
 }
 
@@ -66,6 +70,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const { pick, other, otherLang } = useBilingual();
   const { state, reload, setData } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
   const contact = useApiLoad(() => fileApi.getContact(client, id), [client, id]);
+  const job = useApiLoad(() => jobApi.listChanges(client, id), [client, id]);
   const qualifications = useApiLoad(() => fileApi.listQualifications(client, id), [client, id]);
   // `?tab=documents` etc. opens that tab (links from notifications); anything else → the summary.
   const search = useLocationSearch();
@@ -163,6 +168,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             employee={employee}
             mayWrite={mayWrite}
             contact={contact.state}
+            job={job.state}
             qualifications={qualifications.state}
             onOpen={openSection}
             onAddContact={() => setEditingContact(true)}
@@ -171,6 +177,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         <Tabs.Content value="personal" className={cn('flex flex-col gap-8 rounded-card', focusRingClasses)}>
           <PersonalTab employee={employee} />
           <PrivateParts employeeId={employee.id} />
+        </Tabs.Content>
+        <Tabs.Content value="job" className={cn('rounded-card', focusRingClasses)}>
+          <JobTab employee={employee} mayWrite={mayWrite} state={job.state} reload={job.reload} />
         </Tabs.Content>
         <Tabs.Content value="qualifications" className={cn('rounded-card', focusRingClasses)}>
           <QualificationsTab
@@ -203,9 +212,6 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.Content>
         <Tabs.Content value="history" className={cn('rounded-card', focusRingClasses)}>
           <HistoryTab employeeId={employee.id} />
-        </Tabs.Content>
-        <Tabs.Content value="org" className={cn('rounded-card', focusRingClasses)}>
-          <OrgTab employee={employee} />
         </Tabs.Content>
       </Tabs.Root>
       {editingContact && contact.state.status === 'ready' ? (
@@ -591,64 +597,5 @@ function ContractTab({ employee, mayWrite }: { employee: Employee; mayWrite: boo
         </section>
       ))}
     </div>
-  );
-}
-
-function HistoryTab({ employeeId }: { employeeId: string }) {
-  const { t } = usePeopleTranslation();
-  const client = useApiClient();
-  const dates = useDateFormatters();
-  const { state, reload } = useApiLoad(() => peopleApi.listEvents(client, employeeId), [client, employeeId]);
-  if (state.status === 'loading') return <LoadingState lines={3} />;
-  if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
-  if (state.data.items.length === 0) {
-    return (
-      <EmptyState icon={HistoryIcon} title={t('profile.history.emptyTitle')} description={t('profile.history.empty')} headingLevel={2} />
-    );
-  }
-  return (
-    <ol aria-label={t('profile.history.caption')} className="flex flex-col gap-3 border-s-2 border-border ps-4">
-      {state.data.items.map((event) => (
-        <li key={event.id} className="flex flex-col gap-0.5">
-          <span className="text-sm font-medium">{t(`eventType.${event.event_type}`)}</span>
-          <span className="text-xs text-muted-foreground">{dates.civil(event.effective_date)}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function OrgTab({ employee }: { employee: Employee }) {
-  const { t } = usePeopleTranslation();
-  const client = useApiClient();
-  const { pick } = useBilingual();
-  const lookups = usePeopleLookups();
-  const manager = useApiLoad(
-    () =>
-      employee.manager_id
-        ? peopleApi.getEmployee(client, employee.manager_id)
-        : Promise.resolve({ data: undefined, response: new Response(null, { status: 204 }) }),
-    [client, employee.manager_id],
-  );
-  const entity = lookups.entity(employee.legal_entity_id);
-  const unit = lookups.unit(employee.org_unit_id);
-  const position = lookups.position(employee.position_id);
-  return (
-    <DetailList
-      items={[
-        { label: t('profile.field.legalEntity'), value: entity ? pick(entity.name_ar, entity.name_en) : null },
-        { label: t('profile.field.orgUnit'), value: unit ? pick(unit.name_ar, unit.name_en) : null },
-        { label: t('profile.field.position'), value: position ? pick(position.title_ar, position.title_en) : null },
-        {
-          label: t('profile.field.manager'),
-          value:
-            employee.manager_id && manager.state.status === 'ready' && manager.state.data ? (
-              <Link href={PEOPLE_PATHS.employee(employee.manager_id)} className={linkClasses}>
-                {pick(manager.state.data.full_name_ar, manager.state.data.full_name_en)}
-              </Link>
-            ) : null,
-        },
-      ]}
-    />
   );
 }

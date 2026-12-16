@@ -284,7 +284,6 @@ export const toQualification = (values: QualificationValues): QualificationInput
 // ---- Server refusals ---------------------------------------------------------------------------
 
 const SERVER_CODE: Record<string, string> = {
-  DUPLICATE: 'people:file.error.emailTaken',
   REQUIRED,
   IN_FUTURE: 'people:file.error.future',
   BEFORE_OBTAINED_ON: 'people:file.error.beforeObtained',
@@ -295,7 +294,9 @@ export function serverErrors<V extends object>(details: ReadonlyArray<{ field: s
   const errors: Errors<V> = {};
   for (const { field, code } of details) {
     const target = field.split('.').find((part) => part in values) as (keyof V & string) | undefined;
-    if (target) errors[target] = SERVER_CODE[code] ?? 'people:form.error.invalid';
+    if (!target) continue;
+    if (code === 'DUPLICATE') errors[target] = target === 'work_email' ? 'people:file.error.emailTaken' : 'people:workLocation.codeTaken';
+    else errors[target] = SERVER_CODE[code] ?? 'people:form.error.invalid';
   }
   return errors;
 }

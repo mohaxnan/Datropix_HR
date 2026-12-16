@@ -149,13 +149,8 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   const managerOptions =
     managers.state.status === 'ready'
       ? managers.state.data.items
-          .filter((m) => m.id !== employee?.id)
           .map((m) => ({ value: m.id, label: `${pick(m.full_name_ar, m.full_name_en)} (${m.employee_code})` }))
       : [];
-  // Keep the current manager selectable even when not on the first page of active employees.
-  if (employee?.manager_id && !managerOptions.some((o) => o.value === employee.manager_id)) {
-    managerOptions.unshift({ value: employee.manager_id, label: employee.manager_id });
-  }
 
   const title = employee ? t('form.titleEdit', { name: pick(employee.full_name_ar, employee.full_name_en) }) : t('form.titleNew');
 
@@ -232,9 +227,24 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
             lookups.entities.map((e) => ({ value: e.id, label: pick(e.name_ar, e.name_en) })),
             { required: true },
           )}
-          {select('org_unit_id', lookups.units.map((u) => ({ value: u.id, label: pick(u.name_ar, u.name_en) })))}
-          {select('position_id', lookups.positions.map((p) => ({ value: p.id, label: pick(p.title_ar, p.title_en) })))}
-          {select('manager_id', managerOptions)}
+          {employee ? (
+            // His place moves with a date and a reason (T-0200); what is stored goes back unchanged.
+            <p className="text-sm text-muted-foreground sm:col-span-2">
+              {t('form.jobElsewhere')}{' '}
+              <Link
+                href={PEOPLE_PATHS.employeeJob(employee.id)}
+                className="rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('form.jobElsewhereLink')}
+              </Link>
+            </p>
+          ) : (
+            <>
+              {select('org_unit_id', lookups.units.map((u) => ({ value: u.id, label: pick(u.name_ar, u.name_en) })))}
+              {select('position_id', lookups.positions.map((p) => ({ value: p.id, label: pick(p.title_ar, p.title_en) })))}
+              {select('manager_id', managerOptions)}
+            </>
+          )}
         </FormSection>
 
         <div className="flex flex-wrap gap-3">

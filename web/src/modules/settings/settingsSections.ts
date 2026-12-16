@@ -59,7 +59,7 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'people.employee.write',
     readCodes: ['people.employee.read'],
-    links: [],
+    links: [{ id: 'work_locations', href: '/people/work-locations' }],
   },
   {
     section: 'POSITIONS',

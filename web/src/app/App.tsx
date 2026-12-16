@@ -37,6 +37,12 @@ const OrgChartPage = lazy(() =>
 const PositionsPage = lazy(() =>
   import('@/modules/people/PositionsPage').then((module) => ({ default: module.PositionsPage })),
 );
+const JobChangesPage = lazy(() =>
+  import('@/modules/people/job/JobChangesPage').then((module) => ({ default: module.JobChangesPage })),
+);
+const WorkLocationsPage = lazy(() =>
+  import('@/modules/people/job/WorkLocationsPage').then((module) => ({ default: module.WorkLocationsPage })),
+);
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
 );
@@ -201,6 +207,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/employees': EmployeesPage,
   '/people/org': OrgChartPage,
   '/people/positions': PositionsPage,
+  '/people/job-changes': JobChangesPage,
+  '/people/work-locations': WorkLocationsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,

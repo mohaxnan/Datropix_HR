@@ -10,7 +10,7 @@ interface TextForm<K extends string> {
   set: (field: K, value: never) => void;
 }
 
-type InputProps = Pick<ComponentProps<'input'>, 'type' | 'dir' | 'inputMode' | 'maxLength' | 'placeholder' | 'max' | 'lang'>;
+type InputProps = Pick<ComponentProps<'input'>, 'type' | 'dir' | 'inputMode' | 'maxLength' | 'placeholder' | 'min' | 'max' | 'lang'>;
 
 /** One labelled text (or date) input of a short form. */
 export function TextField<K extends string>({
@@ -46,6 +46,7 @@ export function ChoiceField<K extends string>({
   required,
   options,
   withoutEmpty,
+  emptyLabel,
 }: {
   form: TextForm<K>;
   field: K;
@@ -54,6 +55,8 @@ export function ChoiceField<K extends string>({
   required?: boolean;
   options: ReadonlyArray<{ value: string; label: string }>;
   withoutEmpty?: boolean;
+  /** The choice without a value; "Choose…" when nothing else is said. */
+  emptyLabel?: string;
 }) {
   const { t } = usePeopleTranslation();
   return (
@@ -65,7 +68,7 @@ export function ChoiceField<K extends string>({
           value={String(form.values[field] ?? '')}
           onChange={(event) => form.set(field, event.target.value as never)}
         >
-          {withoutEmpty ? null : <option value="">{t('form.choose')}</option>}
+          {withoutEmpty ? null : <option value="">{emptyLabel ?? t('form.choose')}</option>}
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}

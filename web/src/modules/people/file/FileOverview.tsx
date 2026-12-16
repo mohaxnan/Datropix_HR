@@ -23,11 +23,14 @@ import { peopleApi } from '../peopleApi';
 import { PEOPLE_PATHS } from '../paths';
 import type { Employee } from '../peopleTypes';
 import { usePeopleTranslation } from '../usePeopleTranslation';
+import type { EmploymentChangeList } from '../job/jobApi';
+import { JobGlance } from '../job/JobGlance';
 import type { EmployeeContact, Qualification } from './fileApi';
 import { FilePart } from './fileUi';
 
 const SECTIONS = [
   { key: 'personal', icon: UserIcon },
+  { key: 'job', icon: NetworkIcon },
   { key: 'qualifications', icon: GraduationCapIcon },
   { key: 'documents', icon: FileTextIcon },
   { key: 'contract', icon: BriefcaseIcon },
@@ -35,7 +38,6 @@ const SECTIONS = [
   { key: 'custody', icon: PackageIcon },
   { key: 'discipline', icon: ScaleIcon },
   { key: 'history', icon: HistoryIcon },
-  { key: 'org', icon: NetworkIcon },
 ] as const satisfies ReadonlyArray<{ key: string; icon: LucideIcon }>;
 
 /** A section of the file the summary leads to (each one is a tab). */
@@ -44,7 +46,8 @@ export type FileSection = (typeof SECTIONS)[number]['key'];
 /** One thing not filled in, and where it is filled in. */
 type Missing = { key: string } & ({ contact: true } | { section: FileSection } | { form: true });
 
-const FORM_FIELDS = ['mobile', 'birth_date', 'iban', 'org_unit_id', 'position_id'] as const;
+const FORM_FIELDS = ['mobile', 'birth_date', 'iban'] as const;
+const JOB_PLACES = ['org_unit_id', 'position_id', 'work_location_id'] as const;
 const isEmpty = (state: LoadState<{ items: readonly unknown[] }>) => state.status === 'ready' && state.data.items.length === 0;
 
 /**
@@ -55,6 +58,7 @@ export function FileOverview({
   employee,
   mayWrite,
   contact,
+  job,
   qualifications,
   onOpen,
   onAddContact,
@@ -62,6 +66,7 @@ export function FileOverview({
   employee: Employee;
   mayWrite: boolean;
   contact: LoadState<EmployeeContact>;
+  job: LoadState<EmploymentChangeList>;
   qualifications: LoadState<{ items: Qualification[] }>;
   onOpen: (section: FileSection) => void;
   onAddContact: () => void;
@@ -70,16 +75,21 @@ export function FileOverview({
   const client = useApiClient();
   const { state: documents } = useApiLoad(() => peopleApi.listDocuments(client, employee.id), [client, employee.id]);
   const { state: contracts } = useApiLoad(() => peopleApi.listContracts(client, employee.id), [client, employee.id]);
-  const loads = [contact, qualifications, documents, contracts];
+  const loads = [contact, job, qualifications, documents, contracts];
 
   const missing: Missing[] = [];
   if (contact.status === 'ready' && !contact.data.work_email && !contact.data.work_phone) missing.push({ key: 'contact', contact: true });
   for (const field of FORM_FIELDS) if (!employee[field]) missing.push({ key: field, form: true });
+  if (job.status === 'ready') {
+    for (const field of JOB_PLACES) if (!job.data.current[field]) missing.push({ key: field, section: 'job' });
+  }
   if (isEmpty(contracts)) missing.push({ key: 'contract', section: 'contract' });
   if (isEmpty(documents)) missing.push({ key: 'documents', section: 'documents' });
   if (isEmpty(qualifications)) missing.push({ key: 'qualifications', section: 'qualifications' });
 
   const action = (item: Missing) => {
+    // Whoever has left is not moved any more.
+    if ('section' in item && item.section === 'job' && employee.status !== 'ACTIVE') return null;
     const name = t(`file.missing.item.${item.key}`);
     const label = (
       <>
@@ -102,6 +112,7 @@ export function FileOverview({
 
   return (
     <div className="flex flex-col gap-6">
+      {job.status === 'ready' ? <JobGlance data={job.data} onOpen={() => onOpen('job')} /> : null}
       <FilePart title={t('file.missing.title')}>
         {loads.some((load) => load.status === 'loading') ? (
           <LoadingState lines={2} />

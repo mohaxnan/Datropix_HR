@@ -18,6 +18,7 @@ import type {
 } from '@/modules/people/peopleTypes';
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { createJobHandlers } from './jobChangeHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -216,6 +217,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   const notFound = () => errorBody(404, 'NOT_FOUND');
   return [
     ...createEmployeeFileHandlers(db),
+    ...createJobHandlers(db),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
       HttpResponse.json({
