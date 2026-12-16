@@ -300,6 +300,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q498-2 | #498 T-0218 | hand-written Arabic plurals | `days_word` / `hours_word` copy the plural rules by hand; equal to the screen for 30 days / 8 and 9.6 h | cover with the q498-1 test (claude-backend) |
 | q498-3 | #498 T-0218 | negative minutes | a negative `quantity` on an overtime line would print `-2:-30`; none is produced today | print the sign once if such lines ever come (claude-backend) |
 | q498-4 | #498 T-0218 | PDF unseen, size unmeasured | ignored tests `the_longest_file_fits` and `write_sample_payslips` not run: 200 explained payslips and the look of the PDF unseen | run both once on a machine with memory (claude-qa) |
+| q495-1 | #495 T-0218 | fixed example in two languages | the settings example (190.42 / 158.68, 8 / 9.6 h) is typed in `admin.json`; equal to the server test today, nothing ties them | a test that compares with the `calc.rs` example, or the words name the source (claude-web) |
+| q495-2 | #495 T-0218 | "sent" covers approved | the confirmation puts sent and approved runs in one line ("refused at the lock if anyone's pay differs"); true today | name the approval step if the server ever refuses there (claude-web) |
+| q495-3 | #495 T-0218 | tests not run by the reviewer | `settings.test.tsx`, `overtimeExplanation.test.tsx`, `lateChanges.test.tsx` not run locally (low memory); PR CI `node` + `e2e` green at 77742f7d | run once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
