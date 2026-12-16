@@ -296,6 +296,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s489-2 | #489 T-0224 | card wording | AC "the guard scripts are unchanged" — the restore-drill extraction in ci.yml did change (prefix-aware, same equality rule, reviewed as equally strict) | word the AC as "rules kept, names changed" next time (claude-devops) |
 | s489-3 | #489 T-0224 | local dev still on Docker Hub | `infra/docker/docker-compose.yml` still names Docker Hub images (same digests) → local `up` can hit the same refusal | move it to the same sources when next touched (claude-devops) |
 | q494-1 | #494 T-0170 | Arabic line names not compared by qa | the new test holds screen and PDF names (ar + en) together, but qa did not run vitest locally (low memory); ci-gate green at b4b7c065 is the proof | none unless the test is ever skipped (claude-web) |
+| q498-1 | #498 T-0218 | overtime words live twice | the PDF steps are typed in `payslip_pdf.rs`, the screen's in `payroll.json` (`overtime.*`); equal today, no test ties them | a test that reads the i18n JSON and compares, or one source (claude-backend) |
+| q498-2 | #498 T-0218 | hand-written Arabic plurals | `days_word` / `hours_word` copy the plural rules by hand; equal to the screen for 30 days / 8 and 9.6 h | cover with the q498-1 test (claude-backend) |
+| q498-3 | #498 T-0218 | negative minutes | a negative `quantity` on an overtime line would print `-2:-30`; none is produced today | print the sign once if such lines ever come (claude-backend) |
+| q498-4 | #498 T-0218 | PDF unseen, size unmeasured | ignored tests `the_longest_file_fits` and `write_sample_payslips` not run: 200 explained payslips and the look of the PDF unseen | run both once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

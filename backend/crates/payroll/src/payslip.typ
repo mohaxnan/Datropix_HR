@@ -3,7 +3,8 @@
 // ("ar" | "en"), title, draft (string, empty when the run is locked; repeated on every page), slips =
 // array of {title, company, draft, facts (array of [label, value]), sections (array of {title, rows:
 // array of [label, detail, amount], total_label, total}), net_label, net, currency, notes (array of
-// strings), footer}. Each payslip starts a new page.
+// strings), footer}. An overtime row may have a fourth item, {title, steps, notes}: how it was
+// calculated (T-0218). Each payslip starts a new page.
 #let rtl-text = sys.inputs.lang == "ar"
 
 #set document(title: sys.inputs.title)
@@ -22,6 +23,15 @@
   dir: if rtl-text { rtl } else { ltr },
 )
 #set par(leading: 0.7em, spacing: 0.9em)
+
+// How an overtime line was calculated, across the whole table under that line. Never cut by a page end.
+#let explained(x) = table.cell(colspan: 3, breakable: false, align: start, inset: (x: 12pt, y: 5pt))[
+  #set text(size: 8.5pt, fill: luma(70))
+  #set par(leading: 0.55em, spacing: 0.6em)
+  #if x.title != "" { par(x.title) }
+  #if x.steps.len() > 0 { enum(..x.steps.map(step => [#step])) }
+  #for note in x.notes { par(note) }
+]
 
 #let payslip(d) = [
   #grid(
@@ -51,7 +61,10 @@
         stroke: (x, y) => (bottom: 0.2pt + luma(200)),
         inset: (x: 5pt, y: 4pt),
         align: (start, center, end),
-        ..section.rows.map(r => (r.at(0), text(fill: luma(90), r.at(1)), r.at(2))).flatten(),
+        ..section.rows.map(r => (
+          r.at(0), text(fill: luma(90), r.at(1)), r.at(2),
+          ..if r.len() > 3 { (explained(r.at(3)),) },
+        )).flatten(),
         text(section.total_label), [], text(section.total),
       )
     ]
