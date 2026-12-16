@@ -269,7 +269,8 @@ mod tests {
             right_amount: money(right),
             difference: money(wrong - right),
             wrong_quantity: Some(2),
-            right_quantity: None,
+            // An amount of zero is a line that is not there.
+            right_quantity: (right > 0).then_some(2),
             unit: Some(LineUnit::Days),
         }
     }
@@ -287,7 +288,7 @@ mod tests {
             figures: PayslipCorrectionFigures {
                 lines: vec![
                     line("ABSENCE", LineKind::Deduction, 40_000, 0),
-                    line("GOSI_EMPLOYEE", LineKind::Deduction, 0, 0),
+                    line("UNPAID_LEAVE", LineKind::Deduction, 9_000, 9_000),
                 ],
                 wrong_gross: money(600_000),
                 right_gross: money(600_000),
