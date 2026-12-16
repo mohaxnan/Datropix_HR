@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, DisburseInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput } from './loanTypes';
+import type { CancelLoanInput, DisburseInput, LoanChangeInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 
@@ -35,6 +35,12 @@ export const loansApi = {
     client.POST('/v1/loans/{loan_id}/reschedule/preview', { params: one(id), body }),
   reschedule: (client: ApiClient, id: string, body: RescheduleInput) =>
     client.POST('/v1/loans/{loan_id}/reschedule', { params: one(id), body }),
-  /** Early settlement: every installment no payroll run holds is settled. */
-  settle: (client: ApiClient, id: string) => client.POST('/v1/loans/{loan_id}/settle', { params: one(id) }),
+  /** Records an early payment: all that no payroll run holds, or a part of it. */
+  settle: (client: ApiClient, id: string, body: SettleInput) => client.POST('/v1/loans/{loan_id}/settle', { params: one(id), body }),
+  /** The employee's requests to change this loan, newest first. */
+  changeRequests: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/change-requests', { params: one(id) }),
+  /** One's own loan only; it goes to approval at once. */
+  requestChange: (client: ApiClient, id: string, body: LoanChangeInput) =>
+    client.POST('/v1/loans/{loan_id}/change-requests', { params: one(id), body }),
+  timeline: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/timeline', { params: one(id) }),
 };

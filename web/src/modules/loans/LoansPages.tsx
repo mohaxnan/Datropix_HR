@@ -234,6 +234,9 @@ export function LoansPage() {
       />
       {list.state.status === 'loading' ? (
         <LoadingState lines={6} />
+      ) : list.state.status === 'failed' && list.state.failure.kind === 'denied' && mayFile ? (
+        // He may file for others without seeing everyone's loans: the page is still of use to him.
+        <InlineMessage tone="info">{t('manage.fileOnly')}</InlineMessage>
       ) : list.state.status === 'failed' ? (
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
       ) : list.items.length === 0 ? (

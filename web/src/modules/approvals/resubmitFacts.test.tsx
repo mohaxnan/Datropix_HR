@@ -105,7 +105,7 @@ describe('request facts come from the record on resubmit (T-0186)', () => {
     ['leave', /submit a new leave request/],
     ['attendance_correction', /new correction for the same day/],
     ['letter', /request a new letter/],
-    ['loan_change', /If something is wrong, contact HR\. There is no page here yet/],
+    ['loan_change', /ask for the change again from the loan's page/],
     ['discipline_penalty', /record the violation again/],
     ['eos_settlement', /the settlement is a draft again/],
   ])('%s: says the way that exists', async (code, text) => {
@@ -114,7 +114,7 @@ describe('request facts come from the record on resubmit (T-0186)', () => {
     await user.click(await screen.findByRole('button', { name: 'Resubmit' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Resubmit request' }));
     expect(dialog.getByText(text)).toBeInTheDocument();
-    expect(dialog.queryByText(/cancel this request from its page/) !== null).toBe(code !== 'loan_change');
+    expect(dialog.getByText(/cancel this request from its page/)).toBeInTheDocument();
   });
 
   it('a new built-in type nobody described here: read only, without a promise', async () => {

@@ -1,4 +1,4 @@
-import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, ListRestartIcon, type LucideIcon } from 'lucide-react';
+import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, ListRestartIcon, type LucideIcon, MessageSquarePlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
 import { Link, usePathname } from '@/app/router';
@@ -8,20 +8,22 @@ import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
-import { FormDialog, Notice } from '@/modules/approvals/approvalsUi';
+import { Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
-import { Refused } from './ChangeFields';
+import { ChangeRequestDialog } from './ChangeRequestDialog';
+import { ChangeRequests } from './ChangeRequests';
 import { loansApi } from './loansApi';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
+import { LoanTimeline } from './LoanTimeline';
 import { freeInstallments, loanActions } from './loansModel';
-import { Money, useMonthLabel } from './loansUi';
-import type { EarlySettlement, Loan } from './loanTypes';
+import { useMonthLabel } from './loansUi';
+import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
-import { useLoanSave } from './useLoanSave';
+import { SettleDialog } from './SettleDialog';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** `/loans/<id>`: the id comes from the path. */
@@ -48,6 +50,7 @@ const ACTIONS: ReadonlyArray<{ action: Action; label: string; icon: LucideIcon }
   { action: 'settle', label: 'settle.open', icon: BadgeCheckIcon },
   { action: 'postpone', label: 'postpone.open', icon: CalendarClockIcon },
   { action: 'reschedule', label: 'reschedule.open', icon: ListRestartIcon },
+  { action: 'requestChange', label: 'change.request', icon: MessageSquarePlusIcon },
 ];
 
 function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => void }) {
@@ -59,12 +62,19 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const me = useMyEmployee();
   const [dialog, setDialog] = useState<Action | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Grows with every change made here: the requests and the history are read again. */
+  const [revision, setRevision] = useState(0);
+  const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
+  const requests = changes.state.status === 'ready' ? changes.state.data.items : [];
+  const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
 
   const name = directory.name(loan.employee_id) || t('common.unknownEmployee');
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
   const known = me.state.status !== 'loading';
   const own = me.state.status === 'ready' && me.state.data.employee_id === loan.employee_id;
   const actions = loanActions(loan, { own, can: permissions.can });
+  // One open request at a time; until the requests are read, asking for another is not offered.
+  const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
   const staffList = !own && mayListRoute(LOANS_PATHS.manage, permissions.can);
   const close = () => setDialog(null);
 
@@ -72,12 +82,32 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   async function readAgain() {
     const outcome = await callApi(() => loansApi.get(client, loan.id));
     if (outcome.ok) onChange(outcome.data);
+    setRevision((current) => current + 1);
+  }
+
+  function openDialog(action: Action) {
+    // An early payment answers the employee's approved request, if there is one.
+    const approved = requests.find((request) => request.kind === 'SETTLE' && request.status === 'APPROVED');
+    setAnswering(action === 'settle' ? (approved ?? null) : null);
+    setDialog(action);
   }
 
   function saved(next: Loan, text: string) {
     onChange(next);
+    done(text);
+  }
+
+  function done(text: string) {
     close();
     setNotice(text);
+    setRevision((current) => current + 1);
+  }
+
+  function settled({ loan: next, settled_amount }: EarlySettlement) {
+    const inRun = formatSar(next.in_payroll);
+    if (next.stage === 'REPAID') saved(next, t('settle.done'));
+    else if (next.in_payroll === next.outstanding) saved(next, t('settle.donePartial', { remaining: inRun }));
+    else saved(next, t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) }));
   }
 
   function paidOut(next: Loan) {
@@ -95,7 +125,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     saved(next, [t('postpone.done'), ...moves].join(' '));
   }
 
-  const offered = known ? ACTIONS.filter(({ action }) => actions[action]) : [];
+  const offered = known ? ACTIONS.filter(({ action }) => actions[action] && (action !== 'requestChange' || mayAsk)) : [];
   const dialogProps = { loan, onClose: close, onRefused: () => void readAgain() };
 
   return (
@@ -110,7 +140,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         actions={
           offered.length > 0
             ? offered.map(({ action, label, icon: Icon }, index) => (
-                <Button key={action} type="button" variant={index === 0 && action !== 'cancel' ? 'default' : 'outline'} onClick={() => setDialog(action)}>
+                <Button key={action} type="button" variant={index === 0 && action !== 'cancel' ? 'default' : 'outline'} onClick={() => openDialog(action)}>
                   <Icon aria-hidden="true" />
                   {t(label)}
                 </Button>
@@ -123,71 +153,29 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} />
       <Schedule loan={loan} />
+      {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
+        <ChangeRequests
+          state={changes.state}
+          own={own}
+          onRetry={changes.reload}
+          onRecord={
+            actions.settle
+              ? (request) => {
+                  setAnswering(request);
+                  setDialog('settle');
+                }
+              : null
+          }
+        />
+      ) : null}
+      <LoanTimeline id={loan.id} revision={revision} />
 
       {dialog === 'disburse' ? <PayoutDialog {...dialogProps} name={name} onSaved={paidOut} /> : null}
       {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
       {dialog === 'postpone' ? <PostponeDialog {...dialogProps} onSaved={postponed} /> : null}
       {dialog === 'reschedule' ? <RescheduleDialog {...dialogProps} onSaved={(next) => saved(next, t('reschedule.done'))} /> : null}
-      {dialog === 'settle' ? (
-        <SettleDialog
-          {...dialogProps}
-          onSettled={({ loan: next }) =>
-            saved(next, next.in_payroll > 0 ? t('settle.donePartial', { remaining: formatSar(next.in_payroll) }) : t('settle.done'))
-          }
-        />
-      ) : null}
+      {dialog === 'settle' ? <SettleDialog {...dialogProps} answers={answering} onSettled={settled} /> : null}
+      {dialog === 'requestChange' ? <ChangeRequestDialog {...dialogProps} onSent={() => done(t('change.sent'))} /> : null}
     </>
-  );
-}
-
-function SettleDialog({
-  loan,
-  onClose,
-  onSettled,
-  onRefused,
-}: {
-  loan: Loan;
-  onClose: () => void;
-  onSettled: (result: EarlySettlement) => void;
-  onRefused: () => void;
-}) {
-  const { t } = useLoansTranslation();
-  const client = useApiClient();
-  const { saving, refused, failure, save } = useLoanSave({ fields: [], onRefused });
-
-  return (
-    <FormDialog
-      title={t('settle.title')}
-      description={t('settle.hint')}
-      saving={saving}
-      failure={failure}
-      hasErrors={false}
-      onClose={onClose}
-      onSubmit={() => save(() => loansApi.settle(client, loan.id), onSettled)}
-      submitLabel={t('settle.confirm')}
-    >
-      <BalanceLines loan={loan} />
-      <p className="text-sm text-muted-foreground">{t('settle.outside')}</p>
-      <Refused text={refused} />
-    </FormDialog>
-  );
-}
-
-/** What is left, and the part of it that a calculated run already holds: both as the server gives them. */
-function BalanceLines({ loan }: { loan: Loan }) {
-  const { t } = useLoansTranslation();
-  return (
-    <dl className="flex flex-col gap-1 text-sm">
-      <div className="flex justify-between gap-4">
-        <dt className="text-muted-foreground">{t('detail.outstanding')}</dt>
-        <dd className="font-medium"><Money halalas={loan.outstanding} unit /></dd>
-      </div>
-      {loan.in_payroll > 0 ? (
-        <div className="flex justify-between gap-4">
-          <dt className="text-muted-foreground">{t('detail.inPayroll')}</dt>
-          <dd className="font-medium"><Money halalas={loan.in_payroll} unit /></dd>
-        </div>
-      ) : null}
-    </dl>
   );
 }

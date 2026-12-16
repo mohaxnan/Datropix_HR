@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mayListRoute } from '@/app/routePermissions';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { holdInRun } from '@/mocks/loansHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
@@ -151,12 +152,22 @@ describe('HR loans list', () => {
     expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000 });
   });
 
-  it('shows the denied state on 403', async () => {
-    const { client } = mockApi([
-      http.get('*/v1/loans', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 })),
-    ]);
-    renderScreen(<LoansPage />, { client });
+  it('shows the denied state on 403, or what can still be done here', async () => {
+    const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 });
+    const { client } = mockApi([http.get('*/v1/loans', denied), http.get('*/v1/loans/summary', denied)]);
+    const { unmount } = renderScreen(<LoansPage />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansManage]) });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
+    unmount();
+
+    renderScreen(<LoansPage />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansRequestOnBehalf]) });
+    expect(await screen.findByText(/^يمكنك تقديم سلفة لموظف من هنا/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'سلفة لموظف' })).toBeInTheDocument();
+  });
+
+  it('is in the menu for whoever can do something on it (q428-3)', () => {
+    const listed = (...codes: string[]) => mayListRoute(LOANS_PATHS.manage, (code) => codes.includes(code));
+    for (const code of [PERMISSION.loansManage, PERMISSION.loansDisburse, PERMISSION.loansRequestOnBehalf]) expect(listed(code)).toBe(true);
+    expect(listed(PERMISSION.loansRead, PERMISSION.loansRequest)).toBe(false);
   });
 });
 
@@ -174,6 +185,10 @@ describe('Loan detail', () => {
     const dialog = await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' });
     expect(within(dialog).getByText('6,000.00')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
+    expect(within(dialog).getAllByText('هذا الحقل مطلوب.')).toHaveLength(2);
+    await user.type(within(dialog).getByLabelText(/^تاريخ الدفع/), db.today);
+    await user.selectOptions(within(dialog).getByLabelText(/^طريقة الدفع/), 'CASH');
+    await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
     expect(await screen.findByText('سُجّل السداد المبكر وأُغلقت الأقساط المتبقية.')).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'جدول الأقساط' })).getAllByText('مسدد مبكرًا')).toHaveLength(3);
     expect(db.loans[0]!).toMatchObject({ status: 'COMPLETED', outstanding: 0, completed_via: 'EARLY_SETTLEMENT' });
@@ -190,6 +205,8 @@ describe('Loan detail', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Settle the loan early' });
     expect(within(dialog).getByText('Of it, in a calculated payroll run')).toBeInTheDocument();
     expect(within(dialog).getByText('2,000.00')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Payment date/), db.today);
+    await user.selectOptions(within(dialog).getByLabelText(/^Payment method/), 'CASH');
     await user.click(within(dialog).getByRole('button', { name: 'Record payment' }));
     expect(await screen.findByText(/2,000\.00 SAR stays in a calculated payroll run/)).toBeInTheDocument();
     expect(await screen.findByText(/^Every remaining installment is in a calculated payroll run/)).toBeInTheDocument();
@@ -207,6 +224,8 @@ describe('Loan detail', () => {
     const { user } = renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'سداد مبكر' }));
     const dialog = await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' });
+    await user.type(within(dialog).getByLabelText(/^تاريخ الدفع/), db.today);
+    await user.selectOptions(within(dialog).getByLabelText(/^طريقة الدفع/), 'CASH');
     await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
     expect(
       await within(dialog).findByText('يجري الآن تنفيذ خطوة على مسير رواتب هذا الشهر، فلم يُحفظ شيء. انتظر لحظة ثم حاول مرة أخرى.'),

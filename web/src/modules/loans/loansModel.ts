@@ -3,7 +3,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
 import { PERMISSION } from '@/lib/permissions';
-import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput } from './loanTypes';
+import type { DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -106,6 +106,8 @@ export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, c
     settle: manage && changeable,
     postpone: manage && changeable,
     reschedule: manage && changeable,
+    /** The only thing someone does on their own loan: ask. */
+    requestChange: own && can(PERMISSION.loansRequest) && changeable,
   };
 }
 
@@ -164,6 +166,9 @@ export function payrollConflictKey(failure: Pick<ApiFailure, 'details'>): string
 /** The fields a change of a loan can have, named as the server names them. */
 export type ChangeField = 'reason' | 'installment_seqs' | 'installment_count' | 'monthly_amount' | 'from_month';
 
+/** The fields of an employee's change request. */
+export type RequestField = ChangeField | 'amount' | 'intended_on';
+
 export const REASON_MIN = 10;
 export const REASON_MAX = 300;
 
@@ -209,6 +214,21 @@ export function validatePlan(values: PlanValues, currentMonth: string): { errors
   };
 }
 
+/** An early payment: everything outside payroll runs, or a part and what the part changes. */
+export interface SettleValues {
+  part: 'all' | 'part';
+  amount: string;
+  effect: SettleEffect;
+}
+
+/** `amount: null` = the whole free balance, worked out by the server. */
+export function validateSettle(values: SettleValues): { errors: { amount?: string }; body?: Pick<SettleInput, 'amount' | 'effect'> } {
+  if (values.part === 'all') return { errors: {}, body: { amount: null, effect: null } };
+  if (!values.amount.trim()) return { errors: { amount: 'form.required' } };
+  const amount = parseSar(values.amount);
+  return amount === null ? { errors: { amount: 'error.AMOUNT' } } : { errors: {}, body: { amount, effect: values.effect } };
+}
+
 /** Codes that belong to one field of a form → the sentence under that field. */
 const FIELD_ERRORS: Readonly<Record<string, string>> = {
   REQUIRED: 'form.required',
@@ -223,6 +243,8 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
   ABOVE_MAX: 'error.ABOVE_MAX',
   TOO_SMALL: 'error.TOO_SMALL',
   TOO_MANY_FOR_PRINCIPAL: 'request.error.tooMany',
+  ABOVE_FREE_BALANCE: 'error.ABOVE_FREE_BALANCE',
+  BELOW_ONE_INSTALLMENT: 'error.BELOW_ONE_INSTALLMENT',
 };
 
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
@@ -235,6 +257,8 @@ const REFUSALS: readonly string[] = [
   'NOT_AWAITING_PAYOUT',
   'NOT_ACTIVE',
   'NOT_DISBURSED',
+  'NOT_REPAYING',
+  'PENDING_REQUEST',
   'NOT_OPEN',
   'UNKNOWN',
   'IN_PAYROLL',
@@ -248,6 +272,8 @@ const REFUSALS: readonly string[] = [
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {
   const known = failure.details.find((detail) => REFUSALS.includes(detail.code));
+  // The same code on the request that a payment answers is about that request, not about the loan.
+  if (known?.field === 'change_request_id') return 'refused.REQUEST_NOT_APPROVED';
   return known ? `refused.${known.code}` : payrollConflictKey(failure);
 }
 
@@ -256,7 +282,7 @@ export function fieldErrors<F extends string>(failure: Pick<ApiFailure, 'details
   const errors: Partial<Record<F, string>> = {};
   for (const detail of failure.details) {
     const field = fields.find((name) => name === detail.field);
-    const text = FIELD_ERRORS[detail.code];
+    const text = field === 'intended_on' && detail.code === 'IN_THE_PAST' ? 'error.DAY_PAST' : FIELD_ERRORS[detail.code];
     if (field && text) errors[field] = text;
   }
   return errors;

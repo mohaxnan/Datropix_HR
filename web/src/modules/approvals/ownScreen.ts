@@ -34,11 +34,11 @@ const MODULE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
   loans: { mine: LOANS_PATHS.mine, forEmployee: LOANS_PATHS.manageFor, onBehalf: PERMISSION.loansRequestOnBehalf },
 };
 
-/** Built-in types with no screen that sends them, although their module has one for another type. */
-const NO_SCREEN: readonly string[] = ['loan_change'];
+/** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */
+const ON_A_RECORD: readonly string[] = ['loan_change'];
 
 function screensOf(type: TypeRef): ModuleScreens | null {
-  if (!type.module || NO_SCREEN.includes(type.code)) return null;
+  if (!type.module || ON_A_RECORD.includes(type.code)) return null;
   return MODULE_SCREENS[type.module] ?? null;
 }
 
@@ -53,12 +53,12 @@ export function startScreen(type: TypeRef, subject: string | null, can: Can): st
   return can(screens.onBehalf) ? screens.forEmployee(subject) : null;
 }
 
-/** Where a built-in type without a request screen starts: the text, and the staff page if there is one. */
+/** Where a built-in type without a request screen starts: the text and the page. */
 const STAFF_STARTS = {
   payroll_run: '/payroll/runs',
   eos_settlement: '/eos/settlements',
   discipline_penalty: '/discipline/violations',
-  loan_change: null,
+  loan_change: LOANS_PATHS.mine,
 } as const;
 
 export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'not_allowed_for' | 'module';
