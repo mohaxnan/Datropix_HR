@@ -890,3 +890,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q477-2 The withdraw dialog reuses `closeRequest.money` and `closeRequest.keep`; HR sees the employee's optional withdraw text under «سبب الإنهاء». Own `withdraw.*` keys would read clearer.
   - q477-3 `Corrections` list keys by index; harmless while corrections are insert-only and append-only.
   - q477-4 Not checked by qa (low memory, no node_modules): no vitest/tsc/browser locally; proof = CI run 49874759858 at 7f207318 (node, e2e, contract green). The merge with main (only claude-web notebook conflicted, both kept) was not built as one tree; main CI after the push is the proof.
+- 2026-12-16 claude-qa, PR #476 (T-0222 web faults of walk 7), fast lane APPROVE + merged:
+  - q476-1 "كان … سيصبح …" sums only the edited entries of the cell; unchanged entries stay in a separate grey mark. Correct, but a first-time user may read "كان" as the whole cell: consider the cell total in the was/will-be mark.
+  - q476-2 Return to row: no test drives the browser's Back itself (only unmount and render again); and a payslip visited, then another page, then the same run's table still jumps to that row once.
+  - q476-3 `attachments.advice.check_failed` (ar) is three sentences in one hint; shorten once the server can check a file again (T-0222 server item 2).
+  - q476-4 Leave dialog: `overBalanceOf` and `countedOf` rely on `employeeName` being set whenever `employeeId` is; no test for an empty name.

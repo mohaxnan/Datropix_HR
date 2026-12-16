@@ -224,7 +224,7 @@
   },
   "nopunch": {
     "title": "There are no punches in this month",
-    "body": "Import the punch file, or confirm with no effect on pay if the company does not record attendance. The days are not listed here as absences, because the file may simply be missing.",
+    "body": "Import the punch file, or confirm the sheet without punches if the company does not record attendance. The days are not listed here as absences, because the file may simply be missing.",
     "noRight": "Someone with access to manage punches can import the file."
   },
   "reason": {
@@ -390,7 +390,7 @@
     "alreadyBy": "Confirmed by {{name}} on {{date}}. Nothing new was saved.",
     "alreadyAt": "Confirmed on {{date}}. Nothing new was saved.",
     "done": "The {{month}} sheet is confirmed. No pay has changed.",
-    "withoutEffect": "Confirm with no effect on pay",
+    "withoutEffect": "Confirm the sheet without punches",
     "withoutEffectNote": "There are no punches in this month. The sheet is saved with no absence, late arrival or overtime for anyone.",
     "withoutEffectReason": "Why it is confirmed without punches",
     "historyHint": "The reason is shown in the sheet history.",
@@ -417,7 +417,7 @@
     "by": "Confirmed by {{name}} on {{date}} · version {{n}}",
     "at": "Confirmed on {{date}} · version {{n}}",
     "readOnly": "The numbers of this sheet are stored and read only. They change only if the sheet is reopened.",
-    "withoutEffect": "Confirmed with no effect on pay, because the month has no punches.",
+    "withoutEffect": "Confirmed without punches: it has no absence, late arrival or overtime for anyone.",
     "since_one": "{{count}} change arrived after the confirmation.",
     "since_other": "{{count}} changes arrived after the confirmation.",
     "sinceOpen": "Reopen the sheet to take the change into it, or decide the difference to record it for a later salary.",
@@ -467,7 +467,7 @@
     "by": "{{name}} on {{date}}",
     "at": "On {{date}}",
     "through": "Days judged up to {{date}}",
-    "withoutEffect": "No effect on pay",
+    "withoutEffect": "Without punches",
     "numbers": "The history shows who confirmed and when. The numbers of earlier versions are stored but not shown here yet."
   },
   "diff": {

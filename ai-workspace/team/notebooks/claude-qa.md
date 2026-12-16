@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #476 T-0222 (walk 7 web faults) fast lane APPROVE + merged (local --no-ff merge, noreply identity). Checked against the server:
+  `days_paid` includes `days_added` (work_days.rs), so "31 + 1" is exact; payslip head shows `employed_days`; an edit cannot change kind or employee,
+  so was/will-be stays in its cell. No deps locally: relied on PR CI (node, e2e, isolation green). Backlog q476-1..4. Server part of T-0222 open.
+- 2026-12-16 (newest): demo walk 7 (build 3d761151): edit of entries and work days exact; W3 same day taken twice without warning (T-0216 not in that build),
+  W4 approved leave does not mark a calculated run. Report `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`. An unpaid leave stays on EMP-0028.
+  Lesson: before creating test data, check that the product can take it back (an approved leave and a loan payout cannot).
+  Correction: W2 of walk 6 is caught at the lock step (`loans_changed`); read every later step before saying money is lost.
 - 2026-12-16 (newest): worktree qa-458 (review, detached at #458 head 3b35ca5d) + merge-458 (sparse: ai-workspace only). #458 T-0199
   web slice 1 (with #453, #456) fast lane APPROVE + merged (noreply); q458-1..4 in T-0116; #453/#456 closed with a comment.
 - 2026-12-16 (newest): worktree qa-int (review) + qa-int-merge (merge). #470 integration 0044–0047 (#448, #438+#469, #445, #463) and

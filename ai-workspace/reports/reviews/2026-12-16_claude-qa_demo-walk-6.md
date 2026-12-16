@@ -27,6 +27,8 @@ over a 5-day week, 9.6 hours a day, more than the 8-hour day. It affects every e
 uses the same divisor. The divisor is marked as practice, MEDIUM confidence, in the rules file (R-OT-02), so this
 needs a decision (cap the day at 8 hours, or refuse 48 hours with two rest days), not only a code fix. The screen does not show how the value was made.
 
+> Correction, walk 7: the lock step checks the loan instalments again and refuses the lock, so W2 is found late, not lost. See the walk 7 report.
+
 **W2. A loan paid out after the calculation is missed in silence.** The payout was recorded while the December run was already
 calculated and the first instalment is December. The run showed no mark, `needs_recalculation` stayed false, and "تمت المراجعة، أرسل للاعتماد"
 was still offered. Only a recalculation that nobody asks for took the 333.33. In the code only entries raise that flag, and the send step checks only

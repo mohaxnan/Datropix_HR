@@ -14,7 +14,13 @@ export interface Entered {
   days: number;
 }
 
-/** What was added and what was taken out of a cell after the calculation. */
+/** Entries of a cell whose value was edited after the calculation. */
+export interface Correction {
+  before: Entered;
+  after: Entered;
+}
+
+/** What was added and what was taken out of a cell after the calculation. An edit is a `Correction`. */
 export interface Uncalculated {
   added: Entered;
   removed: Entered;
@@ -70,6 +76,7 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
   const before = new Map(live.filter((item) => item.edited).map((item) => [item.entry.id, item.entry]));
   const inside = new Map<string, Entered>();
   const cells = new Map<string, Uncalculated>();
+  const corrections = new Map<string, Correction>();
   const corrected = new Set<string>();
   const cell = (entry: RunEntry, side: keyof Uncalculated) => {
     const key = cellKey(entry.employee_id, entry.kind);
@@ -80,8 +87,9 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
     const old = before.get(entry.id);
     if (isUncalculated(entry, calculatedAt)) cell(entry, 'added');
     else if (old && !sameValue(old, entry)) {
-      cell(entry, 'added');
-      cell(old, 'removed');
+      const key = cellKey(entry.employee_id, entry.kind);
+      const found = corrections.get(key) ?? { before: NOTHING, after: NOTHING };
+      corrections.set(key, { before: plus(found.before, old), after: plus(found.after, entry) });
     } else {
       const key = cellKey(entry.employee_id, entry.kind);
       inside.set(key, plus(inside.get(key) ?? NOTHING, entry));
@@ -95,6 +103,8 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
     edited: before.size,
     removed: deleted.length,
     of: (employeeId: string, kind: EntryKind) => cells.get(cellKey(employeeId, kind)) ?? null,
+    /** Edited entries of this cell: what the calculation had, and what the next one will have. */
+    correction: (employeeId: string, kind: EntryKind) => corrections.get(cellKey(employeeId, kind)) ?? null,
     /** What was entered for this cell and is already in the calculation. */
     calculated: (employeeId: string, kind: EntryKind) => inside.get(cellKey(employeeId, kind)) ?? NOTHING,
     /** Something in `calculated` was corrected at some time and the run has changes: look there. */
