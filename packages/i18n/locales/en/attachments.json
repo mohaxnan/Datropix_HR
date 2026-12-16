@@ -104,5 +104,10 @@
   "dialog": {
     "close": "Close",
     "wait": "Wait until the upload is done."
+  },
+  "record": {
+    "count": "Papers: {{n}}",
+    "unusable": "cannot be opened: {{n}}",
+    "add": "Add a paper"
   }
 }

@@ -16,8 +16,14 @@
     "ACTIVE": "Active",
     "INACTIVE": "Left"
   },
-  "gender": { "MALE": "Male", "FEMALE": "Female" },
-  "idType": { "NATIONAL_ID": "National ID", "IQAMA": "Iqama" },
+  "gender": {
+    "MALE": "Male",
+    "FEMALE": "Female"
+  },
+  "idType": {
+    "NATIONAL_ID": "National ID",
+    "IQAMA": "Iqama"
+  },
   "docType": {
     "NATIONAL_ID": "National ID",
     "IQAMA": "Iqama",
@@ -28,7 +34,10 @@
     "HEALTH_CERTIFICATE": "Health certificate",
     "OTHER": "Other document"
   },
-  "contractType": { "FIXED": "Fixed term", "INDEFINITE": "Indefinite" },
+  "contractType": {
+    "FIXED": "Fixed term",
+    "INDEFINITE": "Indefinite"
+  },
   "eventType": {
     "HIRE": "Hired",
     "TRANSFER": "Transfer",
@@ -297,8 +306,13 @@
       "expiry_date": "Expiry date",
       "issue_place": "Place of issue"
     },
-    "calendar": { "GREGORIAN": "Gregorian", "HIJRI": "Hijri" },
-    "hint": { "hijri": "Year-month-day, e.g. 1447-09-23." },
+    "calendar": {
+      "GREGORIAN": "Gregorian",
+      "HIJRI": "Hijri"
+    },
+    "hint": {
+      "hijri": "Year-month-day, e.g. 1447-09-23."
+    },
     "error": {
       "number": "Use 1 to 30 English letters, digits or dashes.",
       "hijri": "This Hijri date does not exist (year-month-day).",
@@ -797,5 +811,17 @@
       "description": "It comes back to the list when employees are moved.",
       "done": "Work location open again."
     }
+  },
+  "decision": {
+    "field": "Paper of the decision",
+    "add": "Add the paper of the decision",
+    "of": "Paper of the decision: {{of}}",
+    "audience": "Whoever reads employee files can open it. The employee does not see it from his account.",
+    "changes": "You can add a paper, or remove one that was attached by mistake; the removal is recorded.",
+    "readOnly": "You can only open it.",
+    "closed": "This change was not made, so its papers no longer change.",
+    "afterContract": "Do you have the paper of this decision? Attach it now, or later under \"History\".",
+    "contract": "Change of contract or salary",
+    "dated": "{{what}}, {{date}}"
   }
 }

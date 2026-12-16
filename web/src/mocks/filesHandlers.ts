@@ -111,6 +111,15 @@ export function takeFiles(db: FilesDb, ownerType: string, ownerId: string, ids: 
   return [];
 }
 
+/** The two counts a record carries, as its module fills them (T-0208). */
+export function fileCounts(db: FilesDb | undefined, ownerType: string, ownerId: string) {
+  const states = (db?.files ?? []).filter(({ record }) => record.owner_type === ownerType && record.owner_id === ownerId).map(({ record }) => record.status);
+  return {
+    file_count: states.filter((state) => state === 'CLEAN' || state === 'QUARANTINED').length,
+    unusable_file_count: states.filter((state) => state === 'INFECTED' || state === 'SCAN_FAILED').length,
+  };
+}
+
 function refuse(status: number, code: string, field?: string, reason?: string) {
   const details = field && reason ? [{ field, code: reason }] : [];
   return HttpResponse.json({ error: { code, message: 'mock', request_id: null, details } }, { status });
