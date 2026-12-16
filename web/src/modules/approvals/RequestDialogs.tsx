@@ -334,7 +334,7 @@ export function ResubmitDialog({
       setFromRecord(true);
       return false;
     }
-    const fromServer = serverAnswerErrors(outcome.failure.details);
+    const fromServer = serverAnswerErrors(outcome.failure.details, 'answers', fields);
     if (Object.keys(fromServer).length > 0) {
       setAnswerErrors(fromServer);
       return true;
@@ -368,6 +368,7 @@ export function ResubmitDialog({
           values={values}
           errors={answerErrors}
           today={today}
+          requestId={request.id}
           onChange={(key, value) => {
             setValues((prev) => ({ ...prev, [key]: value }));
             if (answerErrors[key]) setAnswerErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)));

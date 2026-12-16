@@ -134,6 +134,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
         version={state.data.form_version}
+        requestId={request.id}
       />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <DetailsSection

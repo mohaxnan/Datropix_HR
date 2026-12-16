@@ -21,6 +21,7 @@ import type {
 } from '@/modules/approvals/approvalsTypes';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type { MockHead } from './departmentHeads';
+import { type FilesDb, takeFiles } from './filesHandlers';
 import {
   FieldIssue,
   type TypeForms,
@@ -130,6 +131,8 @@ export interface ApprovalsDb {
   prepared?: readonly string[];
   /** When a request was last reminded about, by its id. */
   reminded?: Record<string, string>;
+  /** The file store, for requests with file fields (T-0208). */
+  files?: FilesDb;
   /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
   onClosed?: (request: MockRequest) => void;
 }
@@ -454,6 +457,33 @@ export function seedOnBehalf(db: ApprovalsDb, { loan, letter }: { loan: SeedLoan
   };
 }
 
+/** Connects the file store; the files of a sent request change only with its answers. */
+export function linkRequestFiles(db: ApprovalsDb, files: FilesDb) {
+  db.files = files;
+  files.modules.approval_request = (_id, action) => (action === 'open' || action === 'check' ? null : { status: 403 });
+}
+
+/** Puts a file field on a published company type (demo, tests). */
+export function seedFileField(db: ApprovalsDb, code: string, field: Partial<FormField> = {}): FormField {
+  const type = db.types.find((candidate) => candidate.code === code)!;
+  const form = latestPublished(db.forms[type.id])!;
+  const added: FormField = { key: 'f90', field_type: 'ATTACHMENT', label_ar: 'المستند المؤيد', label_en: 'Supporting paper', required: true, max_files: 2, ...field };
+  form.fields = [...form.fields, added];
+  return added;
+}
+
+/** The files named in the answers go with the request; 400 on the field of one that cannot. */
+function takeAnswerFiles(db: ApprovalsDb, requestId: string, fields: readonly FormField[], answers: Record<string, unknown> | null) {
+  if (!db.files) return;
+  const named = fields
+    .filter((field) => field.field_type === 'ATTACHMENT')
+    .flatMap((field) => ((answers?.[field.key!] ?? []) as string[]).map((id) => ({ key: field.key!, id })));
+  const refused = takeFiles(db.files, 'approval_request', requestId, named.map(({ id }) => id));
+  if (refused.length > 0) {
+    throw new MockError(400, 'VALIDATION_FAILED', refused.map(({ id, code }) => ({ field: `answers.${named.find((one) => one.id === id)!.key}`, code })));
+  }
+}
+
 function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   const type = db.types.find((candidate) => candidate.code === input.request_type_code);
   if (!type || !type.enabled || type.lifecycle !== 'PUBLISHED') {
@@ -501,6 +531,7 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     decided_at: null,
     steps: chain.steps.map((step) => ({ ...step })),
   };
+  takeAnswerFiles(db, request.id, request.form_fields ?? [], answers);
   addHistory(db, request, 'SUBMIT', requester, at);
   activate(db, request, 1, at);
   db.requests.push(request);
@@ -1288,6 +1319,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           const day = at().slice(0, 10);
           const errors = answerErrors(target.form_fields, body.answers, day);
           if (errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', errors);
+          takeAnswerFiles(db, target.id, target.form_fields, body.answers);
           target.answers = body.answers;
           const kept = fromRecord ? Object.entries(target.facts as Record<string, unknown>).filter(([key]) => !/^f\d+$/.test(key)) : [];
           target.facts = asApiObject({ ...Object.fromEntries(kept), ...factsFromAnswers(target.form_fields, body.answers, day) });

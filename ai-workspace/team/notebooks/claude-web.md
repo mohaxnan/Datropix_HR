@@ -863,6 +863,24 @@
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
 
+## 52. 2026-12-17 — T-0208 web: papers on requests and leave (IN REVIEW, branch `task/T-0208-web`, on the server of #488 and #497)
+- `Attachments` as a form field: `required`, `help`, `error`, `max`, `onFilesChange`. Files before their record: `noUnsentFiles()`, `unsentProblem`,
+  `unsentIds` (`components/attachments/unsentFiles.ts`). `onFilesChange` speaks again after every remount: compare before you clear an error.
+- `noUnsentFiles()` makes a new random id: call it once (state), never while rendering, or the control starts over each time.
+- `removal`: `server` (default), `none` (may only add), or a function (the form removes when it is sent). `only` shows some files of a record.
+- `AttachmentsDialog` is the dialog for the files of a saved record. Use it instead of writing another one.
+- `FileAnswer` is the file field of a request form; `sampleFiles` where nothing may be uploaded. `serverAnswerErrors` needs the fields to
+  tell a file's refusal from another one.
+- A translation key must not end in `_many`, `_one` or `_other` unless it is a plural form.
+- Mock: `takeFiles`, `db.modules[ownerType]`, `seedFileField`, `createLeaveDb({ files, opensPapers })`. In the demo, sick leave of more than one day needs a paper.
+- `node_modules` came from `web-t0171` (merged).
+
+## 53. 2026-12-17 — T-0208 web slice 3: papers of loans, moves and raises (IN REVIEW, branch `task/T-0208-web-s3`, on the web of slices 1 and 2)
+- `RecordPapers` (components/attachments) = the count of a record's papers and the way to them. Give it `file_count`, `unusable_file_count`, who may
+  open, add and remove, and read the record again in `onClosed`.
+- `DecisionPapers`: `papersOfEvent` leads a history line of a move to the papers of the move; a raise has them at its own line.
+- `useMyEmployee` asks the server each time it is used: once per page or list, never in a row.
+- Mock: `fileCounts`, `linkLoanPapers`, `linkDecisionPapers`. Saving a contract in the mock now writes its history line.
 ## 54. 2026-12-17 — T-0210 web: first page of a file, employee list (IN REVIEW, branch `task/T-0210-web`, on #492 and #493)
 - `people/file/FirstPage.tsx` shows one answer (`/overview`) in parts; `overviewModel.ts` has `mergeOverview` (a later failure never takes away what is shown).
 - `components/common/ColumnPanel.tsx` + `lib/columnOrder.ts` are shared by the salary table and the employee list. Its words are in `common.json` `columns`.
@@ -892,3 +910,8 @@
 - `allMembers` reads every page of `/v1/access/users`; `useDirectory` still reads the first 200 only.
 - `DecisionDialog`: a 409 with a field is a reason of its own, without one it is "changed meanwhile".
 - Mock: `db.actsFor`, `db.prepared`. The demo has a request that waits for somebody else.
+## 57. 2026-12-17 — T-0226 web faults of demo walk 8 (MERGED via PR #513, branch `task/T-0226-walk8-web`)
+- `MoneyWarnings.tsx` holds the list of warnings that can mean a wrong amount. A new warning of the server is general until it is added there.
+- `componentCode(name)` makes the code of an allowance; its result is stored, so the function must never change (a test fixes one value).
+- `paidDaysText` replaced `paidDays`: sums like "31 + 1" read wrongly from the right, write them in words.
+- Waits for the server: English name optional, delete a run, overtime in hours in Excel, words of the PDF (card).

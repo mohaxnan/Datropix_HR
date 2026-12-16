@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 import { type Attachment, AttachmentQueue, type AttachmentState } from './attachmentQueue';
 import { createFilesApi } from './filesApi';
 import { ACCEPT, ACCEPT_PHOTO, MAX_FILES } from './fileRules';
+import type { HeldFile } from './unsentFiles';
 import { useAttachmentsTranslation } from './useAttachmentsTranslation';
 
 declare module 'react' {
@@ -56,6 +57,23 @@ export interface AttachmentsProps {
   /** Replaces the title «المرفقات». */
   readonly title?: string;
   readonly onSummaryChange?: (summary: AttachmentsSummary) => void;
+  /** Every file with its state: for a form that names the files it sends (T-0208). Not while the list is being read. */
+  readonly onFilesChange?: (files: readonly HeldFile[]) => void;
+  /** Fewer files than a record can hold. */
+  readonly max?: number;
+  /** Only these files of the record (server ids): one file field among several. */
+  readonly only?: readonly string[];
+  /**
+   * Who removes a file the server has: `server` (the default), `none` (this person may only add), or the form
+   * itself: it gets the id, and nothing is asked of the server before the form is sent.
+   */
+  readonly removal?: 'server' | 'none' | ((fileId: string) => void);
+  /** Offers to repeat a check that could not be done; by default where files may be added. */
+  readonly mayCheckAgain?: boolean;
+  /** As a field of a form: marked as required, with its help and its error. */
+  readonly required?: boolean;
+  readonly help?: string;
+  readonly error?: string;
   readonly className?: string;
 }
 
@@ -106,14 +124,24 @@ export default function AttachmentControl({
   readOnly = false,
   title,
   onSummaryChange,
+  onFilesChange,
+  max = MAX_FILES,
+  only,
+  removal = readOnly ? 'none' : 'server',
+  mayCheckAgain = !readOnly,
+  required = false,
+  help,
+  error,
   className,
 }: AttachmentsProps) {
   const { t } = useAttachmentsTranslation();
   const client = useApiClient();
   const [queue] = useState(() => new AttachmentQueue(createFilesApi(client, ownerType), ownerType));
-  const { load, items, checkPaused, announcements } = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
+  const { load, items: all, checkPaused, announcements } = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
+  const items = only ? all.filter((item) => item.fileId !== null && only.includes(item.fileId)) : all;
   const titleId = useId();
   const hintId = useId();
+  const errorId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -125,7 +153,22 @@ export default function AttachmentControl({
     return () => queue.stop();
   }, [queue, ownerId]);
 
+  useEffect(() => queue.setMax(max), [queue, max]);
+
   const summary = summaryOf(items, load === 'ready');
+  // While the list is being read again there may be nothing to see yet: that is not "no files".
+  const known = load === 'ready' || items.length > 0;
+  const fingerprint = known ? JSON.stringify(items.map(({ fileId, name, state }) => [fileId, name, state])) : null;
+  const tellFiles = useRef(onFilesChange);
+  useEffect(() => {
+    tellFiles.current = onFilesChange;
+  });
+  useEffect(() => {
+    if (fingerprint === null) return;
+    const files = JSON.parse(fingerprint) as Array<[string | null, string, AttachmentState]>;
+    tellFiles.current?.(files.map(([id, name, state]) => ({ id, name, state })));
+  }, [fingerprint]);
+
   const report = useRef(onSummaryChange);
   useEffect(() => {
     report.current = onSummaryChange;
@@ -157,7 +200,7 @@ export default function AttachmentControl({
   };
 
   const places = items.filter((item) => item.state !== 'refused').length;
-  const full = places >= MAX_FILES;
+  const full = places >= max;
   const canAdd = !readOnly && load !== 'denied' && load !== 'off' && load !== 'failed';
 
   return (
@@ -165,8 +208,10 @@ export default function AttachmentControl({
       ref={root}
       role="group"
       aria-labelledby={titleId}
+      aria-describedby={error ? errorId : undefined}
+      aria-invalid={error ? true : undefined}
       tabIndex={-1}
-      className={cn('relative flex flex-col gap-3 rounded-card border border-border bg-card p-4', focusRingClasses, className)}
+      className={cn('relative flex flex-col gap-3 rounded-card border border-border bg-card p-4', error && 'border-danger-border', focusRingClasses, className)}
       onFocus={(event) => {
         const row = (event.target as HTMLElement).closest<HTMLElement>('[data-attachment]');
         focusedRow.current = row?.dataset.attachment ?? null;
@@ -178,10 +223,19 @@ export default function AttachmentControl({
       <div className="flex flex-col gap-1">
         <p id={titleId} className="text-sm font-medium">
           {title ?? t('title')}
+          {required ? (
+            <>
+              <span aria-hidden="true" className="text-danger-fg">
+                {' '}*
+              </span>{' '}
+              <span className="sr-only">{t('required')}</span>
+            </>
+          ) : null}
         </p>
+        {help ? <p className="text-xs whitespace-pre-line text-muted-foreground">{help}</p> : null}
         {canAdd ? (
           <p id={hintId} className="text-xs text-muted-foreground">
-            {full ? t('limit_reached') : t('hint')}
+            {full ? t('limit_reached', { n: max }) : t('hint', { n: max })}
             {ownerId === null ? ` ${t('after_save')}` : null}
           </p>
         ) : null}
@@ -192,7 +246,7 @@ export default function AttachmentControl({
           <input
             ref={fileInput}
             type="file"
-            multiple
+            multiple={max > 1}
             accept={ACCEPT}
             className="sr-only"
             tabIndex={-1}
@@ -232,7 +286,7 @@ export default function AttachmentControl({
 
       {load === 'off' || load === 'failed' ? (
         <InlineMessage tone="warning" className="flex flex-wrap items-center gap-3">
-          <span className="flex-1">{t(load === 'off' ? (readOnly ? 'off_readonly' : 'off') : 'failed')}</span>
+          <span className="flex-1">{t(load === 'off' ? (readOnly ? 'off_readonly' : required ? 'off_required' : 'off') : 'failed')}</span>
           <Button type="button" variant="outline" size="sm" onClick={() => queue.retryAll()}>
             <RefreshCwIcon aria-hidden="true" />
             {t('retry')}
@@ -248,7 +302,10 @@ export default function AttachmentControl({
               key={item.key}
               item={item}
               queue={queue}
+              max={max}
               readOnly={readOnly}
+              removal={removal}
+              mayCheckAgain={mayCheckAgain}
               saved={ownerId !== null}
               checkPaused={checkPaused}
               confirming={confirming === item.key}
@@ -262,12 +319,17 @@ export default function AttachmentControl({
       ) : load === 'ready' || load === 'idle' ? (
         <p className="text-sm text-muted-foreground">{t('empty')}</p>
       ) : null}
+      {error ? (
+        <p id={errorId} className="text-xs font-medium text-danger-fg">
+          {error}
+        </p>
+      ) : null}
 
       <div role="log" aria-live="polite" className="sr-only">
         {announcements.map((entry) => (
           <p key={entry.id}>
             {entry.kind === 'problem'
-              ? t('say.problem', { name: isolate(entry.name), problem: t(`problem.${entry.problem ?? 'OTHER'}`) })
+              ? t('say.problem', { name: isolate(entry.name), problem: t(`problem.${entry.problem ?? 'OTHER'}`, { n: max }) })
               : t(`say.${entry.kind}`, { name: isolate(entry.name) })}
           </p>
         ))}
@@ -282,7 +344,10 @@ const isolate = (name: string) => `\u2068${name}\u2069`;
 interface RowProps {
   item: Attachment;
   queue: AttachmentQueue;
+  max: number;
   readOnly: boolean;
+  removal: NonNullable<AttachmentsProps['removal']>;
+  mayCheckAgain: boolean;
   saved: boolean;
   checkPaused: boolean;
   confirming: boolean;
@@ -290,7 +355,7 @@ interface RowProps {
   onChooseAgain: (() => void) | null;
 }
 
-function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, onConfirming, onChooseAgain }: RowProps) {
+function AttachmentRow({ item, queue, max, readOnly, removal, mayCheckAgain, saved, checkPaused, confirming, onConfirming, onChooseAgain }: RowProps) {
   const { t, i18n } = useAttachmentsTranslation();
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -300,6 +365,8 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
   const { key, state, percent, problem, busy } = item;
   const Icon = ICONS[state];
   const moving = PENDING.has(state);
+  // Not with the server yet: everybody may give up his own.
+  const removable = moving || state === 'refused' || state === 'not_uploaded' ? !readOnly : removal !== 'none';
   const paused = state === 'checking' && checkPaused;
   const megabytes = new Intl.NumberFormat(intlLocaleTag(currentLocale(i18n)), { maximumFractionDigits: 1 });
   const size =
@@ -314,7 +381,11 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
         ? t(`help.${state}`)
         : null;
   const advice =
-    !readOnly && (state === 'harmful' || state === 'check_failed' || state === 'incomplete') ? t(`advice.${state}`) : null;
+    (state === 'harmful' && !readOnly && removal !== 'none') || (state === 'check_failed' && mayCheckAgain) || (state === 'incomplete' && !readOnly)
+      ? t(`advice.${state}`)
+      : state === 'harmful' && !readOnly
+        ? t('advice.harmful_add')
+        : null;
   const status =
     state === 'waiting' && !saved
       ? t('state.waiting_save')
@@ -365,11 +436,11 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
       {problem ? (
         <p className="flex items-start gap-1.5 text-xs font-medium text-danger-fg">
           <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          {t(`problem.${problem}`)}
+          {t(`problem.${problem}`, { n: max })}
         </p>
       ) : null}
 
-      {confirming && !moving && !readOnly ? (
+      {confirming && !moving && removable ? (
         <div role="group" aria-label={t('confirm.question', { name: isolate(item.name) })} className="flex flex-wrap items-center gap-2">
           <span className="text-sm" aria-hidden="true">
             {t('confirm.question', { name: isolate(item.name) })}
@@ -383,7 +454,8 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
             size="sm"
             onClick={() => {
               onConfirming(false);
-              void queue.remove(key);
+              if (typeof removal === 'function' && item.fileId) removal(item.fileId);
+              else void queue.remove(key);
             }}
           >
             {t('confirm.remove')}
@@ -405,7 +477,7 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
               {of}
             </Button>
           ) : null}
-          {!readOnly && state === 'check_failed' ? (
+          {mayCheckAgain && state === 'check_failed' ? (
             <Button type="button" variant="outline" size="sm" aria-disabled={busy !== null} onClick={() => void queue.checkAgain(key)}>
               <RefreshCwIcon aria-hidden="true" />
               {t(busy === 'checking_again' ? 'checking_again' : 'check_again')}
@@ -426,7 +498,7 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
               {of}
             </Button>
           ) : null}
-          {!readOnly ? (
+          {removable ? (
             <Button
               type="button"
               variant="ghost"
