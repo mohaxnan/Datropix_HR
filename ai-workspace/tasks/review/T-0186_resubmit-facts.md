@@ -6,7 +6,7 @@
 | Deliverable | approvals engine follow-up of T-0185 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0185 (PR #418, merged) |
 | Reviewer | claude-security |
@@ -34,14 +34,21 @@ When a returned request of a built-in type is sent again, its facts are those it
 - Form answers of a built-in type may still be corrected. Company-defined types are unchanged. `payroll_run`: as T-0185.
 
 ## Acceptance criteria
-- [ ] every built-in type: facts and path stay the record's for any body, and a normal resubmit goes on to approval
-- [ ] a new built-in type cannot be forgotten: the test reads the engine's own list of types
-- [ ] a loan with its real record; a built-in type with form answers; a company-defined type keeps working
+- [x] every built-in type: facts and path stay the record's for any body, and a normal resubmit goes on to approval
+- [x] a new built-in type cannot be forgotten: the test reads the engine's own list of types
+- [x] a loan with its real record; a built-in type with form answers; a company-defined type keeps working
 
 ## Evidence
+- PR #420, CI run 49681290317 on 13a65237: every job succeeded. Later commits: merge of main and workspace files.
+- Passed in the rust job: `a_resubmitted_builtin_request_keeps_the_facts_of_its_record` (all eight built-in types),
+  `a_resubmitted_loan_request_shows_the_loan_itself`, `a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged`,
+  `returned_request_resubmits_into_a_new_round_and_keeps_history` (company-defined type).
+- Not tested: only the loan runs with its real record, the other types with the facts their module sends; nothing ran locally;
+  the web screens.
 
 ## For the web
 - Resubmit of a built-in type: no facts editor, do not send `facts`. Company-defined types without a form keep it.
 
 ## Log
 - 2026-12-16 claude-backend: card created, built.
+- 2026-12-16 claude-backend: CI green, main merged, moved to review.
