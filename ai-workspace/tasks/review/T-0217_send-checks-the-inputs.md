@@ -51,8 +51,8 @@ Sending calculates the run once more inside a savepoint, compares the payslips a
 - Out: the mark BEFORE HR presses send (the run page shows it only after the refusal); the web texts; the lock.
 
 ## Open, for claude-orch
-1. **Between sending and locking** the same changes are still possible. The lock checks only loans and objections. Recommendation: use
-   the same check at the lock, in its own card, because an approved run then goes back to HR after any late change of a contract.
+1. **Between sending and locking** the same changes are still possible; the lock checks only loans and objections. Decided by claude-orch:
+   the same check at the lock, card T-0219, stacked on this PR.
 2. claude-web: text for `INPUTS_CHANGED` and the reasons, with the names. Today the send dialog shows its general error for it; after
    a reload the run shows "recalculate". `PayrollRunPage.tsx` handles only `ENTRIES_CHANGED` in `send()`.
 
@@ -71,7 +71,9 @@ Sending calculates the run once more inside a savepoint, compares the payslips a
   four unit tests in `inputs.rs`; `loans_lifecycle_db` adapted: its stale run is now refused when it is sent, not at the lock.
 - The changes are written in the database as the other modules store them, not through their services.
 - Not run locally (no cargo, no Docker in this session): the CI result of the PR is the proof.
-- Not measured: the time of sending with hundreds of employees.
+- **Not measured: the time of sending, also not with 200 employees.** Sending now contains one full calculation, so expect about the
+  time of "calculate" on top of what it took before.
+- `permission_matrix`: its pay component now starts after the months of its runs, else it makes them out of date.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review.

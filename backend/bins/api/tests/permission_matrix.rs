@@ -1199,7 +1199,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/employees/{employee}/pay"),
             Some(json!({
                 "code": "FOOD", "name_ar": "بدل طعام", "name_en": "Food allowance", "amount": 30000,
-                "effective_from": "2026-01-01"
+                "effective_from": "2026-12-01"
             })),
             ADMINS,
         ),
@@ -1446,7 +1446,8 @@ async fn payroll_ids(
             name_ar: "بدل نقل".into(),
             name_en: "Transport".into(),
             amount: kernel::Money::from_halalas(50_000),
-            effective_from: kernel::CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            // After the months of the runs: their pay must not change before they are sent (T-0217).
+            effective_from: kernel::CivilDate::from_ymd(2026, 12, 1).unwrap(),
             effective_to: None,
         },
     )
