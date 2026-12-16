@@ -110,6 +110,8 @@ export type RunEntriesInput = Schemas['RunEntriesInput'] & {
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
 export type EntryName = Schemas['EntryName'];
 export type EntryNameList = Schemas['EntryNameList'];
+export type CompanyEntryName = Schemas['CompanyEntryName'];
+export type CompanyEntryNamePatch = Schemas['CompanyEntryNamePatch'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];

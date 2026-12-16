@@ -10,6 +10,7 @@ import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
 import { EntryFilesField } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
+import { EntryNamesLink } from './EntryNamesLink';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
 import { callDelete, payrollApi } from './payrollApi';
 import {
@@ -601,6 +602,7 @@ export function EntryDialog({
               )}
             </Field>
           ) : null}
+          {overtime || inDays ? null : <EntryNamesLink />}
           {people ? (
             <details className="text-sm">
               <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
