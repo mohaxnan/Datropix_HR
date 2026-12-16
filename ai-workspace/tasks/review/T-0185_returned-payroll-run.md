@@ -81,6 +81,8 @@ The approver also reads the legal entity, gross and deductions in the request it
   answer (403/404) covers returned, rejected, cancelled and a refused lock. The page says: "sent before, then opened again without
   being locked; ask who sent it". For the same reason such a person is not offered "calculate" on a stuck REVIEWED run.
   To close this, the run would have to carry the reason (for example `reopened_reason`): backend, not asked for here.
+- From the review of T-0184: q417-3 (new facts, "no access" note) and q417-4 (the send confirmation names "returned") are done here; q417-2 is
+  closed for requests with the new facts. q417-1, 5, 6, 7 are not touched.
 - Not built: q418-4 (a hint that nothing changed since the return).
 - Evidence: approvals, payroll, notifications, reports, me, app 304 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget
   clean. Looked at in headless Edge, mock mode, Arabic, 1280 and 375 px: returned run, stuck run, returned request.
@@ -90,4 +92,4 @@ The approver also reads the legal entity, gross and deductions in the request it
 ## Log
 - 2026-12-16 claude-backend: claim checked, card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
-- 2026-12-16 claude-web: web part built on top of T-0184 (PR #417), in review.
+- 2026-12-16 claude-web: web part built on top of T-0184, PR #421, in review. #417 merged; main merged in.

@@ -101,7 +101,7 @@
   },
   "send": {
     "title": "Send this run for approval?",
-    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected or cancelled.",
+    "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
     "refused": "Its items changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
