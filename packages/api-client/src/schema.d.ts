@@ -2274,7 +2274,7 @@ export interface paths {
         delete: operations["deletePayrollEntry"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["updatePayrollEntry"];
         trace?: never;
     };
     "/v1/payroll/runs/{run_id}/entries/bulk": {
@@ -5892,6 +5892,18 @@ export interface components {
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
         };
+        /** @description The employment inside the month and the full wage, as the calculation used them. */
+        Employment: {
+            /** @description First day of the month inside the employment. */
+            first_day: components["schemas"]["CivilDate"];
+            /** @description Last day of the month inside the employment. */
+            last_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Every fixed component of a full month, in halalas; 0 without a contract.
+             */
+            monthly_wage: number;
+        };
         /** @description One entry of an employee's employment history. */
         EmploymentEvent: {
             changes: components["schemas"]["FieldChange"][];
@@ -7990,7 +8002,8 @@ export interface components {
             amount: number;
             /**
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
+             *     WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
@@ -8162,6 +8175,11 @@ export interface components {
              *     pay, T-0182).
              */
             warnings: string[];
+            /**
+             * @description Days paid and not paid, why, and the amount each reason moved (T-0198d). Read from `lines` and
+             *     `facts`: also for payslips calculated before.
+             */
+            work_days: components["schemas"]["WorkDays"];
         };
         /**
          * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
@@ -8200,6 +8218,7 @@ export interface components {
              *     calculated before.
              */
             early_leave_minutes?: number;
+            employment?: components["schemas"]["Employment"] | null;
             /**
              * Format: int64
              * @description Late minutes of the month (attendance).
@@ -9092,6 +9111,11 @@ export interface components {
             /** @description As in RunEntryInput. */
             code?: string | null;
             /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION: work days for each employee instead of an amount, as in RunEntryInput.
+             */
+            days?: number | null;
+            /**
              * @description 1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
              *     empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
              */
@@ -9122,6 +9146,12 @@ export interface components {
             amount: components["schemas"]["Money"] | null;
             code: string;
             created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION in work days (T-0198d); `code` is then WORK_DAYS_ADDED or
+             *     WORK_DAYS_DEDUCTED. Not sent for any other entry.
+             */
+            days?: number | null;
             /** Format: uuid */
             employee_id: string;
             /**
@@ -9145,6 +9175,11 @@ export interface components {
             overtime_minutes: number | null;
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int32
+             * @description Grows by one on every change; sent back as `expected_version`.
+             */
+            version?: number;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
@@ -9156,6 +9191,13 @@ export interface components {
              *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
              */
             code?: string | null;
+            /**
+             * Format: int32
+             * @description Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
+             *     days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+             *     `amount`, `code` and names; the note is required. Not for OVERTIME.
+             */
+            days?: number | null;
             /**
              * Format: uuid
              * @description An employee paid by this run (the run's legal entity, employed in its month).
@@ -9184,8 +9226,8 @@ export interface components {
              */
             name_en?: string | null;
             /**
-             * @description For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
-             *     OTHER_DEDUCTION (`note` REQUIRED).
+             * @description For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION,
+             *     OTHER_DEDUCTION and an entry in `days` (`note` REQUIRED).
              */
             note?: string | null;
             /**
@@ -9197,6 +9239,40 @@ export interface components {
         RunEntryList: {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
+        };
+        /**
+         * @description A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+         *     that. What is not sent stays as it is.
+         */
+        RunEntryUpdate: {
+            amount?: components["schemas"]["Money"] | null;
+            /**
+             * @description ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+             *     `name_ar`.
+             */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+             *     its type or name goes. Not together with `amount`.
+             */
+            days?: number | null;
+            /**
+             * Format: int32
+             * @description The `version` of the entry that the person saw.
+             */
+            expected_version: number;
+            /** @description ADDITION / DEDUCTION: another free name, as in RunEntryInput. */
+            name_ar?: string | null;
+            /** @description The English name that goes with `name_ar`; only together with it. */
+            name_en?: string | null;
+            /** @description The new note, up to 500 characters; an empty one removes it, where none is required. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: the new minutes, 1–20000.
+             */
+            overtime_minutes?: number | null;
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
@@ -10903,6 +10979,28 @@ export interface components {
          * @enum {string}
          */
         TypeLifecycle: "DRAFT" | "PUBLISHED";
+        /** @description Days not paid, or not paid in full, for one reason. */
+        UnpaidDays: {
+            amount: components["schemas"]["Money"] | null;
+            /** Format: int64 */
+            days: number;
+            reason: components["schemas"]["UnpaidReason"];
+            /**
+             * Format: int32
+             * @description The share of each day that is not paid, in basis points: 10000 = the whole day, 2500 = a sick
+             *     day paid at 75 %.
+             */
+            unpaid_bp: number;
+        };
+        /**
+         * @description Why days of the month are not paid, or not paid in full: JOINED = days before the employee joined in
+         *     this month; LEFT = days after he left in this month; NOT_EMPLOYED = days outside the employment of a
+         *     payslip calculated before T-0198d, which did not keep whether he joined or left; NO_CONTRACT = no
+         *     contract covers the month, the payslip pays nothing; ABSENCE; UNPAID_LEAVE; SICK_LEAVE = sick days
+         *     below full pay (Art. 117), one entry per tier.
+         * @enum {string}
+         */
+        UnpaidReason: "JOINED" | "LEFT" | "NOT_EMPLOYED" | "NO_CONTRACT" | "ABSENCE" | "UNPAID_LEAVE" | "SICK_LEAVE";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -11117,6 +11215,48 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /**
+         * @description The days of one employee in a run and what they moved (T-0198d).
+         *     `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+         */
+        WorkDays: {
+            /**
+             * Format: int64
+             * @description What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+             *     the employment (JOINED, LEFT) use `days_in_month` instead.
+             */
+            day_divisor: number;
+            /**
+             * Format: int64
+             * @description Days HR added by hand (entries with `days`), as counted by the last calculation.
+             */
+            days_added: number;
+            days_added_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Days HR took off by hand.
+             */
+            days_deducted: number;
+            days_deducted_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Calendar days of the month.
+             */
+            days_in_month: number;
+            /**
+             * Format: int64
+             * @description Days of `unpaid` that are not paid at all.
+             */
+            days_not_paid: number;
+            /**
+             * Format: int64
+             * @description Days paid, the manual differences included. A sick day paid in part counts as paid. More than
+             *     the month or below zero when the manual differences say so.
+             */
+            days_paid: number;
+            /** @description Empty when every day of the month is paid in full. */
+            unpaid: components["schemas"]["UnpaidDays"][];
+        };
         /** @description A work pattern (stored as a shift; T-0144). */
         WorkPattern: {
             active: boolean;
@@ -16625,6 +16765,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayrollEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntry"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

@@ -362,6 +362,7 @@ mod tests {
         let days = Some(crate::calc::LineUnit::Days);
         let minutes = Some(crate::calc::LineUnit::Minutes);
         let payslip = Payslip {
+            work_days: crate::work_days::work_days(30, 30, true, &[], None),
             id: Uuid::nil(),
             run_id: Uuid::nil(),
             employee_id: Uuid::nil(),
@@ -380,6 +381,7 @@ mod tests {
                 line("BONUS", 100_000, None),
             ],
             facts: PayslipFacts {
+                employment: None,
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,

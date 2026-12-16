@@ -18,7 +18,9 @@ use jobs::{JobOptions, Registry as JobRegistry, Worker, WorkerConfig};
 use kernel::{AppError, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
 use payroll::entry_files::{ENTRY_OWNER_TYPE, EntryFiles};
-use payroll::runs::{EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunStatus};
+use payroll::runs::{
+    EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
+};
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -189,6 +191,7 @@ impl World {
                 name_en: None,
                 amount: Some(Money::from_halalas(15_000)),
                 overtime_minutes: None,
+                days: None,
                 note: None,
                 idempotency_key: None,
             },
@@ -332,6 +335,21 @@ async fn the_rights_of_the_entry_are_the_rights_of_its_files() {
         .await
         .unwrap();
     assert_eq!(history.months[0].entries[0].file_count, 1);
+    // A corrected entry keeps its files, and its answer says so (T-0198).
+    let change = RunEntryUpdate {
+        expected_version: entry.version,
+        amount: Some(Money::from_halalas(20_000)),
+        ..RunEntryUpdate::default()
+    };
+    let hr = caller(&w.hr);
+    for _ in 0..2 {
+        let changed =
+            payroll::runs::update_entry(&w.module, &hr, &meta(), w.run, entry.id, &change)
+                .await
+                .unwrap();
+        assert_eq!((changed.version, changed.file_count), (2, 1));
+    }
+    assert_eq!(w.listed_count().await, 1);
     let token = w.token(&w.officer, file).await;
     let opened = w.files.open_link(&officer, &meta(), &token).await.unwrap();
     assert_eq!(opened.bytes, SAMPLE_PDF);
