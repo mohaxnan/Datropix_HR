@@ -888,7 +888,7 @@ function DraftTable({
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
-                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} />
+                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable />
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>
@@ -1089,7 +1089,7 @@ function EmployeesTable({
         <EmptyState icon={UsersIcon} title={t('table.emptyTitle')} description={t('table.empty')} />
       ) : (
         <TableRegion label={caption}>
-          <table className="w-full text-sm">
+          <table className="w-full text-sm [&_td]:px-2 [&_th]:px-2">
             <caption className="sr-only">{caption}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
@@ -1131,7 +1131,8 @@ function EmployeesTable({
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
                       <Sar halalas={amount} />
-                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} /> : null}
+                      {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
+                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                     </div>
                   </td>
@@ -1209,6 +1210,21 @@ function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
     </>
+  );
+}
+
+/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. */
+function OvertimeRate({ payslip }: { payslip: Payslip }) {
+  const { t } = usePayrollTranslation();
+  const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
+  if (!line?.quantity || line.unit !== 'MINUTES') return null;
+  return (
+    <span className="flex flex-col items-end text-xs text-muted-foreground">
+      <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
+      <span>
+        × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
+      </span>
+    </span>
   );
 }
 

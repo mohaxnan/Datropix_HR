@@ -553,7 +553,9 @@
     "empty": "There are no items here now.",
     "entered": "entered this month",
     "hours": "h",
-    "show": "({{name}}): show the items",
+    "open": "view",
+    "openToDelete": "view or delete",
+    "overtimeRate": "An overtime hour is worth the full hourly wage plus half the hourly basic salary.",
     "close": "Close"
   },
   "bar": {

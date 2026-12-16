@@ -34,6 +34,7 @@ export function EntryMarks({
   name,
   kind,
   onShow,
+  editable,
   named = false,
 }: {
   changes: UncalculatedChanges;
@@ -41,6 +42,8 @@ export function EntryMarks({
   name: string;
   kind: EntryKind;
   onShow: (kind: EntryKind) => void;
+  /** The entries can be deleted where the mark leads to. */
+  editable: boolean;
   named?: boolean;
 }) {
   const { t } = usePayrollTranslation();
@@ -87,8 +90,9 @@ export function EntryMarks({
             onClick={() => onShow(kind)}
           >
             {content}
-            <span className="underline underline-offset-2">{label}</span>{' '}
-            <span className="sr-only">{t('cell.show', { name })}</span>
+            <span>{label}</span>{' '}
+            <span className="underline underline-offset-2">{t(editable ? 'cell.openToDelete' : 'cell.open')}</span>{' '}
+            <span className="sr-only">({name})</span>
           </button>
         );
       })}
@@ -113,7 +117,7 @@ export function PhoneEntries({
   return (
     <div className="mt-2 flex w-72 flex-col items-start gap-2 empty:hidden">
       {ENTRY_KINDS.map((kind) => (
-        <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} named />
+        <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} editable={onAdd !== null} named />
       ))}
       {onAdd ? (
         <div className="flex flex-wrap gap-2">

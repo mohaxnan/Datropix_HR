@@ -79,6 +79,10 @@ describe('the name of an addition or a deduction', () => {
     const api = setup();
     const first = await openDialog(api);
     await first.user.type(first.type, TILL);
+    // The English name is offered by now, and Tab still goes to the amount.
+    expect(within(first.dialog).getByLabelText(/الاسم بالإنجليزية/)).toBeInTheDocument();
+    await first.user.tab();
+    expect(first.amount).toHaveFocus();
     await first.user.type(first.amount, '50');
     expect(await within(first.dialog).findByText(/^اسم جديد/)).toBeInTheDocument();
     expect(within(first.dialog).getByText(/الاسم وحده لا يجعل الحسم نظاميًا/)).toBeInTheDocument();
