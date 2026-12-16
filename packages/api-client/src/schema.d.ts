@@ -6663,6 +6663,8 @@ export interface components {
              * @description `/v1/approvals/requests/{id}`.
              */
             approval_request_id: string | null;
+            /** @description Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet. Left out in every other stage. */
+            awaiting_payout_amount?: null | components["schemas"]["Money"];
             completed_at: components["schemas"]["Timestamp"] | null;
             completed_via: components["schemas"]["CompletedVia"] | null;
             /** @description When the employee consented to an instalment above the policy share of his wage. */
@@ -6687,7 +6689,7 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             note: string | null;
-            /** @description Still to be repaid (ACTIVE loans only; 0 otherwise). */
+            /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
@@ -6736,7 +6738,7 @@ export interface components {
             /** Format: uuid */
             loan_id: string;
             monthly_amount: components["schemas"]["Money"] | null;
-            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …). */
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent. */
             outcome_code: string | null;
             reason: string | null;
             status: components["schemas"]["LoanChangeStatus"];
@@ -6807,6 +6809,8 @@ export interface components {
         /** @enum {string} */
         LoanKind: "LOAN" | "ADVANCE";
         LoanKindTotal: {
+            /** @description Approved but not paid out yet, not part of `outstanding`. Left out when there is none. */
+            awaiting_payout?: null | components["schemas"]["Money"];
             kind: components["schemas"]["LoanKind"];
             /** Format: int64 */
             loan_count: number;
@@ -6838,6 +6842,8 @@ export interface components {
             schedule: components["schemas"]["PlannedInstallment"][];
         };
         LoanRow: {
+            /** @description Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan. */
+            awaiting_payout?: null | components["schemas"]["Money"];
             employee: components["schemas"]["ReportEmployee"];
             /** Format: int32 */
             installment_count: number;
@@ -6856,6 +6862,8 @@ export interface components {
         LoansReport: {
             /** @description The state is the current one (today). */
             as_of: components["schemas"]["CivilDate"];
+            /** @description Approved but not paid out yet, not part of `outstanding_total`. Left out when there is none. */
+            awaiting_payout_total?: null | components["schemas"]["Money"];
             by_kind: components["schemas"]["LoanKindTotal"][];
             /**
              * Format: int64
@@ -6882,6 +6890,8 @@ export interface components {
              * @description Approved loans whose payment is not recorded.
              */
             awaiting_payout: number;
+            /** @description Their amount; not part of `outstanding_total` or `this_month_total`. Left out when there are none. */
+            awaiting_payout_total?: null | components["schemas"]["Money"];
             /**
              * Format: int64
              * @description Repaying loans with an installment whose month passed undeducted.
@@ -6897,7 +6907,7 @@ export interface components {
             outstanding_total: components["schemas"]["Money"];
             principal_total: components["schemas"]["Money"];
             repaid_total: components["schemas"]["Money"];
-            /** @description Open installments due in the current month. */
+            /** @description Open installments of paid-out loans due in the current month. */
             this_month_total: components["schemas"]["Money"];
         };
         LoanTimeline: {
@@ -14713,7 +14723,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
+            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

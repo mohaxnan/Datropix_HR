@@ -5964,7 +5964,7 @@ paths:
                 - type: "null"
       responses:
         "200":
-          description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."
+          description: "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited."
           content:
             application/json:
               schema:
@@ -17387,6 +17387,11 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        awaiting_payout_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet. Left out in every other stage."
         consent_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -17457,7 +17462,7 @@ components:
             - "null"
         outstanding:
           $ref: "#/components/schemas/Money"
-          description: Still to be repaid (ACTIVE loans only; 0 otherwise).
+          description: "Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193)."
         principal:
           $ref: "#/components/schemas/Money"
         repaid:
@@ -17804,7 +17809,7 @@ components:
           type:
             - string
             - "null"
-          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …)."
+          description: "NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent."
         reason:
           type:
             - string
@@ -17944,6 +17949,11 @@ components:
           type: integer
           format: int64
           description: Approved loans whose payment is not recorded.
+        awaiting_payout_total:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Their amount; not part of `outstanding_total` or `this_month_total`. Left out when there are none."
         carried:
           type: integer
           format: int64
@@ -17963,7 +17973,7 @@ components:
           $ref: "#/components/schemas/Money"
         this_month_total:
           $ref: "#/components/schemas/Money"
-          description: Open installments due in the current month.
+          description: Open installments of paid-out loans due in the current month.
     LoanTimeline:
       type: object
       required:
@@ -20570,6 +20580,11 @@ components:
         - principal
         - outstanding
       properties:
+        awaiting_payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet, not part of `outstanding`. Left out when there is none."
         kind:
           $ref: "#/components/schemas/LoanKind"
         loan_count:
@@ -20592,6 +20607,11 @@ components:
         - open_installments
         - next_due_month
       properties:
+        awaiting_payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan."
         employee:
           $ref: "#/components/schemas/ReportEmployee"
         installment_count:
@@ -20630,6 +20650,11 @@ components:
         as_of:
           $ref: "#/components/schemas/CivilDate"
           description: The state is the current one (today).
+        awaiting_payout_total:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Approved but not paid out yet, not part of `outstanding_total`. Left out when there is none."
         by_kind:
           type: array
           items:

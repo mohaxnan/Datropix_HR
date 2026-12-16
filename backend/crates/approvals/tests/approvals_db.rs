@@ -654,7 +654,8 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
         ),
         "loan_change" => (
             "loans",
-            json!({"kind": "RESCHEDULE", "loan_id": Uuid::now_v7()}),
+            json!({"kind": "RESCHEDULE", "loan_id": Uuid::now_v7(), "from_month": "2027-04", "last_month": "2027-05",
+                "installment_count": 2, "monthly_amount": 150_000}),
             "kind",
         ),
         "eos_settlement" => (
