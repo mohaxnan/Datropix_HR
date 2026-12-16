@@ -649,7 +649,13 @@
   (no cargo, CI green). Page = employee.read ALL, foreign/unknown 404; parts check their own right on the person; only 403 →
   CLOSED (empty), other errors → FAILED. Merged --no-ff, noreply, on origin/main 713face5, no conflict. Card stays active,
   BOARD 🔨. Backlog q487-1..5.
+- PRs #492 + #506 (T-0210 slice 2 server + web of slices 1–2) 2026-12-17: fast lane **APPROVE** on `ffee9883` by reading (no
+  cargo/vitest, CI green). List and xlsx share `employees::matching` + EMPLOYEE_READ in one tenant tx; closed column enum (no
+  ID/IBAN/mobile/birth/pay); >10,000 → 400 TOO_MANY_ROWS; text cells never formulas; audit keeps `searched: true`, not q. Web:
+  CLOSED part = lock line only; localStorage = codes per membership_id; ColumnPanel shared, payroll sums untouched. Merged
+  --no-ff, noreply, no conflict. Card stays active (slice 3), BOARD 🔨. Backlog q506-1..5.
 
+- 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1288,3 +1294,9 @@
   tasks and out-of-transaction calls in what it runs; a read right that triggers a calculation is a load and lock lever, log it.
 - 2026-12-17: fast lane #498 (T-0218 payslip PDF explains the overtime line) @ f95fa3f4 → APPROVE, merged locally (noreply); q498-1..4.
   Lesson: to prove "words equal those of PR X", compare against the i18n JSON in PR X's diff (`gh pr diff X > scratch`), key by key.
+- 2026-12-17: fast lane #484 (T-0208 slice 1 server, 0050) @ 986b7827 → APPROVE, merged locally (noreply) with records/db-0050-0055;
+  q484-1..3. Lesson: for "file deleted after N hours", follow every `enqueue_sweep` call and the job's status match — the delayed job set
+  at register is the only thing that ends an unsent file, so make sure no path drops it.
+- 2026-12-17: fast lane #505 (T-0202 web, the payroll month page) @ 4ac10f69 → APPROVE, merged locally (noreply) after main runs
+  49913915352/49913915323 completed; card done, BOARD row; q505-1..4. Lesson: for "no failing button", walk every branch of the
+  place→link switch and ask which right the TARGET page needs — the loan and approval-request branches had no check at all.
