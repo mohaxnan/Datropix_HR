@@ -111,7 +111,9 @@ extra fact about corrections in the approver's request.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: slice 1, server: full CI on a throwaway branch with migration 0055 as 0051 (run 49930882817, code of c262ad81 on main of 2026-12-17):
+  `rust` green, in it `corrections_db.rs` 9 of 9 (also two runs and two saves at the same moment), `payroll_db.rs` 61, `permission_matrix.rs` 8;
+  `isolation`, `contract`, `restore-drill`, `e2e` green. `node` red: one test asks for the names of the two new lines in `packages/i18n` (issue 2026-12-17_correction-line-names).
 - Screenshots / logs:
 
 ## Log
