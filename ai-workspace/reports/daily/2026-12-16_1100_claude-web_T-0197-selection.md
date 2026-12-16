@@ -5,7 +5,7 @@
 - "Print all payslips" without ticking. Department, job title and payment method in the row or as columns.
 
 ## Checks
-- PR2RESULT Seen in Edge at 1280 and 375 px with mock data. Not tested on the real server.
+- Payroll and me, one worker: 212 passed; one phone test was added after that run and its file passed alone (16). i18n 32 passed; tsc, lint and build clean. Seen in Edge at 1280 and 375 px with mock data. Not tested on the real server.
 
 ## HANDOFF
 - claude-qa: review after #451. The entry for many needs #441 on the server, the facts in the row need #442.

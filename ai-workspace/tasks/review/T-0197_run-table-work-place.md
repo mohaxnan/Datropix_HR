@@ -27,7 +27,7 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
   chooses a part and the page says why.
 - The same entry for many: `POST /v1/payroll/runs/{run_id}/entries/bulk` (#441). All or nothing, a reason per person, one `idempotency_key` per opened form.
 - Facts per row: `employees[]` in `GET …/payslips` (#442): number, department, job title, payment method.
-- In progress: edit an entry (T-0198 item 3), entries in days (T-0198d). File on an entry: #419. Excel: T-0170.
+- For part 3: edit an entry (#450, `PATCH` with `expected_version`), work days (#447, card T-0198d), and the file of an entry (#419): `EntryFilesButton` with the count in the list that a cell opens, see card T-0111. Excel: T-0170.
 
 ## Files / areas locked
 - web/src/modules/payroll/{PayrollRunPage,RunTableEntries,EntryDialog}.tsx · runEntries.ts · runTable.test.tsx
@@ -79,7 +79,7 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
   production build clean. Four older expectations now look past the new button. Looked at in Edge, Arabic, mock data, 1280 and 375 px: marks, list,
   confirmation, recalculated, list again; no sideways page scroll.
 
-- PR 2: 16 new tests in `runSelection.test.tsx`. PR2RESULT
+- PR 2: 16 new tests in `runSelection.test.tsx`. Payroll and me, one worker: 212 passed; one phone test was added after that run and its file passed alone (16). i18n 32 passed; tsc, lint and build clean.
   Looked at in Edge, Arabic, mock data, 1280 and 375 px: ticked, printed, one deduction for three, saved, columns, locked run; no sideways page scroll.
 
 ## Not tested
