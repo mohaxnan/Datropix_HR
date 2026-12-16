@@ -1,0 +1,47 @@
+import type { EntryName } from './payrollTypes';
+
+/** The longest name of an addition or a deduction (contract `RunEntryInput.name_ar`). */
+export const MAX_ENTRY_NAME = 60;
+
+/** Marks above or below a letter and the tatweel, then characters nobody sees. */
+const DIACRITICS = /[\u0300-\u036F]|[\u0610-\u061A]|\u0640|[\u064B-\u065F]|\u0670|[\u06D6-\u06DC]|[\u06DF-\u06E4]|\u06E7|\u06E8|[\u06EA-\u06ED]/g;
+const INVISIBLE = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const LETTERS: Record<string, string> = { ٱ: 'ا', ة: 'ه', ى: 'ي', ی: 'ي', ک: 'ك' };
+
+/**
+ * The name without spelling differences (spaces, letter case, diacritics, Arabic letter forms and
+ * digits), as the server compares names (backend `entry_names.rs` `match_key`). Here it only finds
+ * the offered name that was typed in full; the server decides again when a name is sent.
+ */
+export function nameKey(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(INVISIBLE, '')
+    .replace(DIACRITICS, '')
+    .toLowerCase()
+    .replace(/[ٱةىیک]/g, (letter) => LETTERS[letter] ?? letter)
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The i18n key of what is wrong with a typed name, or null. Reserved names are the server's to refuse. */
+export function nameProblem(name: string): string | null {
+  const text = name.trim().replace(/\s+/g, ' ');
+  if (!text) return 'form.required';
+  if ([...text].length > MAX_ENTRY_NAME) return 'entries.error.nameLong';
+  return /[\p{L}\p{N}]/u.test(text) ? null : 'entries.error.nameSymbols';
+}
+
+/** The offered name the typed text already is: by its own name first, then by its English name. */
+export function sameName(items: readonly EntryName[], typed: string): EntryName | null {
+  const key = nameKey(typed);
+  if (!key) return null;
+  return items.find((item) => nameKey(item.name_ar) === key) ?? items.find((item) => nameKey(item.name_en ?? '') === key) ?? null;
+}
+
+/** The letters typed so far are part of the name, in Arabic or English. */
+export function nameContains(item: EntryName, key: string): boolean {
+  return nameKey(item.name_ar).includes(key) || nameKey(item.name_en ?? '').includes(key);
+}

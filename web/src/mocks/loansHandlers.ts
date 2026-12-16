@@ -175,14 +175,16 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
     http.get('*/v1/loans', ({ request }) => HttpResponse.json({ items: matching(request).reverse(), page: { has_more: false, next_cursor: null } })),
     http.get('*/v1/loans/summary', ({ request }) => {
       const loans = matching(request);
-      const open = loans.filter((loan) => loan.status === 'ACTIVE').flatMap((loan) => loan.installments.filter((item) => item.status === 'SCHEDULED'));
+      const unpaid = loans.filter((loan) => loan.stage === 'AWAITING_PAYOUT');
+      const open = loans.filter((loan) => loan.stage === 'REPAYING').flatMap((loan) => loan.installments.filter((item) => item.status === 'SCHEDULED'));
       const summary: Schemas['LoanSummary'] = {
         count: loans.length,
         principal_total: loans.reduce((sum, loan) => sum + loan.principal, 0),
         repaid_total: loans.reduce((sum, loan) => sum + loan.repaid, 0),
         outstanding_total: loans.reduce((sum, loan) => sum + loan.outstanding, 0),
         this_month_total: sumOf(open.filter((item) => item.due_month === monthOf(db.today))),
-        awaiting_payout: loans.filter((loan) => loan.stage === 'AWAITING_PAYOUT').length,
+        awaiting_payout: unpaid.length,
+        ...(unpaid.length > 0 ? { awaiting_payout_total: unpaid.reduce((sum, loan) => sum + (loan.awaiting_payout_amount ?? 0), 0) } : {}),
         carried: loans.filter((loan) => loan.installments.some((item) => isFree(item) && item.state === 'CARRIED')).length,
         ends_after_exit: loans.filter((loan) => loan.ends_after_exit).length,
       };

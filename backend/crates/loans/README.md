@@ -13,6 +13,11 @@ Loans and salary advances of employees.
   lines; locking the run marks them DEDUCTED; a loan with nothing left is COMPLETED (PAYROLL).
 - **Early settlement** (`POST /v1/loans/{id}/settle`, `loans.loan.manage`): settles every SCHEDULED
   installment no payroll run holds (held ones stay with their run).
+  While an approved early-payment request of the loan waits, only a payment naming it (`change_request_id`) is
+  taken; a request approved after the payment was recorded ends NOT_APPLIED `PAID_MEANWHILE` (T-0193).
+- **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.
+- **Change requests** (`loan_change`): the approval facts say what is asked (months, amounts, new plan), never the
+  reason; the record keeps the same facts in `payload.facts`.
 - **End of service** (`loans::settlement`, called by the eos crate): outstanding balance, settled when the
   settlement is confirmed (COMPLETED via EOS).
 

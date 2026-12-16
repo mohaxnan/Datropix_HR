@@ -44,7 +44,7 @@ const TAGGED_PAPERS: usize = 100;
 const TITLE_AR: &str = "كشف تسليم الرواتب";
 const NOT_PAID_AR: &str = "هذا الكشف لا يعني أن الراتب صُرف. يثبت الاستلام توقيع الموظف وتاريخه.";
 const REVIEW_AR: &str =
-    "نسخة للمراجعة: المسير معتمد ولم يُقفل، وقد تتغير المبالغ. اقفل المسير لتطبع كشف التوقيع.";
+    "نسخة للمراجعة: المسير معتمد ولم يُقفل، وقد تتغير المبالغ. أقفل المسير لتطبع كشف التوقيع.";
 const NOTHING_AR: &str = "لا مبلغ للتسليم";
 
 /// Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under

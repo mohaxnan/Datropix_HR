@@ -909,7 +909,15 @@
       "extra": "معلومة إضافية",
       "legal_entity": "الكيان النظامي",
       "gross_total": "إجمالي الاستحقاقات",
-      "deduction_total": "إجمالي الحسميات"
+      "deduction_total": "إجمالي الحسميات",
+      "postponed_months": "الأشهر المطلوب تأجيلها",
+      "postponed_amount": "مجموع الأقساط المؤجلة",
+      "from_month": "أول شهر في الخطة الجديدة",
+      "last_month": "آخر شهر في الخطة الجديدة",
+      "monthly_amount": "القسط الشهري الجديد",
+      "settle_amount": "مبلغ السداد المبكر",
+      "settle_effect": "أثر السداد",
+      "intended_on": "اليوم الذي ينوي السداد فيه"
     },
     "record": {
       "note": "ملاحظة الطلب",
@@ -975,6 +983,11 @@
         "RETIREMENT": "تقاعد",
         "DEATH": "وفاة",
         "ART_80_DISMISSAL": "فصل وفق المادة 80"
+      },
+      "settleEffect": {
+        "FULL": "سداد كل المتبقي خارج مسيرات الرواتب المحسوبة",
+        "FEWER_INSTALLMENTS": "أقساط أقل بالمبلغ نفسه",
+        "SMALLER_INSTALLMENTS": "العدد نفسه بمبلغ أقل"
       }
     },
     "sar": "ر.س",

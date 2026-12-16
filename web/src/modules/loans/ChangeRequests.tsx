@@ -30,6 +30,7 @@ const OUTCOMES: readonly string[] = [
   'NOT_OPEN',
   'NOTHING_TO_RESCHEDULE',
   'PAYROLL_BUSY',
+  'PAID_MEANWHILE',
 ];
 
 /** What was asked for, in one sentence. */

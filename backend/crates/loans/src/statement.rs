@@ -143,6 +143,22 @@ pub fn layout_inputs(
             ])
         })
         .collect();
+    let mut totals = vec![
+        json!([
+            pick(language, "المسدَّد", "Repaid"),
+            format!("{} {currency}", money(loan.repaid.halalas()))
+        ]),
+        json!([
+            pick(language, "المتبقي", "Outstanding"),
+            format!("{} {currency}", money(loan.outstanding.halalas()))
+        ]),
+    ];
+    if let Some(amount) = loan.awaiting_payout_amount {
+        totals.push(json!([
+            pick(language, "بانتظار الصرف", "Not paid out yet"),
+            format!("{} {currency}", money(amount.halalas()))
+        ]));
+    }
     json!({
         "lang": pick(language, "ar", "en"),
         "title": title,
@@ -154,10 +170,7 @@ pub fn layout_inputs(
             pick(language, "الحالة", "State"),
         ],
         "rows": rows,
-        "totals": [
-            [pick(language, "المسدَّد", "Repaid"), format!("{} {currency}", money(loan.repaid.halalas()))],
-            [pick(language, "المتبقي", "Outstanding"), format!("{} {currency}", money(loan.outstanding.halalas()))],
-        ],
+        "totals": totals,
         "footer": pick(
             language,
             "مستند صادر من النظام دون توقيع. لا يتضمن أي تحويل مالي.",

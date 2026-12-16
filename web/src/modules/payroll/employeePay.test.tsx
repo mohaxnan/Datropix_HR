@@ -61,7 +61,7 @@ async function openDialog(api: Setup, name = 'Add deduction') {
 type User = Awaited<ReturnType<typeof openDialog>>['user'];
 
 async function fill(user: User, dialog: HTMLElement) {
-  await user.selectOptions(within(dialog).getByLabelText(/^Type/), 'TRAFFIC_FINE');
+  await user.type(within(dialog).getByLabelText(/^Type/), 'Traffic fine');
   await user.type(within(dialog).getByLabelText(/Amount in SAR/), '150');
 }
 
@@ -174,7 +174,7 @@ describe('add a deduction from the employee file: the month before saving (M1–
     api.run.status = 'REVIEWED';
     await save(user, dialog);
     expect(await within(dialog).findByText(/The run's status changed before saving/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/^Type/)).toHaveValue('TRAFFIC_FINE');
+    expect(within(dialog).getByLabelText(/^Type/)).toHaveValue('Traffic fine');
     expect(within(dialog).getByLabelText(/Amount in SAR/)).toHaveValue('150');
     expect(within(dialog).getByLabelText(/Note/)).toHaveValue('plate 1');
     // The only month left is not taken silently.
@@ -242,7 +242,7 @@ describe('the employee file', () => {
     await api.calculate();
     const { user, dialog } = await openDialog(api, 'Add amount');
     expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
-    await user.selectOptions(within(dialog).getByLabelText(/^Type/), 'BONUS');
+    await user.type(within(dialog).getByLabelText(/^Type/), 'Bonus');
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '200');
     await user.click(within(dialog).getByRole('button', { name: 'Save addition' }));
     expect(await screen.findByText("Item saved, but it isn't in the net yet.")).toBeInTheDocument();

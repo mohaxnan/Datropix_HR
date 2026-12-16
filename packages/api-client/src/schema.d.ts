@@ -2094,6 +2094,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/entry-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["suggestPayrollEntryNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/gosi-rates": {
         parameters: {
             query?: never;
@@ -2168,6 +2184,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["calculatePayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollRunColumns"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5023,8 +5055,8 @@ export interface components {
             employee_count: number;
             kind: components["schemas"]["LineKind"];
             /**
-             * @description The printed name of the code: system line, company component (newest name), entry type, else the
-             *     code made readable. Always sent. Two codes may carry the same name.
+             * @description The printed name of the code: free name of an entry, system line, company component (newest
+             *     name), entry type, else the code made readable. Always sent. Two codes may carry the same name.
              */
             name_ar?: string;
             /** @description As `name_ar`, in English. Always sent. */
@@ -5641,6 +5673,25 @@ export interface components {
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+        /** @description A name an addition or a deduction can be saved with. */
+        EntryName: {
+            /** @description Send it as `code` of the entry. */
+            code: string;
+            kind: components["schemas"]["EntryKind"];
+            /** @description true: a type every company has; false: a name this company remembers. */
+            listed: boolean;
+            name_ar: string;
+            /** @description Null: no English name, show the Arabic one. */
+            name_en: string | null;
+        };
+        EntryNameList: {
+            /**
+             * @description Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+             *     names that start with the letters, then the newest).
+             */
+            items: components["schemas"]["EntryName"][];
+            other_kind: components["schemas"]["EntryName"] | null;
+        };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
@@ -6680,6 +6731,8 @@ export interface components {
              * @description `/v1/approvals/requests/{id}`.
              */
             approval_request_id: string | null;
+            /** @description Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet. Left out in every other stage. */
+            awaiting_payout_amount?: null | components["schemas"]["Money"];
             completed_at: components["schemas"]["Timestamp"] | null;
             completed_via: components["schemas"]["CompletedVia"] | null;
             /** @description When the employee consented to an instalment above the policy share of his wage. */
@@ -6704,7 +6757,7 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             note: string | null;
-            /** @description Still to be repaid (ACTIVE loans only; 0 otherwise). */
+            /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
@@ -6753,7 +6806,7 @@ export interface components {
             /** Format: uuid */
             loan_id: string;
             monthly_amount: components["schemas"]["Money"] | null;
-            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …). */
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent. */
             outcome_code: string | null;
             reason: string | null;
             status: components["schemas"]["LoanChangeStatus"];
@@ -6824,6 +6877,8 @@ export interface components {
         /** @enum {string} */
         LoanKind: "LOAN" | "ADVANCE";
         LoanKindTotal: {
+            /** @description Approved but not paid out yet, not part of `outstanding`. Left out when there is none. */
+            awaiting_payout?: null | components["schemas"]["Money"];
             kind: components["schemas"]["LoanKind"];
             /** Format: int64 */
             loan_count: number;
@@ -6855,6 +6910,8 @@ export interface components {
             schedule: components["schemas"]["PlannedInstallment"][];
         };
         LoanRow: {
+            /** @description Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan. */
+            awaiting_payout?: null | components["schemas"]["Money"];
             employee: components["schemas"]["ReportEmployee"];
             /** Format: int32 */
             installment_count: number;
@@ -6873,6 +6930,8 @@ export interface components {
         LoansReport: {
             /** @description The state is the current one (today). */
             as_of: components["schemas"]["CivilDate"];
+            /** @description Approved but not paid out yet, not part of `outstanding_total`. Left out when there is none. */
+            awaiting_payout_total?: null | components["schemas"]["Money"];
             by_kind: components["schemas"]["LoanKindTotal"][];
             /**
              * Format: int64
@@ -6899,6 +6958,8 @@ export interface components {
              * @description Approved loans whose payment is not recorded.
              */
             awaiting_payout: number;
+            /** @description Their amount; not part of `outstanding_total` or `this_month_total`. Left out when there are none. */
+            awaiting_payout_total?: null | components["schemas"]["Money"];
             /**
              * Format: int64
              * @description Repaying loans with an installment whose month passed undeducted.
@@ -6914,7 +6975,7 @@ export interface components {
             outstanding_total: components["schemas"]["Money"];
             principal_total: components["schemas"]["Money"];
             repaid_total: components["schemas"]["Money"];
-            /** @description Open installments due in the current month. */
+            /** @description Open installments of paid-out loans due in the current month. */
             this_month_total: components["schemas"]["Money"];
         };
         LoanTimeline: {
@@ -7549,15 +7610,16 @@ export interface components {
             /** @description Monthly amount in halalas, > 0. */
             amount: components["schemas"]["Money"];
             /**
-             * @description `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract) and not
-             *     SICK_LEAVE_REDUCED (the calculation writes it).
+             * @description `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
+             *     writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
+             *     RESERVED_CODE.
              */
             code: string;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: components["schemas"]["CivilDate"] | null;
-            /** @description 1–100 characters. */
+            /** @description 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME). */
             name_ar: string;
-            /** @description 1–100 characters. */
+            /** @description As `name_ar`. */
             name_en: string;
         };
         /** @description The company's name of a pay component code. */
@@ -7636,6 +7698,13 @@ export interface components {
              */
             code: string;
             kind: components["schemas"]["LineKind"];
+            /**
+             * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
+             *     changes later. Not sent for any other line.
+             */
+            name_ar?: string | null;
+            /** @description The English name of `name_ar`. Not sent when there is none. */
+            name_en?: string | null;
             /**
              * Format: int64
              * @description Days or minutes the amount is for, when it is counted.
@@ -7752,8 +7821,8 @@ export interface components {
         /** @description One employee's payslip in a run. */
         Payslip: {
             /**
-             * @description The company's names of the line codes that are this employee's own pay components (the names the
-             *     PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
+             * @description The company's names of the line codes that are this employee's own pay components or free names
+             *     (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
              */
             component_names: components["schemas"]["PayComponentName"][];
             /** Format: int32 */
@@ -8635,11 +8704,43 @@ export interface components {
             /** Format: int64 */
             unpublished: number;
         };
+        /** @description One item of a run over all its payslips. */
+        RunColumn: {
+            /** @description The sum over the run. */
+            amount: components["schemas"]["Money"];
+            /** @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`. */
+            code: string;
+            /**
+             * Format: int64
+             * @description Payslips with this item.
+             */
+            employee_count: number;
+            kind: components["schemas"]["LineKind"];
+            /** @description The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them. */
+            name_ar: string;
+            /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
+            name_en: string;
+        };
+        /**
+         * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
+         *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
+         */
+        RunColumns: {
+            /**
+             * @description Earnings, then deductions, then the employer's share; in each the system's own lines first, the
+             *     others in payslip order.
+             */
+            columns: components["schemas"]["RunColumn"][];
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description This run against the same legal entity's run of the previous month. */
         RunComparison: {
             current_net_total: components["schemas"]["Money"];
             /** @description Every employee of either run, changed ones first (largest absolute difference), then by code. */
             items: components["schemas"]["ComparisonItem"][];
+            /** @description The printed name of every code in `changed_codes`, by code. Always sent. */
+            names?: components["schemas"]["PayComponentName"][];
             net_difference: components["schemas"]["Money"];
             /** @description `YYYY-MM` of the previous month. */
             previous_month: string;
@@ -8662,6 +8763,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["EntryKind"];
+            /** @description The free name as saved with this entry. Not sent for a listed type or OVERTIME. */
+            name_ar?: string | null;
+            /** @description The English name. Not sent when there is none. */
+            name_en?: string | null;
             note: string | null;
             /**
              * Format: int32
@@ -8674,15 +8779,44 @@ export interface components {
         /** @description A new one-off entry. */
         RunEntryInput: {
             amount?: components["schemas"]["Money"] | null;
-            /** @description `^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME). */
+            /**
+             * @description A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
+             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+             *     both the entry is the "other" type of its kind, which needs a note. A code that the calculation
+             *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
+             */
             code?: string | null;
             /**
              * Format: uuid
              * @description An employee paid by this run (the run's legal entity, employed in its month).
              */
             employee_id: string;
+            /**
+             * Format: uuid
+             * @description A UUID that the client makes once per opened form and sends again with every retry: the entry is
+             *     stored once, and a repeat answers with the entry that is already there (also when the run has
+             *     closed since). The key with other content, for another run or of an entry that was deleted since:
+             *     409 `idempotency_key` KEY_REUSED. Optional; without it every request is a new entry.
+             */
+            idempotency_key?: string | null;
             kind: components["schemas"]["EntryKind"];
-            /** @description Up to 500 characters. */
+            /**
+             * @description A free name in any language instead of `code`: 1–60 characters with a letter or a digit. It is
+             *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
+             *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
+             *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
+             *     writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+             */
+            name_ar?: string | null;
+            /**
+             * @description The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
+             *     shown everywhere. A name remembered with an English name keeps that one.
+             */
+            name_en?: string | null;
+            /**
+             * @description For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
+             *     OTHER_DEDUCTION (`note` REQUIRED).
+             */
             note?: string | null;
             /**
              * Format: int32
@@ -14830,7 +14964,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
+            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15599,6 +15733,40 @@ export interface operations {
             };
         };
     };
+    suggestPayrollEntryNames: {
+        parameters: {
+            query: {
+                /** @description ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED). */
+                kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+                /** @description The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNameList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listGosiRates: {
         parameters: {
             query?: never;
@@ -15821,6 +15989,37 @@ export interface operations {
             };
         };
     };
+    getPayrollRunColumns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One column per item that occurs in the run's payslips, with its total. Needs payroll.run.read. 404 unknown run; no columns before the first calculation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunColumns"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollComparison: {
         parameters: {
             query?: never;
@@ -15898,7 +16097,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry (counted at the next calculation). */
+            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. */
             201: {
                 headers: {
                     [name: string]: unknown;

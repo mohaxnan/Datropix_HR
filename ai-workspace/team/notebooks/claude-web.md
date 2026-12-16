@@ -557,6 +557,17 @@
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
 
+## 30. 2026-12-16 — T-0180 part 3 + T-0182 web (branch `task/T-0180-web`, joined with the backend PR by orch)
+- `payroll/entryName.ts` (pure: `nameKey` = the server's `match_key`, `nameProblem`, `sameName`), `useEntryNames.ts` (debounced
+  suggestions; the listed types work without the server), `EntryNameField.tsx` (combobox). `useLineLabel()` takes a code OR a line /
+  entry: its own `name_ar` wins. Run table: `itemColumns` / `itemAmounts` / `itemGroupOf` in payrollModel.
+- `EntryDialog`: `onClose(unsure)` = a save got no answer, the parent reads again; `onSaved(entry, run)` carries the FRESH run.
+- `lib/useIsWide.ts` is the shared media hook (tasks re-exports it; `time/scheduleUi` still has its own copy).
+- Mock rules for names: `mocks/entryNames.ts`; `db.attendanceRecorded = false` gives NO_ATTENDANCE_RECORDED.
+- Traps: Radix listens for Escape on the document in the capture phase → an open list needs `onEscapeKeyDown` on the dialog (done in
+  approvals `FormDialog`). Native `<select>` options also have role `option` → scope tests to the listbox. A fresh worktree needs
+  `npm run tokens` before `npx vite`. eslint refuses ranges of combining marks in ONE character class → use alternation.
+- Browser check without Docker: `vite --mode mock --port 5198` + `playwright-core` (channel msedge) in the scratchpad.
 ## 30. 2026-12-16 — T-0184 faults of the demo walk (IN REVIEW, branch `task/T-0184-demo-walk-fixes`)
 - `approvals/requestFacts.ts` = THE list of facts per built-in request type (key, label, format). A module that sends a new fact
   needs a line there and `fact.label.*`, else the page only counts it ("1 more detail"). `requestFactsUi` draws list and line.
@@ -663,3 +674,9 @@
 - A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
 - `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
 - Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.
+
+## 39. 2026-12-16 — T-0193w: loans after the server gaps (IN REVIEW, branch `task/T-0193w-loan-gaps`)
+- `toPayOut(loan)` in `loansModel.ts` is the amount before the payout; `outstanding` is 0 then. Its fallback and `col.inOutstanding` are for a server from
+  before T-0193: remove them once that is deployed.
+- Facts of a loan change are in `requestFacts.ts`; a new kind of value `months` reads `2027-03,2027-04`.
+- Mock: `APPROVED_REQUEST_OPEN` and `PAID_MEANWHILE` follow the server; the last row of the loans report is not paid out.

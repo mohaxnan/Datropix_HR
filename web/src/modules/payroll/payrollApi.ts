@@ -2,6 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
 import type {
   EmployeePay,
+  EntryKind,
   PayComponent,
   PayComponentInput,
   PayrollRun,
@@ -97,6 +98,11 @@ export const payrollApi = {
     draft(client).GET<RunEntryList>('/v1/payroll/runs/{run_id}/entries', { params: run(runId) }),
   addEntry: (client: ApiClient, runId: string, body: RunEntryInput) =>
     draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: run(runId), body }),
+  /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
+  entryNames: (client: ApiClient, kind: EntryKind, q: string) =>
+    client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
+  /** One column per item that occurs in the run, with its printed name. */
+  columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
   deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
       params: { path: { run_id: runId, entry_id: entryId } },

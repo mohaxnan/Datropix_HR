@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 80] = [
+pub const TENANT_TABLES: [TenantTable; 81] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -295,6 +295,12 @@ pub const TENANT_TABLES: [TenantTable; 80] = [
         insert: "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
                  VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
                  TIME '17:00', '{1,2,3}')",
+    },
+    // T-0180: remembered entry names; the key derives from the user id.
+    TenantTable {
+        name: "payroll_entry_names",
+        insert: "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) \
+                 VALUES ($1, 'DEDUCTION', 'عجز', 'fx ' || md5($2::text))",
     },
     // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
     // an entry / payslip is created in the same statement.
@@ -855,6 +861,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          VALUES ($1, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 4500000)",
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
          SELECT $1, id, 'TRANSPORT', 'بدل نقل', 'Transport', 50000, DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
+         created_by_membership_id) VALUES ($1, 'DEDUCTION', 'عجز الصندوق', 'Till shortage', 'عجز الصندوق', \
+         'till shortage', $3)",
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
          SELECT $1, legal_entity_id, DATE '2026-03-01', DATE '2026-03-31', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes, created_by_membership_id) \

@@ -283,6 +283,11 @@ export function FormDialog({
         closeLabel={t('common.close')}
         className={cn(wide && 'max-w-3xl', stickyActions && 'max-sm:min-h-full')}
         onCloseAutoFocus={restoreFocus}
+        // Escape in a field with an open list of suggestions closes the list, not the form.
+        onEscapeKeyDown={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLElement && field.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
+        }}
       >
         <DialogTitle>{title}</DialogTitle>
         {description ? <DialogDescription>{description}</DialogDescription> : null}

@@ -8,7 +8,7 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use crate::payslip_pdf::{PayslipLanguage, label_with};
-use crate::payslips::{Payslip, payslips_of};
+use crate::payslips::{PayComponentName, Payslip, payslips_of};
 use crate::runs::{PayrollRun, load};
 
 /// The run and all its payslips (by employee code); `None` = no such run in this tenant.
@@ -57,6 +57,28 @@ pub async fn component_labels(
                 name_en: label_with(code, &names, PayslipLanguage::En),
             };
             (code.clone(), label)
+        })
+        .collect())
+}
+
+/// The printed name of each of `codes`, in their order: the free name frozen on the payslips
+/// (`free`), else [`component_labels`].
+pub(crate) async fn printed_names(
+    tx: &mut TenantTx,
+    codes: &[String],
+    free: &BTreeMap<String, PayComponentName>,
+) -> Result<Vec<PayComponentName>, AppError> {
+    let labels = component_labels(tx, codes).await?;
+    Ok(codes
+        .iter()
+        .filter_map(|code| {
+            free.get(code).cloned().or_else(|| {
+                labels.get(code).map(|label| PayComponentName {
+                    code: code.clone(),
+                    name_ar: label.name_ar.clone(),
+                    name_en: label.name_en.clone(),
+                })
+            })
         })
         .collect())
 }
