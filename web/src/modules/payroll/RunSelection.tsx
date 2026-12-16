@@ -60,6 +60,7 @@ type PrintProblem = { text: string; names?: string } | { failure: ApiFailure };
 export function usePayslipPrint(run: PayrollRun) {
   const client = useApiClient();
   const language = usePdfLanguage();
+  const { t } = usePayrollTranslation();
   const [scope, setScope] = useState<PrintScope>('all');
   const [busy, setBusy] = useState(false);
   const [parts, setParts] = useState<string[][]>([]);
@@ -94,7 +95,7 @@ export function usePayslipPrint(run: PayrollRun) {
     const outside = peopleAt(details, ids ?? []);
     if (has('BUSY')) setProblem({ text: 'print.busy' });
     else if (has('TOO_MANY')) setProblem({ text: 'print.tooMany' });
-    else if (outside.length > 0) setProblem({ text: 'print.notInRun', names: outside.map(nameOf).join('، ') });
+    else if (outside.length > 0) setProblem({ text: 'print.notInRun', names: outside.map(nameOf).join(t('common.comma')) });
     else if (details.some((detail) => detail.code === 'NOT_CALCULATED')) setProblem({ text: 'print.notCalculated' });
     else setProblem({ failure: outcome.failure });
   }
@@ -240,7 +241,16 @@ export function SelectionBar({
 }
 
 /** Shows or hides the columns with facts of the employee; the choice stays in this browser. */
-export function ColumnChooser({ shown, onChange }: { shown: readonly RowFact[]; onChange: (next: RowFact[]) => void }) {
+export function ColumnChooser({
+  offered,
+  shown,
+  onChange,
+}: {
+  /** What this server sends. */
+  offered: readonly RowFact[];
+  shown: readonly RowFact[];
+  onChange: (next: RowFact[]) => void;
+}) {
   const { t } = usePayrollTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -252,7 +262,7 @@ export function ColumnChooser({ shown, onChange }: { shown: readonly RowFact[]; 
       {open ? (
         <fieldset className="flex basis-full flex-wrap gap-x-6 rounded-card border border-border bg-card px-4 py-2">
           <legend className="sr-only">{t('facts.choose')}</legend>
-          {ROW_FACTS.map((fact) => (
+          {offered.map((fact) => (
             <CheckboxField
               key={fact}
               name={`column-${fact}`}

@@ -232,6 +232,8 @@ fn registry(
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
         tasks::engine::RECORD_STATE_CHANGED,
+        // T-0199: a closed task opens what comes after it.
+        tasks::engine::TASK_CLOSED,
     ] {
         registry.subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(10))?;
     }

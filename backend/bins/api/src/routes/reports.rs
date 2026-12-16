@@ -65,21 +65,33 @@ fn xlsx(file: ReportFile) -> Result<Response, ApiError> {
     attachment(file, XLSX_CONTENT_TYPE)
 }
 
-/// A generated file as an attachment, never cached.
+/// A report file as an attachment, never cached.
 pub(crate) fn attachment(
     file: ReportFile,
     content_type: &'static str,
 ) -> Result<Response, ApiError> {
-    let disposition =
-        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", file.file_name))
-            .map_err(|_| ApiError(kernel::AppError::internal()))?;
+    download(&file.file_name, file.bytes, content_type)
+}
+
+/// An Excel workbook of another module as an attachment, never cached.
+pub(super) fn xlsx_attachment(file_name: &str, bytes: Vec<u8>) -> Result<Response, ApiError> {
+    download(file_name, bytes, XLSX_CONTENT_TYPE)
+}
+
+fn download(
+    file_name: &str,
+    bytes: Vec<u8>,
+    content_type: &'static str,
+) -> Result<Response, ApiError> {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{file_name}\""))
+        .map_err(|_| ApiError(kernel::AppError::internal()))?;
     Ok((
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
-        file.bytes,
+        bytes,
     )
         .into_response())
 }
@@ -466,10 +478,8 @@ pub async fn create_payroll_handover_pdf(
     ApiJson(input): ApiJson<HandoverInput>,
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    attachment(
-        reports::handover::pdf(&module(&state), &caller, &meta, &input).await?,
-        "application/pdf",
-    )
+    let file = reports::handover::pdf(&module(&state), &caller, &meta, &input).await?;
+    attachment(file, "application/pdf")
 }
 
 #[utoipa::path(

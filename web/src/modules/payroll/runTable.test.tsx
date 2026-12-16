@@ -54,7 +54,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
   setWidth(true);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('adding from the row of an employee', () => {
   it('a deduction: the employee is chosen already, the cell shows it at once, one button calculates it', async () => {
@@ -171,9 +174,13 @@ describe('the bar', () => {
   });
 
   it('a failed recalculation is said in the bar; the items stay marked', async () => {
+    // The calculation and the entry in one millisecond: a fast machine does that (T-0197).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const api = setup();
     await api.calculate();
     await api.add();
+    expect(Date.parse(api.db.entries[0]!.created_at)).toBeGreaterThan(Date.parse(api.run.calculated_at!));
+    vi.useRealTimers();
     const failing = createMockApiClient([
       http.post('*/v1/payroll/runs/:runId/calculate', () => HttpResponse.error()),
       ...createPeopleHandlers(api.db.people),
@@ -194,7 +201,7 @@ describe('the bar', () => {
     const later = entry({ id: 'b', created_at: '2026-12-02T09:00:00.5Z', amount: 250 });
     const changes = uncalculatedChanges([entry({}), later], [{ entry: entry({ id: 'c' }), calculatedAt: at }, { entry: later, calculatedAt: at }], at);
     expect([changes.added, changes.removed]).toEqual([1, 1]);
-    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: 250, removed: 100 });
+    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: { value: 250, days: 0 }, removed: { value: 100, days: 0 } });
     expect(changes.of('e', 'ADDITION')).toBeNull();
     expect(uncalculatedChanges([entry({})], [], null).added).toBe(1);
     // Calculated again: the old deletion is in the numbers.

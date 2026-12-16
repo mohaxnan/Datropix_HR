@@ -4,6 +4,7 @@ import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { TypeRules } from '@/modules/tasks/admin/TypeRules';
 import { approvalsApi } from '../approvalsApi';
 import type { AfterApproval } from '../approvalsTypes';
 import { useMemberLabel, usePick } from '../approvalsUi';
@@ -27,9 +28,9 @@ function valuesOf(after: AfterApproval | null | undefined): Values {
 }
 
 /**
- * Tab «بعد الاعتماد» (spec 10 §3.5, wave 1): who is told on final approval and on rejection. The requester
- * always is. Notices carry the type and the request number only, never answers. Follow-up tasks come with
- * the tasks module (T-0148, D6) — no setting that does nothing until then.
+ * Tab «بعد الاعتماد» (spec 10 §3.5): the tasks a final approval opens (T-0148 W2, saved on their own), and
+ * who is told on final approval and on rejection. The requester always is. Notices carry the type and the
+ * request number only, never answers.
  */
 export function AfterTab({ context }: { context: DesignerContext }) {
   const { t } = useApprovalsTranslation();
@@ -78,6 +79,7 @@ export function AfterTab({ context }: { context: DesignerContext }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-5">
+      <TypeRules type={type} />
       <fieldset className="flex flex-col gap-1 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('rd.after.notify_approved')}</legend>
         {box(t('rd.after.requester_always'), true)}

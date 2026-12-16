@@ -69,6 +69,7 @@ export const PERMISSION = {
   // Monthly attendance sheet (T-0149 contract).
   timeSheetReview: 'time.sheet.review',
   timeSheetManage: 'time.sheet.manage',
+  timeSheetConfirm: 'time.sheet.confirm',
   // Shifts & roster (T-0144 contract).
   timeRosterRead: 'time.roster.read',
   timeRosterAssign: 'time.roster.assign',
@@ -109,4 +110,7 @@ export const PERMISSION = {
   lettersRevoke: 'letters.letter.revoke',
   lettersTemplateRead: 'letters.template.read',
   lettersTemplateManage: 'letters.template.manage',
+  // Tasks (T-0148 contract).
+  taskRead: 'tasks.task.read',
+  taskRuleManage: 'tasks.rule.manage',
 } as const;

@@ -1,0 +1,225 @@
+//! What a condition may ask about a request (T-0199 W3): the facts the built-in types carry and the
+//! form fields of every type. A name nothing carries would be saved and then never be true.
+
+use std::collections::BTreeMap;
+
+use db::TenantTx;
+use kernel::AppError;
+use serde_json::Value;
+
+use crate::condition::{Condition, Source};
+use crate::form::{self, FormField};
+use crate::query_failed;
+
+/// (type code, owning module, the facts its module sends). The api test
+/// `the_builtin_request_fact_check_lists_only_what_differs` holds real requests against this list.
+const BUILTIN: &[(&str, &str, &[&str])] = &[
+    ("leave", "leave", &["leave_type_code", "days"]),
+    (
+        "loan",
+        "loans",
+        &[
+            "kind",
+            "principal",
+            "installment_count",
+            "first_month",
+            "installment_share_bp",
+            "warnings",
+        ],
+    ),
+    (
+        "loan_change",
+        "loans",
+        &[
+            "kind",
+            "loan_id",
+            "months",
+            "postponed_amount",
+            "from_month",
+            "last_month",
+            "installment_count",
+            "monthly_amount",
+            "settle_amount",
+            "effect",
+            "intended_on",
+        ],
+    ),
+    ("letter", "letters", &["letter_type", "language"]),
+    ("attendance_correction", "time", &["work_date"]),
+    (
+        "discipline_penalty",
+        "discipline",
+        &[
+            "violation_code",
+            "occurrence",
+            "penalty_kind",
+            "deduction_amount",
+        ],
+    ),
+    (
+        "eos_settlement",
+        "eos",
+        &["termination_type", "service_days", "net_amount"],
+    ),
+    (
+        "payroll_run",
+        "payroll",
+        &[
+            "month",
+            "legal_entity_name_ar",
+            "legal_entity_name_en",
+            "employee_count",
+            "gross_total",
+            "deduction_total",
+            "net_total",
+        ],
+    ),
+];
+
+/// The facts the module of the built-in type `code` sends; `None` for any other type.
+pub fn builtin_facts(code: &str) -> Option<&'static [&'static str]> {
+    BUILTIN
+        .iter()
+        .find(|(builtin, _, _)| *builtin == code)
+        .map(|(_, _, facts)| *facts)
+}
+
+/// The module that owns type `code` (`None` = a company type, or no such type). A built-in type that
+/// this company has not used yet has no row and is known all the same.
+pub async fn module_of_type(tx: &mut TenantTx, code: &str) -> Result<Option<String>, AppError> {
+    let stored: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT module FROM approval_request_types WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read request type module"))?;
+    Ok(stored.unwrap_or_else(|| {
+        BUILTIN
+            .iter()
+            .find(|(builtin, _, _)| *builtin == code)
+            .map(|(_, module, _)| (*module).to_owned())
+    }))
+}
+
+/// The `request.*` names of some request types together.
+#[derive(Debug, Default)]
+pub struct RequestNames {
+    facts: Vec<&'static str>,
+    /// Every version of every form.
+    forms: Vec<Vec<FormField>>,
+    /// A company type without a form: its requests carry whatever names the requester sends.
+    any: bool,
+}
+
+impl RequestNames {
+    /// The names of the types `codes` (empty = every type), of `module` alone when it is given.
+    pub async fn load(
+        tx: &mut TenantTx,
+        codes: &[String],
+        module: Option<&str>,
+    ) -> Result<RequestNames, AppError> {
+        let rows: Vec<(String, Option<String>, Value)> = sqlx::query_as(
+            "SELECT t.code, t.module, coalesce(jsonb_agg(v.fields) FILTER (WHERE v.id IS NOT NULL), '[]') \
+             FROM approval_request_types t \
+             LEFT JOIN approval_form_versions v ON v.tenant_id = t.tenant_id AND v.request_type_id = t.id \
+             WHERE t.tenant_id = $1 AND (cardinality($2::text[]) = 0 OR t.code = ANY($2)) \
+             GROUP BY t.id, t.code, t.module",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(codes)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read request names"))?;
+        let mut types: BTreeMap<String, (Option<String>, Vec<Vec<FormField>>)> = BUILTIN
+            .iter()
+            .filter(|(code, _, _)| codes.is_empty() || codes.iter().any(|one| one == code))
+            .map(|(code, module, _)| ((*code).to_owned(), (Some((*module).to_owned()), Vec::new())))
+            .collect();
+        for (code, module, forms) in rows {
+            let forms = serde_json::from_value(forms).map_err(|_| AppError::internal())?;
+            types.insert(code, (module, forms));
+        }
+        let mut names = RequestNames::default();
+        for (code, (owner, forms)) in types {
+            if module.is_some() && owner.as_deref() != module {
+                continue;
+            }
+            match builtin_facts(&code) {
+                Some(facts) => names.facts.extend(facts),
+                None if owner.is_some() || forms.iter().all(Vec::is_empty) => names.any = true,
+                None => {}
+            }
+            names.forms.extend(forms);
+        }
+        Ok(names)
+    }
+
+    /// Does one of these types carry every `request.*` name of `condition`? A form field must also be
+    /// one a condition can read, with an existing option.
+    pub fn fit(&self, condition: &Condition) -> bool {
+        match condition {
+            Condition::All(items) | Condition::Any(items) => {
+                items.iter().all(|item| self.fit(item))
+            }
+            Condition::Leaf(leaf) if leaf.source == Source::Request && !self.any => {
+                if form::is_field_key(&leaf.key) {
+                    self.forms.iter().any(|fields| {
+                        crate::designer::source_fits(condition, Source::Request, fields, true)
+                    })
+                } else {
+                    self.facts.contains(&leaf.key.as_str())
+                }
+            }
+            Condition::Leaf(_) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn every_builtin_type_names_its_facts() {
+        for code in crate::money::MONEY_TYPES
+            .iter()
+            .chain(crate::money::OTHER_BUILTIN_TYPES)
+        {
+            assert!(builtin_facts(code).is_some(), "{code}");
+        }
+        assert_eq!(builtin_facts("custody"), None);
+    }
+
+    #[test]
+    fn a_name_that_no_type_carries_does_not_fit() {
+        let form: Vec<FormField> = serde_json::from_value(json!([
+            {"key": "f1", "field_type": "YES_NO", "label_ar": "س", "label_en": "x"},
+            {"key": "f2", "field_type": "LONG_TEXT", "label_ar": "ص", "label_en": "y"}
+        ]))
+        .unwrap();
+        let mut names = RequestNames {
+            facts: vec!["days"],
+            forms: vec![form],
+            any: false,
+        };
+        let fits = |names: &RequestNames, field: &str, value: Value| {
+            let leaf = json!({"field": field, "op": "eq", "value": value});
+            names.fit(&Condition::parse(&json!({"any": [leaf]})).unwrap())
+        };
+        assert!(fits(&names, "request.days", json!(3)));
+        assert!(fits(&names, "request.f1", json!(true)));
+        assert!(fits(&names, "employee.grade", json!("g7")));
+        // Misspelled, of another type, not in the form, a wrong value, free text.
+        assert!(!fits(&names, "request.dayz", json!(3)));
+        assert!(!fits(&names, "request.principal", json!(3)));
+        assert!(!fits(&names, "request.f9", json!(true)));
+        assert!(!fits(&names, "request.f1", json!("yes")));
+        assert!(!fits(&names, "request.f2", json!("x")));
+        names.any = true;
+        assert!(fits(&names, "request.dayz", json!(3)));
+    }
+}

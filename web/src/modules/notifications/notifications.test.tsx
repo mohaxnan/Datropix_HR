@@ -72,6 +72,8 @@ describe('notification model', () => {
     expect(href({ entity_type: 'IDENTITY_DOCUMENT' })).toBe(`/people/employees/${employee}?tab=documents`);
     expect(href({ entity_type: 'CONTRACT' })).toBe(`/people/employees/${employee}?tab=contract`);
     expect(href({ entity_type: 'CONTRACT', employee: null })).toBeNull();
+    // T-0149: the employee's own month, never the sheet of the entity.
+    expect(href({ kind: 'ATTENDANCE_CONFIRMED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })).toBe('/time/attendance?month=2026-11');
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
@@ -221,6 +223,16 @@ describe('/notifications', () => {
     expect(await screen.findByText(/Test Employee's Iqama expires in 30 days/)).toBeInTheDocument();
     expect(screen.getByText(/The leave request for Test Employee is waiting for your decision\./)).toBeInTheDocument();
     expect(screen.getByText(/The payslip for November 2026 is available\./)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', /was recorded for a later salary\. Recording it does not change your salary now\./],
+    ['ar', /لراتب لاحق\. تسجيله لا يغيّر راتبك الآن\./],
+  ] as const)('the notice of an attendance difference says that no salary changes now (%s)', async (locale, words) => {
+    const db = createNotificationsDb([notification({ kind: 'ATTENDANCE_DIFFERENCE_ADDED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })]);
+    const { client } = mockApi(db);
+    renderScreen(<NotificationsPage />, { client, locale });
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it('shows a generic sentence for an unknown kind and a missing employee, never a crash', async () => {

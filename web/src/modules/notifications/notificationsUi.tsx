@@ -3,6 +3,8 @@ import {
   BadgeCheckIcon,
   BanknoteIcon,
   BellIcon,
+  CalendarCheckIcon,
+  CalendarClockIcon,
   FileBadgeIcon,
   FileClockIcon,
   FileSignatureIcon,
@@ -37,6 +39,9 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   PROBATION_ENDING: UserCheckIcon,
   CUSTODY_UNACKNOWLEDGED: PackageIcon,
   APPROVAL_PENDING_LONG: HourglassIcon,
+  ATTENDANCE_OPEN_DAYS: CalendarClockIcon,
+  ATTENDANCE_CONFIRMED: CalendarCheckIcon,
+  ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */
