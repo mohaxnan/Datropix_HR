@@ -74,6 +74,16 @@ impl OrgDirectory for FakeOrg {
     }
 }
 
+/// A request for oneself about a new record.
+fn new_request(code: &str, facts: serde_json::Value) -> SubmitInput {
+    SubmitInput {
+        request_type_code: code.into(),
+        subject_ref: None,
+        entity_ref: Some(Uuid::now_v7()),
+        facts: Some(facts),
+    }
+}
+
 struct World {
     db: TestDb,
     tenant: TenantContext,
@@ -185,22 +195,42 @@ impl World {
         created.id
     }
 
+    /// As the owning module does it: in the module's own transaction.
     async fn submit(
         &self,
         by: Principal,
         code: &str,
         facts: serde_json::Value,
     ) -> Result<approvals::requests::ApprovalRequest, AppError> {
+        self.submit_with(&self.engine(), by, &new_request(code, facts))
+            .await
+    }
+
+    async fn submit_with(
+        &self,
+        engine: &Approvals,
+        by: Principal,
+        input: &SubmitInput,
+    ) -> Result<approvals::requests::ApprovalRequest, AppError> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await?;
+        let meta = RequestMeta::default();
+        let request =
+            approvals::requests::submit_in(engine, &mut tx, &self.caller(by), &meta, input).await?;
+        tx.commit().await?;
+        Ok(request)
+    }
+
+    /// As a person does it through the API.
+    async fn submit_by_hand(
+        &self,
+        by: Principal,
+        input: &SubmitInput,
+    ) -> Result<approvals::requests::ApprovalRequest, AppError> {
         approvals::requests::submit(
             &self.engine(),
             &self.caller(by),
             &RequestMeta::default(),
-            &SubmitInput {
-                request_type_code: code.into(),
-                subject_ref: None,
-                entity_ref: Some(Uuid::now_v7()),
-                facts: Some(facts),
-            },
+            input,
         )
         .await
     }
@@ -497,19 +527,13 @@ async fn self_approval_is_impossible_and_a_missing_actor_falls_back_to_hr_admin(
         vec![(0, None, vec![manager_step(2, 0, OnTimeout::Escalate)])],
     )
     .await;
-    let submitted = approvals::requests::submit(
-        &plain,
-        &w.caller(w.employee),
-        &RequestMeta::default(),
-        &SubmitInput {
-            request_type_code: "permit".into(),
-            subject_ref: None,
-            entity_ref: None,
-            facts: None,
-        },
-    )
-    .await
-    .unwrap();
+    let permit = SubmitInput {
+        request_type_code: "permit".into(),
+        subject_ref: None,
+        entity_ref: None,
+        facts: None,
+    };
+    let submitted = w.submit_with(&plain, w.employee, &permit).await.unwrap();
     assert_eq!(submitted.assignee_role_code.as_deref(), Some("hr_admin"));
     let decided = approvals::requests::decide(
         &plain,
@@ -547,7 +571,7 @@ async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     )
     .await;
     let request = w
-        .submit(w.employee, "parking", json!({"days": 10}))
+        .submit_by_hand(w.employee, &new_request("parking", json!({"days": 10})))
         .await
         .unwrap();
     let returned = w
@@ -645,6 +669,60 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
         ),
         other => panic!("new built-in type {other}: add the facts its module sends"),
     }
+}
+
+/// T-0188: built-in requests start from their module. For EVERY built-in type, and for any other type
+/// a module owns, the API's submit refuses and writes nothing, for oneself and on behalf; the
+/// module's own submit works, and so does a company-defined type by hand.
+#[tokio::test]
+async fn a_builtin_request_starts_only_from_its_module() {
+    let w = World::new().await;
+    let step = || vec![(0, None, vec![role_step("owner")])];
+    let mut types = vec![("leave.other", "leave", json!({"days": 1}))];
+    for code in approvals::money::MONEY_TYPES
+        .iter()
+        .chain(approvals::money::OTHER_BUILTIN_TYPES)
+    {
+        let (module, facts, _) = builtin_facts(code);
+        types.push((*code, module, facts));
+    }
+    for (code, module, facts) in &types {
+        w.request_type_of(Some(*module), code, step()).await;
+        let for_himself = new_request(code, facts.clone());
+        let mut on_behalf = for_himself.clone();
+        on_behalf.subject_ref = Some(w.employee.membership_id);
+        let mut bare = for_himself.clone();
+        (bare.entity_ref, bare.facts) = (None, None);
+        for (by, input) in [
+            (w.employee, &for_himself),
+            (w.hr, &on_behalf),
+            (w.employee, &bare),
+        ] {
+            let refused = w.submit_by_hand(by, input).await.unwrap_err();
+            assert_eq!(refused.code, ErrorCode::ValidationFailed, "{code}");
+            assert_eq!(refused.details.len(), 1, "{code}");
+            assert_eq!(refused.details[0].field, "request_type_code", "{code}");
+            assert_eq!(refused.details[0].code, "STARTS_IN_MODULE", "{code}");
+        }
+    }
+    let count = || async {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM approval_requests WHERE tenant_id = $1")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!(count().await, 0);
+    for (code, _, facts) in &types {
+        let request = w.submit(w.employee, code, facts.clone()).await.unwrap();
+        assert_eq!(&request.facts, facts, "{code}");
+    }
+    w.request_type_of(None, "parking", step()).await;
+    let parking = new_request("parking", json!({"days": 2}));
+    let by_hand = w.submit_by_hand(w.employee, &parking).await.unwrap();
+    assert_eq!(by_hand.status, RequestStatus::InApproval);
+    assert_eq!(count().await, i64::try_from(types.len()).unwrap() + 1);
 }
 
 /// T-0186: for EVERY built-in type the facts stay those of the record, and the path is chosen from

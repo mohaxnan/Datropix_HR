@@ -12,6 +12,9 @@ How a request flows:
    (`chain::StepSpec`: PERSON / ROLE / DIRECT_MANAGER L1–3 / DEPARTMENT_HEAD, SLA days, on-timeout).
 2. **Submit** (`requests::submit`): the highest-priority active chain whose condition matches is chosen, its steps are
    COPIED into the request (snapshot), step 1's actor is resolved (requester / subject excluded → HR_ADMIN → OWNER).
+   Built-in requests start from their module (T-0188): the module writes its record and the request in one transaction
+   (`requests::submit_in`); `requests::submit` (the API) takes company-defined types only and answers 400
+   `request_type_code: STARTS_IN_MODULE` for the others.
 3. **Decide** (`requests::decide`): APPROVE moves to the next step (or APPROVED after the last), REJECT / RETURN end
    the round. RETURNED → the requester edits facts and **resubmits** (new round, chain chosen again, history kept).
    Request facts come from the record on resubmit: for a built-in type the facts its module sent stay, whatever the body says

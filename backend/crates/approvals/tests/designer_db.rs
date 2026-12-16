@@ -228,6 +228,25 @@ impl World {
         .await
     }
 
+    /// As the owning module does it: in the module's own transaction.
+    async fn submit_as_module(
+        &self,
+        by: Principal,
+        input: &SubmitRequest,
+    ) -> Result<ApprovalRequest, AppError> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await?;
+        let request = approvals::requests::submit_in_with_answers(
+            &self.engine(),
+            &mut tx,
+            &self.caller(by),
+            &RequestMeta::default(),
+            input,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(request)
+    }
+
     async fn chain(
         &self,
         type_id: Uuid,
@@ -857,20 +876,16 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
     )
     .await;
     // Before any form: exactly the old behaviour (facts in, no form version).
-    let module_submit = SubmitInput {
+    let module_submit = SubmitRequest::from(&SubmitInput {
         request_type_code: "leave.synthetic".into(),
         subject_ref: None,
         entity_ref: Some(Uuid::now_v7()),
         facts: Some(json!({"days": 3})),
-    };
-    let before = approvals::requests::submit(
-        &w.engine(),
-        &w.caller(w.employee),
-        &RequestMeta::default(),
-        &module_submit,
-    )
-    .await
-    .unwrap();
+    });
+    let before = w
+        .submit_as_module(w.employee, &module_submit)
+        .await
+        .unwrap();
     assert_eq!(before.form_version, None);
     w.put_form(leave.id, json!([{"field_type": "SHORT_TEXT", "label_ar": "رقم الرحلة", "label_en": "Trip number", "max_length": 20}]))
         .await
@@ -878,31 +893,30 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
     let published = w.publish(leave.id).await;
     assert_eq!(published.published_form_version, Some(1));
     // The module (no answers) still submits exactly as before.
-    let after = approvals::requests::submit(
-        &w.engine(),
-        &w.caller(w.other),
-        &RequestMeta::default(),
-        &module_submit,
-    )
-    .await
-    .unwrap();
+    let after = w.submit_as_module(w.other, &module_submit).await.unwrap();
     assert_eq!(after.form_version, None);
     assert_eq!(after.facts, json!({"days": 3}));
     // With answers: validated, stored with the version; module facts stay.
-    let with_extra = approvals::requests::submit(
-        &w.engine(),
-        &w.caller(w.manager),
-        &RequestMeta::default(),
-        SubmitRequest {
-            request_type_code: "leave.synthetic".into(),
-            subject_ref: None,
-            entity_ref: Some(Uuid::now_v7()),
-            facts: Some(json!({"days": 2})),
-            answers: Some(json!({"f1": "SV-123"})),
-        },
-    )
-    .await
-    .unwrap();
+    let extra_submit = SubmitRequest {
+        request_type_code: "leave.synthetic".into(),
+        subject_ref: None,
+        entity_ref: Some(Uuid::now_v7()),
+        facts: Some(json!({"days": 2})),
+        answers: Some(json!({"f1": "SV-123"})),
+    };
+    let with_extra = w.submit_as_module(w.manager, &extra_submit).await.unwrap();
+    // The extra field does not open the API's submit for it (T-0188).
+    let by_hand = w
+        .submit(w.manager, "leave.synthetic", None, json!({"f1": "SV-123"}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&by_hand),
+        [(
+            "request_type_code".to_owned(),
+            "STARTS_IN_MODULE".to_owned()
+        )]
+    );
     assert_eq!(with_extra.form_version, Some(1));
     assert_eq!(with_extra.facts, json!({"days": 2}));
     // Resubmitted (T-0186): the answers may be corrected, the module's facts may not.
@@ -1397,16 +1411,13 @@ async fn a_timeout_never_approves_a_money_request() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let submit = SubmitInput {
+    let submit = SubmitRequest::from(&SubmitInput {
         request_type_code: "loan".into(),
         subject_ref: None,
         entity_ref: Some(Uuid::now_v7()),
         facts: Some(json!({"amount_halalas": 500_000})),
-    };
-    let meta = RequestMeta::default();
-    let request = approvals::requests::submit(&w.engine(), &w.caller(w.employee), &meta, &submit)
-        .await
-        .unwrap();
+    });
+    let request = w.submit_as_module(w.employee, &submit).await.unwrap();
     w.clock.advance(TimeDelta::days(2));
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
     let outcome = approvals::timeout::handle(&w.engine(), &mut tx, request.id, request.activation)

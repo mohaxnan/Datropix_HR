@@ -1,0 +1,89 @@
+-- Read-only check (T-0188): built-in approval requests whose facts are not those of their record.
+-- Built-in requests start from their module, which writes its record and the request together.
+--
+-- Run by hand by an operator; the server never runs it and it changes nothing. One company at a time (the tables are
+-- under FORCE ROW LEVEL SECURITY), with the app_migrator login, in a READ ONLY transaction (bash):
+--
+--   psql "$DATABASE_MIGRATOR_URL" -At -c 'SELECT id FROM tenants ORDER BY id' | while read -r company; do
+--     psql "$DATABASE_MIGRATOR_URL" -v ON_ERROR_STOP=1 -v company="$company" <<'SQL'
+--       \echo company :company
+--       BEGIN READ ONLY;
+--       SELECT set_config('app.tenant_id', :'company', true) \g /dev/null
+--       \i backend/bins/api/ops/builtin_request_facts.sql
+--       ROLLBACK;
+--   SQL
+--   done
+--
+-- No row = every built-in request says what its record says. A row shows ids, codes and the NAMES of the facts, never a
+-- value. `finding`:
+--   DIFFERENT_FACTS  the record of this request says something else for `fact_keys`, or the request has a fact its
+--                    module does not send;
+--   OTHER_REQUEST    the record exists but belongs to another request; `fact_keys` compares the two. Expected for a
+--                    payroll run that was returned and sent again (T-0185: the older request stays as history);
+--   NO_RECORD        no record of the module belongs to this request.
+-- Not compared, because the record does not keep them: a loan's installment_share_bp and warnings (the values of the
+-- request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
+-- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
+-- A new built-in type must be added to `record` (test: permission_matrix.rs).
+WITH record AS (
+    SELECT 'loan' AS type_code, id, approval_request_id,
+           jsonb_build_object('kind', kind, 'principal', principal, 'installment_count', installment_count) AS facts
+    FROM loans
+    UNION ALL
+    SELECT 'loan_change', id, approval_request_id, jsonb_build_object('kind', kind, 'loan_id', loan_id)
+    FROM loan_change_requests
+    UNION ALL
+    SELECT 'eos_settlement', id, approval_request_id,
+           jsonb_build_object('termination_type', termination_type, 'service_days', service_days,
+                              'net_amount', net_amount)
+    FROM eos_settlements
+    UNION ALL
+    SELECT 'payroll_run', id, approval_request_id,
+           jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,
+                              'gross_total', gross_total, 'deduction_total', deduction_total, 'net_total', net_total)
+    FROM payroll_runs
+    UNION ALL
+    SELECT 'leave', id, approval_request_id, jsonb_build_object('leave_type_code', leave_type_code, 'days', days)
+    FROM leave_requests
+    UNION ALL
+    SELECT 'attendance_correction', id, approval_request_id, jsonb_build_object('work_date', work_date)
+    FROM time_corrections
+    UNION ALL
+    SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
+    FROM hr_letters
+    UNION ALL
+    SELECT 'discipline_penalty', id, approval_request_id,
+           jsonb_build_object('violation_code', violation_code, 'occurrence', occurrence, 'penalty_kind', penalty_kind,
+                              'deduction_amount', deduction_amount)
+    FROM discipline_violations
+),
+not_compared (type_code, fact_key) AS (
+    VALUES ('loan', 'installment_share_bp'), ('loan', 'warnings'),
+           ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en')
+),
+builtin_request AS (
+    SELECT r.id, r.entity_ref, r.facts, r.status, r.submitted_at, t.code AS type_code
+    FROM approval_requests r
+    JOIN approval_request_types t ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id
+    WHERE t.module IS NOT NULL OR t.code IN (SELECT type_code FROM record)
+)
+SELECT q.id AS request_id, q.type_code, q.status, q.submitted_at, coalesce(own.id, named.id) AS record_id,
+       CASE WHEN own.id IS NOT NULL THEN 'DIFFERENT_FACTS'
+            WHEN named.id IS NOT NULL THEN 'OTHER_REQUEST'
+            ELSE 'NO_RECORD' END AS finding,
+       compared.fact_keys
+FROM builtin_request q
+LEFT JOIN record own ON own.type_code = q.type_code AND own.approval_request_id = q.id
+LEFT JOIN record named ON named.type_code = q.type_code AND named.id = q.entity_ref
+CROSS JOIN LATERAL (
+    SELECT ARRAY(
+        SELECT k.fact_key
+        FROM jsonb_object_keys(q.facts || coalesce(own.facts, named.facts)) AS k (fact_key)
+        WHERE (q.facts -> k.fact_key) IS DISTINCT FROM (coalesce(own.facts, named.facts) -> k.fact_key)
+          AND k.fact_key !~ '^f[0-9]+$'
+          AND (q.type_code, k.fact_key) NOT IN (SELECT n.type_code, n.fact_key FROM not_compared n)
+        ORDER BY k.fact_key
+    ) AS fact_keys
+) AS compared
+WHERE own.id IS NULL OR cardinality(compared.fact_keys) > 0
+ORDER BY q.submitted_at, q.id;

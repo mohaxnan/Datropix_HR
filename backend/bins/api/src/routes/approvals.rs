@@ -663,7 +663,7 @@ pub async fn list_my_requests(
     operation_id = "submitRequest",
     request_body = SubmitRequest,
     responses(
-        (status = 201, description = "The submitted request, waiting at step 1.", body = ApprovalRequest),
+        (status = 201, description = "The submitted request, waiting at step 1. Company-defined types only: 400 `request_type_code` STARTS_IN_MODULE for a built-in type (one with a `module`), which starts from its own module.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

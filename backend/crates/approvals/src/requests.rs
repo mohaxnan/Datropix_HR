@@ -353,6 +353,9 @@ pub struct HistoryPage {
 /// Submit for yourself (`approvals.request.submit`) or for another person in your scope
 /// (`approvals.request.submit_on_behalf`). Checks the audience, the submit limit and the answers of
 /// the published form (T-0147); selects the chain, snapshots its steps, activates step 1.
+///
+/// Company-defined types only (T-0188): a built-in request starts from its module, which writes its
+/// record with it ([`submit_in`]); here it answers 400 `request_type_code` STARTS_IN_MODULE.
 pub async fn submit(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -364,7 +367,7 @@ pub async fn submit(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let mut created = submit_core(engine, &mut tx, caller, meta, &input).await?;
+    let mut created = submit_core(engine, &mut tx, caller, meta, &input, StartedBy::Person).await?;
     crate::names::fill(engine, &mut tx, std::slice::from_mut(&mut created), &mut []).await?;
     tx.commit().await?;
     Ok(created)
@@ -379,7 +382,25 @@ pub async fn submit_in(
     meta: &RequestMeta,
     input: &SubmitInput,
 ) -> Result<ApprovalRequest, AppError> {
-    submit_core(engine, tx, caller, meta, &SubmitRequest::from(input)).await
+    submit_in_with_answers(engine, tx, caller, meta, &SubmitRequest::from(input)).await
+}
+
+/// [`submit_in`] for a module that also passes on the answers to the extra form fields of its type.
+pub async fn submit_in_with_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitRequest,
+) -> Result<ApprovalRequest, AppError> {
+    submit_core(engine, tx, caller, meta, input, StartedBy::Module).await
+}
+
+/// Who starts a request: a person through the API, or the module that owns the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartedBy {
+    Person,
+    Module,
 }
 
 async fn submit_core(
@@ -388,6 +409,7 @@ async fn submit_core(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &SubmitRequest,
+    started_by: StartedBy,
 ) -> Result<ApprovalRequest, AppError> {
     let me = caller.principal.membership_id;
     crate::require_module_access(tx, caller).await?;
@@ -417,6 +439,14 @@ async fn submit_core(
             .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?
     };
     let request_type = submittable_type(tx, &input.request_type_code, on_behalf).await?;
+    if started_by == StartedBy::Person
+        && facts_come_from_record(&request_type.code, request_type.module.as_deref())
+    {
+        return Err(AppError::validation(vec![field_error(
+            "request_type_code",
+            "STARTS_IN_MODULE",
+        )]));
+    }
     let now = engine.now();
     let today = saudi_date(now);
     // Who may submit (T-0147): enforced here for self and on-behalf submits alike.
@@ -624,7 +654,7 @@ pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, A
 /// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by
 /// owning module or by code. The module writes them with its record, which does not change while the
 /// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
-/// facts are what the requester says.
+/// facts are what the requester says. For the same reason only the module starts one (T-0188).
 fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
     module.is_some() || crate::money::is_classified_builtin(code)
 }
