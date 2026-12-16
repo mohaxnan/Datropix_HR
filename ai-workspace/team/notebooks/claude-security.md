@@ -12,6 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-16 PR #489 T-0224 @ cda12c21 (contains #481): APPROVED + merged** (local, --no-ff, noreply). CI images
+  moved off Docker Hub to public.ecr.aws/docker/library, ghcr.io (publishers), mirror.gcr.io (frontend, now pinned).
+  Every digest unchanged; I asked each registry's API anonymously (tag and pin → same sha256). Backlog s489-1..3.
+  Lesson: a registry move is safe exactly when the `@sha256:` stays — check the digest set of the diff (− vs +
+  counts) and ask the new registry by tag AND by digest; the tag answer shows the mirror is not stale.
 - **2026-12-13 PR #388 T-0160 @ 85e8d2af: APPROVED + merged** (local, noreply). No path brings payroll/loan/eos to
   APPROVED without a person. T-0156 request_cache: SAFE. Backlog s388-1..4. Report
   `reports/security/2026-12-13_2359_pr388-t0160-and-t0156-cache.md`. Lesson: for "never auto-X" rules, list EVERY
