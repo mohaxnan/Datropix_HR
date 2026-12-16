@@ -1,6 +1,8 @@
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
+  /** The company's own names for additions and deductions (T-0170). */
+  names: '/payroll/names',
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   payslip: (runId: string, employeeId: string) =>
     `/payroll/runs/${encodeURIComponent(runId)}/payslips/${encodeURIComponent(employeeId)}`,

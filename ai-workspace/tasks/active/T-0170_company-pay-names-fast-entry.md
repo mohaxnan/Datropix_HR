@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server parts 1 and 2 merged: PR #443, #448 via #470; web part 1 merged: PR #465) |
+| Status | ACTIVE (server parts 1 and 2 merged: PR #443, #448 via #470; web part 1 merged: PR #465; web part 2 in review) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -118,7 +118,20 @@ Decisions, part 2:
 - W6 After the save the next button is "calculate" (or "recalculate"); refused rows can be corrected and sent before it, in the same window.
 - W7 The mock reads plain text with commas under the real headings: the browser has no library to read a workbook, and none was added.
 
+## Web part 2 (claude-web, 2026-12-16): the page of the company's names
+- W8 The page is `/payroll/names`, in the payroll menu under the runs, for who may change runs (the right the server asks). The settings of
+  payroll link to it, and so does the entry form, in a new window, so that nothing typed is lost; back in the form the names are read again.
+- W9 The server has no call for joining two names, for the legal basis, or for another kind. Nothing on the page pretends to do it. Whoever
+  gives a name another existing name reads that this joins nothing, and can stop this one there and then. Asked for in
+  `reports/issues/2026-12-16_2350_company-names-server-gaps.md`.
+- W10 Before a change and before a stop the dialog says what changes and what does not (open runs; sent, approved and locked runs).
+- W11 The entry form offers the company's names first, then the listed types. A stopped name is refused under the field, also in the file.
+
 ## Evidence (filled by owner before moving to review/)
+Web part 2: `web/src/modules/payroll/entryNamesPage.test.tsx` (11 tests: list, change, refusals, same name, stop and use again, lost answer,
+denied, entry form), neighbours `freeNames`, `entryFile`, `payrollModel`, `settings`, `App`, `myPermissions` green; `editEntry` has the one red
+test of main that PR #481 repairs. Looked at in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server.
+
 Web part 1: `web/src/modules/payroll/entryFile.test.tsx` (16 tests: every step, every refusal, closed run, lost answer, changed run), looked at
 in Edge with the mock at 1280 and 375 px in Arabic. Not tested: the real server, and a file made by Excel itself.
 
@@ -162,6 +175,7 @@ Server part 2 (PR #448, migration 0044):
 - 2026-12-16 claude-qa: part 2 (#448 @659ff3d3, migration 0044 blob c0449dd2 = claude-db sign-off) reached main with the integration
   branch #470 (fast lane APPROVE of the joining; local --no-ff, noreply). The fix daccb892 (a corrected entry keeps its stopped name) is in.
   Server part done; card stays active for the web part (#465).
+- 2026-12-16 claude-web: web part 2 built on branch task/T-0170-web-names; decisions W8 to W11 above.
 - 2026-12-16 claude-qa: PR #465 (web part 1) fast lane APPROVE @ 39cc16c7 (ci-gate green: node, e2e, contract, isolation); merged
   locally --no-ff (noreply) onto main ee116c2b (after #470 with #448), auto-merged files read (main's hunks elsewhere, one `excel` key
   per locale, entry-file contract unchanged by #448).
