@@ -11,6 +11,8 @@ pub(crate) enum Kind {
     /// One `YYYY-MM`, or several joined by commas.
     Months,
     Day,
+    /// `HH:MM`.
+    Time,
     LeaveType,
     /// One of [`CODES`], or several joined by commas.
     Code,
@@ -32,6 +34,11 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),
     ("days", "عدد الأيام", "Days", Kind::Count),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
+    ("from_time", "من الساعة", "From", Kind::Time),
+    ("to_time", "إلى الساعة", "To", Kind::Time),
+    ("minutes", "المدة بالدقائق", "Minutes away", Kind::Count),
+    ("month_minutes", "مجموع دقائق الشهر مع هذا الطلب", "Minutes this month, this request included", Kind::Count),
+    ("limit_minutes", "حد الشركة الشهري بالدقائق", "Company limit per month, in minutes", Kind::Count),
     ("kind", "النوع", "Kind", Kind::Code),
     ("category", "نوع العهدة", "Custody item", Kind::Code),
     ("principal", "مبلغ السلفة", "Loan amount", Kind::Money),

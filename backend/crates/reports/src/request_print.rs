@@ -241,6 +241,7 @@ impl Words<'_> {
                 Some(months.join(self.separator()))
             }
             Kind::Day => day(value.as_str()?),
+            Kind::Time => Some(ltr(value.as_str()?)),
             Kind::Code => self.codes(key, value.as_str()?),
             Kind::LeaveType => {
                 let code = value.as_str()?;
