@@ -2273,6 +2273,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/months/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/months/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-components/{component_id}": {
         parameters: {
             query?: never;
@@ -9202,6 +9234,43 @@ export interface components {
             gross: components["schemas"]["Money"];
             net: components["schemas"]["Money"];
         };
+        /**
+         * @description STOPS = he is not paid, or the bank file leaves him out. CHANGES = he is paid, but the amount may be wrong or still change.
+         * @enum {string}
+         */
+        PayrollCheckEffect: "STOPS" | "CHANGES";
+        /** @description One person with everything found about him. */
+        PayrollCheckPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description What stops the salary first. Never empty. */
+            reasons: components["schemas"]["PayrollCheckReason"][];
+        };
+        /**
+         * @description Where a reason is repaired: the contracts, the bank account or the identity number of the employee; the leave request, the attendance correction or the loan in `record_id`; his attendance of the month; the payroll run (entries and payslip).
+         * @enum {string}
+         */
+        PayrollCheckPlace: "CONTRACT" | "BANK_ACCOUNT" | "IDENTITY" | "LEAVE_REQUEST" | "ATTENDANCE_CORRECTION" | "LOAN" | "ATTENDANCE" | "RUN";
+        /** @description One thing that stops or spoils a salary. */
+        PayrollCheckReason: {
+            /**
+             * Format: uuid
+             * @description The approval request that waits; null when nothing is waiting in approvals.
+             */
+            approval_request_id: string | null;
+            /** @description NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person. */
+            code: string;
+            effect: components["schemas"]["PayrollCheckEffect"];
+            /** @description First day of a waiting leave; the day of a waiting correction. */
+            from: components["schemas"]["CivilDate"] | null;
+            place: components["schemas"]["PayrollCheckPlace"];
+            /**
+             * Format: uuid
+             * @description The record to open; null when `place` is about the employee or the run.
+             */
+            record_id: string | null;
+            /** @description Last day of a waiting leave; the day of a waiting correction; the last day of a contract. */
+            until: components["schemas"]["CivilDate"] | null;
+        };
         PayrollDepartmentTotal: {
             amounts: components["schemas"]["PayrollAmounts"];
             name_ar: string | null;
@@ -9212,6 +9281,82 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description What stops or spoils a salary of one legal entity and month, as of now. */
+        PayrollMonthCheck: {
+            /**
+             * Format: int64
+             * @description Everyone the run covers.
+             */
+            employee_count: number;
+            /** @description By employee code; empty = nothing found, the month can start. */
+            items: components["schemas"]["PayrollCheckPerson"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay). */
+            month_notes: string[];
+            /**
+             * Format: uuid
+             * @description The run of the month; null when nobody created it yet.
+             */
+            run_id: string | null;
+            /** @description From REVIEWED on, the calculation's warnings are those of the stored payslips. */
+            run_status: components["schemas"]["RunStatus"] | null;
+            /**
+             * Format: int64
+             * @description People with at least one reason that STOPS the salary.
+             */
+            stopped_count: number;
+        };
+        /** @description Where the payroll month of one legal entity stands. */
+        PayrollMonthState: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The last day of the month is over. */
+            month_over: boolean;
+            /** @description The step with state NOW; null when the run is locked. */
+            next_step: components["schemas"]["PayrollMonthStepCode"] | null;
+            /** @description Null when nobody created it yet. */
+            run: components["schemas"]["PayrollRun"] | null;
+            /** @description All six, in order. */
+            steps: components["schemas"]["PayrollMonthStep"][];
+        };
+        /** @description One step of a payroll month. */
+        PayrollMonthStep: {
+            /** @description Null when it is not done, and always for REQUESTS. */
+            done_at: components["schemas"]["Timestamp"] | null;
+            /** @description False: the server lets the run go on without this step. */
+            required: boolean;
+            state: components["schemas"]["PayrollMonthStepState"];
+            step: components["schemas"]["PayrollMonthStepCode"];
+            /**
+             * Format: int64
+             * @description REQUESTS: how many wait. 0 for the other steps.
+             */
+            waiting_count: number;
+            /** @description Who can do it: the approvers of what waits, else those who hold the right. By employee code, at most 10. Empty when it is done or passed, when the approver is not known before the run is sent, and for users without an employee record. */
+            waits_for: components["schemas"]["EmployeeRef"][];
+            /**
+             * Format: int64
+             * @description All of them, also those not named in `waits_for`.
+             */
+            waits_for_count: number;
+            /** @description The caller is one of them. */
+            waits_for_you: boolean;
+        };
+        /**
+         * @description In this order. ATTENDANCE = the sheet of the month is confirmed. REQUESTS = no leave, attendance correction or loan change that touches the month waits. CALCULATE = calculated, and nothing asks for a new calculation. SEND = sent for approval.
+         * @enum {string}
+         */
+        PayrollMonthStepCode: "ATTENDANCE" | "REQUESTS" | "CALCULATE" | "SEND" | "APPROVE" | "LOCK";
+        /**
+         * @description NOW = the one thing to do now. LATER = its turn comes later. PASSED = the run was sent without it.
+         * @enum {string}
+         */
+        PayrollMonthStepState: "DONE" | "NOW" | "LATER" | "PASSED";
         PayrollReport: {
             /** @description Largest amount first. */
             by_component: components["schemas"]["ComponentTotal"][];
@@ -18075,6 +18220,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GosiRate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMonthCheck: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everyone whose salary would not be paid, or not rightly, with all reasons and where each is repaired. Needs payroll.run.read. Uses the calculation itself and keeps nothing, with or without a run; takes as long as a calculation. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMonthState: {
+        parameters: {
+            query: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The steps of the month, whom each waits for, and the next one. Needs payroll.run.read. Calculates nothing. 404 unknown legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthState"];
                 };
             };
             /** @description Any error, in the standard error format. */

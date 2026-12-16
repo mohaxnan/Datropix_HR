@@ -2,6 +2,8 @@
 //! delta D5, D7, D8). Every transition locks the request row, writes an append-only history row
 //! and an audit event in the same transaction; terminal decisions publish their outbox event there.
 
+use std::collections::HashMap;
+
 use access::{Caller, Principal, Subject, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
@@ -1366,6 +1368,43 @@ pub async fn waiting_since(
             submitted_at: request.submitted_at,
             approvers,
         });
+    }
+    Ok(waiting)
+}
+
+/// Whom each of the requests `ids` waits for (T-0202): the people told that its active step is theirs,
+/// or the requester of a RETURNED one. A request that waits for nobody, and an unknown id, is
+/// missing. In the caller's transaction; no permission check.
+pub async fn waiting_for(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Uuid>>, AppError> {
+    type Row = (Uuid, bool, Uuid, Option<Uuid>, Option<Uuid>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, status = 'RETURNED', requester_membership_id, subject_membership_id, \
+                assignee_membership_id, assignee_role_code FROM approval_requests \
+         WHERE tenant_id = $1 AND id = ANY($2) AND status IN ('IN_APPROVAL', 'RETURNED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whom requests wait for"))?;
+    let codes: Vec<String> = rows.iter().filter_map(|row| row.5.clone()).collect();
+    let roles = crate::notices::role_members(tx, &codes).await?;
+    let mut waiting = HashMap::new();
+    for (id, returned, requester, subject, member, role) in rows {
+        let mut members = match (returned, member, role) {
+            (true, _, _) => vec![requester],
+            (false, Some(member), _) => vec![member],
+            (false, None, Some(role)) => roles.get(&role).cloned().unwrap_or_default(),
+            (false, None, None) => Vec::new(),
+        };
+        // Requester and subject never decide (spec §6).
+        members.retain(|m| returned || (*m != requester && Some(*m) != subject));
+        if !members.is_empty() {
+            waiting.insert(id, members);
+        }
     }
     Ok(waiting)
 }

@@ -58,7 +58,7 @@ pub use confirm::{confirm, history, reopen};
 pub use dates::SheetDates;
 pub use differences::{DifferenceFilter, decide_difference, difference, differences};
 pub use export::{SheetExport, export_data, record_export};
-pub use list::sheets;
+pub use list::{confirmed_at, sheets};
 pub use me::my_month;
 pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
