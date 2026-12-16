@@ -25,6 +25,9 @@ use crate::{AbsenceCalendar, MODULE};
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("time.correction.decided");
 
+/// The job applied a decision (T-0223).
+pub const DECIDED: audit::Action = audit::Action::new("time.correction.decide");
+
 #[derive(Debug, Deserialize)]
 struct Payload {
     event_type: String,
@@ -126,6 +129,15 @@ pub async fn apply(
                 JobFailure::retry("a correction did not reach its confirmed sheet")
             })?;
     }
+    audit::record_decision(
+        &mut tx,
+        DECIDED,
+        ("time_correction", correction_id),
+        CorrectionStatus::Pending.db_value(),
+        status.db_value(),
+    )
+    .await
+    .map_err(|_| JobFailure::retry("audit of the decision failed"))?;
     tx.commit().await?;
     tracing::info!(correction_id = %correction_id, status = status.db_value(), "attendance correction decided");
     Ok(Applied::Decided(status))

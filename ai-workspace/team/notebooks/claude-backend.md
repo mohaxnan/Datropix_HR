@@ -34,6 +34,15 @@
   waits for. A new warning of the calculation is in the check by itself; T-0150 calls `check`, it builds no second one. Not compiled locally.
   `approvals::requests::waiting_for(ids)` tells whom requests wait for. Merges cleanly with #480 (T-0223).
   LESSON: a check that must agree with a calculation runs it and rolls back; its price is the time and the row locks of a calculation.
+- 2026-12-16 IN REVIEW T-0223 (branch task/T-0223-lock-gap-and-leave-tasks, worktree `.claude/worktrees/T-0223`, no migration). Sending and
+  locking a run compare `audit::trail::committed_by_others` before the check and right before the commit, and start again when it moved.
+  RULE: whatever changes an input of the pay writes its audit row in the same transaction; the five decision jobs do it now
+  (`audit::record_decision`). Taking back a request (`record.state_changed` REQUEST, cancelled) ends tasks by `source_ref` and proves nothing.
+  LESSONS: no isolation level catches "read, then changed by another, then I commit": it is a valid serial order, also under SERIALIZABLE;
+  to stop a calculation after it has read its inputs, a test holds the stored payslips `FOR UPDATE` as the table owner. Not compiled locally.
+- 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
+  words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
+  A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

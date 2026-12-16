@@ -22,6 +22,9 @@ use crate::{CHANGE_APPROVAL_TYPE_CODE, MODULE, PayrollMonths};
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("loans.loan.decided");
 
+/// The job applied a decision (T-0223).
+pub const DECIDED: audit::Action = audit::Action::new("loans.loan.decide");
+
 #[derive(Debug, Deserialize)]
 struct Payload {
     event_type: String,
@@ -142,6 +145,15 @@ pub async fn apply(job: &JobContext, months: &dyn PayrollMonths) -> Result<Appli
         .await
         .map_err(failed)?;
     }
+    audit::record_decision(
+        &mut tx,
+        DECIDED,
+        ("loan", entity),
+        LoanStatus::Pending.db_value(),
+        next.db_value(),
+    )
+    .await
+    .map_err(|_| JobFailure::retry("audit of the decision failed"))?;
     tx.commit().await?;
     tracing::info!(loan_id = %entity, status = next.db_value(), "loan decided");
     Ok(Applied::Moved(next))
