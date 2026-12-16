@@ -2,6 +2,7 @@ import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
   NewTaskInput,
   TaskBulkInput,
+  TaskDoneInput,
   TaskPriority,
   TaskProofMode,
   TaskRecordType,
@@ -67,6 +68,10 @@ export const tasksApi = {
         return client.POST('/v1/tasks/{task_id}/remind', options);
     }
   },
+  /** Closing with the answers the task asks for (T-0199). */
+  close: (client: ApiClient, taskId: string, body: { version: number; result: Record<string, unknown> }) =>
+    // The generated type of a free object is `Record<string, never>`.
+    client.POST('/v1/tasks/{task_id}/done', { ...id(taskId), body: body as TaskDoneInput }),
   reassign: (
     client: ApiClient,
     taskId: string,
@@ -97,10 +102,16 @@ export const tasksApi = {
   bulk: (client: ApiClient, body: TaskBulkInput) => client.POST('/v1/tasks/bulk', { body }),
   stopSeries: (client: ApiClient, seriesId: string) =>
     client.POST('/v1/task-series/{series_id}/stop', { params: { path: { series_id: seriesId } } }),
-  rules: (client: ApiClient) => client.GET('/v1/task-rules'),
+  /** With a type code: only the rules that act on an approved request of that type. */
+  rules: (client: ApiClient, typeCode?: string) => client.GET('/v1/task-rules', { params: { query: { request_type_code: typeCode } } }),
   createRule: (client: ApiClient, body: Schemas['TaskRuleInput']) => client.POST('/v1/task-rules', { body }),
   updateRule: (client: ApiClient, ruleId: string, body: Schemas['TaskRuleInput']) =>
     client.PUT('/v1/task-rules/{rule_id}', { params: { path: { rule_id: ruleId } }, body }),
+  /** How many of the tasks a request opened are done: for its requester, its approvers and the rules' managers (else 403). */
+  progress: (client: ApiClient, requestId: string) => client.GET('/v1/task-progress', { params: { query: { request_id: requestId } } }),
+  /** What the rules did and why; needs `tasks.rule.manage`. */
+  ruleRuns: (client: ApiClient, query: { rule_id?: string; source_ref?: string; limit?: number; cursor?: string }) =>
+    client.GET('/v1/task-rule-runs', { params: { query } }),
   templates: (client: ApiClient) => client.GET('/v1/task-templates'),
   /** Whom the caller may give a task to (D6) — people by name and, when allowed, role pools (G1). */
   assignees: (client: ApiClient, q?: string) => client.GET('/v1/tasks/assignees', { params: { query: { q } } }),

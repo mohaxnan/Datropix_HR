@@ -1,5 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { RefreshCwIcon } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { RequestProgress, RequestRuns } from './admin/RunLog';
 import { moduleRecordType } from './admin/ruleModel';
 import { tasksApi } from './tasksApi';
 import { taskHref } from './tasksModel';
@@ -60,6 +62,7 @@ export function RequestTasks({ request, module }: { request: ApprovalRequest; mo
     return loadTasks(client, links, view);
   }, [client, request.id, request.entity_ref, recordType, view]);
   const { state } = load;
+  const [refresh, setRefresh] = useState(0);
   // A request withdrawn after its approval: shown only when it had opened something.
   if (request.status !== 'APPROVED' && !(state.status === 'ready' && state.data.items.length > 0)) return null;
 
@@ -69,11 +72,20 @@ export function RequestTasks({ request, module }: { request: ApprovalRequest; mo
         <h2 id="request-tasks" className="text-base font-semibold">
           {t('opened.title')}
         </h2>
-        <Button type="button" size="sm" variant="ghost" onClick={load.reload}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            load.reload();
+            setRefresh((n) => n + 1);
+          }}
+        >
           <RefreshCwIcon aria-hidden="true" />
           {t('opened.refresh')}
         </Button>
       </div>
+      <RequestProgress requestId={request.id} refresh={refresh} />
       {state.status === 'loading' ? <LoadingState lines={2} label={t('page.loading')} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={load.reload} headingLevel={3} /> : null}
       {state.status === 'ready' ? (
@@ -112,6 +124,7 @@ export function RequestTasks({ request, module }: { request: ApprovalRequest; mo
           ) : null}
         </>
       ) : null}
+      {can(PERMISSION.taskRuleManage) ? <RequestRuns requestId={request.id} refresh={refresh} /> : null}
     </section>
   );
 }

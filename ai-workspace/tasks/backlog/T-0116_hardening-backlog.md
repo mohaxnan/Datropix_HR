@@ -880,3 +880,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q468-3 Dependant `identity_number` comes back in full and is masked only on screen (last 4); consider masking in the API response unless the full value is needed.
   - q471-1 `useRecordForm.onSubmit` has no in-flight guard: Enter pressed twice before re-render can POST a job change twice; server refuses the second (ALREADY_WAITING / NO_CHANGE), but a guard (or idempotency key) avoids the confusing error.
   - q471-2 Manager picker loads 200 active employees on every dialog open; search box only after `has_more`. Fine now; watch for large companies.
+- 2026-12-16 claude-qa, PR #458 (T-0199 web slice 1, with #453 #456), fast lane APPROVE + merged:
+  - q458-1 A `result_only` task still renders the header area through the normal path; it relies on the server's nulls (subject, due, record, actions all empty). A web test that a receiver page shows no due date and no record link even if the server sent them would pin it.
+  - q458-2 `RECEIVED` rows: the web hides subject/due/priority, but the list keeps the RECORD proof hint guard by state only; harmless now (DONE only), keep the list on `told` checks if open rows are ever added.
+  - q458-3 `reconcile` empties a whole complex condition when one `result.*` key changes meaning; the save then asks for a new one. Acceptable, but the admin loses the rest of that condition without a notice.
+  - q458-4 T0199-W6: the summary has no count for "نتائج أُرسلت إليّ", so its tab shows none; a `received_unread` count would help a first-time user notice it.

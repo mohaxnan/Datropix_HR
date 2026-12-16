@@ -491,13 +491,16 @@ export function toAnswers(
   return { answers, errors };
 }
 
-/** Server `details` (`answers.f2` + code) → errors per field key. */
-export function serverAnswerErrors(details: ReadonlyArray<{ field: string; code: string }>): AnswerErrors {
+/** Server `details` (`answers.f2` + code; a task's answers come under `result`) → errors per field key. */
+export function serverAnswerErrors(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  root: 'answers' | 'result' = 'answers',
+): AnswerErrors {
   const errors: AnswerErrors = {};
   for (const { field, code } of details) {
-    const match = /^answers\.([a-z0-9_]+)$/.exec(field);
-    if (!match) continue;
-    errors[match[1]!] =
+    const match = /^(answers|result)\.([a-z0-9_]+)$/.exec(field);
+    if (!match || match[1] !== root) continue;
+    errors[match[2]!] =
       code === 'REQUIRED'
         ? REQUIRED
         : code === 'TOO_LONG'

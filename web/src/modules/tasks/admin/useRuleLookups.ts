@@ -7,7 +7,7 @@ import { tasksApi } from '../tasksApi';
 import type { TaskTemplate } from '../tasksTypes';
 import { useTaskDirectory } from '../useTaskDirectory';
 import { useTasksTranslation } from '../useTasksTranslation';
-import type { TaskRule, TaskRuleLine } from './ruleModel';
+import type { TaskAssigneeSpec, TaskRule, TaskRuleLine } from './ruleModel';
 
 /** `undefined` = still loading, `null` = could not load. */
 function listOf<R, T>(state: LoadState<R>, items: (data: R) => readonly T[] | undefined): readonly T[] | null | undefined {
@@ -34,11 +34,23 @@ export function useRuleLookups() {
 
 export type RuleLookups = ReturnType<typeof useRuleLookups>;
 
+/** «{employee}» as words: the list shows what the assignee will read. */
+export function useTitleText() {
+  const { t } = useTasksTranslation();
+  return (pattern: string): string =>
+    pattern
+      .replaceAll('{employee}', t('rule.placeholder.employee'))
+      .replace(/\{(record_number|date)\}/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+}
+
 /** The words of a rule: its condition, and each step's title and person. Never an id. */
 export function useRuleText(lookups: RuleLookups) {
   const { t } = useTasksTranslation();
   const pick = usePick();
   const person = usePersonLabel();
+  const titleText = useTitleText();
 
   function names<T>(ids: readonly string[], list: readonly T[] | null | undefined, id: (item: T) => string, name: (item: T) => string): string {
     const known = (list ?? []).filter((item) => ids.includes(id(item))).map(name);
@@ -73,8 +85,9 @@ export function useRuleText(lookups: RuleLookups) {
     return role ? t('people.pool', { role: lookups.directory.roleName(role) }) : t('rule.who.role_unnamed');
   }
 
-  function assignee(line: TaskRuleLine): string {
-    const { kind, membership_id, role_id } = line.assignee;
+  const assignee = (line: TaskRuleLine): string => whoText(line.assignee);
+
+  function whoText({ kind, membership_id, role_id }: TaskAssigneeSpec): string {
     if (kind === 'ROLE') return roleName(role_id);
     if (kind === 'PERSON') {
       const employee = (lookups.directory.members ?? []).find((item) => item.membership_id === membership_id)?.employee;
@@ -90,14 +103,5 @@ export function useRuleText(lookups: RuleLookups) {
     return text ? titleText(text) : t('rule.step_template');
   }
 
-  /** «{employee}» as words: the list shows what the assignee will read. */
-  function titleText(pattern: string): string {
-    return pattern
-      .replaceAll('{employee}', t('rule.placeholder.employee'))
-      .replace(/\{(record_number|date)\}/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-  }
-
-  return { conditions, assignee, title, titleText, roleName };
+  return { conditions, assignee, person: whoText, title, titleText, roleName };
 }

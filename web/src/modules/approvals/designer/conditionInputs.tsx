@@ -86,6 +86,7 @@ export function ConditionValueInput({
   op,
   value,
   error,
+  dateHint,
   onChange,
 }: {
   n: number;
@@ -93,6 +94,8 @@ export function ConditionValueInput({
   op: ConditionOp;
   value: string;
   error?: string;
+  /** What the number of days of a date is counted from, when it is not the day the request was sent. */
+  dateHint?: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -150,7 +153,7 @@ export function ConditionValueInput({
   return (
     <Field
       label={t('chains.conditionValue')}
-      hint={field.field_type === 'DATE' ? t('rd.paths.date_hint') : t('rd.paths.range_hint')}
+      hint={field.field_type === 'DATE' ? (dateHint ?? t('rd.paths.date_hint')) : t('rd.paths.range_hint')}
       error={error}
     >
       {(control) => <Input {...control} name={name} inputMode="numeric" dir="ltr" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />}
