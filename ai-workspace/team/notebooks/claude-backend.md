@@ -17,6 +17,12 @@
   `approvals/src/remind.rs` (press + daily scan), `reports/src/request_print.rs` (PDF), setting `approvals.remind_before_days`; no migration.
   LESSONS: `people::insights::scope_of` (TEAM) goes past a manager without a user, `Grants::covers` on a `Subject` does not: a list that must
   equal "may open" asks `covers` per person (`OrgDirectory::subjects`); a waiting step began at the last history row of the request.
+- 2026-12-16 IN REVIEW T-0207 slice 1, server (branch task/T-0207-short-absence-server, worktree `.claude/worktrees/T-0207`, migration 0051):
+  short absences, `attendance/src/short_absence.rs`. Approved hours live in `ComputedDay::with_absence`; only the sheet reads them. `result` is what
+  payroll reads: do not mix them before T-0149 part 3. The decision comes through the job of the corrections.
+  LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
+  `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract;
+  a new company setting is listed by name twice in `tenancy_db.rs`.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.

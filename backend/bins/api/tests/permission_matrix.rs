@@ -485,6 +485,8 @@ struct TimeIds {
     shift: Uuid,
     assignment: Uuid,
     correction: Uuid,
+    /// T-0207: an approved short absence of the fixture employee.
+    short_absence: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
     spare_pattern: Uuid,
@@ -784,6 +786,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         shift,
         assignment,
         correction,
+        short_absence,
         ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -909,6 +912,45 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/corrections/{correction_id}",
             format!("/v1/time/corrections/{correction}"),
             None,
+            HR,
+        ),
+        // T-0207: his hours away. Asking and looking ahead: for oneself or HR; taking back: HR.
+        case(
+            "GET",
+            "/v1/time/short-absences",
+            "/v1/time/short-absences".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/short-absences",
+            "/v1/time/short-absences".into(),
+            Some(json!({
+                "employee_id": employee, "work_date": "2026-11-11", "starts_at": "2026-11-11T05:00:00Z",
+                "ends_at": "2026-11-11T06:00:00Z", "reason": "Synthetic appointment"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/short-absences/preview",
+            format!("/v1/time/short-absences/preview?employee_id={employee}&work_date=2026-11-11"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/short-absences/{short_absence_id}",
+            format!("/v1/time/short-absences/{short_absence}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/short-absences/{short_absence_id}/withdrawal",
+            format!("/v1/time/short-absences/{short_absence}/withdrawal"),
+            Some(json!({"reason": "Synthetic reason"})),
             HR,
         ),
     ]);
@@ -3503,6 +3545,35 @@ async fn time_ids(
     )
     .await
     .unwrap();
+    let hour = |h: u32| {
+        kernel::Timestamp::from_datetime(
+            chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 11, 10, h, 0, 0).unwrap(),
+        )
+    };
+    let short_absence = attendance::short_absence::submit(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::short_absence::ShortAbsenceInput {
+            employee_id: Some(employee_id),
+            work_date: kernel::CivilDate::from_ymd(2026, 11, 10).unwrap(),
+            starts_at: hour(10),
+            ends_at: hour(11),
+            reason: "Matrix absence".into(),
+        },
+    )
+    .await
+    .unwrap();
+    // Approved as the worker would leave it, so that it can be taken back (every role has its own company).
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(short_absence.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
     let spare = attendance::shifts::create(
         &module,
@@ -3614,6 +3685,7 @@ async fn time_ids(
         shift: shift.id,
         assignment: assignment.id,
         correction: correction.id,
+        short_absence: short_absence.id,
         spare_pattern: spare.id,
         draft: draft.items[0].id,
         future: future.id,
@@ -3837,6 +3909,7 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+            short_absence: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
@@ -4286,6 +4359,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             json!({"kind": "POSTPONE", "settle_amount": 1}),
         ),
         ("payroll_run", json!({"net_total": -1})),
+        ("short_absence", json!({"to_time": "16:00"})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)

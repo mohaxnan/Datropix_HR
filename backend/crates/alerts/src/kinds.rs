@@ -103,10 +103,12 @@ pub enum NotificationKind {
     CustodyReturnDue,
     /// An item was expected back on `due_date` and is still with the employee (daily scan, T-0154).
     CustodyReturnOverdue,
+    /// HR took back an approved short absence of yours (`due_date` = its day, T-0207).
+    ShortAbsenceWithdrawn,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 42] = [
+    pub const ALL: [NotificationKind; 43] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -149,6 +151,7 @@ impl NotificationKind {
         NotificationKind::CustodyRequestWaiting,
         NotificationKind::CustodyReturnDue,
         NotificationKind::CustodyReturnOverdue,
+        NotificationKind::ShortAbsenceWithdrawn,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -195,6 +198,7 @@ impl NotificationKind {
             NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
             NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",
             NotificationKind::CustodyReturnOverdue => "CUSTODY_RETURN_OVERDUE",
+            NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
         }
     }
 
@@ -293,7 +297,8 @@ pub struct NotificationParams {
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
     /// CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step.
+    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
+    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).

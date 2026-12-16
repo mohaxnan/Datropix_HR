@@ -332,6 +332,13 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time::submit_attendance_correction
         ))
         .routes(routes!(time::get_attendance_correction))
+        .routes(routes!(
+            time::list_short_absences,
+            time::submit_short_absence
+        ))
+        .routes(routes!(time::preview_short_absence))
+        .routes(routes!(time::get_short_absence))
+        .routes(routes!(time::withdraw_short_absence))
         .routes(routes!(time::list_work_patterns, time::create_work_pattern))
         .routes(routes!(time::get_work_pattern, time::update_work_pattern))
         .routes(routes!(time::deactivate_work_pattern))
