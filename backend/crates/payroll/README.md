@@ -98,7 +98,10 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 - `legal_basis` + `legal_basis_note` (deductions only, migration 0055): what allows the deduction (Art. 92, R-DD-01), as HR recorded it.
   A record: no amount, limit or approval reads it; the Art. 93 room and `MANUAL_DEDUCTIONS_OVER_HALF_WAGE` are as before. Nothing is
   required to save an entry. The entry list of an open run answers `legal_warnings`: `BASIS_MISSING`, or `CONSENT_FILE_MISSING` when the
-  basis is WRITTEN_CONSENT and the entry has no usable file. Listed types get no warning. The note is never logged.
+  basis is WRITTEN_CONSENT and the entry has no usable file. The note is never logged.
+- Hints where a deduction by hand is above a special limit (`src/legal_limits.rs`; R-DD-01, R-DD-03): a loan above 10 % of the wage due, per
+  entry; court debts above a quarter of it, damages above the wage of 5 days, per employee and month. Read from the last payslips;
+  `amount` and `limit` come along. The listed type DAMAGE_OR_LOSS counts as damage; the other listed types get no hint.
 
 ## Joining two names (src/name_join.rs, T-0170, migration 0055)
 `GET …/company-entry-names/{code}/join?into=` shows the effect, `POST …/{code}/join` with its `check` does it (409 `check: CHANGED` when the

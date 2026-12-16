@@ -19606,25 +19606,46 @@ components:
         - OVERTIME
     EntryLegalWarning:
       type: object
-      description: A warning about one entry. It refuses nothing.
+      description: A hint about one entry. It refuses nothing and changes no amount.
       required:
         - entry_id
         - gap
       properties:
+        amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: |-
+            Above a limit: what is taken, of this entry (LOAN_ABOVE_TENTH) or of all the employee's entries under that
+            limit. Otherwise null. Always sent.
         entry_id:
           type: string
           format: uuid
         gap:
           $ref: "#/components/schemas/LegalGap"
+        limit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: |-
+            Above a limit: the most the law allows, from the last calculation of the run. Otherwise null. Always sent.
     LegalGap:
       type: string
       description: |-
-        What is missing for a deduction that has one of the company's names. BASIS_MISSING: no legal basis is recorded
-        for the name. CONSENT_FILE_MISSING: the name needs the employee's written consent, and the entry has no
-        file that can be opened.
+        What to check for the lawfulness of a deduction. Show it as a hint to check, never as an error.
+        BASIS_MISSING: no legal basis is recorded for the company's name. CONSENT_FILE_MISSING: the name needs the
+        employee's written consent, and the entry has no file that can be opened. LOAN_ABOVE_TENTH (basis
+        EMPLOYER_LOAN): this deduction is more than 10 % of the wage due; Labor Law Art. 92. COURT_DEBT_ABOVE_QUARTER
+        (basis COURT_ORDER): the employee's court debts of the month are more than a quarter of the wage due, unless the
+        judgment says otherwise; Art. 92. DAMAGE_ABOVE_FIVE_DAYS (basis VIOLATION_OR_DAMAGE, or the listed type
+        DAMAGE_OR_LOSS): together more than the wage of five days in the month; Art. 91. The last three need a payslip
+        of the last calculation to compare with.
       enum:
         - BASIS_MISSING
         - CONSENT_FILE_MISSING
+        - LOAN_ABOVE_TENTH
+        - COURT_DEBT_ABOVE_QUARTER
+        - DAMAGE_ABOVE_FIVE_DAYS
     EntryNameJoinInput:
       type: object
       required:
@@ -21097,8 +21118,8 @@ components:
           items:
             $ref: "#/components/schemas/EntryLegalWarning"
           description: |-
-            What is missing for deductions with one of the company's names (T-0170): at most one per entry. They
-            refuse nothing. Only in the list of an open run; otherwise empty. Always sent.
+            What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
+            change no amount. Only in the list of an open run; otherwise empty. Always sent.
     RunStatus:
       type: string
       enum:

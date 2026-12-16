@@ -124,10 +124,20 @@ point 4 was not asked for.
   refused: a missing basis, or a written consent without a file on the entry, is a warning beside the entries of an open run
   (`legal_warnings`). Why: a name may be written freely (the Owner's answer), and whether a deduction is allowed is not for the system to say.
 - D20 The limits of the calculation do not change and do not read the basis: half the wage due over all deductions (Art. 93, R-DD-02), with
-  the warning `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. The special caps (loan 10 %, court debt a quarter, damage 5 days' wage) are NOT checked for
-  entries by hand. Open for the Owner, through claude-orch: whether they should warn.
+  the warning `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`. The special caps are hints only, see D23 (decided by claude-orch, 2026-12-17).
 - D21 Joining does not copy a basis. The preview shows both names with theirs.
-- D22 The 11 listed types get no warning: the system does not say what allows them.
+- D22 The 11 listed types get no warning about a missing basis: the system does not say what allows them.
+- D23 Hints beside an entry by hand that is above a special limit: a loan above 10 % of the wage due in one deduction and court debts above a
+  quarter of it in the month (R-DD-01, Art. 92), damages above the wage of 5 days in the month (R-DD-03, Art. 91). All three stand in
+  `knowledge/saudi-labor-rules.md` with the official text and confidence HIGH. Never a refusal, never another amount. The base is read from
+  the last calculation: the wage due (the base of Art. 93 here), and for a day the full monthly wage / 30.
+- D24 For the lawyer (left out, or built on our reading):
+  (a) is recovering a salary advance (`ADVANCE_RECOVERY`) a "loan" of Art. 92? No hint for it until then;
+  (b) does written consent allow more than 10 % for a loan (A1 of spec 13)?
+  (c) is the base of the 10 % and the quarter the wage due or the full wage (MEDIUM-HIGH in the rules file)?
+  (d) fines and damages in one month: one limit of 5 days' wage together, or one each (Art. 70 and 91)? And is a fine counted on the basic
+      or the actual wage (Q11)? A name with the basis VIOLATION_OR_DAMAGE does not say which of the two it is, so they count together here;
+  (e) do the fines of the discipline module and the instalments of the loans module count in as well? They do not here.
 - q398-1 and q398-2 were closed on the server by T-0180 (#412) already. q465-2: `ready_overtime_minutes` in the check of the file.
 
 ## Web part 1 (claude-web, 2026-12-16): entries from one Excel file on the run page

@@ -4319,6 +4319,8 @@ async fn a_deduction_name_says_what_allows_it() {
         [EntryLegalWarning {
             entry_id: first.id,
             gap,
+            amount: None,
+            limit: None,
         }]
     };
     assert_eq!(warned().await, gap(LegalGap::BasisMissing));
@@ -4393,6 +4395,96 @@ async fn a_deduction_name_says_what_allows_it() {
         .await
         .unwrap();
     assert!(warned().await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Above a special limit of the law is a hint with the figures: at the limit there is none, nothing is
+/// refused, and the payslip is the same with and without it.
+#[tokio::test]
+async fn a_deduction_above_a_special_limit_is_a_hint() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // October has no punches: the wage due is the full 13,000.
+    let run = calculated_for(&w, w.entity, "2026-10").await;
+    let of_name = |name: &str, amount: i64| named(w.saudi, EntryKind::Deduction, name, amount);
+    let loan = add(&w, run, &of_name("سداد تجريبي", 130_000)).await;
+    let court = add(&w, run, &of_name("حكم تجريبي", 300_000)).await;
+    let damage = entry(w.saudi, EntryKind::Deduction, "DAMAGE_OR_LOSS", 216_666, 0);
+    let damage = add(&w, run, &damage).await;
+    for (name, allowed_by) in [
+        (&loan.code, DeductionBasis::EmployerLoan),
+        (&court.code, DeductionBasis::CourtOrder),
+    ] {
+        change_name(&w, name, &basis(Some(allowed_by), None))
+            .await
+            .unwrap();
+    }
+    let hints = async || {
+        let list = payroll::runs::list_entries(&w.module, &hr, run)
+            .await
+            .unwrap();
+        list.legal_warnings
+            .into_iter()
+            .map(|h| {
+                (
+                    h.entry_id,
+                    h.gap,
+                    h.amount.map(Money::halalas),
+                    h.limit.map(Money::halalas),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    calculate(&w, run).await;
+    let before = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(before.gross_amount.halalas(), 1_300_000);
+    assert!(hints().await.is_empty());
+
+    // A second loan entry is a deduction of its own; court debts and damages count together.
+    let second_loan = add(&w, run, &of_name("سداد تجريبي", 130_001)).await;
+    let second_court = add(&w, run, &of_name("حكم تجريبي", 25_001)).await;
+    let little = entry(w.saudi, EntryKind::Deduction, "DAMAGE_OR_LOSS", 1, 0);
+    let little = add(&w, run, &little).await;
+    // Nobody without a wage is compared with anything.
+    add(
+        &w,
+        run,
+        &RunEntryInput {
+            employee_id: w.no_contract,
+            ..of_name("سداد تجريبي", 999_999)
+        },
+    )
+    .await;
+    calculate(&w, run).await;
+    let (court_hint, damage_hint) = (
+        LegalGap::CourtDebtAboveQuarter,
+        LegalGap::DamageAboveFiveDays,
+    );
+    assert_eq!(
+        hints().await,
+        [
+            (court.id, court_hint, Some(325_001), Some(325_000)),
+            (damage.id, damage_hint, Some(216_667), Some(216_666)),
+            (
+                second_loan.id,
+                LegalGap::LoanAboveTenth,
+                Some(130_001),
+                Some(130_000)
+            ),
+            (second_court.id, court_hint, Some(325_001), Some(325_000)),
+            (little.id, damage_hint, Some(216_667), Some(216_666)),
+        ]
+    );
+    // Every amount is taken as it was typed.
+    let after = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(
+        after.deduction_amount.halalas() - before.deduction_amount.halalas(),
+        130_001 + 25_001 + 1
+    );
+    payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert!(hints().await.is_empty());
     w.db.drop_database().await;
 }
 
