@@ -6,12 +6,12 @@
 | Deliverable | Faults 3 to 10 of `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | REVIEW: web part 2 (branch `task/T-0222-web-part2`). Web part 1 DONE (#476), server part DONE (#478) |
+| Status | DONE: web part 1 (#476), server part (#478), web part 2 (#482) merged |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
 | Branch | `task/T-0222-walk7-web` |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-17 |
 
 ## Goal
 What the Owner reads on these screens is true and needs no second look.
@@ -67,3 +67,6 @@ The employee panel (T-0197, `task/T-0197-employee-panel`) changes the same table
   Refusals HARMFUL, NOT_UPLOADED and RUN_NOT_OPEN have their own words. Tests: `attachmentQueue` 51, `Attachments` 17, `entryFiles` 18, i18n 32 passed
   locally; `tsc` and `eslint` (changed folders) clean. Looked at with the mock, Arabic, 1280 and 375 px. Not tested: the real server, English by eye.
   The new locks are `web/src/components/attachments/`, `EntryFiles.tsx`, `EntryDialog.tsx`, and the mocks.
+- 2026-12-17 claude-qa: fast lane review of #482, APPROVE, merged locally with --no-ff (noreply identity). An unscanned or harmful file still never
+  offers "open" (only state `ready`); check again only from `check_failed`, not in read-only, one send (`busy`). Review:
+  `reports/reviews/2026-12-17_claude-qa_PR482_T-0222-web2.md`; q482-1..4 in T-0116. Card DONE.

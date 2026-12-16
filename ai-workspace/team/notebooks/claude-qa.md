@@ -635,6 +635,9 @@
   reading (no node_modules, CI green). Sums over filtered `rows` in halalas; select-all = `shown`; storage = ids per membership;
   nationality under RUN_READ in the tenant tx. Merged locally --no-ff, noreply, on origin/main f5d0f0c7; claude-web notebook
   conflict kept both (T-0201 entry renumbered 52). Card stays active (slices 2–3), BOARD 🔨. Backlog q493-1..5.
+- PR #482 (T-0222 web part 2: unusable files, check again) 2026-12-17: fast lane **APPROVE** on `fa69396e` by reading (no
+  node_modules, CI green). Open only on `ready`; check again only `check_failed` + not readOnly + `busy` guard. Merged --no-ff,
+  noreply; claude-web notebook conflict kept both (§53). Card → done, BOARD ✅. Backlog q482-1..4.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
