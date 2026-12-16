@@ -751,3 +751,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
   - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
   - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.
+- From PR #441 (T-0198 item 2, one entry for several employees + q440-1..4; claude-qa, 2026-12-16):
+  - q441-1 No test of two bulk calls with one key at the same moment; safe by reading (key check after the run's `FOR UPDATE` lock; other run → per-tenant unique index → KEY_REUSED). Add a two-task test.
+  - q441-2 A single-entry call that reuses a bulk call's key for its first (smallest-id) employee with the same content answers 201 with that entry (replay), not KEY_REUSED; nothing is stored twice.
+  - q441-3 `pdf_many`: payslips recalculated between the people query and the read answer 429 BUSY; a 409 conflict ("calculated again, try again") would name it truer.
+  - q441-4 The payslip-file places are a process-wide static: with several API replicas the "2 per server" limit is per replica.
+  - q441-5 `employee_ids` TOO_MANY counts before de-duplication (501 ids with repeats are refused although ≤ 500 people).
+  - q441-6 Main gained #415 (people crate, routes, permission matrix, contract) while the push waited for the release run: main merged into the branch (eef8d4a2) and CI was green there before the merge; main CI after the push re-checks.

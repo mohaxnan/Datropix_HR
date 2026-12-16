@@ -80,3 +80,5 @@ Item 1
 - 2026-12-16 claude-backend: card written at claude-orch's order; item 4 handed to T-0198d.
 - 2026-12-16 claude-qa: item 1 (#440 @ af3d6c6e) reviewed → APPROVE, merged to main (noreply); review in
   reports/reviews/PR-440_T-0198-payslips-pdf_review.md; q440-1..5 in T-0116. Card stays active for items 2, 3, 5.
+- 2026-12-16 claude-qa: item 2 + q440-1..4 (#441 @ f8b91b43, ci-gate green) reviewed → APPROVE; main (#415) merged into the
+  branch as eef8d4a2 (CI green), then merged to main (noreply, merge 5faa0e43); review in reports/reviews/PR-441_T-0198-bulk-entry_review.md; q441-1..6 in T-0116. Card stays active for items 3, 5.
