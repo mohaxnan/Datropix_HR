@@ -191,6 +191,62 @@ pub struct PayslipPage {
     /// By employee code.
     pub items: Vec<Payslip>,
     pub page: PageInfo,
+    /// The people of `items`, by employee code: what the payroll table shows next to the amounts.
+    #[serde(default)]
+    pub employees: Vec<PayslipEmployee>,
+}
+
+/// How a person can be paid, as far as the system knows it (T-0198).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaymentMethod {
+    /// A bank account is on file.
+    BankTransfer,
+    /// No bank account is on file: the bank file cannot pay this person.
+    NoBankAccount,
+}
+
+/// A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+/// by `employee_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipEmployee {
+    pub employee_id: Uuid,
+    /// The employee number today.
+    pub employee_code: String,
+    /// The department (org unit); null when none is set.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_en: Option<String>,
+    /// The job title; null when none is set.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_en: Option<String>,
+    /// Never with a bank number.
+    pub payment_method: PaymentMethod,
+}
+
+impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
+    fn from(facts: people::payroll::PayrollRowFacts) -> Self {
+        let (org_unit_name_ar, org_unit_name_en) = facts.org_unit.unzip();
+        let (job_title_ar, job_title_en) = facts.job_title.unzip();
+        PayslipEmployee {
+            employee_id: facts.employee_id,
+            employee_code: facts.employee_code,
+            org_unit_name_ar,
+            org_unit_name_en,
+            job_title_ar,
+            job_title_en,
+            payment_method: if facts.has_iban {
+                PaymentMethod::BankTransfer
+            } else {
+                PaymentMethod::NoBankAccount
+            },
+        }
+    }
 }
 
 /// Needs `payroll.run.read`. 404 unknown run. Paged by employee code.
@@ -228,7 +284,6 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payslips"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_payslip)
@@ -246,7 +301,18 @@ pub async fn list(
     } else {
         PageInfo::last()
     };
-    Ok(PayslipPage { items, page })
+    let ids: Vec<Uuid> = items.iter().map(|payslip| payslip.employee_id).collect();
+    let employees = people::payroll::row_facts(&mut tx, &ids)
+        .await?
+        .into_iter()
+        .map(PayslipEmployee::from)
+        .collect();
+    tx.commit().await?;
+    Ok(PayslipPage {
+        items,
+        page,
+        employees,
+    })
 }
 
 /// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.
