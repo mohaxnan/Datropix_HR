@@ -47,6 +47,15 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
     label_with(code, &header.component_names, language)
 }
 
+/// The printed name of a line: the free name frozen on it (T-0180), else [`label_of`] its code.
+fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) -> String {
+    match (&line.name_ar, &line.name_en, language) {
+        (Some(_), Some(en), PayslipLanguage::En) => en.clone(),
+        (Some(ar), _, _) => ar.clone(),
+        (None, _, _) => label_of(&line.code, header, language),
+    }
+}
+
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
     code: &str,
@@ -127,7 +136,7 @@ fn pick_label(
 
 /// The one-off entry types the web offers (the same list as web `payrollModel.ENTRY_TYPES` and
 /// the `payroll:line.*` strings). A company component with the same code keeps its own name.
-const ENTRY_LABELS: &[(&str, &str, &str)] = &[
+pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
     ("BONUS", "مكافأة", "Bonus"),
     ("COMMISSION", "عمولة", "Commission"),
     ("ALLOWANCE_DIFFERENCE", "فرق بدل", "Allowance difference"),
@@ -153,19 +162,19 @@ const ENTRY_LABELS: &[(&str, &str, &str)] = &[
 ];
 
 /// Lines the system writes (calculation, loans, discipline); they win over a company's names.
-const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
+pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic salary"),
     ("HOUSING", "بدل السكن", "Housing allowance"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
-    ("ABSENCE", "خصم الغياب", "Absence"),
+    ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
         "SICK_LEAVE_REDUCED",
         "حسم الإجازة المرضية",
         "Sick leave deduction",
     ),
-    ("LATE", "خصم التأخير", "Late arrival"),
+    ("LATE", "حسم التأخير", "Late arrival"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -247,7 +256,7 @@ pub fn layout_inputs(
             .filter(|l| l.kind == kind)
             .map(|l| {
                 json!([
-                    label_of(&l.code, header, language),
+                    line_name(l, header, language),
                     detail(l, language),
                     money(l.amount)
                 ])
@@ -271,7 +280,7 @@ pub fn layout_inputs(
     let employer = rows(LineKind::Employer);
     if !employer.is_empty() {
         sections.push(json!({
-            "title": pick("مساهمات المنشأة (لا تُخصم من الراتب)", "Employer contributions (not deducted)"),
+            "title": pick("مساهمات المنشأة (لا تُحسم من الراتب)", "Employer contributions (not deducted)"),
             "rows": employer,
             "total_label": pick("الإجمالي", "Total"),
             "total": money(payslip.employer_contribution.halalas()),
@@ -291,7 +300,7 @@ pub fn layout_inputs(
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
-                (CarryReason::NoContract, true) => "لا يوجد عقد ساري في هذا الشهر",
+                (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
             };
             let label = label_of(&c.code, header, language);
@@ -466,6 +475,8 @@ mod tests {
             quantity: None,
             unit: None,
             rate_bp: None,
+            name_ar: None,
+            name_en: None,
         }
     }
 
@@ -677,6 +688,50 @@ mod tests {
         // T-0168: one word for deductions in Arabic, «حسم».
         assert_eq!(draft["sections"][1]["title"], "الحسميات");
         assert_eq!(draft["sections"][1]["total_label"], "إجمالي الحسميات");
+    }
+
+    /// T-0180: two free names are two rows with their own names; without an English name the Arabic
+    /// one is printed. The name on the line wins over everything else.
+    #[test]
+    fn free_names_print_one_row_each() {
+        let mut slip = payslip();
+        for (code, ar, en, amount) in [
+            (
+                "NAME_00000000000000AA",
+                "عجز الصندوق",
+                Some("Till shortage"),
+                5_000,
+            ),
+            ("NAME_00000000000000BB", "كسر زجاج", None, 7_000),
+        ] {
+            let mut named = line(code, LineKind::Deduction, amount);
+            named.name_ar = Some(ar.to_owned());
+            named.name_en = en.map(str::to_owned);
+            slip.lines.push(named);
+        }
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let rows = |language| {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, day);
+            assert!(!inputs.to_string().contains("NAME_"), "no code is printed");
+            inputs["sections"][1]["rows"].as_array().unwrap()[3..]
+                .iter()
+                .map(|r| {
+                    (
+                        r[0].as_str().unwrap().to_owned(),
+                        r[2].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let row = |name: &str, amount: &str| (name.to_owned(), amount.to_owned());
+        assert_eq!(
+            rows(PayslipLanguage::Ar),
+            [row("عجز الصندوق", "50.00"), row("كسر زجاج", "70.00")]
+        );
+        assert_eq!(
+            rows(PayslipLanguage::En),
+            [row("Till shortage", "50.00"), row("كسر زجاج", "70.00")]
+        );
     }
 
     #[test]

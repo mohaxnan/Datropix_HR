@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entryRefusalOf, hasSameEntry, planEntryMonth } from './entryMonth';
+import { entryRefusalOf, findSameEntry, planEntryMonth } from './entryMonth';
 import { type HandoverRow, handoverBody, handoverRefusal, handoverTotals, searchRows } from './handoverModel';
 import { PAYROLL_PATHS, readHandoverPath } from './paths';
 import type { PayrollRun, RunEntry, RunStatus } from './payrollTypes';
@@ -46,12 +46,12 @@ describe('which month an entry enters (spec 14 §2.2)', () => {
     const entry = { employee_id: 'e1', kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15_000, overtime_minutes: null } as RunEntry;
     const overtime = { employee_id: 'e1', kind: 'OVERTIME', code: 'OVERTIME', amount: null, overtime_minutes: 120 } as RunEntry;
     const body = { employee_id: 'e1', kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15_000 } as const;
-    expect(hasSameEntry([entry], body)).toBe(true);
-    expect(hasSameEntry([entry], { ...body, amount: 15_001 })).toBe(false);
-    expect(hasSameEntry([entry], { ...body, employee_id: 'e2' })).toBe(false);
-    expect(hasSameEntry([entry], { ...body, code: 'PHONE_BILL' })).toBe(false);
-    expect(hasSameEntry([overtime], { employee_id: 'e1', kind: 'OVERTIME', code: null, overtime_minutes: 120 })).toBe(true);
-    expect(hasSameEntry([overtime], { employee_id: 'e1', kind: 'OVERTIME', code: null, overtime_minutes: 60 })).toBe(false);
+    expect(findSameEntry([entry], body, (item) => item.code)).not.toBeNull();
+    expect(findSameEntry([entry], { ...body, amount: 15_001 }, (item) => item.code)).toBeNull();
+    expect(findSameEntry([entry], { ...body, employee_id: 'e2' }, (item) => item.code)).toBeNull();
+    expect(findSameEntry([entry], { ...body, code: 'PHONE_BILL' }, (item) => item.code)).toBeNull();
+    expect(findSameEntry([overtime], { employee_id: 'e1', kind: 'OVERTIME', code: null, overtime_minutes: 120 }, (item) => item.code)).not.toBeNull();
+    expect(findSameEntry([overtime], { employee_id: 'e1', kind: 'OVERTIME', code: null, overtime_minutes: 60 }, (item) => item.code)).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import { toLatinDigits } from '@/lib/digits';
-import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunEntryInput, RunStatus } from './payrollTypes';
+import { nameProblem } from './entryName';
+import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Halalas per riyal. Money never becomes a floating-point number on this side either. */
 export const HALALAS_PER_SAR = 100;
@@ -77,15 +78,69 @@ export function payslipColumns(payslip: Pick<Payslip, 'lines' | 'gross_amount' |
     net: payslip.net_amount,
   };
   for (const line of payslip.lines) {
-    if (line.kind === 'EMPLOYER') out.employerGosi += line.amount;
-    else if (line.kind === 'DEDUCTION') {
-      if (line.code === 'GOSI_EMPLOYEE') out.gosi += line.amount;
-      else out.deductions += line.amount;
-    } else if (line.code === 'BASIC') out.basic += line.amount;
-    else if (line.code === 'OVERTIME') out.overtime += line.amount;
-    else out.allowances += line.amount;
+    const group = itemGroupOf(line);
+    if (group) out[group] += line.amount;
+    else if (line.kind === 'EMPLOYER') out.employerGosi += line.amount;
+    else if (line.kind === 'DEDUCTION') out.gosi += line.amount;
+    else if (line.code === 'BASIC') out.basic += line.amount;
+    else out.overtime += line.amount;
   }
   return out;
+}
+
+/** The two total columns of the run table that open into one column per item (T-0180). */
+export type ItemGroup = 'allowances' | 'deductions';
+
+/** The total column a line is counted in, or null when the line has a column of its own. */
+export function itemGroupOf(line: Pick<PayLine, 'code' | 'kind'>): ItemGroup | null {
+  if (line.kind === 'DEDUCTION') return line.code === 'GOSI_EMPLOYEE' ? null : 'deductions';
+  return line.kind === 'EARNING' && line.code !== 'BASIC' && line.code !== 'OVERTIME' ? 'allowances' : null;
+}
+
+/** Two codes may carry one name and one code may be paid and deducted: only both together are one item. */
+export function itemKey(line: Pick<PayLine, 'code' | 'kind'>): string {
+  return `${line.kind}:${line.code}`;
+}
+
+export type RunItem = Pick<PayLine, 'code' | 'kind' | 'name_ar' | 'name_en'>;
+
+/**
+ * The items that occur in the payslips, per total column, in the order of the run's `columns`. They
+ * are read from the payslips on screen, so the columns always add up to the total beside them.
+ */
+export function itemColumns(
+  payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
+): Record<ItemGroup, RunItem[]> {
+  const items = new Map<string, RunItem>();
+  for (const line of payslips.flatMap((payslip) => payslip.lines)) {
+    if (!items.has(itemKey(line))) items.set(itemKey(line), line);
+  }
+  const place = new Map(order.map((column, index) => [itemKey(column), index]));
+  const sorted = [...items.entries()]
+    .sort(([a], [b]) => (place.get(a) ?? order.length) - (place.get(b) ?? order.length))
+    .map(([, item]) => item);
+  return {
+    allowances: sorted.filter((item) => itemGroupOf(item) === 'allowances'),
+    deductions: sorted.filter((item) => itemGroupOf(item) === 'deductions'),
+  };
+}
+
+/** One payslip's amount per {@link itemKey} (sick pay comes in several lines of one code). */
+export function itemAmounts(payslip: Pick<Payslip, 'lines'>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const line of payslip.lines) out.set(itemKey(line), (out.get(itemKey(line)) ?? 0) + line.amount);
+  return out;
+}
+
+/** The second of two equal labels becomes «name (2)», so two columns are never read as one. */
+export function distinctLabels(labels: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return n === 1 ? label : `${label} (${n})`;
+  });
 }
 
 /** Codes with their own label; any other code (a recurring component or a one-off entry) is shown as is. */
@@ -105,7 +160,8 @@ export const KNOWN_LINE_CODES = [
 ] as const;
 
 /**
- * The types of a one-off addition / deduction (T-0167): a short fixed list, each a stable code the
+ * The listed types of a one-off addition / deduction (T-0167); beside them HR may write any name
+ * (T-0180, `entryName.ts`). A short fixed list, each a stable code the
  * server stores and a name in `payroll:line.<code>`. The PDF prints the same names (backend
  * `payslip_pdf.rs` ENTRY_LABELS). The last type of each kind is "other": it needs the note.
  * ADVANCE_RECOVERY is the loans crate's own code: a manual one reads the same on the payslip.
@@ -242,13 +298,18 @@ export function isChanged(item: ComparisonItem | undefined): boolean {
 export interface EntryValues {
   employee_id: string;
   kind: EntryKind;
+  /** The code of the offered name that was picked; '' while the name is only typed. */
   code: string;
+  /** The name as it stands in the field. */
+  name: string;
+  /** Only asked for a new Arabic name, and optional. */
+  name_en: string;
   amount: string;
   hours: string;
   note: string;
 }
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', amount: '', hours: '', note: '' };
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', amount: '', hours: '', note: '' };
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
@@ -257,7 +318,8 @@ const ENTRY_CODE = /^[A-Z][A-Z0-9_]{1,29}$/;
 
 /**
  * Client checks (the server repeats them); errors are i18n keys in the `payroll` namespace. An
- * addition / deduction needs a type from {@link ENTRY_TYPES}; "other" needs the note (it says what it is).
+ * addition / deduction needs a name: an offered one goes by its code, a typed one as it is (the server
+ * finds its spelling variants). "Other" needs the note (it says what it is).
  */
 export function validateEntry(values: EntryValues): { errors: EntryErrors; body?: RunEntryInput } {
   const errors: EntryErrors = {};
@@ -267,14 +329,20 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
   let amount: number | null = null;
   let minutes: number | null = null;
   let code: string | null = null;
+  let free: Pick<RunEntryInput, 'name_ar' | 'name_en'> = {};
   if (values.kind === 'OVERTIME') {
     minutes = parseOvertime(values.hours);
     if (minutes === null) errors.hours = values.hours.trim() ? 'entries.error.hours' : 'form.required';
   } else {
-    const types: readonly string[] = ENTRY_TYPES[values.kind];
-    code = types.includes(values.code) ? values.code : null;
-    if (!code) errors.code = 'form.required';
-    else if (isOtherEntryCode(code) && !note && !errors.note) errors.note = 'entries.error.otherNote';
+    code = values.code || null;
+    if (!code) {
+      const problem = nameProblem(values.name);
+      if (problem) errors.name = problem;
+      const english = values.name_en.trim();
+      const englishProblem = english ? nameProblem(english) : null;
+      if (englishProblem) errors.name_en = englishProblem;
+      free = { name_ar: values.name.trim(), name_en: english || null };
+    } else if (isOtherEntryCode(code) && !note && !errors.note) errors.note = 'entries.error.otherNote';
     amount = parseSar(values.amount);
     if (amount === null) errors.amount = values.amount.trim() ? 'form.amount' : 'form.required';
   }
@@ -285,6 +353,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
       employee_id: values.employee_id,
       kind: values.kind,
       code,
+      ...free,
       amount,
       overtime_minutes: minutes,
       note: note || null,
@@ -339,13 +408,44 @@ export function validateComponent(values: ComponentValues) {
   };
 }
 
+const SERVER_PROBLEMS: Record<string, string> = {
+  DUPLICATE: 'form.duplicate',
+  REQUIRED: 'form.required',
+  TOO_LONG: 'form.tooLong',
+  RESERVED_CODE: 'pay.error.reserved',
+  RESERVED_NAME: 'entries.error.nameReserved',
+};
+
 /** Server field problems → the form's error keys. */
 export function serverErrors(details: ReadonlyArray<{ field: string; code: string }>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const { field, code } of details) {
     const name = field.split('.').pop() ?? field;
-    out[name] = code === 'DUPLICATE' ? 'form.duplicate' : code === 'REQUIRED' ? 'form.required' : 'form.invalid';
+    out[name] = SERVER_PROBLEMS[code] ?? 'form.invalid';
   }
+  return out;
+}
+
+/** {@link serverErrors} for the entry form: what is said about the name stands under the name. */
+export function entryServerErrors(details: ReadonlyArray<{ field: string; code: string }>): EntryErrors {
+  const { name_ar, code, overtime_minutes, ...fields } = serverErrors(details) as Record<string, string | undefined>;
+  const nameCodes: Record<string, string> = {
+    TOO_LONG: 'entries.error.nameLong',
+    INVALID_VALUE: 'entries.error.nameSymbols',
+    NOT_FOUND: 'entries.error.nameGone',
+    RESERVED_CODE: 'entries.error.nameReserved',
+  };
+  const named = (field: string, fallback: string | undefined) => {
+    const found = details.find((detail) => detail.field.split('.').pop() === field);
+    return found ? (nameCodes[found.code] ?? fallback) : undefined;
+  };
+  const out: EntryErrors = { ...fields };
+  const name = named('name_ar', name_ar) ?? named('code', code);
+  if (name) out.name = name;
+  const english = named('name_en', fields.name_en);
+  if (english) out.name_en = english;
+  if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
+  if (overtime_minutes) out.hours = 'entries.error.hours';
   return out;
 }
 
