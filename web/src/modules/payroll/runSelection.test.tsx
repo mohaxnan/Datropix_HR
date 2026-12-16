@@ -188,12 +188,14 @@ describe('payslips of a selection', () => {
       ...createPayrollHandlers(base.db),
     ]);
     const { user } = renderScreen(<PayrollRunPage runId={base.run.id} />, { client, permissions: READER });
-    await user.click(await screen.findByRole('button', { name: 'طباعة كل القسائم' }));
+    // By text: the role with a name would compute the names of 230 buttons on every try.
+    await user.click(await screen.findByText('طباعة كل القسائم'));
     // Nothing is sent only to be refused.
     expect(sent).toEqual([]);
     expect(screen.getByText(/والمطلوب 230/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'القسائم 201 إلى 230' }));
-    expect(await screen.findByRole('button', { name: 'القسائم 201 إلى 230 (نُزّلت)' })).toBeInTheDocument();
+    const part = screen.getByText('القسائم 201 إلى 230');
+    await user.click(part);
+    await waitFor(() => expect(part).toHaveTextContent('القسائم 201 إلى 230 (نُزّلت)'));
     expect(sent[0]!.employee_ids).toHaveLength(30);
     expect(sent[0]!.employee_ids![0]).toBe('e200');
     expect(files).toEqual([`payslips-${base.run.month}-30-part2.pdf`]);
