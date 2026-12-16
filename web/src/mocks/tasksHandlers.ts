@@ -21,6 +21,12 @@ export interface TasksDb {
   /** What the mock "server" says about record access (D3): ids the caller may NOT read. */
   hiddenRecords: Set<string>;
   seq: number;
+  /** Tasks whose result goes to the mock caller (`view=RECEIVED`, once they are done). */
+  toldMe: Set<string>;
+  /** The mock caller may read every task; without it he sees a task of `toldMe` cut to its result. */
+  readsAll: boolean;
+  /** Runs after a task is done: the rules open what comes after it. */
+  onDone?: (task: Task) => void;
   /** `GET /v1/tasks/assignees` (D6 list of the mock caller). */
   assignees: Schemas['TaskAssigneeOptions'];
 }
@@ -151,6 +157,8 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
     comments: new Map(),
     events: new Map(),
     today: day,
+    toldMe: new Set(),
+    readsAll: true,
     hiddenRecords: new Set(),
     seq: 100,
     assignees: { people: [], roles: [] },
@@ -231,10 +239,45 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
   return db;
 }
 
+const asked = (key: string, field_type: Schemas['FormField']['field_type'], label_ar: string, label_en: string, more: Partial<Schemas['FormField']> = {}) =>
+  ({ key, field_type, label_ar, label_en, required: true, ...more }) as Schemas['FormField'];
+
+export const COVER_TASK = taskId(51);
+export const HANDOVER_TASK = taskId(52);
+
+/** Two steps of one plan: the first is done and named the cover person, the second asks for its own answers. */
+export function seedAnswerTasks(db: TasksDb): void {
+  const employee = db.assignees.people.find((one) => one.employee)?.employee ?? null;
+  const cover = [asked('f1', 'SHORT_TEXT', 'اسم من يغطي العمل', 'Who covers the work', { max_length: 100 })];
+  const rule = { id: '7c000000-0000-4000-8000-000000000009', name_ar: 'تسليم العمل قبل الإجازة', name_en: 'Handover before leave' };
+  const first = blankTask(db, 51, {
+    title: 'تحديد من يغطي العمل', source: 'REQUEST', creator: null, rule, subject: employee, state: 'DONE', closed_as: 'SELF',
+    closed_at: `${db.today}T08:30:00Z`, closed_by: member(MOCK_OTHER, employee), assignee: member(MOCK_OTHER, employee),
+    result_fields: cover, result: { f1: 'خالد من فريق الدعم' } as unknown as Task['result'],
+  });
+  const second = blankTask(db, 52, {
+    title: 'تسليم الأجهزة والصلاحيات', source: 'REQUEST', creator: null, rule, subject: employee, due_on: addDays(db.today, 2),
+    result_fields: [
+      asked('f1', 'YES_NO', 'هل سُلّمت الأجهزة؟', 'Were the devices handed over?'),
+      asked('f2', 'DATE', 'تاريخ التسليم', 'Handover date'),
+      asked('f3', 'LONG_TEXT', 'ملاحظات', 'Notes', { required: false, max_length: 500 }),
+    ],
+    previous_results: [
+      { task_id: first.id, number: first.number, title: first.title, closed_by: first.closed_by, closed_at: first.closed_at, result_fields: cover, result: first.result! },
+    ],
+  });
+  db.toldMe.add(first.id);
+  for (const task of [first, second]) {
+    db.tasks.push(task);
+    db.events.set(task.id, []);
+    db.comments.set(task.id, []);
+  }
+}
+
 /** A task an approval opened (demo + tests of the request page). */
 export function addOpenedTask(
   db: TasksDb,
-  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef'] },
+  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef']; asks?: Task['result_fields'] },
 ): Task {
   db.seq += 1;
   const task = blankTask(db, db.seq, {
@@ -248,6 +291,7 @@ export function addOpenedTask(
     pool_role: opened.byRole ? ROLE_FINANCE : null,
     in_pool: opened.byRole,
     due_on: addDays(db.today, opened.dueDays),
+    result_fields: opened.asks ?? [],
   });
   db.tasks.unshift(task);
   db.events.set(task.id, []);
@@ -257,6 +301,9 @@ export function addOpenedTask(
 
 function notFound() {
   return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
+}
+function invalid(details: Array<{ field: string; code: string }>) {
+  return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details } }, { status: 422 });
 }
 function conflict(code: string) {
   return HttpResponse.json({ error: { code, message: code, request_id: null, details: [] } }, { status: 409 });
@@ -270,8 +317,29 @@ const LIST_FIELDS = [
 
 /** A list row carries only the `TaskListItem` fields (no details, comments or checklist text). */
 function listItem(task: Task): Schemas['TaskListItem'] {
-  return Object.fromEntries(LIST_FIELDS.map((key) => [key, task[key]])) as Schemas['TaskListItem'];
+  const row = Object.fromEntries(LIST_FIELDS.map((key) => [key, task[key]])) as Schemas['TaskListItem'];
+  return { ...row, asks_result: (task.result_fields?.length ?? 0) > 0 };
 }
+
+/** What the server leaves of a task for a receiver of its result. */
+const CUT = {
+  priority: 'NORMAL', source: 'MANUAL', proof_mode: 'SELF', record: null, subject: null, assignee: null, pool_role: null, in_pool: false,
+  due_on: null, due_at: null, overdue_days: null, due_soon: false, proof_state: null, closed_as: null, waiting_reason: null,
+  checklist_total: 0, checklist_done: 0, series_id: null, result_only: true,
+} as const satisfies Partial<Schemas['TaskListItem']>;
+
+function onlyResult(task: Task): Task {
+  return {
+    ...task, ...CUT,
+    details: null, record_summary: null, requester: null, creator: null, rule: null, template_id: null, series: null, close_reason: null,
+    reassign_allowed: false, last_reminded_at: null, checklist: [], previous_results: [],
+    actions: Object.fromEntries(Object.keys(task.actions).map((key) => [key, false])) as unknown as Task['actions'],
+    result: task.state === 'DONE' ? task.result : null,
+  };
+}
+
+/** `view=RECEIVED` takes only `state`, `q` and the page. */
+const RECEIVED_PARAMS = ['view', 'include_closed', 'state', 'q', 'limit', 'cursor'];
 
 function event(db: TasksDb, task: Task, kind: Schemas['TaskEventKind'], extra: Partial<TaskEvent> = {}) {
   db.seq += 1;
@@ -292,14 +360,15 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
   const visible = (view: string, task: Task) => {
     if (view === 'GIVEN') return task.source === 'MANUAL' && task.creator?.membership_id === MOCK_ME;
     if (view === 'ALL') return true;
+    if (view === 'RECEIVED') return task.state === 'DONE' && db.toldMe.has(task.id);
     return task.assignee?.membership_id === MOCK_ME || (task.in_pool && task.pool_role?.id === FINANCE_ROLE_ID);
   };
 
-  function act(id: string, run: (task: Task, body: { reason?: string | null; version?: number | null }) => Response | void) {
+  function act(id: string, run: (task: Task, body: Schemas['TaskDoneInput']) => Response | void) {
     return async ({ request }: { request: Request }) => {
       const task = find(id);
       if (!task) return notFound();
-      const body = (await request.json().catch(() => ({}))) as { reason?: string | null; version?: number | null };
+      const body = (await request.json().catch(() => ({}))) as Schemas['TaskDoneInput'];
       if (typeof body.version === 'number' && body.version !== task.version) return conflict('STATE_CHANGED');
       const refused = run(task, body);
       if (refused) return refused;
@@ -330,10 +399,12 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
     http.get('*/v1/tasks', ({ request }) => {
       const q = new URL(request.url).searchParams;
       const view = q.get('view') ?? 'MINE';
+      const refused = view === 'RECEIVED' ? [...q.keys()].filter((key) => !RECEIVED_PARAMS.includes(key)) : [];
+      if (refused.length > 0) return invalid(refused.map((field) => ({ field, code: 'NOT_ALLOWED' })));
       const state = q.get('state');
       const text = (q.get('q') ?? '').toLowerCase();
       let rows = db.tasks.map((t) => refresh(db, t)).filter((t) => visible(view, t));
-      rows = state ? rows.filter((t) => t.state === state) : q.get('include_closed') === 'true' ? rows : rows.filter((t) => OPEN.includes(t.state));
+      rows = state ? rows.filter((t) => t.state === state) : q.get('include_closed') === 'true' || view === 'RECEIVED' ? rows : rows.filter((t) => OPEN.includes(t.state));
       for (const key of ['source', 'priority', 'proof_mode'] as const) {
         const value = q.get(key);
         if (value) rows = rows.filter((t) => t[key] === value);
@@ -353,7 +424,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       const page = rows.slice(start, start + limit);
       const more = start + limit < rows.length;
       return HttpResponse.json({
-        items: page.map(listItem),
+        items: page.map((task) => (view === 'RECEIVED' ? { ...listItem(task), ...CUT } : listItem(task))),
         page: { has_more: more, next_cursor: more ? String(start + limit) : null },
       } satisfies Schemas['TaskPage']);
     }),
@@ -515,14 +586,25 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
           case 'done':
             if (task.proof_mode === 'RECORD') return conflict('NEEDS_PROOF');
             if (task.proof_mode === 'CHECKLIST') return conflict('NEEDS_CHECKLIST');
+            if (task.result_fields?.length) {
+              if (task.checklist.some((item) => !item.done)) return conflict('NEEDS_CHECKLIST');
+              const missing = task.result_fields.filter((field) => field.required && !field.show_if && !(field.key! in (body.result ?? {})));
+              if (missing.length) return invalid(missing.map((field) => ({ field: `result.${field.key}`, code: 'REQUIRED' })));
+              task.result = body.result ?? {};
+            }
             task.state = 'DONE';
             task.closed_as = 'SELF';
+            task.closed_at = new Date().toISOString();
+            task.closed_by = member(MOCK_ME);
             event(db, task, 'DONE');
+            db.onDone?.(task);
             return;
           case 'reopen':
             if (task.closed_as === 'PROVEN') return conflict('NOT_REOPENABLE');
             task.state = 'OPEN';
             task.closed_as = null;
+            task.closed_at = null;
+            task.closed_by = null;
             event(db, task, 'REOPENED', { reason: body.reason ?? null });
             return;
           case 'cancel':
@@ -568,7 +650,9 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
     }),
     http.get('*/v1/tasks/:id', ({ params }) => {
       const task = find(params.id);
-      return task ? HttpResponse.json(refresh(db, task)) : notFound();
+      if (!task) return notFound();
+      const cut = !db.readsAll && db.toldMe.has(task.id) && !visible('MINE', task) && !visible('GIVEN', task);
+      return HttpResponse.json(cut ? onlyResult(refresh(db, task)) : refresh(db, task));
     }),
     http.patch('*/v1/tasks/:id', async ({ params, request }) => {
       const task = find(params.id);

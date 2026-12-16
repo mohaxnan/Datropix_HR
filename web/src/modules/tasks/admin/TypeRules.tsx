@@ -9,7 +9,7 @@ import type { RequestType } from '@/modules/approvals/approvalsTypes';
 import { useTasksTranslation } from '../useTasksTranslation';
 import { RuleFailure } from './RuleDialog';
 import { RuleList } from './RuleList';
-import { RULES_PATH, rulesForType } from './ruleModel';
+import { RULES_PATH } from './ruleModel';
 import { useRuleAdmin } from './useRuleAdmin';
 
 /** In a request type: which tasks open when one of its requests is approved, with add, edit and on / off. */
@@ -41,7 +41,7 @@ function Rules({ type }: { type: RequestType }) {
       <ApiFailureState failure={state.failure} onRetry={admin.reload} headingLevel={3} />
     );
   }
-  const rules = rulesForType(state.data.items, type);
+  const rules = state.data.items;
   return (
     <>
       <Notice text={admin.notice} />

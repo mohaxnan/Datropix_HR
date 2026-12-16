@@ -46,6 +46,8 @@ const CODES = {
   ],
 } as const;
 
+export { CODES as FACT_CODES };
+
 export type FactCodes = { [G in keyof typeof CODES]: `${G}.${(typeof CODES)[G][number]}` }[keyof typeof CODES];
 
 export type FactValue =

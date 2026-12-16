@@ -729,13 +729,7 @@
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.
 - `timeout` in this Git Bash gives no output and no work: use a background run and a log.
 
-## 43c. 2026-12-16 — T-0217 / T-0219 web: the pay changed after the calculation (IN REVIEW, branch `task/T-0217-web-inputs-changed`)
-- `lateChanges.ts` reads the 409 `run: INPUTS_CHANGED` of sending AND locking; `LateChangesPanel` shows it. Two steps: refused (who, why, calculate) and
-  compared (net before and after). `lateNow` drops it when the run moved on. The differences come from the payslips read right before and after the calculation.
-- After a reload only `needs_recalculation` is left: the reasons exist in the refusal only. So the general texts no longer say "items changed".
-- The mock compares like the server (`inputsChanged`): a test that changes pay data after the calculation must calculate again before it sends.
-
-## 45. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (IN REVIEW, branch `task/T-0200-web-job-changes`)
+## 45a. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (IN REVIEW, branch `task/T-0200-web-job-changes`)
 - Each opening of a private part is recorded by the server: load only after "Show", and after a save use `setData`, never a reload.
 - Names of two scripts in one line turn the line around: `JoinedParts` in `people/file/fileUi.tsx`.
 - sr-only names double the texts in tests: query by role, or `selector: 'bdi'`.
@@ -743,3 +737,32 @@
 - W2 lives in `people/job/` and `mocks/jobChangeHandlers.ts`.
 - The employee PUT empties a field that is left out. `EmployeeFormPage` reads him again before saving; drop that when the server rule in the card is built.
 - A `bdi` as a flex child stretches: `self-start`, or a left-to-right name stands at the wrong edge.
+
+## 42. 2026-12-16 — T-0199 web PR 1: answers when closing a task (IN REVIEW, branch `task/T-0199w-answers`, stacked on #449)
+- `tasks/TaskAnswers.tsx`: form, result, earlier steps. The task page and the board use the same `AnswerDialog`; the board reads the task first
+  because a row carries only `asks_result`.
+- A row replaced by a `Task` loses `asks_result`: `updated()` in `TasksPage.tsx` sets it again. Do the same wherever a row is replaced.
+- `serverAnswerErrors(details, 'result')` maps `result.f1`. Free objects are `Record<string, never>` in the client: cast in the api file.
+- An employee code beside a date changes places in Arabic: put each in its own `bdi`.
+- Next: PR 2 = the tab "After approval" (`LineFields.tsx`, `ruleModel.ts`, `RuleList.tsx`), PR 3 = log and "Told to me".
+
+## 43. 2026-12-16 — T-0199 web PR 2: steps after the approval (IN REVIEW, branch `task/T-0199w-after-approval`, stacked on #453)
+- `LineDraft.after` is the key of a step, not its place; `apiLines` turns it into the line number. Every change of steps goes through `reconcile`.
+- `conditionSources.ts`: `FACTS` names what a module's request carries. A new fact of the server must be added there, else no condition can ask for it.
+- The server does not check `request.*` names of a line: `validateRule` does (`NOT_IN_REQUEST`), unless the request data could not be read.
+- A `key` on a row that contains the changed field remounts it and loses the focus: put the key on the value input only.
+- `FieldEditor` inside another form: stop its submit, React carries it through the portal.
+- Next: PR 3 = run simulation in `taskRulesMock.ts`, log on request and rule, "2 of 3 done", view "Told to me" (`view=RECEIVED`).
+
+## 44. 2026-12-16 — T-0199 web PR 3: log and results sent to me (IN REVIEW, branch `task/T-0199w-log`, stacked on PR 2)
+- `admin/RunLog.tsx`: `RequestRuns` (request page, inside `RequestTasks`) and `RuleLogDrawer` (rule card). `source_ref` is always the approval request.
+- The count "done of total" is defined by the contract: opened steps only. It is left out when there is a second page of runs.
+- `view=RECEIVED`: the row carries more than a receiver may see on the task. Do not add columns to that list.
+- `mocks/taskRunsMock.ts` plays the rules: `approvals.onClosed` starts a run, `tasks.onDone` opens the next steps. No dates, entity or unit conditions.
+
+## 45. 2026-12-16 — T-0199 web joined in one head (IN REVIEW, PR #458, contains #453 and #456, stands on #470)
+- `task.result_only` decides the short page. In such a task and in every RECEIVED row, `source`, `priority` and `proof_mode` are constants: never show them.
+- The number "done of total" on a request comes from `/v1/task-progress` (`RequestProgress` in `admin/RunLog.tsx`); 403 and total 0 show nothing.
+- The rules of a type are asked with `request_type_code`. After a save in that tab `useRuleAdmin` asks again without the loading state, so the list does not disappear.
+- Mock: `TasksDb.readsAll = false` makes the caller a plain receiver. `actsOn` in `taskRulesMock.ts` takes the module from the code's first part.
+- Open: T0199-W4 (`FACTS` stays in the web), T0199-W6 (no count for the list).
