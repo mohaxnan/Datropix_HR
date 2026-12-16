@@ -28,14 +28,14 @@ use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 
-fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+pub(super) fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
         principal,
         access: state.access.as_ref(),
     }
 }
 
-fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ctx<'a> {
+pub(super) fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ctx<'a> {
     people::Ctx {
         database: &state.database,
         keyring: state.keyring.as_deref(),

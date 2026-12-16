@@ -2065,6 +2065,673 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/contact:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Business contact data; unknown fields are null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeContactInput"
+        required: true
+      responses:
+        "200":
+          description: The saved business contact data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/home:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeHome
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Personal e-mail and home addresses; unknown parts are null. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeHome"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeeHome
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeHomeInput"
+        required: true
+      responses:
+        "200":
+          description: The saved home data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeHome"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/emergency-contacts:
+    get:
+      tags:
+        - people
+      operationId: listEmergencyContacts
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The emergency contacts in the order to call them. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContactList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergencyContactInput"
+        required: true
+      responses:
+        "201":
+          description: The created emergency contact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/emergency-contacts/{contact_id}:
+    put:
+      tags:
+        - people
+      operationId: updateEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contact_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergencyContactInput"
+        required: true
+      responses:
+        "200":
+          description: The updated emergency contact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyContact"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteEmergencyContact
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contact_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/dependants:
+    get:
+      tags:
+        - people
+      operationId: listDependants
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The dependants and why their data is kept. The opening is recorded in the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependantList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantInput"
+        required: true
+      responses:
+        "201":
+          description: The created dependant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dependant"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/dependants/{dependant_id}:
+    put:
+      tags:
+        - people
+      operationId: updateDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dependant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantInput"
+        required: true
+      responses:
+        "200":
+          description: The updated dependant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dependant"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteDependant
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dependant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/qualifications:
+    get:
+      tags:
+        - people
+      operationId: listQualifications
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The qualifications, latest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualificationList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualificationInput"
+        required: true
+      responses:
+        "201":
+          description: The created qualification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Qualification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/qualifications/{qualification_id}:
+    put:
+      tags:
+        - people
+      operationId: updateQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: qualification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QualificationInput"
+        required: true
+      responses:
+        "200":
+          description: The updated qualification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Qualification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteQualification
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: qualification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/work-locations:
+    get:
+      tags:
+        - people
+      operationId: listWorkLocations
+      responses:
+        "200":
+          description: Every work location, active ones first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocationList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createWorkLocation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkLocationInput"
+        required: true
+      responses:
+        "201":
+          description: The created work location.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/work-locations/{work_location_id}:
+    put:
+      tags:
+        - people
+      operationId: updateWorkLocation
+      parameters:
+        - name: work_location_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkLocationInput"
+        required: true
+      responses:
+        "200":
+          description: The updated work location.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkLocation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/employment-changes:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeEmploymentChanges
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The present placement and the dated changes, latest date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChangeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmploymentChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmploymentChangeInput"
+        required: true
+      responses:
+        "201":
+          description: "The change: APPLIED (date up to today) or SCHEDULED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/employment-changes/{change_id}/cancel:
+    post:
+      tags:
+        - people
+      operationId: cancelEmploymentChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: change_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The cancelled change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employment-changes:
+    get:
+      tags:
+        - people
+      operationId: listEmploymentChanges
+      parameters:
+        - name: status
+          in: query
+          description: Only changes in this state.
+          required: false
+          schema:
+            type: string
+            enum:
+              - SCHEDULED
+              - APPLIED
+              - CANCELLED
+              - FAILED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The company's dated changes, earliest date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentChangePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/team:
     get:
       tags:
@@ -11751,6 +12418,653 @@ components:
             - "null"
         status:
           $ref: "#/components/schemas/EmployeeStatus"
+    EmployeeContact:
+      type: object
+      description: Business contact data of an employee; every field may be unknown (null).
+      required:
+        - work_email
+        - work_phone
+        - work_phone_extension
+      properties:
+        work_email:
+          type:
+            - string
+            - "null"
+        work_phone:
+          type:
+            - string
+            - "null"
+        work_phone_extension:
+          type:
+            - string
+            - "null"
+    EmployeeContactInput:
+      type: object
+      description: Full replace of the business contact data; a missing field is cleared.
+      properties:
+        work_email:
+          type:
+            - string
+            - "null"
+          description: Stored in lower case. 409 DUPLICATE when another active employee has it.
+        work_phone:
+          type:
+            - string
+            - "null"
+          description: 8–15 digits, optionally starting with `+`.
+        work_phone_extension:
+          type:
+            - string
+            - "null"
+          description: 1–6 digits; needs a work phone.
+      additionalProperties: false
+    NationalAddress:
+      type: object
+      description: A Saudi national address. Every field is optional, at least one is needed.
+      properties:
+        building_no:
+          type:
+            - string
+            - "null"
+          description: 4 digits.
+        street:
+          type:
+            - string
+            - "null"
+          description: 1–200 characters.
+        district:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        postal_code:
+          type:
+            - string
+            - "null"
+          description: 5 digits.
+        additional_no:
+          type:
+            - string
+            - "null"
+          description: 4 digits.
+        short_address:
+          type:
+            - string
+            - "null"
+          description: 4 letters and 4 digits.
+      additionalProperties: false
+    HomeCountryAddress:
+      type: object
+      description: An address outside Saudi Arabia.
+      required:
+        - country
+        - address
+      properties:
+        country:
+          type: string
+          description: ISO 3166-1 alpha-3.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        address:
+          type: string
+          description: The address as it is written there, 1–500 characters.
+      additionalProperties: false
+    EmployeeHome:
+      type: object
+      description: Home data of an employee; every part may be unknown (null).
+      required:
+        - personal_email
+        - national_address
+        - home_country_address
+      properties:
+        personal_email:
+          type:
+            - string
+            - "null"
+        national_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NationalAddress"
+        home_country_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HomeCountryAddress"
+    EmployeeHomeInput:
+      type: object
+      description: Full replace of the home data; a missing part is cleared.
+      properties:
+        personal_email:
+          type:
+            - string
+            - "null"
+        national_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NationalAddress"
+        home_country_address:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HomeCountryAddress"
+      additionalProperties: false
+    EmergencyRelationship:
+      type: string
+      enum:
+        - SPOUSE
+        - PARENT
+        - SIBLING
+        - CHILD
+        - RELATIVE
+        - FRIEND
+        - OTHER
+    EmergencyContact:
+      type: object
+      description: An emergency contact (decrypted for the reader).
+      required:
+        - id
+        - name
+        - relationship
+        - phone
+        - second_phone
+        - call_order
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relationship:
+          $ref: "#/components/schemas/EmergencyRelationship"
+        phone:
+          type: string
+        second_phone:
+          type:
+            - string
+            - "null"
+        call_order:
+          type: integer
+          format: int32
+    EmergencyContactInput:
+      type: object
+      description: The writable fields of an emergency contact (create and full replace).
+      required:
+        - name
+        - relationship
+        - phone
+        - call_order
+      properties:
+        name:
+          type: string
+          description: 1–200 characters.
+        relationship:
+          $ref: "#/components/schemas/EmergencyRelationship"
+        phone:
+          type: string
+          description: 8–15 digits, optionally starting with `+`.
+        second_phone:
+          type:
+            - string
+            - "null"
+        call_order:
+          type: integer
+          format: int32
+          description: 1 = call first, 5 = last.
+      additionalProperties: false
+    EmergencyContactList:
+      type: object
+      description: An employee's emergency contacts in the order to call them.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmergencyContact"
+    DependantRelationship:
+      type: string
+      enum:
+        - HUSBAND
+        - WIFE
+        - SON
+        - DAUGHTER
+        - FATHER
+        - MOTHER
+        - OTHER
+    DependantPurpose:
+      type: string
+      description: Why the company keeps the data of a dependant.
+      enum:
+        - MEDICAL_INSURANCE
+        - TRAVEL_TICKET
+        - RESIDENCE_FEES
+    Dependant:
+      type: object
+      description: A dependant (decrypted for the reader).
+      required:
+        - id
+        - name
+        - relationship
+        - identity_number
+        - birth_date
+        - purposes
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relationship:
+          $ref: "#/components/schemas/DependantRelationship"
+        identity_number:
+          type:
+            - string
+            - "null"
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+        purposes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DependantPurpose"
+    DependantInput:
+      type: object
+      description: The writable fields of a dependant (create and full replace).
+      required:
+        - name
+        - relationship
+        - purposes
+      properties:
+        name:
+          type: string
+          description: 1–200 characters.
+        relationship:
+          $ref: "#/components/schemas/DependantRelationship"
+        identity_number:
+          type:
+            - string
+            - "null"
+          description: National ID, iqama or passport number, 1–30 letters, digits or `-`.
+        birth_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RecordedDate"
+          description: Not in the future.
+        purposes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DependantPurpose"
+          description: Why this person's data is kept, at least one.
+      additionalProperties: false
+    DependantList:
+      type: object
+      description: An employee's dependants in the order they were added.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dependant"
+    QualificationLevel:
+      type: string
+      enum:
+        - SECONDARY
+        - DIPLOMA
+        - BACHELOR
+        - HIGHER_DIPLOMA
+        - MASTER
+        - DOCTORATE
+        - PROFESSIONAL_LICENSE
+        - TRAINING
+        - OTHER
+    Qualification:
+      type: object
+      description: A qualification of an employee.
+      required:
+        - id
+        - level
+        - subject
+        - institution
+        - country
+        - obtained_on
+        - expires_on
+      properties:
+        id:
+          type: string
+          format: uuid
+        level:
+          $ref: "#/components/schemas/QualificationLevel"
+        subject:
+          type: string
+        institution:
+          type:
+            - string
+            - "null"
+        country:
+          type:
+            - string
+            - "null"
+        obtained_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        expires_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+    QualificationInput:
+      type: object
+      description: The writable fields of a qualification (create and full replace).
+      required:
+        - level
+        - subject
+      properties:
+        level:
+          $ref: "#/components/schemas/QualificationLevel"
+        subject:
+          type: string
+          description: What was studied or licensed, 1–200 characters.
+        institution:
+          type:
+            - string
+            - "null"
+          description: 1–200 characters.
+        country:
+          type:
+            - string
+            - "null"
+          description: ISO 3166-1 alpha-3.
+        obtained_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: Not in the future.
+        expires_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: When a licence ends; not before `obtained_on`.
+      additionalProperties: false
+    QualificationList:
+      type: object
+      description: An employee's qualifications, latest first (without a date last).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Qualification"
+    WorkLocationStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - ARCHIVED
+    WorkLocation:
+      type: object
+      description: A place of work of the company.
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - city
+        - status
+        - active_employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        city:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/WorkLocationStatus"
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Active employees who work there today.
+    WorkLocationInput:
+      type: object
+      description: The writable fields of a work location (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - status
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: 1–30 letters, digits, `_` or `-`; unique in the company.
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        city:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        status:
+          $ref: "#/components/schemas/WorkLocationStatus"
+          description: ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation.
+      additionalProperties: false
+    WorkLocationList:
+      type: object
+      description: Every work location, active ones first, then by Arabic name.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkLocation"
+    EmploymentField:
+      type: string
+      enum:
+        - ORG_UNIT
+        - POSITION
+        - MANAGER
+        - WORK_LOCATION
+    EmploymentChangeStatus:
+      type: string
+      enum:
+        - SCHEDULED
+        - APPLIED
+        - CANCELLED
+        - FAILED
+    EmploymentChangeFailure:
+      type: string
+      description: Why a waiting change could not be done on its date.
+      enum:
+        - EMPLOYEE_INACTIVE
+        - BEFORE_HIRE_DATE
+        - MANAGER_INACTIVE
+        - MANAGER_CYCLE
+        - WORK_LOCATION_ARCHIVED
+        - LATER_CHANGE
+    EmploymentFieldRequest:
+      type: object
+      description: One field to change and its new value.
+      required:
+        - field
+        - value
+      properties:
+        field:
+          $ref: "#/components/schemas/EmploymentField"
+        value:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The id of the unit, position, manager (employee) or work location; null = none.
+      additionalProperties: false
+    EmploymentChangeInput:
+      type: object
+      description: A change of one or more fields from a date, with a reason.
+      required:
+        - effective_date
+        - reason
+        - changes
+      properties:
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: From the hire date to 366 days ahead. Up to today = done at once.
+        reason:
+          type: string
+          description: 3–500 characters; shown in the employee's history.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentFieldRequest"
+          description: 1–4 different fields, each with a value that differs from the present one.
+      additionalProperties: false
+    EmploymentPlacement:
+      type: object
+      description: Where an employee is placed today.
+      required:
+        - org_unit_id
+        - position_id
+        - manager_id
+        - work_location_id
+      properties:
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        work_location_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+    EmploymentFieldChange:
+      type: object
+      description: One field of a change. `before` = the value it replaced (APPLIED) or today's value.
+      required:
+        - field
+        - before
+        - after
+      properties:
+        field:
+          $ref: "#/components/schemas/EmploymentField"
+        before:
+          type:
+            - string
+            - "null"
+          format: uuid
+        after:
+          type:
+            - string
+            - "null"
+          format: uuid
+    EmploymentChange:
+      type: object
+      description: A change of an employee's placement with its date, reason and state.
+      required:
+        - id
+        - employee
+        - effective_date
+        - reason
+        - status
+        - changes
+        - requested_by
+        - created_at
+        - applied_at
+        - cancelled_at
+        - failure_code
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+        reason:
+          type: string
+        status:
+          $ref: "#/components/schemas/EmploymentChangeStatus"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentFieldChange"
+          description: Empty when nothing was left to change on its date.
+        requested_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Who entered it; null when that user has no employee record.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        applied_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        cancelled_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        failure_code:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentChangeFailure"
+    EmploymentChangeList:
+      type: object
+      description: An employee's present placement and his changes, latest date first (at most 200).
+      required:
+        - current
+        - items
+      properties:
+        current:
+          $ref: "#/components/schemas/EmploymentPlacement"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentChange"
+    EmploymentChangePage:
+      type: object
+      description: A page of the company's changes, earliest date first.
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentChange"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     EmploymentEvent:
       type: object
       description: One entry of an employee's employment history.
@@ -11778,6 +13092,11 @@ components:
         id:
           type: string
           format: uuid
+        reason:
+          type:
+            - string
+            - "null"
+          description: Why, when the line comes from a dated employment change; null otherwise.
     EmploymentEventList:
       type: object
       description: An employee's history, newest first.
