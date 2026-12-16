@@ -100,8 +100,24 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
+///
+/// One function per group of modules: in an unoptimized build every `.routes(…)` adds to the stack
+/// frame of the function it is in, and one function for all routes outgrew the 2 MB stack of a
+/// test thread (T-0200).
 pub fn documented() -> OpenApiRouter<AppState> {
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    let routes = OpenApiRouter::with_openapi(ApiDoc::openapi());
+    let routes = platform_routes(routes);
+    let routes = approval_routes(routes);
+    let routes = people_routes(routes);
+    let routes = leave_and_time_routes(routes);
+    let routes = pay_routes(routes);
+    let routes = staff_service_routes(routes);
+    let routes = overview_routes(routes);
+    report_and_task_routes(routes)
+}
+
+fn platform_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(health::health))
         .routes(routes!(openapi::openapi_json))
         .routes(routes!(
@@ -142,6 +158,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::get_session))
         .routes(routes!(auth::switch_company))
         .routes(routes!(auth::logout))
+}
+
+fn approval_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(
             approvals::list_request_types,
             approvals::create_request_type
@@ -180,6 +200,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             approvals::create_delegation
         ))
         .routes(routes!(approvals::revoke_delegation))
+}
+
+fn people_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(people::list_employees, people::create_employee))
         .routes(routes!(people::get_employee, people::update_employee))
         .routes(routes!(people::deactivate_employee))
@@ -245,6 +269,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(people_file::cancel_employment_change))
         .routes(routes!(people_file::list_employment_changes))
+}
+
+fn leave_and_time_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(leave::list_leave_types))
         .routes(routes!(leave::create_leave_type_version))
         .routes(routes!(leave::list_holidays, leave::create_holiday))
@@ -305,6 +333,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             time::update_employee_rule,
             time::delete_employee_rule
         ))
+}
+
+fn pay_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(
             payroll::get_employee_pay,
             payroll::create_pay_component
@@ -360,6 +392,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
+}
+
+fn staff_service_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))
@@ -404,6 +440,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(discipline::list_objections))
         .routes(routes!(discipline::get_objection))
         .routes(routes!(discipline::decide_objection))
+}
+
+fn overview_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
@@ -433,6 +473,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(me::file_my_objection))
         .routes(routes!(me::withdraw_my_objection))
         .routes(routes!(me::get_my_violation_timeline))
+}
+
+fn report_and_task_routes(routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    routes
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))
