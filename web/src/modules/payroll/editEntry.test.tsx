@@ -1,7 +1,8 @@
 import { todayCivilDate } from '@datropix/date-utils';
-import { configure, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePathname } from '@/app/router';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -11,6 +12,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
+import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
@@ -208,7 +210,7 @@ describe('work days', () => {
     expect(table.getByRole('row', { name: /^حسم أيام عمل 2 -/ })).toBeInTheDocument();
   });
 
-  it('a day added stands apart from the days of the month, and the way back from the payslip ends at his row', async () => {
+  it('a day added stands apart from the days of the month, in the row and on the payslip', async () => {
     const api = setup();
     await api.add({ code: undefined, kind: 'ADDITION', amount: undefined, days: 1, note: 'سبب' });
     await api.calculate();
@@ -218,17 +220,41 @@ describe('work days', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText('أيام الخدمة في الشهر')).toBeInTheDocument();
     slip.unmount();
+    api.show();
+    expect(within(await screen.findByRole('row', { name: new RegExp(api.name) })).getByText(text)).toBeInTheDocument();
+  });
 
+  it.each(['the link', 'the Back button'])('row, panel, payslip and back by %s: ends at his row, once', async (way) => {
+    const api = setup();
+    await api.calculate();
+    // Not the first row: that one is where a visit starts anyway.
+    const { employee_id: id } = api.db.payslips.get(api.run.id)!.at(-1)!;
+    const name = api.db.people.employees.find((one) => one.id === id)!.full_name_ar;
+    const slipPath = PAYROLL_PATHS.payslip(api.run.id, id);
+    function Pages() {
+      return usePathname() === slipPath ? <PayslipPage runId={api.run.id} employeeId={id} /> : <PayrollRunPage runId={api.run.id} />;
+    }
+    window.history.replaceState(null, '', PAYROLL_PATHS.run(api.run.id));
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined);
-    const first = api.show();
-    const row = await screen.findByRole('row', { name: new RegExp(api.name) });
-    expect(within(row).getByText(text)).toBeInTheDocument();
-    await waitFor(() => expect(within(row).getByRole('link', { name: api.name })).toHaveFocus());
-    expect(scrolled.mock.contexts).toEqual([row]);
-    first.unmount();
+    const { user, unmount } = renderScreen(<Pages />, { client: api.client, permissions: HR });
+    await user.click(await screen.findByRole('button', { name }));
+    await user.click(within(await screen.findByRole('dialog', { name })).getByRole('link', { name: 'قسيمة الراتب' }));
+    const back = await screen.findByRole('link', { name: 'العودة إلى المسير' });
+    expect(window.location.pathname).toBe(slipPath);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    if (way === 'the link') await user.click(back);
+    else act(() => window.history.back());
+    const opener = await screen.findByRole('button', { name });
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(scrolled.mock.contexts).toEqual([opener.closest('tr')]);
+    // The table again, not the panel over it.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
     // Once only: the next visit starts at the top.
     api.show();
-    await screen.findByRole('row', { name: new RegExp(api.name) });
+    await screen.findByRole('button', { name });
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 
