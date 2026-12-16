@@ -1,4 +1,4 @@
--- 0054 — T-0203 slice 1: the correction of one locked payslip: what was paid, what is right, the difference, why.
+-- 0055 — T-0203 slice 1: the correction of one locked payslip: what was paid, what is right, the difference, why.
 --
 -- Works with the code of the release before it: one new table, nothing else changes and no row is written. A locked run
 -- and its payslips stay frozen (triggers of 0020). What a run pays or takes of a correction is a line of that run's
@@ -8,7 +8,7 @@
 -- The service corrects payslips of LOCKED runs only. Second layer: the foreign key below keeps the payslip from being
 -- deleted, so an open run with a correction could not be calculated again without an error.
 --
--- Written by claude-backend (card T-0203; 0054 given by claude-orch, 0053 belongs to T-0207), claude-db sign-off pending.
+-- Written by claude-backend (card T-0203; 0055 given by claude-orch, 0049 to 0054 belong to other cards), claude-db sign-off pending.
 
 CREATE TABLE payroll_payslip_corrections (
     id                        uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

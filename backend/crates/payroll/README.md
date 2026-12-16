@@ -96,7 +96,7 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
 - A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
 - The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
 
-## The correction of a locked payslip (src/corrections.rs, T-0203, migration 0054)
+## The correction of a locked payslip (src/corrections.rs, T-0203, migration 0055)
 The locked payslip and its run never change. A row of `payroll_payslip_corrections` stands beside them: the paid lines, the right lines, the
 difference, the reason. Spec and reasons: card T-0203, slice 1.
 - **Right** = the month calculated again with today's data (`runs::months_of`, the reading half of a calculation) or the paid lines, then the
