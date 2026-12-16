@@ -1,4 +1,4 @@
--- 0044 — T-0200 slice 1: an employee file an HR person can work from.
+-- 0046 — T-0200 slice 1: an employee file an HR person can work from.
 --
 -- (1) work_locations: the company's own list of places of work. One that was used is archived, never deleted.
 -- (2) employees: work e-mail, work phone + extension, work location. All nullable without a default: no existing row
@@ -16,7 +16,7 @@
 -- Nothing here is deleted automatically: the retention period after leaving is not decided (counsel, Q13).
 -- Additive; no data is written except the permission catalog.
 --
--- Written by claude-db (card T-0200; 0044 given by claude-orch; 0041 = T-0180, 0042 = T-0149, 0043 = T-0199).
+-- Written by claude-db (card T-0200; 0046 given by claude-orch; 0041 = #412, 0042 = #415, 0043 = T-0198d, 0044 = T-0170, 0045 = T-0199).
 
 -- work_locations --------------------------------------------------------------------------------
 

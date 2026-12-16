@@ -8,7 +8,7 @@
 | Owner | claude-db |
 | Status | ACTIVE — part A (this text) ready for review; part B (slice 1, server) in build |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
-| Depends on | Migrations 0041 (T-0180), 0042 (T-0149), 0043 (T-0199) merged before 0044 |
+| Depends on | Migrations 0041 (#412), 0042 (#415), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
 | Branch | `task/T-0200-employee-file` (part A) · `task/T-0200-b1-employee-file-server` (part B) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
@@ -185,7 +185,7 @@ Built with the recommended option, so that nothing blocks; each can be changed l
 9. History lines carry the reason. The old edit form keeps working (today, without a reason) until the web moves over.
 
 ## Files / areas locked
-- Hot spots: `backend/migrations/0044_employee_file.sql` + `AREA.md` row, `contracts/openapi.yaml`, `packages/api-client/src/**`
+- Hot spots: `backend/migrations/0046_employee_file.sql` + `AREA.md` row, `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `backend/crates/people/**`, `backend/crates/access/src/catalog.rs` (two rows, ready role), `backend/bins/api/src/{routes.rs,openapi.rs,routes/people*.rs}`,
   `backend/bins/worker/src/main.rs` + `Cargo.toml` (one job)
 - Tests: `backend/bins/api/tests/permission_matrix.rs`, `backend/crates/db/tests/common/mod.rs`, `tests/isolation/**`
