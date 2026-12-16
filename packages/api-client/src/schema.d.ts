@@ -8314,7 +8314,7 @@ export interface components {
             answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
-            /** @description New facts; omit to keep the current ones. */
+            /** @description New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in type: its facts come from the record. */
             facts?: Record<string, never> | null;
         };
         /** @description Record the return of an assignment. */

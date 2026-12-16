@@ -223,7 +223,8 @@ pub struct CancelInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ResubmitInput {
-    /// New facts; omit to keep the current ones.
+    /// New facts of a company-defined type; omit to keep the current ones. Ignored for a built-in
+    /// type: its facts come from the record (T-0186).
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub facts: Option<Value>,
     /// Up to 2000 characters.
@@ -620,6 +621,14 @@ pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, A
     .map_err(|error| AppError::from(db::DbError::from(error)))
 }
 
+/// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by
+/// owning module or by code. The module writes them with its record, which does not change while the
+/// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
+/// facts are what the requester says.
+fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
+    module.is_some() || crate::money::is_classified_builtin(code)
+}
+
 /// The status of request `id` (in the caller's transaction, no permission check), for the module that
 /// owns its record. `None` for an unknown request.
 pub async fn status_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<RequestStatus>, AppError> {
@@ -801,6 +810,7 @@ pub async fn cancel(
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
 /// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12). 409
 /// `request_type_code: SENT_FROM_RECORD` for a type whose module sends a new request (payroll run).
+/// A built-in type keeps the facts of its record: `input.facts` is ignored (T-0186).
 pub async fn resubmit(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -844,8 +854,9 @@ pub async fn resubmit(
             "NOT_ALLOWED",
         )]));
     }
+    let from_record = facts_come_from_record(&request.type_code, request_type.module.as_deref());
     let mut facts = match &input.facts {
-        Some(facts) if request.form_version.is_none() || given(Some(facts)) => {
+        Some(facts) if !from_record && (request.form_version.is_none() || given(Some(facts))) => {
             facts_of(Some(facts))?
         }
         _ => request.facts.clone(),
