@@ -371,21 +371,26 @@ function eos(db: ReportsDb, url: URL): Schemas['EosLiabilityReport'] {
 function loans(db: ReportsDb, url: URL): Schemas['LoansReport'] {
   const items = employeesOf(db, url)
     .filter((_, i) => i % 3 === 0)
-    .map((employee, i) => ({
+    .map((employee, i, all): Schemas['LoansReport']['items'][number] => ({
       loan_id: `0f000000-0000-4000-8000-${(i + 1).toString().padStart(12, '0')}`,
       employee,
       kind: i % 2 === 0 ? ('LOAN' as const) : ('ADVANCE' as const),
       principal: 600_000,
-      repaid: 200_000,
-      outstanding: 400_000,
+      // The last one is approved and not paid out yet (T-0193).
+      ...(i > 0 && i === all.length - 1
+        ? { repaid: 0, outstanding: 0, awaiting_payout: 600_000, open_installments: 6 }
+        : { repaid: 200_000, outstanding: 400_000, open_installments: 4 }),
       installment_count: 6,
-      open_installments: 4,
       next_due_month: db.people.today.slice(0, 7),
     }));
+  const toPayOut = (rows: typeof items) => {
+    const amounts = rows.flatMap((row) => row.awaiting_payout ?? []);
+    return amounts.length > 0 ? amounts.reduce((sum, amount) => sum + amount, 0) : undefined;
+  };
   const byKind = (['LOAN', 'ADVANCE'] as const)
     .map((kind) => {
       const rows = items.filter((r) => r.kind === kind);
-      return { kind, loan_count: rows.length, principal: rows.reduce((s, r) => s + r.principal, 0), outstanding: rows.reduce((s, r) => s + r.outstanding, 0) };
+      return { kind, loan_count: rows.length, principal: rows.reduce((s, r) => s + r.principal, 0), outstanding: rows.reduce((s, r) => s + r.outstanding, 0), awaiting_payout: toPayOut(rows) };
     })
     .filter((row) => row.loan_count > 0);
   return {
@@ -393,6 +398,7 @@ function loans(db: ReportsDb, url: URL): Schemas['LoansReport'] {
     loan_count: items.length,
     employee_count: new Set(items.map((r) => r.employee.id)).size,
     outstanding_total: items.reduce((s, r) => s + r.outstanding, 0),
+    awaiting_payout_total: toPayOut(items),
     by_kind: byKind,
     items,
   };

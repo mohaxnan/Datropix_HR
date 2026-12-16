@@ -263,6 +263,27 @@ const FILTERED: Array<{ code: Code; others: Array<[label: string, param: string,
   { code: 'EOS_LIABILITY', others: [['On', 'as_of', '2026-11-30']] },
 ];
 
+describe('loans not paid out yet (T-0193)', () => {
+  it('have their own figure beside what is owed', async () => {
+    open('/reports/loans', 'en');
+    const tiles = within(await screen.findByRole('region', { name: 'Outstanding loans' }));
+    expect(tiles.getByText('Waiting for payout', { selector: 'dt' }).nextElementSibling).toHaveTextContent('6,000.00');
+    const table = screen.getByRole('table', { name: 'Loans per employee' });
+    expect(within(table).getByRole('columnheader', { name: 'Waiting for payout' })).toBeInTheDocument();
+    expect(within(table).getAllByRole('row').at(-1)).toHaveTextContent(/0\.00\s*6,000\.00/);
+  });
+
+  it('are not mentioned when the server does not count them apart', async () => {
+    const { data } = await mockApi().client.GET('/v1/reports/loans');
+    const { awaiting_payout_total: unpaid, ...report } = data!;
+    expect(unpaid).toBe(600_000);
+    const before = http.get('*/v1/reports/loans', () => HttpResponse.json(report));
+    open('/reports/loans', 'en', mockApi({ extra: [before] }));
+    expect(await screen.findByRole('table', { name: 'Loans per employee' })).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for payout')).toBeNull();
+  });
+});
+
 describe('the chosen filters reach the report and the file (T-0187)', () => {
   const entity = MOCK_LEGAL_ENTITIES[1]!;
   // A department of this entity in the mock data (T-0191).

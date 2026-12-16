@@ -76,3 +76,5 @@ Item 1
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order; item 4 handed to T-0198d.
+- 2026-12-16 claude-qa: item 1 (#440 @ af3d6c6e) reviewed → APPROVE, merged to main (noreply); review in
+  reports/reviews/PR-440_T-0198-payslips-pdf_review.md; q440-1..5 in T-0116. Card stays active for items 2, 3, 5.

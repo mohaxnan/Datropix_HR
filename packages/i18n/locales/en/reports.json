@@ -247,7 +247,8 @@
     "kindName": {
       "LOAN": "Loan",
       "ADVANCE": "Salary advance"
-    }
+    },
+    "toPayOut": "Waiting for payout"
   },
   "discipline": {
     "total": "Violations recorded",

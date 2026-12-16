@@ -19,10 +19,16 @@ export function LoansReportPage() {
   );
 }
 
+function ToPayOutCell({ halalas }: { halalas?: number | null }) {
+  return <td className={numClasses}>{halalas == null ? '—' : <Sar halalas={halalas} unit={false} />}</td>;
+}
+
 function Loans({ data }: { data: LoansReport }) {
   const { t } = useReportsTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
+  // Approved loans not paid out yet: their own column, only when the server counts them apart (T-0193).
+  const unpaid = data.awaiting_payout_total ?? null;
   return (
     <>
       <ReportMeta>{t('asOf', { date: dates.civil(data.as_of) })}</ReportMeta>
@@ -30,6 +36,7 @@ function Loans({ data }: { data: LoansReport }) {
         label={t('report.LOANS.name')}
         tiles={[
           { key: 'outstanding', label: t('loans.outstanding'), value: <Sar halalas={data.outstanding_total} /> },
+          ...(unpaid === null ? [] : [{ key: 'toPayOut', label: t('loans.toPayOut'), value: <Sar halalas={unpaid} /> }]),
           { key: 'loans', label: t('loans.loans'), value: data.loan_count },
           { key: 'employees', label: t('loans.employees'), value: data.employee_count },
         ]}
@@ -44,6 +51,7 @@ function Loans({ data }: { data: LoansReport }) {
                 <th scope="col" className={`${thClasses} text-end`}>{t('loans.loans')}</th>
                 <th scope="col" className={`${thClasses} text-end`}>{t('loans.principal')}</th>
                 <th scope="col" className={`${thClasses} text-end`}>{t('loans.outstanding')}</th>
+                {unpaid === null ? null : <th scope="col" className={`${thClasses} text-end`}>{t('loans.toPayOut')}</th>}
               </tr>
             }
           >
@@ -53,6 +61,7 @@ function Loans({ data }: { data: LoansReport }) {
                 <td className={numClasses}>{kind.loan_count}</td>
                 <td className={numClasses}><Sar halalas={kind.principal} unit={false} /></td>
                 <td className={numClasses}><Sar halalas={kind.outstanding} unit={false} /></td>
+                {unpaid === null ? null : <ToPayOutCell halalas={kind.awaiting_payout} />}
               </tr>
             ))}
           </ReportTable>
@@ -69,6 +78,7 @@ function Loans({ data }: { data: LoansReport }) {
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.principal')}</th>
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.repaid')}</th>
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.outstanding')}</th>
+              {unpaid === null ? null : <th scope="col" className={`${thClasses} text-end`}>{t('loans.toPayOut')}</th>}
               <th scope="col" className={thClasses}>{t('loans.installments')}</th>
               <th scope="col" className={thClasses}>{t('loans.nextDue')}</th>
             </tr>
@@ -82,6 +92,7 @@ function Loans({ data }: { data: LoansReport }) {
               <td className={numClasses}><Sar halalas={row.principal} unit={false} /></td>
               <td className={numClasses}><Sar halalas={row.repaid} unit={false} /></td>
               <td className={`${numClasses} font-semibold`}><Sar halalas={row.outstanding} unit={false} /></td>
+              {unpaid === null ? null : <ToPayOutCell halalas={row.awaiting_payout} />}
               <td className={tdClasses}>{t('loans.installmentsValue', { open: row.open_installments, total: row.installment_count })}</td>
               <td className={tdClasses}>{row.next_due_month ? monthLabel(row.next_due_month) : t('loans.none')}</td>
             </tr>

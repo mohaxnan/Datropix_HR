@@ -10,6 +10,7 @@ const CODES = {
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
   loanChange: ['POSTPONE', 'RESCHEDULE', 'SETTLE'],
+  settleEffect: ['FULL', 'FEWER_INSTALLMENTS', 'SMALLER_INSTALLMENTS'],
   loanWarning: [
     'SERVICE_MONTHS',
     'ONE_ACTIVE',
@@ -52,6 +53,7 @@ export type FactValue =
   | { kind: 'count'; n: number }
   | { kind: 'percent'; percent: number }
   | { kind: 'month'; month: string }
+  | { kind: 'months'; months: string[] }
   | { kind: 'date'; date: string }
   /** A name in both languages (the company's legal entity). */
   | { kind: 'name'; ar: string; en: string }
@@ -68,6 +70,8 @@ const matching =
   (value: unknown): FactValue | null =>
     typeof value === 'string' && pattern.test(value) ? make(value) : null;
 const month = matching(/^\d{4}-(0[1-9]|1[0-2])$/, (text) => ({ kind: 'month', month: text }));
+/** `2027-03,2027-04`. */
+const months = matching(/^\d{4}-(0[1-9]|1[0-2])(,\d{4}-(0[1-9]|1[0-2]))*$/, (text) => ({ kind: 'months', months: [...new Set(text.split(','))] }));
 const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) => ({ kind: 'date', date: text }));
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
@@ -103,6 +107,14 @@ export const FACT_LABELS = [
   'installment_share_bp',
   'warnings',
   'loan_change_kind',
+  'postponed_months',
+  'postponed_amount',
+  'from_month',
+  'last_month',
+  'monthly_amount',
+  'settle_amount',
+  'settle_effect',
+  'intended_on',
   'violation_code',
   'occurrence',
   'penalty_kind',
@@ -168,7 +180,19 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'installment_share_bp', label: 'installment_share_bp', read: share },
     { key: 'warnings', label: 'warnings', read: names('loanWarning') },
   ],
-  loan_change: [{ key: 'kind', label: 'loan_change_kind', read: names('loanChange'), line: true }],
+  // What is asked, beside the kind: only in requests sent since T-0193.
+  loan_change: [
+    { key: 'kind', label: 'loan_change_kind', read: names('loanChange'), line: true },
+    { key: 'months', label: 'postponed_months', read: months },
+    { key: 'postponed_amount', label: 'postponed_amount', read: money, line: true },
+    { key: 'from_month', label: 'from_month', read: month },
+    { key: 'last_month', label: 'last_month', read: month },
+    { key: 'installment_count', label: 'installment_count', read: count, line: true, lineLabel: true },
+    { key: 'monthly_amount', label: 'monthly_amount', read: money },
+    { key: 'settle_amount', label: 'settle_amount', read: money, line: true },
+    { key: 'effect', label: 'settle_effect', read: names('settleEffect') },
+    { key: 'intended_on', label: 'intended_on', read: date },
+  ],
   discipline_penalty: [
     { key: 'violation_code', label: 'violation_code', read: violation },
     { key: 'occurrence', label: 'occurrence', read: names('occurrence') },
