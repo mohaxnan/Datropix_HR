@@ -78,3 +78,39 @@ phone, printing.
 - `tenant.admin` and `hr.demo` have a password only again, as before: the first sign-in asks to set up the authenticator.
 - **Cannot be removed from the screens**: one rejected payroll request (`#525EB942`) and one withdrawn letter (`#0C6CB8E8`) in the history, with
   their notifications; audit rows of the entry, the undone decision, the head and the path. No database was edited or restored.
+
+---
+
+# Walk 3 — after #418, #421, #425
+
+2026-12-16, 05:57–06:04, main `8c4727da` (new bundle served, new wording seen). Same method and rules; screenshots in `walk3/shots`.
+Verdict: **all points passed. The Owner can press «إعادة للتعديل».**
+
+| Point | Result | What was seen |
+|-------|--------|---------------|
+| 1 return for changes | Passed | a note is required. The run page says «أعاد المعتمِد المسير للتعديل», shows the note, the next steps and a link to the request; the run is «محسوب». A deduction of 150.00 was added, calculated and sent as a **new request** with 29,711.49 / 282,088.51 |
+| 1 the old request | Passed | after the recalculation it still shows 29,561.49 / 282,238.51 and says the run changed. The owner has no buttons on it and only the new one in the inbox. Checked on the screens; no direct call to the server was made |
+| 1 reject the new one | Passed, with walk-2 fault 2 | run «محسوب» and editable; deduction removed and recalculated |
+| 2 seven reports | Passed | entity Jeddah: one form, the entity in the address, only Jeddah's people (headcount 20, leave 20, attendance 20, documents 6, loans 1, discipline 2, end of service 20). «مسح المرشحات» brings both entities back |
+| 2 Excel | Passed | attendance: 20 people, total row 440 / 411 / 29 / 2,308; headcount: 20 |
+| 2 payroll report | Passed | Jeddah December 311,800.00 / 29,561.49 / 282,238.51, one form |
+| 3 warning text | Passed | «في المسير 20 موظفًا لديهم تنبيهات», and the list column «موظفون لديهم تنبيهات» |
+| 3 link from the sheet | Passed | Jeddah with 1–30 November, and with 1–31 October |
+| 3 phone inbox, 375 px | Passed | a card; the three buttons are inside the screen, 44 px high. Rejecting from there works |
+
+Walk-2 faults fixed: 1, 3 (row and dialogs name the entity), 5, 6, 7. Not looked at again: 4 and 8.
+
+## Faults
+1. **MEDIUM, still open (walk 2, fault 2)** — after a *rejection* the run page says nothing; after a *return* it does. The reason is only in the request.
+2. **LOW, new** — HR reads «أُعيد للتعديل — بواسطة المستخدم #A684FD2F» in the request's history: a code instead of the owner, whose account has no
+   employee. Shot `1h-request1-after-recalc`.
+3. **LOW, new** — the Excel names the entity by its internal id («الكيان القانوني (المعرف)», a UUID) instead of its name.
+
+Not tested: «إلغاء الطلب», which HR still has on a returned request. Read in the code only: the decision reaches a run only through the request it belongs to
+now (`payroll/src/decision.rs`), so cancelling an old one should not touch a run sent again.
+
+## State left, read back at 06:03
+Jeddah December «محسوب», not sent, no entries, 311,800.00 / 29,561.49 / 282,238.51; the page is identical to the start of this walk, and its table to
+the one after the first recalculation of walk 2. Riyadh and both November runs unchanged, sheets 40 and 24 rows open, owner's inbox empty,
+`tenant.admin` with a password only, browser closed. In the history for good: one returned request (`#12A86E5F`), two rejected ones (`#BA0F4DC0`, `#53A4F9BD`),
+their notifications and audit rows.

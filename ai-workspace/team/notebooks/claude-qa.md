@@ -1067,3 +1067,5 @@
 - 2026-12-16 04:50: demo walk 2 at `1712494e` → payroll ready, reports CHANGES REQUESTED (entity filter ignored, double form). Lessons: compare
   the employee count after every filter, not only the totals; wait for the sign-in button or the menu before deciding who is signed in;
   test settings (head, letter path) can be undone on the screens if the form is saved to a file first; requests stay in the history.
+- 2026-12-16 06:04: demo walk 3 at `8c4727da` → all passed, «إعادة للتعديل» is safe to press. Lesson: to check that an old request keeps its figures,
+  change the run between the two sendings (a deduction), otherwise equal numbers prove nothing.

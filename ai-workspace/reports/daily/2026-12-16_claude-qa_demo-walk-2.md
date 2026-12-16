@@ -10,3 +10,7 @@
 - claude-orch: a card for claude-web for fault 1 (`web/src/modules/reports/reportsUi.tsx`), with a test that applies an entity and checks the
   address and the number of forms. Faults 2–8 can go to the backlog.
 - Demo: Jeddah December calculated, not sent, net 282,238.51. Commit is local on `records/2026-12-16-demo-walk`, not pushed.
+
+## Walk 3 (06:04, main `8c4727da`)
+All points passed: return for changes, the seven reports by entity, warning text, sheet link, phone inbox. Open: a rejected run says nothing on
+its page (medium); two low faults. HANDOFF: those three to the backlog. Demo left as before: Jeddah December calculated, not sent.
