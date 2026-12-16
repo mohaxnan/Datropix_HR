@@ -29,7 +29,9 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
-import { CellEntriesDialog, EditEntryButton, EditEntryDialog } from './CellEntriesDialog';
+import { CellEntriesDialog } from './CellEntriesDialog';
+import { EmployeePayPanel } from './EmployeePayPanel';
+import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
@@ -714,9 +716,9 @@ function EmployeesSection({
         </InlineMessage>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable run={run} items={items} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} picking={picking} changed={month.changed} />
+        <EmployeesTable month={month} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} picking={picking} />
       ) : (
-        <DraftTable run={run} items={items} onShow={onShow} onAdd={onAdd} picking={picking} />
+        <DraftTable month={month} onShow={onShow} onAdd={onAdd} picking={picking} />
       )}
       {showing ? (
         <CellEntriesDialog
@@ -836,6 +838,25 @@ function PickOne({ person, picking, children }: { person: Person; picking: Picki
   );
 }
 
+/** The name in a row opens the employee's panel; the payslip and the file are linked there. */
+function PersonButton({ name, onOpen }: { name: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      className="cursor-pointer rounded-input text-start font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+      onClick={onOpen}
+    >
+      {name}
+    </button>
+  );
+}
+
+/** What the panel needs of the run and its entries. */
+const panelMonth = ({ run, items, isNew, editable, onEdited, onDeleted, onFilesClosed, onStale, onEntryStale }: RunMonth) => ({
+  run, items, isNew, editable, onEdited, onDeleted, onFilesClosed, onRefused: onStale, onStale: onEntryStale,
+});
+
 const hiddenOf = (chosen: Chosen, shown: readonly Person[]) => chosen.size - shown.filter(({ id }) => chosen.has(id)).length;
 
 type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
@@ -846,21 +867,22 @@ type AddFor = ShowFor | null;
  * employees of the legal entity with what was entered for each. Who is paid is decided by the server.
  */
 function DraftTable({
-  run,
-  items,
+  month,
   onShow,
   onAdd,
   picking,
 }: {
-  run: PayrollRun;
-  items: readonly RunEntry[];
+  month: RunMonth;
   onShow: ShowFor;
   onAdd: AddFor;
   picking: Picking;
 }) {
   const { t } = usePayrollTranslation();
+  const { run, items } = month;
+  const [panel, setPanel] = useState<Person | null>(null);
   const directory = useEmployeeDirectory({ activeOnly: true });
   const pick = usePick();
+  const lineLabel = useLineLabel();
   const wide = useIsWide();
   const [query, setQuery] = useState('');
   const state = directory.people.state;
@@ -902,7 +924,7 @@ function DraftTable({
                 <tr key={employee.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>
                     <PickOne person={{ id: employee.id, name }} picking={picking}>
-                      {name}
+                      <PersonButton name={name} onOpen={() => setPanel({ id: employee.id, name })} />
                       <span className="block text-xs font-normal text-muted-foreground">
                         <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                       </span>
@@ -931,6 +953,20 @@ function DraftTable({
         onClear={() => picking.onChosen(new Map())}
         onAdd={picking.onAddMany}
       />
+      {panel ? (
+        <EmployeePayPanel
+          {...panelMonth(month)}
+          employeeId={panel.id}
+          name={panel.name}
+          code={directory.byId.get(panel.id)?.employee_code ?? ''}
+          about=""
+          payslip={null}
+          changes={changes}
+          lineLabel={lineLabel}
+          onAdd={onAdd(panel.id, panel.name)}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -939,23 +975,21 @@ function DraftTable({
 const itemClasses = cn(moneyClasses, 'border-s border-border font-normal text-muted-foreground');
 
 function EmployeesTable({
-  run,
-  items: entered,
+  month,
   changedEntries,
   onShow,
   onAdd,
   picking: { chosen, onChosen, onAddMany },
-  changed,
 }: {
-  run: PayrollRun;
-  items: readonly RunEntry[];
+  month: RunMonth;
   changedEntries: readonly ChangedEntry[];
   onShow: ShowFor;
   onAdd: AddFor;
   picking: Picking;
-  changed: boolean;
 }) {
   const { t } = usePayrollTranslation();
+  const { run, items: entered, changed } = month;
+  const [panel, setPanel] = useState<Person | null>(null);
   const pick = usePick();
   const directory = useEmployeeDirectory();
   const payslips = useAllPayslips(run.id, run.calculated_at);
@@ -1007,6 +1041,7 @@ function EmployeesTable({
       return true;
     });
   const shown = rows.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
+  const inPanel = all.find((payslip) => payslip.employee_id === panel?.id) ?? null;
   const picking: Picking = {
     chosen,
     onAddMany,
@@ -1175,9 +1210,7 @@ function EmployeesTable({
                   <tr key={payslip.employee_id} data-employee={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
                     <th scope="row" className={cn(thClasses, 'align-top', pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
                       <PickOne person={{ id: payslip.employee_id, name }} picking={picking}>
-                        <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
-                          {name}
-                        </Link>
+                        <PersonButton name={name} onOpen={() => setPanel({ id: payslip.employee_id, name })} />
                         <span className="block text-xs font-normal text-muted-foreground">
                           <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
                           {payslip.warnings.length > 0 ? (
@@ -1248,6 +1281,20 @@ function EmployeesTable({
         ) : null}
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
+      {panel ? (
+        <EmployeePayPanel
+          {...panelMonth(month)}
+          employeeId={panel.id}
+          name={panel.name}
+          code={inPanel?.employee_code ?? ''}
+          about={(['jobTitle', 'department', 'payment'] as const).flatMap((fact) => factOf(panel.id, fact) ?? []).join(' · ')}
+          payslip={inPanel}
+          changes={changes}
+          lineLabel={lineLabel}
+          onAdd={onAdd?.(panel.id, panel.name) ?? null}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -6,7 +6,7 @@
 | Deliverable | Payroll work table (Owner, 2026-12-16) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR 1, the way back and PR 2 merged; PR 3 in review; side panel follows) |
+| Status | REVIEW (PR 1 to 3 and the walk-6 fixes merged; PR 4, the side panel, in review) |
 | Priority | P0 |
 | Depends on | T-0180 (#412, merged) |
 | Reviewer | claude-qa |
@@ -35,6 +35,7 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - web/src/modules/payroll/{PayrollRunPage,RunTableEntries,EntryDialog}.tsx · runEntries.ts · runTable.test.tsx
 - web/src/modules/payroll/{CellEntriesDialog,cellEntries.test,RunSelection,runSelection.test}.tsx · runSelectionModel.ts · payrollApi.ts · payrollTypes.ts
 - web/src/modules/payroll/{WorkDays,editEntry.test,EmployeePaySections,PayslipPage,payrollUi}.tsx · payrollModel.ts · entryMonth.ts
+- web/src/modules/payroll/{EmployeePayPanel,EntryList,employeePanel.test}.tsx · lineSource.ts
 - web/src/mocks/payrollHandlers.ts
 - web/src/modules/payroll/{employeePay,freeNames}.test.tsx · packages/i18n/locales/{ar,en}/payroll.json
 
@@ -71,7 +72,17 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
   moved the days, and a column on request.
 - [x] 6. Each entry in the cell's list has its files button with the count (#419).
 
+## Acceptance criteria (PR 4, the employee's panel)
+- [x] 1. The name in a row opens a panel beside the table: net, earnings and deductions with the totals, work days, what a legal limit moved, warnings.
+- [x] 2. Each item says where it comes from (contract, fixed item, attendance, leave, loans, penalties, social insurance, entered this month), with the
+  hours or days and the note it was entered with.
+- [x] 3. What was entered this month can be added to, edited, deleted and given files there. The panel stays open and says that the net does not have it yet.
+- [x] 4. Links to the payslip and the employee's file. Closing gives the focus back to the name.
+- [x] 5. Before the first calculation it shows what was entered and says why there is no salary. A reader or a closed run: no changes.
+
 ## Decisions
+- The name opened the payslip before; it now opens the panel, and the payslip is one press further.
+- The panel has no recalculation of its own: it says to close it and press «أعد الحساب», which is in the bar or in the refusal message.
 - An edit is marked as not calculated only on the screen where it was made: the entry has no `updated_at`, and none will come. After a reload an
   entry with `version` above 1 says that it was changed after it was entered, and, while the run has changes, that the last calculation may not
   have it. A changed note raises the version too, so it is never called "not calculated" for that alone.
@@ -101,7 +112,11 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - PR 3: 10 new tests in `editEntry.test.tsx`. The payroll test files one at a time (not the full suite). After the merge with main: editEntry 10, runSelection 16, cellEntries 6, entryFiles 17, freeNames 15, runTable 13 passed; payroll 22 of 23, the one was an English text that expected the Arabic comma, corrected and passed alone. Before the merge only: employeePay 19, payrollModel 58, entryMonth 13, handover 11, returnedRun 19. i18n 32 passed. tsc and eslint (payroll and mocks) clean.
   Looked at in Edge, Arabic, mock data, 1280 and 375 px: work days entered, marks, recalculated, list, edit, edited mark, payslip page; no sideways page scroll. Production build and bundle budget clean.
 
+- PR 4: 5 new tests in `employeePanel.test.tsx`. Passed one file at a time on the tree with #472: employeePanel 5, runTable 13, runSelection 17, cellEntries 6, editEntry 11, lateChanges 8, entryFiles 17, payroll 20, freeNames 15, handover 11, employeePay 19, returnedRun 19, i18n 32.
+  Seen in Edge with mock data at 1280 and 375 px.
+
 ## Not tested
+- PR 4: not against the real server. The source of a deduction for an advance is read from its code when its entry was deleted after the calculation.
 - PR 3: the files button and the "changed meanwhile" messages were not opened in the browser (tests only). Not against the real
   server: edit needs #450, days need #447. Without them an entry has no `version`, so no edit button is shown; the days choice is shown and would be refused.
 - PR 2 against the real server: the entry for many needs #441 and the facts need #442; without #442 the columns are simply not offered. The PDF itself
@@ -114,6 +129,7 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 - An approved run cannot be opened again by anyone; the page says so.
 
 ## Log
+- 2026-12-16 claude-web: PR 4 (the employee's panel), branch `task/T-0197-employee-panel`, on top of #472. Card back from done to review for it.
 - 2026-12-16 claude-web: PR 3 updated: #457 merged in; the red test of PR 3 was a late focus (amount instead of days: the focus came with the next
   frame and took the keys of the next field). The focus now moves with the press. After a reload a corrected entry says so.
 - 2026-12-16 claude-web: PR 3 (edit, work days, files in the cell's list; q451-3, q452-1, q452-2), branch `task/T-0197-run-table-3`.

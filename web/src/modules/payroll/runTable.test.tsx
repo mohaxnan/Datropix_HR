@@ -237,13 +237,14 @@ describe('a run that cannot be changed', () => {
     ['REVIEWED', /إذا أعاده المعتمِد للتعديل أو رفضه/],
     ['APPROVED', /ولا يوجد إجراء يعيد فتحه/],
     ['LOCKED', /ولا أحد يستطيع فتحه/],
-  ] as const)('%s: says why and who can open it, and offers no button', async (status, words) => {
+  ] as const)('%s: says why and who can open it, and offers nothing to change', async (status, words) => {
     const api = setup();
     await api.calculate();
     api.run.status = status;
     api.show();
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(within(await rowOf(api)).queryByRole('button')).toBeNull();
+    // Only the name, which opens the employee's panel.
+    expect(within(await rowOf(api)).getAllByRole('button').map((button) => button.textContent)).toEqual([api.name]);
     expect(screen.queryByText(/اضغط الزر «\+»/)).toBeNull();
   });
 
@@ -252,6 +253,7 @@ describe('a run that cannot be changed', () => {
     await api.calculate();
     api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]));
     expect(await screen.findByText(/لا تملك صلاحية تعديله/)).toBeInTheDocument();
-    expect(within(await rowOf(api)).queryByRole('button')).toBeNull();
+    // Only the name, which opens the employee's panel.
+    expect(within(await rowOf(api)).getAllByRole('button').map((button) => button.textContent)).toEqual([api.name]);
   });
 });
