@@ -18,12 +18,16 @@ approvals = { workspace = true }
 # Absence days and late minutes of the month (payroll depends on time, module-boundaries.md).
 attendance = { workspace = true }
 audit = { workspace = true }
+# Reads the Excel file of entries that HR uploads (T-0170): rust_xlsxwriter only writes.
+calamine = { workspace = true }
 chrono = { workspace = true }
 # The WPS bank file is written with the maintained CSV writer (quoting), not by hand.
 csv = { workspace = true }
 db = { workspace = true }
 # The payslip PDF (Typst, bundled OFL fonts) — T-0126.
 documents = { workspace = true }
+# A file beside an addition or a deduction (T-0111 F3).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Unpaid leave days (payroll depends on leave).
@@ -33,6 +37,10 @@ loans = { workspace = true }
 # Approved disciplinary money penalties are deducted (payroll depends on discipline, T-0124).
 discipline = { workspace = true }
 people = { workspace = true }
+# SHA-256 of the checked rows (T-0170): what is saved is what was shown.
+ring = "0.17.14"
+# The template and the refused rows of the entry file (T-0170). No default features, as in reports.
+rust_xlsxwriter = { workspace = true }
 secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -45,6 +53,8 @@ tracing = { workspace = true }
 unicode-normalization = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
+# Measures an uploaded workbook before it is parsed (T-0170); already in the graph through rust_xlsxwriter.
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 access = { workspace = true, features = ["test-util"] }

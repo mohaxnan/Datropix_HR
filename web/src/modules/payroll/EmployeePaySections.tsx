@@ -13,12 +13,12 @@ import { Notice, TableRegion } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EmployeeEntryDialog, type PayEmployee } from './EmployeeEntryDialog';
 import { DeleteEntryDialog } from './EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { isOpenRun } from './entryMonth';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
-import { formatHours } from './payrollModel';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
-import { RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
+import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
@@ -291,6 +291,7 @@ function EnteredItems({
   const entityOf = useEntityOfMonth(history);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<{ entry: RunEntry; month: string } | null>(null);
+  const [filesOf, setFilesOf] = useState<{ entry: RunEntry; readOnly: boolean } | null>(null);
   const months = history.months.filter((month) => month.entries.length > 0);
   return (
     <section aria-labelledby="pay-entries" className="flex flex-col gap-3">
@@ -318,12 +319,14 @@ function EnteredItems({
                     {entry.note ? <span className="block text-xs text-muted-foreground">{t('list.note', { note: entry.note })}</span> : null}
                   </span>
                   <span className="font-medium">
-                    {entry.kind === 'OVERTIME' ? (
-                      t('entries.hours', { h: formatHours(entry.overtime_minutes ?? 0) })
-                    ) : (
-                      <Sar halalas={(entry.kind === 'DEDUCTION' ? -1 : 1) * (entry.amount ?? 0)} signed unit />
-                    )}
+                    <EntryValue entry={entry} signed />
                   </span>
+                  <EntryFilesButton
+                    entry={entry}
+                    editable={mayManage && isOpenRun(month)}
+                    of={lineLabel(entry)}
+                    onOpen={() => setFilesOf({ entry, readOnly: !(mayManage && isOpenRun(month)) })}
+                  />
                   {mayManage && isOpenRun(month) ? (
                     <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={() => setRemoving({ entry, month: month.month })}>
                       <Trash2Icon aria-hidden="true" />
@@ -337,6 +340,16 @@ function EnteredItems({
         ))
       )}
       <p className="text-xs text-muted-foreground">{t('list.auto')}</p>
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf.entry}
+          readOnly={filesOf.readOnly}
+          onClose={() => {
+            setFilesOf(null);
+            onStale();
+          }}
+        />
+      ) : null}
       {removing ? (
         <DeleteEntryDialog
           entry={removing.entry}

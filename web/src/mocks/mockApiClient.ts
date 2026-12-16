@@ -50,7 +50,8 @@ export function createMockApiClient(
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
-  const payroll = createPayrollDb({ people });
+  const files = createFilesDb();
+  const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   const loans = createLoansDb({ people });
   const custody = createCustodyDb({ people });
@@ -102,7 +103,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),
-    ...createFilesHandlers(createFilesDb()),
+    ...createFilesHandlers(files),
     ...createSettingsHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });

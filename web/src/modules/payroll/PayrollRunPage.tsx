@@ -6,6 +6,7 @@ import {
   FileSpreadsheetIcon,
   LockIcon,
   PlusIcon,
+  PrinterIcon,
   SendIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -27,10 +28,12 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
+import { CellEntriesDialog, EditEntryButton, EditEntryDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
-import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, UncalculatedMarks } from './RunTableEntries';
+import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
@@ -40,7 +43,6 @@ import {
   comparisonByEmployee,
   distinctLabels,
   downloadText,
-  formatHours,
   type ItemGroup,
   isChanged,
   itemAmounts,
@@ -55,6 +57,7 @@ import {
   type EntryKind,
   type PayrollRun,
   type Payslip,
+  type PayslipEmployee,
   type RunComparison,
   type RunEntry,
   type RunEntryList,
@@ -70,8 +73,13 @@ import {
   thClasses,
   useLegalEntities,
   useLineLabel,
+  CorrectedNote,
+  EntryValue,
 } from './payrollUi';
-import { type DeletedEntry, uncalculatedChanges } from './runEntries';
+import { hasDayChanges } from './WorkDays';
+import { type Chosen, ColumnChooser, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
+import { ROW_FACTS, type RowFact, factText, loadShownFacts } from './runSelectionModel';
+import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Tab = 'employees' | 'entries';
@@ -94,7 +102,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [tab, setTab] = useState<Tab>('employees');
   const [notice, setNotice] = useState<string | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
-  const [deleted, setDeleted] = useState<DeletedEntry[]>([]);
+  const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
+  const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   /**
@@ -107,8 +116,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
-  const changes = uncalculatedChanges(items, deleted, run.calculated_at);
-  const changed = run.needs_recalculation || changes.added + changes.removed > 0;
+  const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
+  const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
   const bar = open && !refusal && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
 
@@ -149,10 +158,24 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
+  function savedMany(added: RunEntry[]) {
+    if (entries.state.status === 'ready') entries.setData({ items: [...items, ...added] });
+    else entries.reload();
+    // Done for this group: the bar with the recalculation takes its place.
+    setChosen(new Map());
+    void reread(t('saved.many', { count: added.length }));
+  }
+
   function removed(entry: RunEntry) {
     entries.setData({ items: items.filter((item) => item.id !== entry.id) });
-    setDeleted((prev) => [...prev, { entry, calculatedAt: run.calculated_at }]);
+    setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
     void reread(t('saved.deleted'));
+  }
+
+  function edited(before: RunEntry, after: RunEntry) {
+    entries.setData({ items: items.map((item) => (item.id === after.id ? after : item)) });
+    setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
+    void reread(t('saved.edited'));
   }
 
   const month: RunMonth = {
@@ -160,8 +183,14 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     entries,
     items,
     editable: open && mayManage,
+    changed,
     onSaved: saved,
+    onSavedMany: savedMany,
     onDeleted: removed,
+    onEdited: edited,
+    onEntryStale: () => void refreshEntries(),
+    isNew: changes.isNew,
+    onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
   };
 
@@ -223,7 +252,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         ]}
       />
       {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
-      {tab === 'employees' ? <EmployeesSection month={month} deleted={deleted} /> : <EntriesPanel month={month} />}
+      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : <EntriesPanel month={month} />}
       {bar ? (
         <UncalculatedBar
           run={run}
@@ -231,6 +260,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           mayManage={mayManage}
           calculating={calculating}
           failure={calculateFailure}
+          // One bar at a time at the bottom of the window.
+          pinned={tab !== 'employees' || chosen.size === 0}
           onCalculate={() => void calculate()}
         />
       ) : null}
@@ -244,8 +275,18 @@ interface RunMonth {
   entries: ReturnType<typeof useApiLoad<RunEntryList>>;
   items: RunEntry[];
   editable: boolean;
+  /** Entries changed after the calculation. */
+  changed: boolean;
   onSaved: (entry: RunEntry, now: PayrollRun) => void;
+  onSavedMany: (entries: RunEntry[]) => void;
   onDeleted: (entry: RunEntry) => void;
+  onEdited: (before: RunEntry, after: RunEntry) => void;
+  /** Somebody else changed an entry: the list is read again. */
+  onEntryStale: () => void;
+  /** This entry is not in the numbers yet. */
+  isNew: (entry: RunEntry) => boolean;
+  /** The files of an entry may have changed: their number is read again. */
+  onFilesClosed: () => void;
   /** The run is no longer open: the page reads its status again. */
   onStale: () => void;
 }
@@ -416,8 +457,8 @@ function RunActions({
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
-          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
+          {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join(t('common.comma')) || '—' })}</p> : null}
+          {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join(t('common.comma')) || '—' })}</p> : null}
           {mayManage ? (
             <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={onCalculate}>
               <CalculatorIcon aria-hidden="true" />
@@ -605,7 +646,7 @@ function RunTotals({ run }: { run: PayrollRun }) {
  */
 function useAllPayslips(runId: string, calculatedAt: string | null) {
   const client = useApiClient();
-  const [state, setState] = useState<LoadState<{ payslips: Payslip[]; calculatedAt: string }>>({ status: 'loading' });
+  const [state, setState] = useState<LoadState<{ payslips: Payslip[]; people: Map<string, PayslipEmployee>; calculatedAt: string }>>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!calculatedAt) return;
@@ -613,16 +654,18 @@ function useAllPayslips(runId: string, calculatedAt: string | null) {
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     void (async () => {
       const payslips: Payslip[] = [];
+      const people = new Map<string, PayslipEmployee>();
       let cursor: string | undefined;
       for (;;) {
         const outcome = await callApi(() => payrollApi.listPayslips(client, runId, { cursor, limit: PAYROLL_MAX_PAGE }));
         if (!active) return;
         if (!outcome.ok) return setState({ status: 'failed', failure: outcome.failure });
         payslips.push(...outcome.data.items);
+        for (const person of outcome.data.employees ?? []) people.set(person.employee_id, person);
         if (!outcome.data.page.has_more || !outcome.data.page.next_cursor) break;
         cursor = outcome.data.page.next_cursor;
       }
-      setState({ status: 'ready', data: { payslips, calculatedAt } });
+      setState({ status: 'ready', data: { payslips, people, calculatedAt } });
     })();
     return () => {
       active = false;
@@ -632,11 +675,25 @@ function useAllPayslips(runId: string, calculatedAt: string | null) {
 }
 
 /** The employees of the run and, from their rows, the dialog that adds to one of them (T-0197). */
-function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readonly DeletedEntry[] }) {
+function EmployeesSection({
+  month,
+  changedEntries,
+  chosen,
+  onChosen,
+}: {
+  month: RunMonth;
+  changedEntries: readonly ChangedEntry[];
+  chosen: Chosen;
+  onChosen: (next: Chosen) => void;
+}) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { run, entries, items, editable } = month;
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
+  const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null };
+  const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
   const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
   return (
     <>
@@ -650,10 +707,25 @@ function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readon
         </InlineMessage>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable run={run} items={items} deleted={deleted} onAdd={onAdd} />
+        <EmployeesTable run={run} items={items} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} picking={picking} changed={month.changed} />
       ) : (
-        <DraftTable run={run} items={items} onAdd={onAdd} />
+        <DraftTable run={run} items={items} onShow={onShow} onAdd={onAdd} picking={picking} />
       )}
+      {showing ? (
+        <CellEntriesDialog
+          {...showing}
+          run={run}
+          items={items}
+          isNew={month.isNew}
+          editable={editable}
+          onClose={() => setShowing(null)}
+          onEdited={month.onEdited}
+          onDeleted={month.onDeleted}
+          onFilesClosed={month.onFilesClosed}
+          onRefused={month.onStale}
+          onStale={month.onEntryStale}
+        />
+      ) : null}
       {adding ? (
         <EntryDialog
           run={run}
@@ -678,17 +750,107 @@ function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readon
           }}
         />
       ) : null}
+      {addingMany ? (
+        <EntryDialog
+          run={run}
+          people={chosen}
+          existing={items}
+          initialKind={addingMany}
+          fixedKind
+          title={(kind) => t(`many.title.${kind}`, { count: chosen.size })}
+          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          submitLabel={(kind) => t(`add.save.${kind}`)}
+          onClose={(unsure) => {
+            setAddingMany(null);
+            if (unsure) {
+              entries.reload();
+              month.onStale();
+            }
+          }}
+          onRefused={(refusal) => (refusal === 'closed' ? month.onStale() : undefined)}
+          onSavedMany={(added) => {
+            setAddingMany(null);
+            month.onSavedMany(added);
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-type AddFor = ((employeeId: string, name: string) => (kind: EntryKind) => void) | null;
+/** The ticked employees, as both tables use them. */
+interface Picking {
+  chosen: Chosen;
+  onChosen: (next: Chosen) => void;
+  onAddMany: ((kind: EntryKind) => void) | null;
+}
+
+type Person = { id: string; name: string };
+
+/** Ticks or unticks people; the ones the search hides keep their tick. */
+function withPeople(chosen: Chosen, people: readonly Person[], on: boolean): Chosen {
+  const next = new Map(chosen);
+  for (const { id, name } of people) {
+    if (on) next.set(id, name);
+    else next.delete(id);
+  }
+  return next;
+}
+
+/** The head of the employee column: its name and the box for everybody shown. */
+function PickAll({ shown, picking }: { shown: readonly Person[]; picking: Picking }) {
+  const { t } = usePayrollTranslation();
+  const ticked = shown.filter(({ id }) => picking.chosen.has(id)).length;
+  return (
+    <span className="flex items-center gap-1">
+      <PickBox
+        label={t('pick.all', { n: shown.length })}
+        checked={shown.length > 0 && ticked === shown.length}
+        some={ticked > 0}
+        onChange={(on) => picking.onChosen(withPeople(picking.chosen, shown, on))}
+      />
+      {t('col.employee')}
+    </span>
+  );
+}
+
+/** The box and the name in the first cell of a row. */
+function PickOne({ person, picking, children }: { person: Person; picking: Picking; children: ReactNode }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <div className="flex items-start gap-1">
+      <PickBox
+        label={t('pick.one', { name: person.name })}
+        checked={picking.chosen.has(person.id)}
+        onChange={(on) => picking.onChosen(withPeople(picking.chosen, [person], on))}
+      />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+const hiddenOf = (chosen: Chosen, shown: readonly Person[]) => chosen.size - shown.filter(({ id }) => chosen.has(id)).length;
+
+type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
+type AddFor = ShowFor | null;
 
 /**
  * Before the first calculation there are no salaries, but the month can be filled in: the active
  * employees of the legal entity with what was entered for each. Who is paid is decided by the server.
  */
-function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly RunEntry[]; onAdd: AddFor }) {
+function DraftTable({
+  run,
+  items,
+  onShow,
+  onAdd,
+  picking,
+}: {
+  run: PayrollRun;
+  items: readonly RunEntry[];
+  onShow: ShowFor;
+  onAdd: AddFor;
+  picking: Picking;
+}) {
   const { t } = usePayrollTranslation();
   const directory = useEmployeeDirectory({ activeOnly: true });
   const pick = usePick();
@@ -705,6 +867,7 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
   const rows = people
     .map((employee) => ({ employee, name: pick(employee.full_name_ar, employee.full_name_en) }))
     .filter(({ employee, name }) => name.toLowerCase().includes(needle) || employee.employee_code.toLowerCase().includes(needle));
+  const shown = rows.map(({ employee, name }) => ({ id: employee.id, name }));
   return (
     <>
       <Field label={t('table.search')} className="mb-4 max-w-80">
@@ -723,7 +886,7 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
             <caption className="sr-only">{t('row.draftCaption')}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
-                <th scope="col" className={thClasses}>{t('col.employee')}</th>
+                <th scope="col" className={thClasses}><PickAll shown={shown} picking={picking} /></th>
                 {wide ? ENTRY_KINDS.map((kind) => <th key={kind} scope="col" className={thClasses}>{t(`row.column.${kind}`)}</th>) : null}
               </tr>
             </thead>
@@ -731,17 +894,19 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
               {rows.map(({ employee, name }) => (
                 <tr key={employee.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>
-                    {name}
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
-                    </span>
-                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onAdd={onAdd(employee.id, name)} />}
+                    <PickOne person={{ id: employee.id, name }} picking={picking}>
+                      {name}
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
+                      </span>
+                    </PickOne>
+                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onShow={onShow(employee.id, name)} onAdd={onAdd(employee.id, name)} />}
                   </th>
                   {wide
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
-                            <UncalculatedMarks changes={changes} employeeId={employee.id} kind={kind} />
+                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} />
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>
@@ -753,6 +918,12 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
           </table>
         </TableRegion>
       )}
+      <SelectionBar
+        chosen={picking.chosen}
+        hidden={hiddenOf(picking.chosen, shown)}
+        onClear={() => picking.onChosen(new Map())}
+        onAdd={picking.onAddMany}
+      />
     </>
   );
 }
@@ -763,13 +934,19 @@ const itemClasses = cn(moneyClasses, 'border-s border-border font-normal text-mu
 function EmployeesTable({
   run,
   items: entered,
-  deleted,
+  changedEntries,
+  onShow,
   onAdd,
+  picking: { chosen, onChosen, onAddMany },
+  changed,
 }: {
   run: PayrollRun;
   items: readonly RunEntry[];
-  deleted: readonly DeletedEntry[];
+  changedEntries: readonly ChangedEntry[];
+  onShow: ShowFor;
   onAdd: AddFor;
+  picking: Picking;
+  changed: boolean;
 }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
@@ -786,13 +963,15 @@ function EmployeesTable({
   const [query, setQuery] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
   const [warningsOnly, setWarningsOnly] = useState(false);
+  const [facts, setFacts] = useState(loadShownFacts);
+  const print = usePayslipPrint(run);
 
   if (payslips.state.status === 'loading') return <LoadingState lines={8} />;
   if (payslips.state.status === 'failed') return <ApiFailureState failure={payslips.state.failure} onRetry={payslips.reload} />;
 
   const all = payslips.state.data.payslips;
   // Beside the payslips on screen: after a recalculation both change together.
-  const changes = uncalculatedChanges(entered, deleted, payslips.state.data.calculatedAt);
+  const changes = uncalculatedChanges(entered, changedEntries, payslips.state.data.calculatedAt, run.needs_recalculation);
 
   // Without a run last month the server marks everybody as new: then there is nothing to compare with.
   const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
@@ -801,15 +980,38 @@ function EmployeesTable({
     const found = directory.byId.get(id);
     return found ? pick(found.full_name_ar, found.full_name_en) : t('common.unknownEmployee');
   };
+  const people = payslips.state.data.people;
+  const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
+  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: days.days_paid, of: days.days_in_month }) : null);
+  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: days.days_paid, of: days.days_in_month }) : null);
+  // A server without the facts: no empty columns and nothing to choose.
+  // A phone shows one column: there the facts stay under the name.
+  const offered = ROW_FACTS.filter((fact) => (fact === 'workDays' ? all.some((payslip) => payslip.work_days) : people.size > 0));
+  const factColumns = wide ? offered.filter((fact) => facts.includes(fact)) : [];
   const needle = query.trim().toLowerCase();
   const rows = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
     .filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && payslip.warnings.length === 0) return false;
-      if (needle && !name.toLowerCase().includes(needle) && !payslip.employee_code.toLowerCase().includes(needle)) return false;
+      const texts = [name, payslip.employee_code, factOf(payslip.employee_id, 'department'), factOf(payslip.employee_id, 'jobTitle')];
+      if (needle && !texts.some((text) => text?.toLowerCase().includes(needle))) return false;
       return true;
     });
+  const shown = rows.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
+  const picking: Picking = {
+    chosen,
+    onAddMany,
+    onChosen: (next) => {
+      // The last answer was about another selection.
+      if (print.scope === 'chosen') print.reset();
+      onChosen(next);
+    },
+  };
+  // In the order of the table, whatever the order of the ticks was.
+  const printable = all.map((payslip) => payslip.employee_id).filter((id) => chosen.has(id));
+  /** Ticked before the calculation, which then made no payslip for them (q452-3). */
+  const without = [...chosen].filter(([id]) => !printable.includes(id)).map(([, name]) => name);
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
   const carriedLists = all.map(carriedOf).filter((lines) => lines.length > 0);
@@ -828,7 +1030,8 @@ function EmployeesTable({
   const anyOpen = open.allowances.length > 0 || open.deductions.length > 0;
   const sumItem = (key: string) => rows.reduce((total, row) => total + (row.amounts.get(key) ?? 0), 0);
   // With many columns the table scrolls sideways: the employee stays in view.
-  const pinned = anyOpen ? 'sticky start-0 z-10 border-e border-border' : '';
+  const scrolls = anyOpen || factColumns.length > 0;
+  const pinned = scrolls ? 'sticky start-0 z-10 border-e border-border' : '';
 
   const groupHead = (group: ItemGroup) => (
     <>
@@ -858,11 +1061,25 @@ function EmployeesTable({
   return (
     <>
       <div className="mb-4 flex flex-wrap items-end gap-4">
-        <Field label={t('table.search')} className="min-w-60">
+        <Field label={t(people.size > 0 ? 'facts.search' : 'table.search')} className="min-w-60">
           {(control) => <Input {...control} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
         </Field>
         <CheckboxField name="changed" label={t('table.changedOnly')} checked={changedOnly} onChange={setChangedOnly} />
         <CheckboxField name="warnings" label={t('table.warningsOnly')} checked={warningsOnly} onChange={setWarningsOnly} />
+        <Button
+          type="button"
+          variant="outline"
+          className="max-md:h-11"
+          disabled={print.busy || all.length === 0}
+          onClick={() => print.print('all', all.map((payslip) => payslip.employee_id), nameOf)}
+        >
+          <PrinterIcon aria-hidden="true" />
+          {t('print.all')}
+        </Button>
+        {wide && offered.length > 0 ? <ColumnChooser offered={offered} shown={facts} onChange={setFacts} /> : null}
+      </div>
+      <div className="mb-2">
+        <PrintResult print={print} scope="all" run={run} outdated={changed} nameOf={nameOf} />
       </div>
       <p className="mb-2 text-sm text-muted-foreground" role="status">
         {t('table.count', { shown: rows.length, total: all.length })}
@@ -901,7 +1118,10 @@ function EmployeesTable({
             <caption className="sr-only">{caption}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
-                <th scope="col" className={cn(thClasses, pinned, anyOpen && 'bg-muted')}>{t('col.employee')}</th>
+                <th scope="col" className={cn(thClasses, pinned, scrolls && 'bg-muted')}>
+                  <PickAll shown={shown} picking={picking} />
+                </th>
+                {factColumns.map((fact) => <th key={fact} scope="col" className={thClasses}>{t(`facts.${fact}`)}</th>)}
                 <th scope="col" className={moneyClasses}>{t('col.basic')}</th>
                 {groupHead('allowances')}
                 <th scope="col" className={moneyClasses}>{t('col.overtime')}</th>
@@ -924,35 +1144,50 @@ function EmployeesTable({
                     );
                   });
                 const add = onAdd?.(payslip.employee_id, name) ?? null;
+                /** Job and department under the name, as long as they are not columns. */
+                const under = (['jobTitle', 'department'] as const)
+                  .flatMap((fact) => (factColumns.includes(fact) ? [] : [factOf(payslip.employee_id, fact)]))
+                  .filter(Boolean)
+                  .join(' · ');
+                const noAccount = !wide && people.get(payslip.employee_id)?.payment_method === 'NO_BANK_ACCOUNT';
+                const show = onShow(payslip.employee_id, name);
                 /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
                 const entryCell = (kind: EntryKind, amount: number) => (
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
                       <Sar halalas={amount} />
-                      {wide ? <UncalculatedMarks changes={changes} employeeId={payslip.employee_id} kind={kind} /> : null}
+                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                     </div>
                   </td>
                 );
                 return (
                   <tr key={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
-                    <th scope="row" className={cn(thClasses, pinned, anyOpen && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
-                      <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
-                        {name}
-                      </Link>
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
-                        {payslip.warnings.length > 0 ? (
-                          <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
-                            <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-                            {t('table.hasWarnings', { count: payslip.warnings.length })}
-                          </span>
+                    <th scope="row" className={cn(thClasses, 'align-top', pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
+                      <PickOne person={{ id: payslip.employee_id, name }} picking={picking}>
+                        <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
+                          {name}
+                        </Link>
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi>
+                          {payslip.warnings.length > 0 ? (
+                            <span className="ms-2 inline-flex items-center gap-1 text-warning-fg">
+                              <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
+                              {t('table.hasWarnings', { count: payslip.warnings.length })}
+                            </span>
+                          ) : null}
+                        </span>
+                        {under ? <span className="block text-xs font-normal text-muted-foreground">{under}</span> : null}
+                        {payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? (
+                          <span className="block text-xs font-normal text-muted-foreground">{daysOf(payslip)}</span>
                         ) : null}
-                      </span>
-                      <PhoneNet halalas={columns.net} />
-                      <CarriedForwardNote lines={carriedOf(payslip)} />
-                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onAdd={add} />}
+                        {noAccount ? <span className="block text-xs font-normal text-warning-fg">{factOf(payslip.employee_id, 'payment')}</span> : null}
+                        <PhoneNet halalas={columns.net} />
+                        <CarriedForwardNote lines={carriedOf(payslip)} />
+                      </PickOne>
+                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                     </th>
+                    {factColumns.map((fact) => <td key={fact} className={tdClasses}>{(fact === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, fact)) ?? '—'}</td>)}
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
                     {entryCell('ADDITION', columns.allowances)}
                     {itemCells('allowances')}
@@ -970,7 +1205,8 @@ function EmployeesTable({
             </tbody>
             <tfoot className="border-t-2 border-border font-semibold">
               <tr>
-                <th scope="row" className={cn(thClasses, pinned, anyOpen && 'bg-background')}>{t('table.total')}</th>
+                <th scope="row" className={cn(thClasses, pinned, scrolls && 'bg-background')}>{t('table.total')}</th>
+                {factColumns.map((fact) => <td key={fact} className={tdClasses} />)}
                 <td className={moneyClasses}><Sar halalas={sum((c) => c.basic)} /></td>
                 <td className={moneyClasses}><Sar halalas={sum((c) => c.allowances)} /></td>
                 {open.allowances.map((item) => (
@@ -989,6 +1225,19 @@ function EmployeesTable({
           </table>
         </TableRegion>
       )}
+      <SelectionBar
+        chosen={chosen}
+        hidden={hiddenOf(chosen, shown)}
+        onClear={() => picking.onChosen(new Map())}
+        onAdd={onAddMany}
+        printing={print.busy}
+        onPrint={printable.length > 0 ? () => print.print('chosen', printable, nameOf) : undefined}
+      >
+        {without.length > 0 ? (
+          <p className="mt-2 text-warning-fg">{t('print.without', { count: without.length, names: without.join(t('common.comma')) })}</p>
+        ) : null}
+        <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
+      </SelectionBar>
     </>
   );
 }
@@ -1019,10 +1268,12 @@ function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hire
 function EntriesPanel({ month }: { month: RunMonth }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const { run, entries, items, editable } = month;
+  const { run, entries, items, editable, isNew } = month;
   const directory = useEmployeeDirectory({ activeOnly: true });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const [editing, setEditing] = useState<RunEntry | null>(null);
+  const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const lineLabel = useLineLabel();
 
@@ -1058,6 +1309,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                 <th scope="col" className={thClasses}>{t('entries.typeLabel')}</th>
                 <th scope="col" className={moneyClasses}>{t('col.value')}</th>
                 <th scope="col" className={thClasses}>{t('col.note')}</th>
+                <th scope="col" className={thClasses}>{t('col.files')}</th>
                 {editable ? <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th> : null}
               </tr>
             </thead>
@@ -1066,19 +1318,34 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                 <tr key={entry.id} className="border-t border-border">
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
-                  <td className={tdClasses}>{lineLabel(entry)}</td>
+                  <td className={tdClasses}>
+                    {lineLabel(entry)}
+                    {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                  </td>
                   <td className={moneyClasses}>
-                    {entry.kind === 'OVERTIME' && entry.overtime_minutes !== null ? (
-                      t('entries.hours', { h: formatHours(entry.overtime_minutes) })
-                    ) : entry.amount !== null ? (
-                      <Sar halalas={entry.kind === 'DEDUCTION' ? -entry.amount : entry.amount} unit />
+                    {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}
+                  </td>
+                  <td className={tdClasses}>{entry.note ?? '—'}</td>
+                  <td className={tdClasses}>
+                    {editable || entry.file_count > 0 ? (
+                      <EntryFilesButton
+                        entry={entry}
+                        editable={editable}
+                        of={`${lineLabel(entry)} ${nameOf(entry.employee_id)}`}
+                        onOpen={() => setFilesOf(entry)}
+                      />
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td className={tdClasses}>{entry.note ?? '—'}</td>
                   {editable ? (
                     <td className={tdClasses}>
+                      <EditEntryButton
+                        entry={entry}
+                        of={`${lineLabel(entry)} ${nameOf(entry.employee_id)}`}
+                        variant="ghost"
+                        onEdit={() => setEditing(entry)}
+                      />
                       <Button
                         type="button"
                         variant="ghost"
@@ -1115,6 +1382,31 @@ function EntriesPanel({ month }: { month: RunMonth }) {
           onSaved={(entry, now) => {
             setAdding(false);
             month.onSaved(entry, now);
+          }}
+        />
+      ) : null}
+      {editing ? (
+        <EditEntryDialog
+          run={run}
+          entry={items.find((item) => item.id === editing.id) ?? editing}
+          entries={items}
+          onClose={() => setEditing(null)}
+          onRefused={month.onStale}
+          onStale={month.onEntryStale}
+          onEdited={(before, after) => {
+            setEditing(null);
+            month.onEdited(before, after);
+          }}
+        />
+      ) : null}
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf}
+          readOnly={!editable}
+          onClose={() => {
+            setFilesOf(null);
+            // Quietly: the table stays, so the focus returns to the button that was pressed.
+            month.onFilesClosed();
           }}
         />
       ) : null}

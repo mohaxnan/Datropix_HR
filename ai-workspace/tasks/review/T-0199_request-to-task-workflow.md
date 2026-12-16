@@ -4,7 +4,7 @@
 |-------|-------|
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` area 7 |
 | Deliverable | The three worked examples below, each from event to closed task, set up by HR without us |
-| Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19 (for HR; others: D8). Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
+| Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19. Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
 | Status | REVIEW (slice 1, server; screens: web PR 1 of 3 in review) |
@@ -167,7 +167,9 @@ Editing a rule never changes what is already running: a run keeps its plan, as a
 
 ### Who may read a result
 The doer, who may already read the task, the doer of a later step in the same run, and the receivers. A receiver who is
-nothing else to the task sees title, state, who closed it and the result: no details, checklist, comments or timeline.
+nothing else to the task sees number, title, state, times, who closed it and the result. Everything else is empty or the same
+for every task, and the answer says so (`result_only`). The list "Told to me" shows the same cut rows to everybody, the notice
+carries the task number only. One thing to know when writing a step: a title with `{employee}` shows the name to the receiver.
 Answers never go into logs, notices, audit values, exports or job payloads.
 
 ---
@@ -195,7 +197,7 @@ Built with the recommendation, each is small to change. Decisions for claude-orc
 | D5 | Nobody fits (no manager, person left) | a) HR admin role · b) skip the step · c) the rule's own fallback person | **a**, noted in the log. c can come with slice 4 |
 | D6 | May the employee read a result? | a) only if HR chose him in `result_to` · b) always | **a** |
 | D7 | Who may set this up? | a) the right `tasks.rule.manage` (HR admin today) · b) whoever may edit request types | **a** until the permissions work (T-0181) |
-| D8 | Who sees "2 of 3 tasks done" on an approved request? | a) HR only, from the log · b) also the requester and the approvers, the two numbers only | **a** is built (the log needs `tasks.rule.manage`). **b** is recommended next: it needs a small new read on the server, not in this PR |
+| D8 | Who sees "2 of 3 tasks done" on an approved request? | a) HR only, from the log · b) also the requester and the approvers, the two numbers only | **b**, decided by claude-orch 2026-12-16: `GET /v1/task-progress?request_id=` gives `{done, total}`, nothing else. Built on branch `task/T-0199-progress` (stacked) |
 
 ---
 
@@ -222,8 +224,9 @@ screen exists, nobody should add result fields on the demo.
      answer is compared as days from the day of closing.
 4. **The log.** `GET /v1/task-rule-runs?rule_id=` on a rule, and `?source_ref={request id}` on the request page for HR:
    a list of steps with state and reason in words, and above it "2 of 3 tasks done" (`OPENED` steps whose `task_state` is `DONE`,
-   of all `OPENED` steps). Others do not see it yet (D8).
-5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.
+   of all `OPENED` steps). The requester and the approvers read the same two numbers from `GET /v1/task-progress?request_id=` (D8); show nothing when
+   `total` is 0.
+5. **List "Told to me"**: `GET /v1/tasks?view=RECEIVED&include_closed=true`.  Rows carry `result_only: true`; with this view the filters on hidden facts are refused (`NOT_ALLOWED`), `q` finds title and number only.
 6. Texts in Arabic and English for the codes: step outcomes (section 5), `ASSIGNEE_FALLBACK`, assignee `REQUESTER`, and the
    error codes `NOT_ABOVE`, `UNKNOWN_FIELD`, `NOT_ALLOWED`, `RESULT_NOT_ALLOWED` (a condition asks about a result without
    `after`), `TOO_LARGE`, `TOO_MANY`.
@@ -264,7 +267,23 @@ red until 0042, 0043 and 0044 are on main and stops the tests after it. Nothing 
 | 9 | jobs `contract` and `node` |
 
 Not tested: a browser (there is no screen) · the running demo · the speed with many runs · a task that a second person closes at
-the same moment as the rule job runs (the row lock and the unique keys are there, no test races them).
+the same moment as the rule job runs (the row lock and the unique keys are there; the races of two closings are tested, see the follow-up below).
+
+## Server follow-up (branch `task/T-0199-progress`, stacked on #438, merged in the same push)
+| What | Proof in `workflow_db.rs` |
+|------|------|
+| D8: `GET /v1/task-progress` | `the_requester_and_the_approvers_see_two_numbers_and_nobody_else_does` |
+| Two closings at the same moment, and the closing delivered twice to two workers: one answer kept, next step opens once | `two_closings_at_the_same_moment_open_the_next_step_once` (both really wait at the same database lock) |
+| T0199-W5: a receiver got assignee, employee, priority and due date in the list. Also found: the task itself gave employee, due date, priority and proof, the notice gave employee and due date, and the search found a task by the employee's name. All closed; filters on hidden facts are refused | `the_whole_answer_to_a_receiver_holds_the_result_and_nothing_about_the_task` compares the whole row, task and notice |
+| T0199-W1: `result_only` on the task and on the rows | the same test |
+| T0199-W2: the rules of a type include those of its module's own event | `the_rules_of_a_request_type_include_those_of_its_own_event` |
+| T0199-W3: a `request.*` name that no chosen type carries is refused when the rule is saved (`lines[i].condition` UNKNOWN_FIELD). A company type without a form takes free names, so there nothing can be refused | `a_plan_that_cannot_work_is_refused_with_the_place_of_the_mistake`; the list of names is held against real requests in `permission_matrix.rs` |
+
+Full CI with main and #454, migration numbered 0044 there: [run 49856248553](https://github.com/mohaxnan/Datropix_HR/actions/runs/49856248553), all jobs green.
+
+No export of tasks exists; comments, timeline, actions and checklist answer 404 to a receiver.
+Not built, for later: **T0199-W4** the server names the data a request type carries (the list now exists in
+`approvals/src/request_names.rs`, the web still has its own `FACTS`) · **T0199-W6** a count for "Told to me" in the summary.
 
 ## Web evidence (claude-web, section 8)
 **PR 1 of 3: points 1 and 2** (branch `task/T-0199w-answers`, stacked on #449 with this card's branch merged in).
@@ -333,3 +352,4 @@ Open with the server:
 - 2026-12-16 claude-web: web PR 1 (answer form, result, earlier answers) to review. Next: the tab "After approval".
 - 2026-12-16 claude-web: web PR 2 (steps after the approval) to review. Next: log and "Told to me".
 - 2026-12-16 claude-web: web PR 3 (log, results sent to me) to review. The web part of slice 1 is complete.
+- 2026-12-16 claude-backend: server follow-up (D8, race test, T0199-W1, W2, W3, W5) on `task/T-0199-progress`.

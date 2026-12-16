@@ -1,0 +1,351 @@
+//! Paid and unpaid days of one payslip (card T-0198d), read from what the calculation stored: its
+//! lines, `employed_days` and [`Employment`]. Nothing is calculated again and no rule lives here; the
+//! amounts are those of the payslip lines, so a locked payslip keeps them.
+//!
+//! Two bases are in force (decision D2 of T-0121) and both show here: a part month is paid by the
+//! days of the calendar month, while a day of absence, leave or a manual difference is worth 1/30 of
+//! the monthly wage. So in a month of 31 days the amounts do not follow from the day counts alone.
+
+use chrono::Datelike;
+use kernel::{CivilDate, Money};
+use serde::{Deserialize, Serialize};
+
+use crate::calc::{
+    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED,
+    WORK_DAYS_DEDUCTED, mul_div,
+};
+
+/// Basis points of a day that is not paid at all.
+const WHOLE_DAY_BP: i32 = 10_000;
+
+/// The employment inside the month and the full wage, as the calculation used them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Employment {
+    /// First day of the month inside the employment.
+    pub first_day: CivilDate,
+    /// Last day of the month inside the employment.
+    pub last_day: CivilDate,
+    /// Every fixed component of a full month, in halalas; 0 without a contract.
+    pub monthly_wage: i64,
+}
+
+/// Why days of the month are not paid, or not paid in full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum UnpaidReason {
+    /// Days before the employee joined in this month.
+    Joined,
+    /// Days after the employee left in this month.
+    Left,
+    /// Days outside the employment of a payslip calculated before T-0198d, which did not keep whether
+    /// the employee joined or left.
+    NotEmployed,
+    /// No contract covers the month: the payslip pays nothing.
+    NoContract,
+    Absence,
+    UnpaidLeave,
+    /// Sick days below full pay (Art. 117), one entry per tier.
+    SickLeave,
+}
+
+/// Days not paid, or not paid in full, for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnpaidDays {
+    pub reason: UnpaidReason,
+    pub days: i64,
+    /// The share of each day that is not paid, in basis points: 10000 = the whole day, 2500 = a sick
+    /// day paid at 75 %.
+    pub unpaid_bp: i32,
+    /// What these days took from the pay, ≥ 0. Null: not known (no contract, or a payslip calculated
+    /// before T-0198d for days outside the employment).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
+}
+
+/// The days of one employee in a run and what they moved (T-0198d).
+/// `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WorkDays {
+    /// Calendar days of the month.
+    pub days_in_month: i64,
+    /// What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+    /// the employment (JOINED, LEFT) use `days_in_month` instead.
+    pub day_divisor: i64,
+    /// Days paid, the manual differences included. A sick day paid in part counts as paid. More than
+    /// the month or below zero when the manual differences say so.
+    pub days_paid: i64,
+    /// Days of `unpaid` that are not paid at all.
+    pub days_not_paid: i64,
+    /// Empty when every day of the month is paid in full.
+    pub unpaid: Vec<UnpaidDays>,
+    /// Days HR added by hand (entries with `days`), as counted by the last calculation.
+    pub days_added: i64,
+    pub days_added_amount: Money,
+    /// Days HR took off by hand.
+    pub days_deducted: i64,
+    pub days_deducted_amount: Money,
+}
+
+/// `contract` = the payslip has one (no warning NO_CONTRACT).
+pub fn work_days(
+    days_in_period: i32,
+    employed_days: i32,
+    contract: bool,
+    lines: &[PayLine],
+    employment: Option<&Employment>,
+) -> WorkDays {
+    let days_in_month = i64::from(days_in_period);
+    let employed = i64::from(employed_days);
+    let mut unpaid = outside(days_in_month, employed, contract, lines, employment);
+    if !contract && employed > 0 {
+        unpaid.push(UnpaidDays {
+            reason: UnpaidReason::NoContract,
+            days: employed,
+            unpaid_bp: WHOLE_DAY_BP,
+            amount: None,
+        });
+    }
+    unpaid.extend(lines.iter().filter_map(of_line));
+    let days_not_paid: i64 = unpaid
+        .iter()
+        .filter(|u| u.unpaid_bp == WHOLE_DAY_BP)
+        .map(|u| u.days)
+        .sum();
+    let (days_added, days_added_amount) = manual(lines, WORK_DAYS_ADDED);
+    let (days_deducted, days_deducted_amount) = manual(lines, WORK_DAYS_DEDUCTED);
+    WorkDays {
+        days_in_month,
+        day_divisor: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
+        days_paid: days_in_month - days_not_paid + days_added - days_deducted,
+        days_not_paid,
+        unpaid,
+        days_added,
+        days_added_amount,
+        days_deducted,
+        days_deducted_amount,
+    }
+}
+
+/// The days before the first and after the last day of the employment. One proration covers both, so
+/// an employee who joined and left in one month has its amount shared by the days.
+fn outside(
+    days_in_month: i64,
+    employed: i64,
+    contract: bool,
+    lines: &[PayLine],
+    employment: Option<&Employment>,
+) -> Vec<UnpaidDays> {
+    let days = days_in_month - employed;
+    if days <= 0 {
+        return Vec::new();
+    }
+    let entry = |reason, days, amount: Option<i64>| UnpaidDays {
+        reason,
+        days,
+        unpaid_bp: WHOLE_DAY_BP,
+        amount: amount.map(Money::from_halalas),
+    };
+    let Some(employment) = employment else {
+        return vec![entry(UnpaidReason::NotEmployed, days, None)];
+    };
+    // Among the earnings only the fixed components are counted in days, beside the manual days.
+    let fixed: i64 = lines
+        .iter()
+        .filter(|l| {
+            l.kind == LineKind::Earning
+                && l.unit == Some(LineUnit::Days)
+                && l.code != WORK_DAYS_ADDED
+        })
+        .map(|l| l.amount)
+        .sum();
+    let lost = contract.then(|| (employment.monthly_wage - fixed).max(0));
+    let before = i64::from(employment.first_day.as_naive().day0()).min(days);
+    let joined = lost.map(|lost| mul_div(i128::from(lost), i128::from(before), i128::from(days)));
+    let left = lost.zip(joined).map(|(lost, joined)| lost - joined);
+    [
+        entry(UnpaidReason::Joined, before, joined),
+        entry(UnpaidReason::Left, days - before, left),
+    ]
+    .into_iter()
+    .filter(|u| u.days > 0)
+    .collect()
+}
+
+fn of_line(line: &PayLine) -> Option<UnpaidDays> {
+    let (reason, unpaid_bp) = match line.code.as_str() {
+        "ABSENCE" => (UnpaidReason::Absence, WHOLE_DAY_BP),
+        "UNPAID_LEAVE" => (UnpaidReason::UnpaidLeave, WHOLE_DAY_BP),
+        SICK_LEAVE_REDUCED => (
+            UnpaidReason::SickLeave,
+            line.rate_bp.unwrap_or(WHOLE_DAY_BP),
+        ),
+        _ => return None,
+    };
+    // Counted in days by the calculation; an old free entry with such a code is not.
+    let days = line
+        .quantity
+        .filter(|_| line.unit == Some(LineUnit::Days))?;
+    Some(UnpaidDays {
+        reason,
+        days,
+        unpaid_bp,
+        amount: Some(Money::from_halalas(line.amount)),
+    })
+}
+
+fn manual(lines: &[PayLine], code: &str) -> (i64, Money) {
+    let (days, amount) = lines
+        .iter()
+        .filter(|l| l.code == code && l.unit == Some(LineUnit::Days))
+        .fold((0, 0), |(days, amount), l| {
+            (days + l.quantity.unwrap_or(0), amount + l.amount)
+        });
+    (days, Money::from_halalas(amount))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calc::{EmployeeMonth, LateRule, SickReduction, calculate};
+
+    /// 13 000 SAR a month of 31 days.
+    fn month(employed_days: i64) -> EmployeeMonth {
+        EmployeeMonth {
+            days_in_period: 31,
+            employed_days,
+            basic: 1_000_000,
+            housing: 250_000,
+            other: 50_000,
+            recurring: vec![],
+            weekly_hours: 48,
+            work_days_per_week: 6,
+            absent_days: 0,
+            late_minutes: 0,
+            unpaid_leave_days: 0,
+            sick_reduced: vec![],
+            overtime_minutes: 0,
+            days_added: 0,
+            days_deducted: 0,
+            additions: vec![],
+            deductions: vec![],
+            gosi: None,
+            late_rule: LateRule::default(),
+        }
+    }
+
+    fn employment(first: u32, last: u32) -> Employment {
+        Employment {
+            first_day: CivilDate::from_ymd(2026, 12, first).unwrap(),
+            last_day: CivilDate::from_ymd(2026, 12, last).unwrap(),
+            monthly_wage: 1_300_000,
+        }
+    }
+
+    fn of(month: &EmployeeMonth, employment: Option<&Employment>) -> WorkDays {
+        let employed = i32::try_from(month.employed_days).unwrap();
+        work_days(31, employed, true, &calculate(month).lines, employment)
+    }
+
+    fn reasons(days: &WorkDays) -> Vec<(UnpaidReason, i64, Option<i64>)> {
+        days.unpaid
+            .iter()
+            .map(|u| (u.reason, u.days, u.amount.map(Money::halalas)))
+            .collect()
+    }
+
+    #[test]
+    fn a_full_month_has_no_reason() {
+        let days = of(&month(31), Some(&employment(1, 31)));
+        assert_eq!((days.days_in_month, days.days_paid), (31, 31));
+        assert_eq!((days.days_not_paid, days.day_divisor), (0, 30));
+        assert!(days.unpaid.is_empty());
+    }
+
+    #[test]
+    fn every_reason_has_its_days_and_the_amount_of_the_payslip() {
+        let mut input = month(31);
+        input.absent_days = 2;
+        input.unpaid_leave_days = 3;
+        input.sick_reduced = vec![
+            SickReduction {
+                days: 4,
+                deducted_bp: 2_500,
+            },
+            SickReduction {
+                days: 1,
+                deducted_bp: 10_000,
+            },
+        ];
+        input.days_added = 2;
+        input.days_deducted = 1;
+        let result = calculate(&input);
+        let days = of(&input, Some(&employment(1, 31)));
+        // 1 300 000 / 30 a day.
+        assert_eq!(
+            reasons(&days),
+            [
+                (UnpaidReason::Absence, 2, Some(86_667)),
+                (UnpaidReason::UnpaidLeave, 3, Some(130_000)),
+                (UnpaidReason::SickLeave, 4, Some(43_333)),
+                (UnpaidReason::SickLeave, 1, Some(43_333)),
+            ]
+        );
+        assert_eq!(days.unpaid[2].unpaid_bp, 2_500);
+        // The four days at 75 % are paid days.
+        assert_eq!(days.days_not_paid, 6);
+        assert_eq!(days.days_paid, 31 - 6 + 2 - 1);
+        assert_eq!(days.days_added_amount.halalas(), 86_667);
+        assert_eq!(days.days_deducted_amount.halalas(), 43_333);
+        // Nothing but these days moved the pay.
+        assert_eq!(
+            1_300_000 - result.net,
+            86_667 + 130_000 + 43_333 + 43_333 - 86_667 + 43_333
+        );
+    }
+
+    #[test]
+    fn joining_and_leaving_share_what_the_part_month_costs() {
+        let lost = 1_300_000 - calculate(&month(10)).gross;
+        let joined = of(&month(10), Some(&employment(22, 31)));
+        assert_eq!(reasons(&joined), [(UnpaidReason::Joined, 21, Some(lost))]);
+        assert_eq!(joined.days_paid, 10);
+        let left = of(&month(10), Some(&employment(1, 10)));
+        assert_eq!(reasons(&left), [(UnpaidReason::Left, 21, Some(lost))]);
+
+        let both = reasons(&of(&month(10), Some(&employment(8, 17))));
+        assert_eq!((both[0].0, both[0].1), (UnpaidReason::Joined, 7));
+        assert_eq!((both[1].0, both[1].1), (UnpaidReason::Left, 14));
+        assert_eq!(both[0].2.unwrap() + both[1].2.unwrap(), lost);
+        assert!(both[0].2 < both[1].2);
+
+        // Days added by hand are no part of the fixed pay.
+        let mut added = month(10);
+        added.days_added = 3;
+        let added = of(&added, Some(&employment(22, 31)));
+        assert_eq!(reasons(&added), reasons(&joined));
+        assert_eq!(added.days_paid, 13);
+
+        // A payslip from before: the days are known, the reason and the amount are not.
+        assert_eq!(
+            reasons(&of(&month(10), None)),
+            [(UnpaidReason::NotEmployed, 21, None)]
+        );
+    }
+
+    #[test]
+    fn without_a_contract_no_day_is_paid() {
+        let days = work_days(31, 20, false, &[], Some(&employment(1, 20)));
+        assert_eq!(
+            reasons(&days),
+            [
+                (UnpaidReason::Left, 11, None),
+                (UnpaidReason::NoContract, 20, None)
+            ]
+        );
+        assert_eq!(days.days_paid, 0);
+    }
+}

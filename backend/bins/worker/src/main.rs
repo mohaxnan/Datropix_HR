@@ -121,10 +121,23 @@ fn registry(
     ] {
         registry.subscribe(event, leave::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
-    // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job).
+    // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
+    // confirmed day it becomes a difference, judged with leave and holidays (T-0149).
+    let calendar: Arc<dyn attendance::AbsenceCalendar> = Arc::new(leave::calendar::LeaveCalendar);
     registry.register_job(
         attendance::decision::DECISION_JOB,
-        attendance::decision::DecisionHandler,
+        attendance::decision::DecisionHandler {
+            calendar: calendar.clone(),
+        },
+        JobOptions::default(),
+    )?;
+    // The monthly sheets (T-0149): days after a closing day, and "your month has open days".
+    registry.register_job(
+        attendance::sheet::MONTH_END_JOB,
+        attendance::sheet::MonthEndHandler {
+            calendar,
+            clock: Arc::new(kernel::SystemClock),
+        },
         JobOptions::default(),
     )?;
     for event in [
@@ -227,6 +240,13 @@ fn registry(
     registry.register_job(
         tasks::daily::DAILY_JOB,
         tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
+        JobOptions::default(),
+    )?;
+    // Employee file (T-0200): waiting changes of unit, position, manager or work location, applied on
+    // their day (hourly per company, idempotent).
+    registry.register_job(
+        people::employment_changes::APPLY_JOB,
+        people::employment_changes::ApplyHandler,
         JobOptions::default(),
     )?;
     Ok(registry)

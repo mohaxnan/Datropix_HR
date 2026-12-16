@@ -444,6 +444,20 @@ describe('Roster (desktop grid)', () => {
     expect(await screen.findByText('شهر الرواتب لهذا اليوم مقفل، فلا يمكن تعديل دوامه.')).toBeInTheDocument();
   });
 
+  it('says both ways out when the day is on a confirmed attendance sheet', async () => {
+    const { client } = rosterApi({
+      'POST /v1/time/roster/changes': () => errorResponse(409, 'CONFLICT', [{ field: 'from', code: 'SHEET_CONFIRMED' }]),
+    });
+    const { user } = renderScreen(<RosterPage />, { client });
+    const grid = await screen.findByRole('grid');
+    await user.click(within(grid).getAllByRole('gridcell')[6]!);
+    const menu = await screen.findByRole('dialog', { name: /^نورة \(تجريبي\)، / });
+    await user.click(within(menu).getByRole('button', { name: 'جعله يوم راحة' }));
+    const message = await screen.findByText(/في هذا التغيير يوم من كشف حضور مؤكد/);
+    expect(message).toHaveTextContent('إن لم يُرسل مسير ذلك الشهر فأعد فتح كشفه أولاً.');
+    expect(message).toHaveTextContent('وإن أُرسل فلا يُفتح الكشف');
+  });
+
   it('hides draft controls from a reader and asks only for the published roster', async () => {
     const { client, requests } = rosterApi();
     renderScreen(<RosterPage />, { client, permissions: grantedPermissions([PERMISSION.timeRosterRead]) });

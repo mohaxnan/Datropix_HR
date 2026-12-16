@@ -568,6 +568,9 @@ pub struct TaskListItem {
     /// Closing this task asks for a result (T-0199); absent = no.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asks_result: bool,
+    /// A row of the view RECEIVED: only what a person who is told the result sees; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -655,6 +658,9 @@ pub struct Task {
     /// The results of the earlier steps that led to this task, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_results: Vec<TaskResult>,
+    /// The caller is only told the result: everything else is empty or a fixed value; absent = no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub result_only: bool,
 }
 
 /// The result of an earlier step of the same plan.
@@ -1282,6 +1288,16 @@ pub struct TaskRuleRun {
 pub struct TaskRuleRunPage {
     pub items: Vec<TaskRuleRun>,
     pub page: PageInfo,
+}
+
+/// How far the tasks of an approved request are: two numbers and nothing else (T-0199 D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskProgress {
+    /// The opened tasks that are done.
+    pub done: i64,
+    /// The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+    pub total: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

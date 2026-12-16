@@ -7,6 +7,7 @@
 use access::Caller;
 use approvals::condition::Condition;
 use approvals::form::FormField;
+use approvals::request_names::{RequestNames, module_of_type};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
@@ -421,19 +422,16 @@ async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<RuleRow>, AppError> 
         .map_err(query_failed("decode task rule"))
 }
 
-/// Does the rule act on an approved request of type `code`: it names the type, or it is a rule for
-/// every approved request.
-fn acts_on(rule: &RuleRow, code: &str) -> bool {
+/// Does the rule act on an approved request of type `code`, owned by `module`: its event fires for
+/// such a request, and it names the type or none.
+fn acts_on(rule: &RuleRow, code: &str, module: Option<&str>) -> bool {
     let named = rule
         .condition
         .as_ref()
         .map(|condition| condition.request_type_codes.as_slice())
         .unwrap_or_default();
-    if named.is_empty() {
-        rule.event_code == "REQUEST_APPROVED"
-    } else {
-        named.iter().any(|one| one == code)
-    }
+    crate::engine::request_events(module).contains(&rule.event_code.as_str())
+        && (named.is_empty() || named.iter().any(|one| one == code))
 }
 
 /// The rules and the event catalog (`tasks.rule.manage`); with `request_type_code` only the rules
@@ -465,11 +463,17 @@ pub async fn list(
         .map(to_rule)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode task rule"))?;
+    let module = match request_type_code {
+        Some(code) => module_of_type(&mut tx, code).await?,
+        None => None,
+    };
     tx.commit().await?;
     Ok(TaskRuleList {
         items: rules
             .iter()
-            .filter(|rule| request_type_code.is_none_or(|code| acts_on(rule, code)))
+            .filter(|rule| {
+                request_type_code.is_none_or(|code| acts_on(rule, code, module.as_deref()))
+            })
             .map(view)
             .collect(),
         events: CATALOG.iter().map(to_view).collect(),
@@ -497,6 +501,19 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
         problems.push(field_error("lines", "TOO_MANY"));
     }
     let by_record = event_def(&input.event_code).is_some_and(|def| def.proof_state.is_some());
+    // What the conditions may ask about the request; an event without a request has nothing to check.
+    let asked_about = crate::engine::module_of_event(&input.event_code)
+        .filter(|_| input.lines.iter().any(|line| line.condition.is_some()));
+    let names = if let Some(module) = asked_about {
+        let codes = input
+            .condition
+            .as_ref()
+            .map(|condition| condition.request_type_codes.as_slice())
+            .unwrap_or_default();
+        Some(RequestNames::load(tx, codes, module).await?)
+    } else {
+        None
+    };
     let mut lines = Vec::with_capacity(input.lines.len());
     // What each line's task asks for: its own fields, else its template's.
     let mut asked: Vec<Vec<FormField>> = Vec::with_capacity(input.lines.len());
@@ -596,6 +613,7 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
             check_condition(
                 line.condition.as_ref(),
                 parent.map(Vec::as_slice),
+                names.as_ref(),
                 &field,
                 &mut problems,
             );
@@ -664,10 +682,11 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
 }
 
 /// Checks the condition of the line at `field`. `parent` = what the line before it asks for; a line
-/// that opens with the event cannot name `result.*`.
+/// that opens with the event cannot name `result.*`. `names` = what the request may be asked about.
 fn check_condition(
     condition: Option<&serde_json::Value>,
     parent: Option<&[FormField]>,
+    names: Option<&RequestNames>,
     field: &str,
     problems: &mut Vec<kernel::FieldError>,
 ) {
@@ -678,14 +697,16 @@ fn check_condition(
         Some(_) => Condition::parse_with_result(condition),
         None => Condition::parse(condition),
     };
-    match (parsed, parent) {
-        (Ok(condition), Some(fields))
-            if !approvals::designer::result_condition_fits(&condition, fields) =>
-        {
-            problems.push(field_error(format!("{field}.condition"), "UNKNOWN_FIELD"));
+    match parsed {
+        Ok(condition) => {
+            let known = parent.is_none_or(|fields| {
+                approvals::designer::result_condition_fits(&condition, fields)
+            }) && names.is_none_or(|names| names.fit(&condition));
+            if !known {
+                problems.push(field_error(format!("{field}.condition"), "UNKNOWN_FIELD"));
+            }
         }
-        (Ok(_), _) => {}
-        (Err(error), _) => problems.extend(
+        Err(error) => problems.extend(
             error
                 .details
                 .iter()
@@ -831,7 +852,7 @@ mod tests {
         .unwrap();
         let check = |condition: serde_json::Value, parent: Option<&[FormField]>| {
             let mut problems = Vec::new();
-            check_condition(Some(&condition), parent, "lines[1]", &mut problems);
+            check_condition(Some(&condition), parent, None, "lines[1]", &mut problems);
             problems
         };
         let on = |field: &str| json!({"field": field, "op": "eq", "value": true});

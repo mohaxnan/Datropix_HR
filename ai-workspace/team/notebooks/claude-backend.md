@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
+  LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
+  only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):
+  read who else calls a function whose answer changed.
+- 2026-12-16 T-0199 server follow-up (branch task/T-0199-progress, stacked on #438, worktree `.claude/worktrees/be-t0199p`): `GET /v1/task-progress`,
+  a receiver sees the result only on every path, `approvals/src/request_names.rs` = the facts of each built-in type (a module that sends a new
+  fact adds it there, else the api test is red).
+  LESSONS: "sees X only" needs a test that compares the WHOLE answer, on every path: one item, list, search, filters, notice; a race test
+  holds a row lock, waits in `pg_stat_activity` until both sessions stand at it, then lets go.
 - 2026-12-16 PR #438: T-0199 slice 1, an approved request opens tasks, a task gives a result back, the result opens the next task
   (branch task/T-0199-workflow, worktree `.claude/worktrees/be-t0199`). Migration 0045 (after 0042 to 0044). `tasks/src/runs.rs` = the run
   with its frozen plan and the log; `results.rs` = fields and answers (reuses `approvals::form`); `engine.rs` = `task.closed` → receivers, then
@@ -20,6 +29,37 @@
   LESSONS: the scratchpad is shared by all agents: use a folder named after the branch; `TENANT_TABLES` in `db/tests/common` has its length
   in the type: raise it with each new table; run `rustfmt --check` on every changed file before the push; a full CI result while a
   migration number is missing: a throwaway branch with the file renumbered and `gh workflow run ci.yml --ref`.
+- 2026-12-16 PR #443 (part 1) and PR #448 (part 2, contains part 1): T-0170 entries of a run from one Excel file, and the company's own
+  entry names (worktrees `.claude/worktrees/be-t0170`, `be-t0170b`). `payroll/src/entry_import.rs` + `entry_import/workbook.rs` (calamine reads,
+  rust_xlsxwriter writes), `company_names.rs`, migration 0044. A row is recognised by what it says, not by the file. A rename reaches open runs only.
+  LESSONS: INSERT is granted per column, so a new column in an INSERT (even `created_at`) needs a migration; calamine reserves memory for the
+  `uniqueCount` a file announces, measure an uploaded workbook before parsing it; look at the other branches of the same module before extracting a
+  helper (T-0198 had cut the same function in another shape).
+- 2026-12-16 IN REVIEW T-0196 server part (branch task/T-0196-loan-corrections, worktree `.claude/worktrees/be-t0196`, migration 0047): a payout
+  record is corrected by a new row (`loan_disbursement_corrections`), `loans.disbursed_*` keeps the first entry, `show_corrections` puts the
+  valid one on `Loan.disbursement`; an approved early payment ends unpaid by `changes::close` (HR) or `changes::withdraw` (employee).
+  LESSONS: `apply_decision` locks the request before the loan, so code that holds the loan never waits for the request (conditional
+  UPDATE only); a second notice of the same kind about the same request needs its own `once_per` key; a new foreign key needs grants
+  for BOTH runtime roles, or isolation sql7 gets 42501 instead of 23503.
+- 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
+  Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
+  rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
+  LESSONS: two bases are in force (part month / calendar days, single day / 30): never derive an amount from day counts; a new line code the
+  calculation writes = `SYSTEM_LABELS` + the doc of `PayLine.code`.
+- 2026-12-16 PRs #440 → #441 → #442 (stacked): T-0198 payroll work table, server (branches task/T-0198-payslips-pdf, -bulk-entry,
+  -row-facts; worktrees `be-t0198a`, `be-t0198b`), all on main; then #450 (edit an entry, worktree `be-t0198c`), which goes to main
+  in place of #447 and brings T-0198d. Corrected entry = `version` > 1 (no `updated_at` column). One PDF for chosen people or a
+  whole run (max 200: 1.53 MB of 2 MB with 8 extra lines each); one entry for up to 500 people, keys derived by `bulk_keys`; `employees` in the payslip list.
+  Several payslips in one file: 2 at a time per server, 1 per company (`payslip_pdf::place`, 429 BUSY). Edit = `runs::update_entry`:
+  `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
+  LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
+  a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0048 (0047 = T-0196).
+- 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
+  `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
+  LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
+  order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
+  `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.
 - 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
   `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
   stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo
@@ -71,6 +111,15 @@
   refused file must never be committed, deleting it later is not enough; a second crypto library comes in through default
   features (`object_store`, `reqwest`), choose `ring` by hand; the scratchpad
   is shared by all agents of a session, so use an own subfolder (another agent's `pr.md` became my PR text).
+- 2026-12-16 DRAFT PR #415: T-0149 part 2b confirm, reopen, differences (branch task/T-0149-sheet-confirm, worktree
+  `.claude/worktrees/be-t0149b`, migration 0042). Design: `backend/crates/attendance/README.md`. A new writer of a punch, leave or holiday must
+  call `attendance::sheet::fact_changed` in its transaction; a new writer of a schedule must call `refuse_confirmed_days`;
+  a new writer of hire or end dates must use the port `people::service_dates`. Next: part 3 (payroll), waits for the Owner.
+  LESSONS: `#[path]` and `include!` are refused in `backend/`, so a test world is shared only inside one crate's `tests/`; the isolation suite
+  accepts SQL only as a literal or an UPPER_CASE constant in the `sqlx::query` call, not a variable; its fixtures COMMIT, so a deferred
+  constraint trigger needs a step in `tests/isolation/src/fixture.rs`; who employed a person on a past day comes from
+  `people::entities` (TRANSFER events), never from the present row; a fact still holds the employee rows
+  (`hold_facts_of`) against a change of his service dates, a confirmation does not; a new always-present response field breaks the web mocks' type check.
 - 2026-12-16 DRAFT PR #410: T-0149 part 2a monthly attendance sheet (branch task/T-0149-sheet-backend, worktree
   `.claude/worktrees/be-t0149`). No migration. `attendance::sheet` = computed on read, only people's answers stored; a decision keeps
   its facts (`days::Facts`) and stops counting when the day changes. F4: `report::compute` reads from the Sunday before the range and

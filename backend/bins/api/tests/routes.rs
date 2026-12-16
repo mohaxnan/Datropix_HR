@@ -30,6 +30,20 @@ async fn an_undocumented_route_fails_instead_of_being_served() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+/// The route list has to fit half the stack of a test thread (2 MiB), so that it is this test that
+/// stops when a group of routes got too long, and not an unrelated one (T-0170). An overflow aborts the
+/// process and prints the name of the thread.
+#[test]
+fn the_route_list_needs_little_stack() {
+    std::thread::Builder::new()
+        .name("routes::documented() needs more than 1 MiB: split its longest group".to_owned())
+        .stack_size(1024 * 1024)
+        .spawn(|| drop(api::routes::documented()))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[tokio::test]
 async fn every_documented_operation_is_served() {
     let document = api::openapi::document();

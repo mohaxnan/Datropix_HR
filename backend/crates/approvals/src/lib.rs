@@ -30,6 +30,7 @@ pub mod money;
 mod names;
 mod notices;
 pub mod org;
+pub mod request_names;
 pub mod requests;
 mod templates;
 pub mod timeout;

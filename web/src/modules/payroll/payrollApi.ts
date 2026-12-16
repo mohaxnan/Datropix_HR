@@ -12,8 +12,10 @@ import type {
   PayslipPage,
   RunComparison,
   RunEntry,
+  RunEntriesInput,
   RunEntryInput,
   RunEntryList,
+  RunEntryUpdate,
   RunStatus,
   WpsFile,
 } from './payrollTypes';
@@ -28,6 +30,7 @@ type Init = { params?: { path?: Record<string, string>; query?: Record<string, u
 interface DraftClient {
   GET<T>(path: string, init?: Init): Promise<ClientResult<T>>;
   POST<T>(path: string, init?: Init): Promise<ClientResult<T>>;
+  PATCH<T>(path: string, init?: Init): Promise<ClientResult<T>>;
   DELETE<T>(path: string, init?: Init): Promise<ClientResult<T>>;
 }
 
@@ -69,6 +72,9 @@ export const payrollApi = {
       params: { path: { run_id: runId, employee_id: employeeId }, query: { language } },
       parseAs: 'blob',
     }),
+  /** The payslips of chosen employees, or of the whole run without `employee_ids`, as one PDF (T-0198). */
+  payslipsPdf: (client: ApiClient, runId: string, body: { employee_ids?: string[]; language: 'AR' | 'EN' }) =>
+    client.POST('/v1/payroll/runs/{run_id}/payslips/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
@@ -98,11 +104,18 @@ export const payrollApi = {
     draft(client).GET<RunEntryList>('/v1/payroll/runs/{run_id}/entries', { params: run(runId) }),
   addEntry: (client: ApiClient, runId: string, body: RunEntryInput) =>
     draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: run(runId), body }),
+  addEntries: (client: ApiClient, runId: string, body: RunEntriesInput) =>
+    draft(client).POST<RunEntryList>('/v1/payroll/runs/{run_id}/entries/bulk', { params: run(runId), body }),
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
   entryNames: (client: ApiClient, kind: EntryKind, q: string) =>
     client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
+  updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>
+    draft(client).PATCH<RunEntry>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
+      params: { path: { run_id: runId, entry_id: entryId } },
+      body,
+    }),
   deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
       params: { path: { run_id: runId, entry_id: entryId } },

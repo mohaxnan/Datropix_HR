@@ -64,7 +64,13 @@ export interface RunEntry {
   /** Halalas; null for overtime (the calculation prices the minutes). */
   amount: number | null;
   overtime_minutes: number | null;
+  /** ADDITION / DEDUCTION in work days instead of an amount (T-0198d): the calculation prices them. */
+  days?: number | null;
+  /** Grows with every change (T-0198 item 3). An entry without it cannot be edited. */
+  version?: number;
   note: string | null;
+  /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
+  file_count: number;
   created_at: string;
 }
 
@@ -82,10 +88,24 @@ export interface RunEntryInput {
   name_en?: string | null;
   amount?: number | null;
   overtime_minutes?: number | null;
+  /** 1–31 work days instead of amount, code and name; the note is then required (T-0198d, PR #447). */
+  days?: number | null;
   note?: string | null;
   /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
   idempotency_key?: string | null;
 }
+
+/** A change of one entry: only what is sent changes; employee and kind stay (T-0198 item 3, PR #450). */
+export interface RunEntryUpdate extends Omit<RunEntryInput, 'employee_id' | 'kind' | 'idempotency_key'> {
+  /** The `version` the person saw; another one now: 409 STALE_VERSION. */
+  expected_version: number;
+}
+
+/** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2). */
+export type RunEntriesInput = Schemas['RunEntriesInput'] & {
+  /** As in `RunEntryInput` (PR #447). */
+  days?: number | null;
+};
 
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
 export type EntryName = Schemas['EntryName'];
@@ -121,6 +141,32 @@ export type PayslipFacts = Schemas['PayslipFacts'];
 export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
 
+/** Why days of the month are not paid, or not in full (T-0198d). */
+export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
+
+export interface UnpaidDays {
+  reason: UnpaidReason;
+  days: number;
+  /** The unpaid share of each day in basis points: 2500 = a sick day paid at 75 %. */
+  unpaid_bp: number;
+  /** Halalas; null = not known (a payslip from before). */
+  amount: number | null;
+}
+
+/** `days_paid = days_in_month − days_not_paid + days_added − days_deducted`. */
+export interface WorkDays {
+  days_in_month: number;
+  days_paid: number;
+  days_not_paid: number;
+  /** What one day divides the monthly wage by. */
+  day_divisor: number;
+  unpaid: UnpaidDays[];
+  days_added: number;
+  days_added_amount: number;
+  days_deducted: number;
+  days_deducted_amount: number;
+}
+
 export interface Payslip {
   id: string;
   run_id: string;
@@ -135,6 +181,8 @@ export interface Payslip {
   employer_contribution: number;
   lines: PayLine[];
   facts: PayslipFacts;
+  /** Missing from a server before T-0198d (PR #447). */
+  work_days?: WorkDays;
   warnings: string[];
   /** The company's names of this employee's own pay components; empty in the list of a run (T-0168). */
   component_names: Schemas['PayComponentName'][];
@@ -144,8 +192,13 @@ export interface Payslip {
 export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
+/** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
+export type PayslipEmployee = Schemas['PayslipEmployee'];
+
 export interface PayslipPage {
   items: Payslip[];
+  /** The people of `items`; missing from a server before #442. */
+  employees?: PayslipEmployee[];
   page: PageInfo;
 }
 

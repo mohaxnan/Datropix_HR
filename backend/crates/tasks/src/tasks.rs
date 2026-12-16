@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::model::{
     NewTaskInput, OPEN_STATES, Task, TaskActions, TaskChecklistItem, TaskDueFilter, TaskEventKind,
-    TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskResult, TaskSource, TaskState,
-    TaskSummary, TaskUpdateInput, TaskView,
+    TaskListItem, TaskPage, TaskPriority, TaskProofMode, TaskRecordType, TaskResult, TaskSource,
+    TaskState, TaskSummary, TaskUpdateInput, TaskView,
 };
 use crate::reach::{self, Relation};
 use crate::store::{self, NewTask, Refs, TaskRow, task_columns};
@@ -98,8 +98,40 @@ fn like_pattern(q: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// The filters that would tell a person who is only told a result what its row does not show.
+fn check_received(filter: &TaskFilter) -> Result<(), AppError> {
+    let hidden = [
+        ("source", filter.source.is_some()),
+        ("priority", filter.priority.is_some()),
+        ("due", filter.due.is_some()),
+        ("due_from", filter.due_from.is_some()),
+        ("due_to", filter.due_to.is_some()),
+        (
+            "assignee_membership_id",
+            filter.assignee_membership_id.is_some(),
+        ),
+        ("pool_only", filter.pool_only),
+        ("subject_employee_id", filter.subject_employee_id.is_some()),
+        ("legal_entity_id", filter.legal_entity_id.is_some()),
+        ("proof_mode", filter.proof_mode.is_some()),
+        ("record_type", filter.record_type.is_some()),
+        ("record_id", filter.record_id.is_some()),
+    ];
+    let problems: Vec<_> = hidden
+        .into_iter()
+        .filter(|(_, given)| *given)
+        .map(|(field, _)| field_error(field, "NOT_ALLOWED"))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
 /// MINE (default) / GIVEN / RECEIVED need no permission beyond a membership; ALL needs `tasks.task.read`
-/// and shows only tasks whose subject the grants cover (company-wide: every task).
+/// and shows only tasks whose subject the grants cover (company-wide: every task). RECEIVED rows are
+/// cut to what a receiver sees, for everyone: searched by title and number, no other filter (422).
 pub async fn list(
     module: &Tasks,
     caller: &Caller<'_>,
@@ -111,6 +143,10 @@ pub async fn list(
     if q.is_some_and(|q| q.chars().count() > Q_MAX) {
         return Err(invalid("q", "TOO_LONG"));
     }
+    let view = filter.view.unwrap_or(TaskView::Mine);
+    if view == TaskView::Received {
+        check_received(&filter)?;
+    }
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -118,7 +154,6 @@ pub async fn list(
     crate::gate(&mut tx, caller).await?;
     let day = company_day(&mut tx, module.clock.now()).await?;
     crate::daily::ensure_schedule(&mut tx, day.now).await?;
-    let view = filter.view.unwrap_or(TaskView::Mine);
     let me = caller.principal.membership_id;
     let my_roles = access::pools::roles_of(&mut tx, me).await?;
     let scope = match view {
@@ -178,10 +213,12 @@ pub async fn list(
         None => {}
     }
     let (after_at, after_id) = after.unzip();
-    // The employee-name search only narrows rows the caller already sees (subject shown on them).
+    // The employee-name search only narrows rows that show the employee to the caller.
     let named: Vec<Uuid> = match q {
-        Some(q) => people::insights::ids_matching_name(&mut tx, q, NAME_MATCHES).await?,
-        None => Vec::new(),
+        Some(q) if view != TaskView::Received => {
+            people::insights::ids_matching_name(&mut tx, q, NAME_MATCHES).await?
+        }
+        _ => Vec::new(),
     };
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -260,6 +297,10 @@ pub async fn list(
                 counts.get(&row.id).copied().unwrap_or((0, 0)),
                 day.today,
             )
+        })
+        .map(|item| match view {
+            TaskView::Received => only_result_row(item),
+            _ => item,
         })
         .collect::<Vec<_>>();
     let page = match (more, rows.last()) {
@@ -526,18 +567,23 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         result_fields: row.result_fields.clone(),
         result: row.result.clone(),
         previous_results,
+        result_only: false,
     };
     Ok(if full { task } else { only_result(task) })
 }
 
 /// What a receiver who is nothing else to the task sees: what it was, who closed it and, while it is
-/// done, its result. No details, checklist, record, reasons, or the other people on it.
+/// done, its result. Everything else is empty, or the same value for every task where the contract
+/// wants one. A new field of [`Task`] must be decided here: the test compares the whole answer.
 fn only_result(task: Task) -> Task {
     let done = task.state == TaskState::Done;
     Task {
         details: None,
+        priority: TaskPriority::Normal,
+        source: TaskSource::Manual,
         record: None,
         record_summary: None,
+        subject: None,
         requester: None,
         creator: None,
         rule: None,
@@ -546,8 +592,17 @@ fn only_result(task: Task) -> Task {
         series: None,
         assignee: None,
         pool_role: None,
+        in_pool: false,
+        due_on: None,
+        due_at: None,
+        overdue_days: None,
+        due_soon: false,
+        proof_mode: TaskProofMode::OwnWord,
+        proof_state: None,
+        closed_as: None,
         close_reason: None,
         waiting_reason: None,
+        reassign_allowed: false,
         last_reminded_at: None,
         checklist: Vec::new(),
         checklist_total: 0,
@@ -555,7 +610,34 @@ fn only_result(task: Task) -> Task {
         actions: TaskActions::default(),
         result: task.result.filter(|_| done),
         previous_results: Vec::new(),
+        result_only: true,
         ..task
+    }
+}
+
+/// [`only_result`] for a row of the list.
+fn only_result_row(item: TaskListItem) -> TaskListItem {
+    TaskListItem {
+        priority: TaskPriority::Normal,
+        source: TaskSource::Manual,
+        record: None,
+        subject: None,
+        assignee: None,
+        pool_role: None,
+        in_pool: false,
+        due_on: None,
+        due_at: None,
+        overdue_days: None,
+        due_soon: false,
+        proof_mode: TaskProofMode::OwnWord,
+        proof_state: None,
+        closed_as: None,
+        waiting_reason: None,
+        checklist_total: 0,
+        checklist_done: 0,
+        series_id: None,
+        result_only: true,
+        ..item
     }
 }
 

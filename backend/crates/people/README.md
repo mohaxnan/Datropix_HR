@@ -12,6 +12,10 @@ contract block in `contracts/openapi.yaml`).
   first and the sealed columns next, in the same transaction. Audit values and history never contain
   them (only `identity_fields_changed` / `number_changed`).
 - Search by a 10-digit number matches national ID / iqama exactly (blind index); names and codes by ILIKE.
+- `entities::entity_histories` tells which legal entity employed somebody on a day, from the TRANSFER events. A move is effective on the day
+  it is entered; there is no way to give another date, and a row changed without its event is not seen (T-0149).
+- `employees::update` and `deactivate` call the port `service_dates::ServiceDates` in their transaction when a hire date or an end of service
+  changes; the api passes the implementation of `attendance`.
 - Employees and contracts are never deleted (deactivate = `INACTIVE` + `end_date` + TERMINATION event).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).
 - **Org units, their heads and positions** belong to the whole company: reading needs `people.employee.read` and
@@ -27,8 +31,21 @@ contract block in `contracts/openapi.yaml`).
 - `demo::seed_tenant` = SYNTHETIC local demo data only (40 employees), used by `scripts/demo-up.sh`
   through the api's `demo-seed-people` bin (refuses unless `APP_ENV=local`).
 
+## Employee file (T-0200)
+- `contact` (work e-mail, phone), `qualifications`, `work_locations`: ordinary file rights (`people.employee.*`).
+- `home`, `emergency`, `dependants`: only with `people.personal.read` / `.write`. Every opening and change is audited on
+  the employee with the part and the field names, never a value (`personal.rs`). Values are sealed per row
+  (`crypto::SealedText`, no blind index: nobody searches by them).
+- `employment_changes`: unit, position, manager, work location from a date with a reason. Up to today → at once; ahead →
+  waits for the hourly job `people.employment_changes.apply` (worker). The same checks run on entry and on the day.
+  Lock order: the company's reporting-line lock (manager changes only), the employee row, the change row.
+  Calculated pay and attendance do not move; nobody is notified.
+- `PUT /employees/{id}` never touches these columns; its history lines have no reason.
+
 ## Tests
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.
+`tests/employee_file_db.rs` (T-0200): private data at rest and in the audit log, the separate right, another
+company, dated changes (at once, ahead, twice, cancelled, failed), archived locations.
 `tests/department_head_db.rs`: the head step through the real approvals engine, head validation, audit, isolation.
 The api's `tests/permission_matrix.rs` covers every `/v1/people/*` operation × default role.

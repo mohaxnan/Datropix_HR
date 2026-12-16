@@ -159,3 +159,54 @@ pub async fn bank_details(
     }
     Ok(out)
 }
+
+/// What the payroll table shows about a person next to the amounts (T-0198), as recorded today.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayrollRowFacts {
+    pub employee_id: Uuid,
+    pub employee_code: String,
+    /// (Arabic, English) name of the org unit.
+    pub org_unit: Option<(String, String)>,
+    /// (Arabic, English) title of the position.
+    pub job_title: Option<(String, String)>,
+    /// An IBAN is on file. Never the number itself.
+    pub has_iban: bool,
+}
+
+/// The row facts of `employees`, by employee code (unknown ids are left out). No permission check: the
+/// caller checks its own.
+pub async fn row_facts(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<Vec<PayrollRowFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.employee_code, o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
+                e.iban_enc IS NOT NULL AS has_iban \
+         FROM employees e \
+         LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
+         LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
+         WHERE e.tenant_id = $1 AND e.id = ANY($2) ORDER BY e.employee_code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payroll row facts"))?;
+    rows.iter()
+        .map(|row| {
+            let pair = |ar: &str, en: &str| -> Result<Option<(String, String)>, sqlx::Error> {
+                let (ar, en): (Option<String>, Option<String>) =
+                    (row.try_get(ar)?, row.try_get(en)?);
+                Ok(ar.zip(en))
+            };
+            Ok(PayrollRowFacts {
+                employee_id: row.try_get("id")?,
+                employee_code: row.try_get("employee_code")?,
+                org_unit: pair("unit_ar", "unit_en")?,
+                job_title: pair("title_ar", "title_en")?,
+                has_iban: row.try_get("has_iban")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("decode payroll row facts"))
+}

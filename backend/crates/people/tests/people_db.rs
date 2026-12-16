@@ -23,6 +23,7 @@ use people::employees::{
 use people::events::{self, EmploymentEventType};
 use people::org_units::{self, OrgUnitInput};
 use people::positions::{self, PositionInput};
+use people::service_dates::NothingFollows;
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -278,7 +279,7 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     moved.org_unit_id = Some(hq.id);
     moved.position_id = Some(engineer.id);
     moved.national_id = Some("1000000009".into());
-    let updated = employees::update(&ctx, &meta(), created.id, &moved)
+    let updated = employees::update(&ctx, &meta(), created.id, &moved, &NothingFollows)
         .await
         .unwrap();
     assert_eq!(updated.national_id.as_deref(), Some("1000000009"));
@@ -359,6 +360,7 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
             end_date: date(2026, 6, 30),
             reason: Some("End of contract".into()),
         },
+        &NothingFollows,
     )
     .await
     .unwrap();
@@ -371,6 +373,7 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
             end_date: date(2026, 6, 30),
             reason: None,
         },
+        &NothingFollows,
     )
     .await
     .unwrap_err();
@@ -467,7 +470,8 @@ async fn another_company_sees_nothing_and_permissions_are_checked_first() {
             &ctx_reader,
             &meta(),
             created.id,
-            &employee("EMP-0001", a.legal_entity)
+            &employee("EMP-0001", a.legal_entity),
+            &NothingFollows,
         )
         .await
         .unwrap_err()
@@ -532,5 +536,63 @@ async fn demo_seed_creates_forty_employees_once_and_pages_through_them() {
         .await
         .unwrap();
     assert_eq!(expiring.items.len(), 8);
+    db.drop_database().await;
+}
+
+/// T-0149: a move to another legal entity counts from the day it is entered; the days before stay
+/// with the one he left.
+#[tokio::test]
+async fn the_history_says_which_legal_entity_employed_him_on_a_day() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A").await;
+    let keys = keyring();
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &caller,
+    };
+    let mut tx = db
+        .app_user()
+        .begin_tenant(&a.principal.tenant)
+        .await
+        .unwrap();
+    let (second, today): (Uuid, chrono::NaiveDate) = sqlx::query_as(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic second') \
+         RETURNING id, (now() AT TIME ZONE 'Asia/Riyadh')::date",
+    )
+    .bind(a.principal.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut input = employee("EMP-0001", a.legal_entity);
+    let created = employees::create(&ctx, &meta(), &input).await.unwrap();
+    input.legal_entity_id = second;
+    employees::update(&ctx, &meta(), created.id, &input, &NothingFollows)
+        .await
+        .unwrap();
+
+    let mut tx = db
+        .app_user()
+        .begin_tenant(&a.principal.tenant)
+        .await
+        .unwrap();
+    let facts = people::directory::employee_facts_of(&mut tx, &[created.id])
+        .await
+        .unwrap();
+    let histories = people::entities::entity_histories(&mut tx, &facts)
+        .await
+        .unwrap();
+    let history = &histories[&created.id];
+    assert_eq!(
+        history.on(today - chrono::Duration::days(2)),
+        a.legal_entity
+    );
+    assert_eq!(history.on(today + chrono::Duration::days(2)), second);
+    tx.commit().await.unwrap();
     db.drop_database().await;
 }

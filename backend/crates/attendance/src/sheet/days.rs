@@ -153,16 +153,19 @@ impl Facts {
 /// One judged day as the sheet counts it. Every minute is counted once: an absent day carries the
 /// absence only, and a day with a missing punch waits for the time, so it has no early leave and no
 /// short hours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetDay {
     pub date: NaiveDate,
     pub status: DayStatus,
     pub shift_id: Option<Uuid>,
+    /// ON_LEAVE only.
+    pub leave_type_code: Option<String>,
     pub check_in: Option<DateTime<Utc>>,
     pub check_out: Option<DateTime<Utc>>,
     pub missing_punch: bool,
     /// No pattern applies, and he is not exempt from punching.
     pub no_pattern: bool,
+    pub worked_minutes: i64,
     pub late_minutes: i64,
     /// Before rounding.
     pub exact_late_minutes: i64,
@@ -190,12 +193,16 @@ impl From<&ComputedDay> for SheetDay {
             date: day.date,
             status: result.status,
             shift_id: day.shift_id,
+            leave_type_code: (result.status == DayStatus::OnLeave)
+                .then(|| day.leave_type_code.clone())
+                .flatten(),
             check_in: result.check_in,
             check_out: result.check_out,
             missing_punch: result.missing_punch,
             no_pattern: result.status == DayStatus::NotScheduled
                 && day.shift_id.is_none()
                 && !result.exempt,
+            worked_minutes: result.worked_minutes,
             late_minutes: if absent { 0 } else { result.late_minutes },
             exact_late_minutes: if absent { 0 } else { day.exact_late_minutes },
             early_leave_minutes: if waits { 0 } else { result.early_leave_minutes },
@@ -428,7 +435,7 @@ mod tests {
             ..result(DayStatus::Present)
         });
         // The overtime changed, the lateness did not.
-        let mut after = before;
+        let mut after = before.clone();
         after.overtime_minutes = 60;
         assert_eq!(
             before.facts(Decidable::Policy).key(),
@@ -439,13 +446,13 @@ mod tests {
             after.facts(Decidable::Overtime).key()
         );
         // A new rounding step is not a new fact; another check-in is.
-        let mut rounded = before;
+        let mut rounded = before.clone();
         rounded.late_minutes = 45;
         assert_eq!(
             before.facts(Decidable::Policy),
             rounded.facts(Decidable::Policy)
         );
-        let mut moved = before;
+        let mut moved = before.clone();
         moved.check_in = Some(at(10));
         for item in Decidable::ALL {
             assert_ne!(before.facts(item).key(), moved.facts(item).key());

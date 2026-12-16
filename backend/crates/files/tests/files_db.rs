@@ -494,6 +494,22 @@ async fn wrong_declarations_and_wrong_bytes_are_refused() {
 }
 
 #[tokio::test]
+async fn the_hash_is_shown_only_to_the_uploader_and_only_until_the_bytes_arrive() {
+    let w = world().await;
+    let (editor, reader) = (caller(&w.editor), caller(&w.reader));
+    let owner_id = Uuid::now_v7();
+    let input = declaration(owner_id, SAMPLE_PDF);
+    let file = w.files.register(&editor, &meta(), &input).await.unwrap();
+    assert_eq!(file.sha256.as_ref(), Some(&input.sha256));
+    let mine = w.files.list(&editor, RECORD, owner_id).await.unwrap();
+    assert_eq!(mine.items[0].sha256.as_ref(), Some(&input.sha256));
+    let theirs = w.files.list(&reader, RECORD, owner_id).await.unwrap();
+    assert_eq!(theirs.items[0].sha256, None);
+    assert_eq!(w.send(file.id, SAMPLE_PDF).await.unwrap().sha256, None);
+    assert_eq!(w.files.get(&editor, file.id).await.unwrap().sha256, None);
+}
+
+#[tokio::test]
 async fn a_record_holds_a_limited_number_of_files() {
     let w = world().await;
     let editor = caller(&w.editor);

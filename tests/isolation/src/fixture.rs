@@ -72,6 +72,9 @@ pub struct Tenant {
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
     pub time_sheet: Uuid,
     pub time_sheet_version: Uuid,
+    /// T-0200: a work location and a waiting employment change of this tenant (employee file FK probes).
+    pub work_location: Uuid,
+    pub employment_change: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -135,6 +138,17 @@ impl World {
                     )
                     .await
                     .unwrap_or_else(|e| panic!("seed {} for {}: {e}", table.name, tenant.tag));
+                // T-0149 (0042): a version is kept only with its confirmation, and one statement cannot
+                // insert a sheet and point it at its version.
+                sqlx::query(
+                    "UPDATE time_sheets s SET current_version_id = v.id FROM time_sheet_versions v \
+                     WHERE s.tenant_id = $1 AND v.tenant_id = s.tenant_id AND v.sheet_id = s.id \
+                       AND v.version_no > s.version_count",
+                )
+                .bind(tenant.id)
+                .execute(&mut *tx)
+                .await
+                .expect("confirm the seeded sheet versions");
                 tx.commit().await.expect("commit seed");
             }
         }
@@ -440,6 +454,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         file: Uuid::nil(),
         time_sheet: Uuid::nil(),
         time_sheet_version: Uuid::nil(),
+        work_location: Uuid::nil(),
+        employment_change: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -529,6 +545,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("loan change request");
+    // T-0196: an approved early payment that can be closed (written as the table owner).
+    sqlx::query(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id, \
+         status, decided_at) VALUES ($1, $2, $3, 'SETTLE', $4, $5, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("approved early payment");
     tenant.loan_payment = sqlx::query_scalar(
         "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, note, recorded_by_membership_id) \
          VALUES ($1, $2, 100, DATE '2027-01-15', 'CASH', 'FULL', $3, $4) RETURNING id",
@@ -578,6 +607,27 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         .execute(&mut *tx)
         .await
         .expect("confirm the attendance sheet");
+    // T-0200: one row per table of the employee file.
+    tenant.work_location = sqlx::query_scalar(
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("work location");
+    tenant.employment_change = sqlx::query_scalar(
+        "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+         requested_by_membership_id) VALUES ($1, $2, DATE '2027-01-01', $3, '{WORK_LOCATION}', $4, $5) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.work_location)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("employment change");
     tx.commit().await.expect("commit approval request");
     tenant
 }

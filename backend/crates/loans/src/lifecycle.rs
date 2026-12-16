@@ -35,6 +35,7 @@ use crate::{
 };
 
 pub const LOAN_DISBURSED: Action = Action::new("loans.loan.disburse");
+pub const LOAN_DISBURSEMENT_CORRECTED: Action = Action::new("loans.loan.correct_disbursement");
 pub const LOAN_POSTPONED: Action = Action::new("loans.loan.postpone");
 pub const LOAN_RESCHEDULED: Action = Action::new("loans.loan.reschedule");
 pub const LOAN_CANCELLED: Action = Action::new("loans.loan.cancel");
@@ -46,6 +47,8 @@ const REASON: std::ops::RangeInclusive<usize> = 10..=300;
 pub(crate) const MAX_POSTPONE: usize = 12;
 /// Rows a loan may ever have (migration 0036 CHECK on `seq`).
 const MAX_SEQ: i32 = 2000;
+/// Corrections one payout record may ever have (migration 0047 CHECK on `seq`).
+const MAX_CORRECTIONS: usize = 100;
 /// How far ahead a locked payroll month is skipped.
 const LOCK_SEARCH_MONTHS: u32 = 24;
 
@@ -63,6 +66,22 @@ pub struct DisburseInput {
     pub reference: Option<String>,
     /// Up to 300 characters.
     pub note: Option<String>,
+}
+
+/// The payout record as it should have been (the amount is the loan's and cannot be corrected).
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CorrectDisbursementInput {
+    /// Not in the future, not before the approval date.
+    pub paid_on: CivilDate,
+    pub method: PayoutMethod,
+    /// Up to 60 characters; required for a bank transfer.
+    pub reference: Option<String>,
+    /// 10–300 characters; the employee sees it on his loan. Never logged.
+    pub reason: String,
+    /// How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise).
+    pub corrections_seen: i32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -164,7 +183,7 @@ fn trimmed(value: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn check_reason(reason: &str) -> Result<String, AppError> {
+pub(crate) fn check_reason(reason: &str) -> Result<String, AppError> {
     let reason = reason.trim();
     if REASON.contains(&reason.chars().count()) {
         Ok(reason.to_owned())
@@ -387,10 +406,6 @@ pub async fn disburse(
             ));
         }
     }
-    // Never after today (the module clock and the database clock can differ in tests).
-    let approved_on = loan
-        .decided_at
-        .map(|at| approvals::saudi_date(at.as_datetime()).min(module.today()));
     let paid_on = input.paid_on.as_naive();
     let (reference, note) = check_payment(
         paid_on,
@@ -398,7 +413,7 @@ pub async fn disburse(
         input.reference.as_deref(),
         input.note.as_deref(),
         module.today(),
-        approved_on,
+        approved_on(module, &loan),
     )?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query(
@@ -452,6 +467,117 @@ pub async fn disburse(
     )
     .await?;
     notices::publish(&mut tx, LOAN_DISBURSED_EVENT, id, loan.employee_id, None).await?;
+    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// The day the loan was approved, the first day it can have been paid out. Never after today (the
+/// module clock and the database clock can differ in tests).
+fn approved_on(module: &Loans, loan: &Loan) -> Option<NaiveDate> {
+    loan.decided_at
+        .map(|at| approvals::saudi_date(at.as_datetime()).min(module.today()))
+}
+
+/// Corrects the date, method or reference of a recorded payout (T-0196). Needs
+/// `loans.loan.disburse` on the employee, never on one's own loan. 409 NOT_DISBURSED / STALE, 400
+/// as for the payout or NOTHING_CHANGED. The row in `loans` stays as it was first written; the
+/// correction is a row of its own and is what every screen shows from now on. Neither the amount
+/// nor the schedule changes, also when the corrected date is in another month. Audited (never the
+/// reference or the reason); the employee is not notified.
+pub async fn correct_disbursement(
+    module: &Loans,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &CorrectDisbursementInput,
+) -> Result<Loan, AppError> {
+    let reason = check_reason(&input.reason)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LOAN_DISBURSE).await?;
+    let loan = lock(&mut tx, id).await?;
+    require_on_employee(&mut tx, caller, LOAN_DISBURSE, loan.employee_id).await?;
+    crate::forbid_own_loan(&mut tx, caller, loan.employee_id).await?;
+    let Some(before) = &loan.disbursement else {
+        return Err(conflict(
+            "This loan has no recorded payment to correct.",
+            "status",
+            "NOT_DISBURSED",
+        ));
+    };
+    let seen = before.corrections.len();
+    if usize::try_from(input.corrections_seen) != Ok(seen) {
+        return Err(conflict(
+            "The payment record was corrected meanwhile; reload the loan.",
+            "corrections_seen",
+            "STALE",
+        ));
+    }
+    if seen >= MAX_CORRECTIONS {
+        return Err(conflict(
+            "This payment record cannot be corrected any more.",
+            "corrections_seen",
+            "TOO_MANY",
+        ));
+    }
+    let (reference, _) = check_payment(
+        input.paid_on.as_naive(),
+        input.method,
+        input.reference.as_deref(),
+        None,
+        module.today(),
+        approved_on(module, &loan),
+    )?;
+    let reference_changed = reference != before.reference;
+    if input.paid_on == before.paid_on && input.method == before.method && !reference_changed {
+        return Err(invalid("paid_on", "NOTHING_CHANGED"));
+    }
+    let seq = i32::try_from(seen + 1).map_err(|_| AppError::internal())?;
+    sqlx::query(
+        "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reference, reason, \
+         corrected_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(seq)
+    .bind(input.paid_on.as_naive())
+    .bind(input.method.db_value())
+    .bind(reference.as_deref())
+    .bind(&reason)
+    .bind(caller.principal.membership_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("correct loan payment"))?;
+    record_event(
+        &mut tx,
+        id,
+        Event {
+            kind: "DISBURSEMENT_CORRECTED",
+            reason: Some(&reason),
+            actor: Some(caller.principal.membership_id),
+            ..Event::default()
+        },
+    )
+    .await?;
+    audit_change(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        LOAN_DISBURSEMENT_CORRECTED,
+        id,
+        json!({
+            "paid_on": before.paid_on, "method": before.method,
+            "has_reference": before.reference.is_some(),
+        }),
+        json!({
+            "paid_on": input.paid_on, "method": input.method, "has_reference": reference.is_some(),
+            "reference_changed": reference_changed, "correction": seq,
+        }),
+    )
+    .await?;
     let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(after)

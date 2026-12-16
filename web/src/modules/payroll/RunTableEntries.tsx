@@ -8,7 +8,7 @@ import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { formatHours, formatSar } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayrollRun } from './payrollTypes';
 import type { RunReturn } from './ReturnedRun';
-import type { UncalculatedChanges } from './runEntries';
+import type { Entered, UncalculatedChanges } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
@@ -17,52 +17,95 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 export function AddEntryButton({ kind, name, onAdd }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void }) {
   const { t } = usePayrollTranslation();
   return (
-    <Button type="button" variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
+    <Button type="button" data-add={kind} variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
       <PlusIcon aria-hidden="true" />
       <span className="sr-only">{t('row.add')}</span> {t(`row.kind.${kind}`)} <span className="sr-only">({name})</span>
     </Button>
   );
 }
 
-/** What was added or deleted in one cell since the calculation. `named` = say the kind (no column around it). */
-export function UncalculatedMarks({
+/**
+ * What was entered in one cell: added or deleted since the calculation, and what is in it already.
+ * Each amount that still has entries is a button that opens them. `named` = say the kind (no column around it).
+ */
+export function EntryMarks({
   changes,
   employeeId,
+  name,
   kind,
+  onShow,
   named = false,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
+  name: string;
   kind: EntryKind;
+  onShow: (kind: EntryKind) => void;
   named?: boolean;
 }) {
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
-  if (!cell) return null;
-  const value = (amount: number) => (kind === 'OVERTIME' ? formatHours(amount) : formatSar(amount));
+  const marks = [
+    { key: 'calculated', sign: '', sum: changes.calculated(employeeId, kind), label: t(changes.corrected(employeeId, kind) ? 'cell.enteredCorrected' : 'cell.entered') },
+    { key: 'added', sign: '+', sum: cell?.added, label: t('row.uncalculated') },
+    { key: 'removed', sign: '-', sum: cell?.removed, label: t('row.uncalculated') },
+  ];
   return (
     <>
-      {[
-        { key: 'added', sign: '+', amount: cell.added },
-        { key: 'removed', sign: '-', amount: cell.removed },
-      ].map(({ key, sign, amount }) =>
-        amount > 0 ? (
-          // In a column on two lines, so that the first mark does not widen the table under the hand.
-          <span
+      {marks.map(({ key, sign, sum, label }) => {
+        if (!sum || (sum.value === 0 && sum.days === 0)) return null;
+        // In a column on two lines, so that the first mark does not widen the table under the hand.
+        const look = cn(
+          'inline-flex border px-2 py-0.5 text-xs whitespace-nowrap',
+          key === 'calculated' ? 'border-border text-muted-foreground' : 'border-warning-border bg-warning-bg text-warning-fg',
+          named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
+        );
+        const content = (
+          <>
+            {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
+            <EnteredSum sum={sum} sign={sign} kind={kind} />{' '}
+          </>
+        );
+        // Nothing is left to open behind a deletion.
+        if (key === 'removed') {
+          return (
+            <span key={key} className={look}>
+              {content}
+              <span>{label}</span>
+            </span>
+          );
+        }
+        return (
+          <button
             key={key}
-            className={cn(
-              'inline-flex border border-warning-border bg-warning-bg px-2 py-0.5 text-xs whitespace-nowrap text-warning-fg',
-              named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
-            )}
+            type="button"
+            className={cn(look, 'cursor-pointer outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11')}
+            onClick={() => onShow(kind)}
           >
-            {named ? <span>{t(`kind.${kind}`)} </span> : null}
-            <bdi dir="ltr" className="text-sm font-semibold tabular-nums">{`${sign}${value(amount)}`}</bdi>{' '}
-            <span>{t('row.uncalculated')}</span>
-          </span>
-        ) : null,
-      )}
+            {content}
+            <span className="underline underline-offset-2">{label}</span>{' '}
+            <span className="sr-only">{t('cell.show', { name })}</span>
+          </button>
+        );
+      })}
     </>
   );
+}
+
+/** The column is in riyals; hours and work days say what they are. */
+function EnteredSum({ sum, sign, kind }: { sum: Entered; sign: string; kind: EntryKind }) {
+  const { t } = usePayrollTranslation();
+  const parts = [
+    sum.value > 0
+      ? { text: kind === 'OVERTIME' ? formatHours(sum.value) : formatSar(sum.value), unit: kind === 'OVERTIME' ? t('cell.hours') : null }
+      : null,
+    sum.days > 0 ? { text: String(sum.days), unit: t('cell.days', { count: sum.days }) } : null,
+  ].filter((part) => part !== null);
+  return parts.map(({ text, unit }) => (
+    <span key={unit ?? 'money'} className="text-sm font-semibold tabular-nums">
+      <bdi dir="ltr">{`${sign}${text}`}</bdi> {unit ? <span className="font-normal">{unit}</span> : null}
+    </span>
+  ));
 }
 
 /** Under the employee's name on a phone, where the money columns are off the screen. */
@@ -70,17 +113,19 @@ export function PhoneEntries({
   changes,
   employeeId,
   name,
+  onShow,
   onAdd,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
   name: string;
+  onShow: (kind: EntryKind) => void;
   onAdd: ((kind: EntryKind) => void) | null;
 }) {
   return (
     <div className="mt-2 flex w-72 flex-col items-start gap-2 empty:hidden">
       {ENTRY_KINDS.map((kind) => (
-        <UncalculatedMarks key={kind} changes={changes} employeeId={employeeId} kind={kind} named />
+        <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} named />
       ))}
       {onAdd ? (
         <div className="flex flex-wrap gap-2">
@@ -103,6 +148,7 @@ export function UncalculatedBar({
   mayManage,
   calculating,
   failure,
+  pinned,
   onCalculate,
 }: {
   run: PayrollRun;
@@ -110,16 +156,19 @@ export function UncalculatedBar({
   mayManage: boolean;
   calculating: boolean;
   failure: ApiFailure | null;
+  /** At the bottom of the window; otherwise under the table only. */
+  pinned: boolean;
   onCalculate: () => void;
 }) {
   const { t } = usePayrollTranslation();
   const draft = run.status === 'DRAFT';
   const counts = [
     changes.added > 0 ? t('bar.added', { count: changes.added }) : null,
+    changes.edited > 0 ? t('bar.edited', { count: changes.edited }) : null,
     changes.removed > 0 ? t('bar.removed', { count: changes.removed }) : null,
   ].filter(Boolean);
   return (
-    <div className="sticky bottom-0 z-20 mt-4 bg-background pt-2 pb-3">
+    <div className={cn('mt-4 bg-background pt-2 pb-3', pinned && 'sticky bottom-0 z-20')}>
       <section
         aria-label={t('bar.label')}
         className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg shadow-md"

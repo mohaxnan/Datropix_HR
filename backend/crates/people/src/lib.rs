@@ -13,29 +13,46 @@
 //! a request that needs one answers 500 and logs `field encryption is not configured`.
 
 mod common;
+pub mod contact;
 pub mod contracts;
 mod crypto;
 pub mod demo;
+pub mod dependants;
 pub mod directory;
 pub mod documents;
+pub mod emergency;
 pub mod employees;
+pub mod employment_changes;
+pub mod entities;
 pub mod events;
 pub mod heads;
+pub mod home;
 pub mod insights;
 pub mod letters;
 pub mod org_units;
 pub mod payroll;
+mod personal;
 pub mod positions;
+pub mod qualifications;
 pub mod reporting;
+pub mod service_dates;
+pub mod work_locations;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};
-use db::Database;
+use db::{Database, TenantTx};
+use kernel::AppError;
 use secrets::Keyring;
 
 /// View employees, org units, positions, documents, contracts and history.
 pub const EMPLOYEE_READ: Permission = Permission::new("people.employee.read");
 /// Create and change employees, org units, positions, documents and contracts.
 pub const EMPLOYEE_WRITE: Permission = Permission::new("people.employee.write");
+
+/// View home address, personal e-mail, emergency contacts and dependants (T-0200): apart from the
+/// file itself, and every opening is audited.
+pub const PERSONAL_READ: Permission = Permission::new("people.personal.read");
+/// Change home address, personal e-mail, emergency contacts and dependants (T-0200).
+pub const PERSONAL_WRITE: Permission = Permission::new("people.personal.write");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission).
 pub const PERMISSIONS: &[PermissionDef] = &[
@@ -49,6 +66,16 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         description: "Create and change employees, org units, positions, documents and contracts",
         roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
+    PermissionDef {
+        permission: PERSONAL_READ,
+        description: "View home address, personal e-mail, emergency contacts and dependants of employees",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: PERSONAL_WRITE,
+        description: "Change home address, personal e-mail, emergency contacts and dependants of employees",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
 ];
 
 /// What every service needs: the pool, the tenant keyring (field encryption) and the caller.
@@ -57,4 +84,16 @@ pub struct Ctx<'a> {
     pub database: &'a Database,
     pub keyring: Option<&'a Keyring>,
     pub caller: &'a Caller<'a>,
+}
+
+impl Ctx<'_> {
+    /// The caller's tenant transaction, with `permission` checked for the whole company FIRST.
+    pub(crate) async fn begin(&self, permission: Permission) -> Result<TenantTx, AppError> {
+        let mut tx = self
+            .database
+            .begin_tenant(&self.caller.principal.tenant)
+            .await?;
+        self.caller.require(&mut tx, permission).await?;
+        Ok(tx)
+    }
 }

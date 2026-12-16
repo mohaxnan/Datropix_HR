@@ -21,6 +21,11 @@ JSON. Same permissions and people as the payroll summary; amounts come from the 
   (they would pass the 2 MB limit). After a layout or limit change run by hand:
   `cargo test -p reports --release the_longest_files -- --ignored`.
 
+The files of the monthly attendance sheet (`month_sheet.rs` + `month_sheet.typ`, T-0149): PDF (A4 landscape, Arabic)
+and Excel. Permission, reach, filters and audit event are the sheet's (`time.sheet.manage`, `time.sheet.export`, in
+`attendance::sheet`); this crate only lays the numbers out. An open sheet says «مسودة غير مؤكدة» on every page. Limit
+1,000 people; the same note about tags.
+
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
 - No identity number, IBAN, birth date or mobile is read by any report.

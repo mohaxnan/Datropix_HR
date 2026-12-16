@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-15 (T-0149 part 1)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-16 (T-0200 slice 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,15 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16: **T-0200 slice 1, server** (employee file; card PR #437, code PR #445, worktree `.claude/worktrees/db-t0200`).
+  Migration `0046_employee_file.sql`: 6 tables, 2 permissions, columns on `employees` and `employment_events`. Numbers 0043 to 0045
+  belong to T-0198d, T-0170, T-0199: the gapless check is red until they are on main.
+  Lessons: (1) `x BETWEEN a AND b AND …` in a CHECK comes back from pg_dump with other brackets and the restore drill fails: write
+  `x >= a AND x <= b`. (2) The static scan accepts only literals or `concat!(…)` inside `sqlx::query(…)`: a macro may give the text
+  of a part, not the whole query, and a variable is refused. (3) Scratch folder and `/tmp` are shared by agents that run at
+  the same time: use a subfolder per card. (4) `cargo test` in CI stops at the first red binary, so the expected-red gapless check hides
+  everything after `db`: push a copy with the next free number to a scratch branch and start `ci.yml` by hand on it. (5) `routes.rs`:
+  routes are registered in groups, because one function for all of them overflowed the 2 MB test stack; add to a group, not to `documented()`.
 - 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
   `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
   `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run
@@ -349,3 +358,10 @@
   through the scoped roster; indexes exist. **0027 collides with #329/#334 `0027_notifications.sql`**: the second to
   merge renumbers (no new sign-off). Backlog d332-1 (per-row queries in leave/EOS), d332-2 (generic plan with `IS NULL OR`).
   Lesson: a report review is mostly about N+1 — check the loops over employees, not only the SQL text.
+- 2026-12-16 **PR #447 sign-off (T-0198d, 0043 by claude-backend)** → APPROVED (migration only), blob `bf860d45` @ 9ab641c9
+  (https://github.com/mohaxnan/Datropix_HR/pull/447#issuecomment-7763202476). Read-only review (low-memory machine, no cargo/Docker);
+  CI proof run 49739564585 on merge commit 222139a5 (= 9ab641c9 + main with 0042, same 0043 blob). Additive columns (no rewrite),
+  CHECKs valid for old rows, UPDATE grant app_user only and never on tenant/run/employee/kind/key/author, RLS FOR ALL + FORCE,
+  0020 BEFORE UPDATE guard. Backlog d447-1..3 (version not monotonic in DB, guard unlocked → API must lock_status + mark_stale,
+  no test that the overtime CHECK survives the drop by generated name).
+  Lesson: a CI run's headSha may be a throwaway merge commit — check its parents and `git rev-parse <sha>:<file>` before citing it.

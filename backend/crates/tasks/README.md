@@ -12,7 +12,7 @@ Layer 4 (composes people, access, approvals, alerts, tenancy, jobs). What lives 
 | `templates.rs`, `rules.rs` | templates and rules; seeded per company on first use; the event catalog is data (`rules::CATALOG`) |
 | `engine.rs` | job `tasks.rule.apply` on `request.*`, `record.state_changed` and `task.closed`: idempotent rule tasks, Rule P proof, source cancel, the next lines of a plan |
 | `results.rs` | what a task gives back: the request-form fields and their checks (`approvals::form`) under the names `result_fields` / `result` |
-| `runs.rs` | one run per rule + event with its plan frozen, one step per decided line; the log `GET /v1/task-rule-runs` |
+| `runs.rs` | one run per rule + event with its plan frozen, one step per decided line; the log `GET /v1/task-rule-runs`, and the two numbers `GET /v1/task-progress` for the requester and the deciders |
 | `daily.rs` | job `tasks.daily.run` (schedule `tasks.daily`, hourly): occurrences, due soon / today / overdue / escalation in the company's timezone |
 | `report.rs` | the tasks report |
 | `records.rs` | port `RecordReader`: the api reads a linked record through its module with the CALLER's rights (D3) |
@@ -24,7 +24,8 @@ Rules that must hold:
 - **Rule S**: subject / requester / creator / assignee are separate columns.
 - A line comes after a line above it and is decided once per run, from the run's own plan: no loop, and an edited
   rule changes nothing that is running. A done task with a line after it does not reopen.
-- A person in `result_receiver_ids` who is nothing else to the task sees its result only (`tasks::only_result`).
+- A person in `result_receiver_ids` who is nothing else to the task sees its result only (`tasks::only_result`, list rows `only_result_row`, the notice carries
+  the task number alone). The view RECEIVED refuses filters on what its rows hide.
 - Details, comments, reasons and results never in logs, audit values, notifications (TASK_* carry `task_number` only) or job payloads.
 - No task action changes a payroll run, a loan or an end-of-service case: this crate does not depend on them.
 

@@ -479,7 +479,7 @@ fn render_pdf(inputs: &Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
 
 /// `YYYY-MM-DD` in a left-to-right isolate: inside Arabic text the parts of a bare date are
 /// shown in reverse order.
-fn isolated(date: NaiveDate) -> String {
+pub(crate) fn isolated(date: NaiveDate) -> String {
     format!("\u{2066}{date}\u{2069}")
 }
 

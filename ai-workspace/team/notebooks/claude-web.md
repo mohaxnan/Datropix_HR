@@ -688,7 +688,42 @@
 - `fixedKind` on `EntryDialog` hides the kind. A refusal "not in this run" without an employee or month field is said at the top of the form.
 - A new worktree needs `npm run tokens` in `web` before `vite`; otherwise the page stays empty (missing `tokens.css`).
 
-## 41. 2026-12-16 — T-0148 W2 part 1: task rules (IN REVIEW, branch `task/T-0148-w2-rules`, PR #449)
+## 41. 2026-12-16 — T-0197: the way back from the run table (IN REVIEW, branch `task/T-0197-entries-of-cell`)
+- `EntryMarks` in `RunTableEntries.tsx` shows a cell's entries (calculated, added, deleted); `CellEntriesDialog` opens them.
+- Our modal `DialogContent` does not give the focus back when it was opened without a Radix trigger: set it in `onCloseAutoFocus`.
+- A space at the edge INSIDE a `span` is lost in the accessible name. Put `{' '}` between the spans.
+- `timeout` before a Playwright script in Git Bash swallowed its output and its work; run `node` without it.
+
+## 42. 2026-12-16 — T-0197 PR 2: ticking employees in the run table (IN REVIEW, branch `task/T-0197-run-table-2`)
+- `chosen` (id to name) lives in `RunView`; both tables get it as `Picking`. `RunSelection.tsx` has the boxes, the bar, the print and the columns.
+- `EntryDialog` with `people` sends `entries/bulk`; one `idempotency_key` per opened form, also when somebody is dropped from the list.
+- `employees[]` of the payslip list is optional in our type until #442 is deployed. `PayslipEmployee` and `RunEntriesInput` are hand-written:
+  replace them with the generated types after #441 and #442 are on main.
+- `useIsWide()` decides between columns and facts under the name.
+
+## 43. 2026-12-16 — T-0197 PR 3: edit, work days, files in the cell's list (IN REVIEW, branch `task/T-0197-run-table-3`)
+- `EntryDialog` with `editing` sends PATCH with `expected_version` and only the changed fields; `CellEntriesDialog` holds the buttons.
+- `ChangedEntry.edited` lives in the page's memory only; `uncalculatedChanges` returns added, edited and removed.
+- An entry is worth `{value, days}`: days have no amount before the calculation, so never add them to riyals.
+- `RunEntryUpdate`, `WorkDays` and `days` are hand-written until #447 and #450 are on main. Join names with `t('common.comma')`.
+- A space at the edge inside a `span` is lost in the accessible name: put `{' '}` between the spans.
+- Never move the focus in `requestAnimationFrame` after a press: use `flushSync` and focus at once. A late frame takes the keys of the next field.
+- The payroll mock stamps with `nowAfter(...)`: an entry is always after the calculation before it. `new Date()` gives two quick calls one millisecond.
+
+## 43b. 2026-12-16 — T-0149 confirming the monthly sheet (branch `task/T-0149-confirm-web`, PR #422)
+- `confirmModel.ts` = what stops a confirmation, known from the sheet (`confirmBlockers`) or only from the refusal (`refusedBlockers`).
+  `ConfirmDialog` = one dialog with steps; `SheetRecord` = confirmed note, reopen, files, history; `DifferencesSection`; `MyMonthSheet`.
+- `useSheetAccess`: `manages` / `reviews` / `confirms` = the permission; `canDecide` / `canReview` = the permission AND an open sheet.
+- `goTo(SECTION.x)` opens a part of the page and focuses its title.
+- Trap: a dialog inside a part that depends on the sheet's status disappears when the status changes under it. Keep dialogs in `Sheet`.
+- Mock: `records` (versions, history), `payRuns`, `differences` (built on read), switches `narrowReach`, `payrollBusy`,
+  `tooManyRows`. Set-up for tests: `sheetTestKit.tsx`.
+- After part 3: remove `payTruth`, `payMeanwhile`, `payLink`, `diff.help.ADD` (no notice), `payNote`, `me.pay`, `steps.later`, the "changes no salary now" in `diff.addedTo` and in the notice
+  ATTENDANCE_DIFFERENCE_ADDED, and the "not yet" hints in `admin.json`.
+- Own record: `rights.own` (= account owner) opens the actions; `text.decidedBy` names the owner's decision on his own record. Tests: `setUp({ owner: true })`.
+- Lesson (q422-1): the web stopped something the spec and the server allow. Check the spec before adding a stricter rule: it closed a path for good.
+
+## 44. 2026-12-16 — T-0148 W2 part 1: task rules (IN REVIEW, branch `task/T-0148-w2-rules`, PR #449)
 - `tasks/admin/`: `ruleModel.ts` (draft, check, server field paths), `useRuleAdmin` (list, dialog, switch) is shared by `RulesPage` and `TypeRules`.
 - The settings hub can hold a card the server does not list: `needs` in `settingsSections.ts`. Remove it when the server gets the section.
 - Next: part 2 = templates and the joining plan, part 3 = the report. T-0199 adds «opens after», a condition and results to `LineFields`.

@@ -1,49 +1,107 @@
 import type { EntryKind, RunEntry } from './payrollTypes';
 
-/** An entry deleted on this screen, and the calculation the table showed then. */
-export interface DeletedEntry {
+/** An entry deleted or edited on this screen, as the calculation the table showed then had it. */
+export interface ChangedEntry {
   entry: RunEntry;
   calculatedAt: string | null;
+  /** Still in the run, with another content. Absent: deleted. */
+  edited?: boolean;
 }
 
-/** What was added and what was deleted after the calculation: halalas, or minutes for OVERTIME. */
-export interface Uncalculated {
-  added: number;
-  removed: number;
+/** A sum of entries: halalas (minutes for OVERTIME), and work days apart from them. */
+export interface Entered {
+  value: number;
+  days: number;
 }
+
+/** What was added and what was taken out of a cell after the calculation. */
+export interface Uncalculated {
+  added: Entered;
+  removed: Entered;
+}
+
+const NOTHING: Entered = { value: 0, days: 0 };
+const plus = (sum: Entered, entry: RunEntry): Entered => ({
+  value: sum.value + ((entry.kind === 'OVERTIME' ? entry.overtime_minutes : entry.amount) ?? 0),
+  days: sum.days + (entry.days ?? 0),
+});
+const cellKey = (employeeId: string, kind: EntryKind) => `${employeeId}:${kind}`;
 
 /** Saved after the last calculation (or the run was never calculated): not in the net yet. */
 export function isUncalculated(entry: Pick<RunEntry, 'created_at'>, calculatedAt: string | null): boolean {
   return !calculatedAt || Date.parse(entry.created_at) > Date.parse(calculatedAt);
 }
 
+/** Changed after it was entered, perhaps only its note: says nothing about the last calculation. */
+export const isCorrected = (entry: Pick<RunEntry, 'version'>): boolean => (entry.version ?? 1) > 1;
+
+function sameValue(a: RunEntry, b: RunEntry): boolean {
+  return a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && (a.days ?? null) === (b.days ?? null);
+}
+
+/** A note alone changes no pay: the server does not ask for a recalculation either. */
+function samePay(a: RunEntry, b: RunEntry): boolean {
+  return sameValue(a, b) && a.code === b.code && (a.name_ar ?? null) === (b.name_ar ?? null) && (a.name_en ?? null) === (b.name_en ?? null);
+}
+
+const isFor = (entry: RunEntry, calculatedAt: string | null) => (item: ChangedEntry) =>
+  item.entry.id === entry.id && item.calculatedAt === calculatedAt;
+
+/** Remembers an edit. After several edits it is still the first content that the calculation had. */
+export function withEdited(changed: readonly ChangedEntry[], before: RunEntry, after: RunEntry, calculatedAt: string | null): ChangedEntry[] {
+  if (isUncalculated(before, calculatedAt) || samePay(before, after) || changed.some(isFor(before, calculatedAt))) return [...changed];
+  return [...changed, { entry: before, calculatedAt, edited: true }];
+}
+
+/** Remembers a deletion, also of an entry that was edited before. */
+export function withDeleted(changed: readonly ChangedEntry[], entry: RunEntry, calculatedAt: string | null): ChangedEntry[] {
+  const known = changed.find(isFor(entry, calculatedAt));
+  return [...changed.filter((item) => item !== known), { entry: known?.entry ?? entry, calculatedAt }];
+}
+
 /**
  * The changes since the calculation made at `calculatedAt`. The server only says THAT the entries
- * changed, so a deletion is known only on the screen it was made on; an entry that never entered a
- * calculation leaves no trace when it is deleted.
+ * changed, so a deletion or an edit is known only on the screen it was made on; an entry that never
+ * entered a calculation leaves no trace when it is deleted. `stale` = the server says so: then the
+ * entries that were ever corrected are named, because one of them may be the change.
  */
-export function uncalculatedChanges(entries: readonly RunEntry[], deleted: readonly DeletedEntry[], calculatedAt: string | null) {
-  const added = entries.filter((entry) => isUncalculated(entry, calculatedAt));
-  const removed = deleted.flatMap((item) =>
-    item.calculatedAt === calculatedAt && !isUncalculated(item.entry, calculatedAt) ? [item.entry] : [],
-  );
+export function uncalculatedChanges(entries: readonly RunEntry[], changed: readonly ChangedEntry[], calculatedAt: string | null, stale = false) {
+  const live = changed.filter((item) => item.calculatedAt === calculatedAt && !isUncalculated(item.entry, calculatedAt));
+  const before = new Map(live.filter((item) => item.edited).map((item) => [item.entry.id, item.entry]));
+  const inside = new Map<string, Entered>();
   const cells = new Map<string, Uncalculated>();
-  const cell = (entry: RunEntry) => {
+  const corrected = new Set<string>();
+  const cell = (entry: RunEntry, side: keyof Uncalculated) => {
     const key = cellKey(entry.employee_id, entry.kind);
-    const found = cells.get(key) ?? { added: 0, removed: 0 };
-    cells.set(key, found);
-    return found;
+    const found = cells.get(key) ?? { added: NOTHING, removed: NOTHING };
+    cells.set(key, { ...found, [side]: plus(found[side], entry) });
   };
-  for (const entry of added) cell(entry).added += valueOf(entry);
-  for (const entry of removed) cell(entry).removed += valueOf(entry);
+  for (const entry of entries) {
+    const old = before.get(entry.id);
+    if (isUncalculated(entry, calculatedAt)) cell(entry, 'added');
+    else if (old && !sameValue(old, entry)) {
+      cell(entry, 'added');
+      cell(old, 'removed');
+    } else {
+      const key = cellKey(entry.employee_id, entry.kind);
+      inside.set(key, plus(inside.get(key) ?? NOTHING, entry));
+      if (stale && isCorrected(entry)) corrected.add(key);
+    }
+  }
+  const deleted = live.filter((item) => !item.edited);
+  for (const { entry } of deleted) cell(entry, 'removed');
   return {
-    added: added.length,
-    removed: removed.length,
+    added: entries.filter((entry) => isUncalculated(entry, calculatedAt)).length,
+    edited: before.size,
+    removed: deleted.length,
     of: (employeeId: string, kind: EntryKind) => cells.get(cellKey(employeeId, kind)) ?? null,
+    /** What was entered for this cell and is already in the calculation. */
+    calculated: (employeeId: string, kind: EntryKind) => inside.get(cellKey(employeeId, kind)) ?? NOTHING,
+    /** Something in `calculated` was corrected at some time and the run has changes: look there. */
+    corrected: (employeeId: string, kind: EntryKind) => corrected.has(cellKey(employeeId, kind)),
+    /** This entry, as it is now, is not in the numbers yet. */
+    isNew: (entry: RunEntry) => isUncalculated(entry, calculatedAt) || before.has(entry.id),
   };
 }
 
 export type UncalculatedChanges = ReturnType<typeof uncalculatedChanges>;
-
-const cellKey = (employeeId: string, kind: EntryKind) => `${employeeId}:${kind}`;
-const valueOf = (entry: RunEntry) => (entry.kind === 'OVERTIME' ? entry.overtime_minutes : entry.amount) ?? 0;

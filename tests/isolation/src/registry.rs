@@ -224,6 +224,53 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.employees",
         insert: with_params!(employee_cte!(), " SELECT id FROM e"),
     },
+    // T-0200 employee file.
+    TenantTable {
+        name: "public.employee_dependants",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) \
+             SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.employee_emergency_contacts",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
+             SELECT tenant_id, id, 1, 'SIBLING' FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.employee_private_details",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employee_private_details (tenant_id, employee_id) SELECT tenant_id, id FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.employee_qualifications",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) \
+             SELECT e.tenant_id, e.id, 'BACHELOR', p.marker FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.employment_changes",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+             requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2027-01-01', p.marker, '{MANAGER}', p.membership_id FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.work_locations",
+        insert: with_params!(
+            "INSERT INTO work_locations (tenant_id, code, name_ar, name_en) SELECT tenant_id, 'qa_' || tag, 'موقع', marker FROM p"
+        ),
+    },
     TenantTable {
         name: "public.employment_events",
         insert: with_params!(
@@ -636,6 +683,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_disbursement_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+             corrected_by_membership_id) \
+             SELECT n.tenant_id, n.id, 1, DATE '2027-01-15', 'CASH', 'Synthetic ' || p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_events",
         insert: with_params!(
             employee_cte!(),
@@ -1033,6 +1091,9 @@ pub enum FkTarget {
     /// T-0149: an attendance sheet of B and its confirmed version.
     TimeSheet,
     TimeSheetVersion,
+    /// T-0200: a work location of B and a waiting employment change of B's employee.
+    WorkLocation,
+    EmploymentChange,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1304,6 +1365,12 @@ pub const FK_PROBES: &[FkProbe] = &[
              WHERE tenant_id = $2 AND current_version_id IS NULL ORDER BY id LIMIT 1)",
     },
     FkProbe {
+        constraint: "public.time_sheets.time_sheets_later_days_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: "UPDATE time_sheets SET later_days_version_id = $1::uuid WHERE id = (SELECT id FROM time_sheets \
+             WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.time_sheet_versions.time_sheet_versions_sheet_fk",
         target: FkTarget::TimeSheet,
         statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
@@ -1562,6 +1629,88 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, r.id, $1::uuid, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
                     WHERE r.tenant_id = $2 LIMIT 1",
     },
+    // T-0200: the employee file.
+    FkProbe {
+        constraint: "public.employees.employees_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "UPDATE employees SET work_location_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.employee_private_details.employee_private_details_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_private_details (tenant_id, employee_id) VALUES ($2, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.employee_emergency_contacts.employee_emergency_contacts_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) VALUES ($2, $1::uuid, 1, 'SIBLING')",
+    },
+    FkProbe {
+        constraint: "public.employee_dependants.employee_dependants_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes) VALUES ($2, $1::uuid, 'SON', '{MEDICAL_INSURANCE}')",
+    },
+    FkProbe {
+        constraint: "public.employee_qualifications.employee_qualifications_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject) VALUES ($2, $1::uuid, 'BACHELOR', 'probe')",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+                    requested_by_membership_id) VALUES ($2, $1::uuid, DATE '2027-01-01', 'probe', '{MANAGER}', $3)",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, org_unit_id, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{ORG_UNIT}', $1::uuid, $3 \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_position_fk",
+        target: FkTarget::Position,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, position_id, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{POSITION}', $1::uuid, $3 \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_manager_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, manager_id, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{MANAGER}', $1::uuid, $3 \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_work_location_fk",
+        target: FkTarget::WorkLocation,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{WORK_LOCATION}', $1::uuid, $3 \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
+                    requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{MANAGER}', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // Only UPDATE-able: cancels A's own waiting change.
+    FkProbe {
+        constraint: "public.employment_changes.employment_changes_cancelled_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE employment_changes SET status = 'CANCELLED', cancelled_at = now(), \
+                    cancelled_by_membership_id = $1::uuid WHERE tenant_id = $2 AND status = 'SCHEDULED'",
+    },
+    FkProbe {
+        constraint: "public.employment_events.employment_events_change_fk",
+        target: FkTarget::EmploymentChange,
+        statement: "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, reason, \
+                    employment_change_id) SELECT $2, e.id, 'TRANSFER', DATE '2026-01-01', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
     FkProbe {
         constraint: "public.employment_events.employment_events_tenant_id_employee_id_fkey",
         target: FkTarget::Employee,
@@ -1748,6 +1897,30 @@ pub const FK_PROBES: &[FkProbe] = &[
                     LIMIT 1 RETURNING id, employee_id) \
                     INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
                     SELECT $2, n.id, n.employee_id, 'POSTPONE', $1::uuid FROM n",
+    },
+    // T-0196 (0047): only an APPROVED early-payment request can be closed (the fixture has one).
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE loan_change_requests SET status = 'NOT_APPLIED', outcome_code = 'WITHDRAWN', \
+                    closed_at = now(), closed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loan_change_requests WHERE tenant_id = $2 AND kind = 'SETTLE' \
+                    AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) VALUES ($2, $1::uuid, 1, DATE '2027-01-15', 'CASH', \
+                    'Synthetic reason', $3)",
+    },
+    // seq 100: the loan picked may already have a correction 1.
+    FkProbe {
+        constraint: "public.loan_disbursement_corrections.loan_disbursement_corrections_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, \
+                    corrected_by_membership_id) SELECT $2, id, 100, DATE '2027-01-15', 'CASH', 'Synthetic reason', \
+                    $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.loan_events.loan_events_loan_fk",

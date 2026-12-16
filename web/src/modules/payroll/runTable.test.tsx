@@ -54,7 +54,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
   setWidth(true);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('adding from the row of an employee', () => {
   it('a deduction: the employee is chosen already, the cell shows it at once, one button calculates it', async () => {
@@ -86,7 +89,8 @@ describe('adding from the row of an employee', () => {
     await waitFor(() => expect(within(row).queryByText('لم يُحسب بعد')).toBeNull());
     // The same table: nothing the user typed in the search or scrolled to is lost.
     expect(row).toBeInTheDocument();
-    expect(within(row).getByText('75.00')).toBeInTheDocument();
+    // In the sum of the column, and as what was entered.
+    expect(within(row).getAllByText('75.00')).toHaveLength(2);
     expect(bar()).toBeNull();
   });
 
@@ -135,7 +139,7 @@ describe('adding from the row of an employee', () => {
     await api.add();
     api.show();
     const head = within(await rowOf(api)).getByRole('rowheader');
-    expect(within(head).getAllByRole('button')).toHaveLength(3);
+    expect(within(head).getAllByRole('button', { name: /^أضف/ })).toHaveLength(3);
     expect((await within(head).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('حسم +50.00 لم يُحسب بعد');
     // Once, not again in the column off the screen.
     expect(screen.getAllByText('+50.00')).toHaveLength(1);
@@ -170,9 +174,13 @@ describe('the bar', () => {
   });
 
   it('a failed recalculation is said in the bar; the items stay marked', async () => {
+    // The calculation and the entry in one millisecond: a fast machine does that (T-0197).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const api = setup();
     await api.calculate();
     await api.add();
+    expect(Date.parse(api.db.entries[0]!.created_at)).toBeGreaterThan(Date.parse(api.run.calculated_at!));
+    vi.useRealTimers();
     const failing = createMockApiClient([
       http.post('*/v1/payroll/runs/:runId/calculate', () => HttpResponse.error()),
       ...createPeopleHandlers(api.db.people),
@@ -187,13 +195,13 @@ describe('the bar', () => {
 
   it('counts by the calculation, not by the clock of the browser', () => {
     const entry = (over: Partial<RunEntry>): RunEntry => ({
-      id: 'a', run_id: 'r', employee_id: 'e', kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 100, overtime_minutes: null, note: null, created_at: '2026-12-02T08:00:00Z', ...over,
+      id: 'a', run_id: 'r', employee_id: 'e', kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 100, overtime_minutes: null, note: null, file_count: 0, created_at: '2026-12-02T08:00:00Z', ...over,
     });
     const at = '2026-12-02T09:00:00Z';
     const later = entry({ id: 'b', created_at: '2026-12-02T09:00:00.5Z', amount: 250 });
     const changes = uncalculatedChanges([entry({}), later], [{ entry: entry({ id: 'c' }), calculatedAt: at }, { entry: later, calculatedAt: at }], at);
     expect([changes.added, changes.removed]).toEqual([1, 1]);
-    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: 250, removed: 100 });
+    expect(changes.of('e', 'DEDUCTION')).toEqual({ added: { value: 250, days: 0 }, removed: { value: 100, days: 0 } });
     expect(changes.of('e', 'ADDITION')).toBeNull();
     expect(uncalculatedChanges([entry({})], [], null).added).toBe(1);
     // Calculated again: the old deletion is in the numbers.

@@ -203,6 +203,24 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0200 employee file (migration 0046): a location, a row per employee in each part, a waiting change each.
+INSERT INTO work_locations (tenant_id, code, name_ar, name_en, city)
+VALUES (:'tenant'::uuid, 'HQ', 'موقع تجريبي', 'Synthetic location', 'Riyadh');
+INSERT INTO employee_private_details (tenant_id, employee_id)
+SELECT tenant_id, id FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship)
+SELECT tenant_id, id, 1, 'SIBLING' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO employee_dependants (tenant_id, employee_id, relationship, purposes)
+SELECT tenant_id, id, 'SON', '{MEDICAL_INSURANCE}' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO employee_qualifications (tenant_id, employee_id, level, subject)
+SELECT tenant_id, id, 'BACHELOR', 'Synthetic subject' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, work_location_id,
+                                requested_by_membership_id)
+SELECT e.tenant_id, e.id, DATE '2027-01-01', 'Synthetic reason', '{WORK_LOCATION}', l.id, m.id
+FROM employees e
+JOIN work_locations l ON l.tenant_id = e.tenant_id
+CROSS JOIN (SELECT id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1) AS m
+WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
 INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
                          annual_days, annual_days_after, threshold_years)
@@ -276,6 +294,10 @@ SELECT l.tenant_id, l.id, l.employee_id, 'POSTPONE', (SELECT m.id FROM user_memb
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id)
 SELECT l.tenant_id, l.id, 'CHANGE_REQUESTED', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
+FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
+-- T-0196 (migration 0047): a correction of the payout record per loan.
+INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, corrected_by_membership_id)
+SELECT l.tenant_id, l.id, 1, DATE '2026-03-19', 'CASH', 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_rules (tenant_id, effective_from, rules)
 VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');

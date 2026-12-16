@@ -3,18 +3,27 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { isoWeekday, saudiTimeOf, toSaudiInstant } from '@/modules/time/timeModel';
 import type {
+  MyAttendanceMonth,
+  SheetConfirmInput,
+  SheetDayValue,
   SheetDecisionCode,
   SheetDecisionInput,
+  SheetDifference,
+  SheetDifferenceInput,
+  SheetDifferenceStatus,
   SheetEmployee,
+  SheetEvent,
   SheetItem,
   SheetItemType,
   SheetOpinionInput,
+  SheetPayRunState,
   SheetPolicy,
   SheetRefusalCode,
   SheetTotals,
   TimeSheet,
+  TimeSheetListItem,
 } from '@/modules/time/sheet/sheetTypes';
-import { employeeId } from './peopleData';
+import { MOCK_LEGAL_ENTITIES, employeeId } from './peopleData';
 import { type TimeDb, computeDay } from './timeHandlers';
 
 /**
@@ -40,6 +49,25 @@ interface StoredDecision {
   ended: boolean;
 }
 
+/** A confirmed version: what the sheet answers until it is reopened. */
+interface Version {
+  sheet: TimeSheet;
+  people: SheetEmployee[];
+  items: SheetItem[];
+  /** `employee|date` → the day as it was confirmed; a person who was left out has none. */
+  days: Map<string, SheetDayValue>;
+}
+
+interface SheetRecord {
+  version: number;
+  confirmed: Version | null;
+  events: SheetEvent[];
+}
+
+interface StoredDifference extends Omit<SheetDifference, 'own_record' | 'target_month'> {
+  person: string;
+}
+
 export interface SheetDb {
   time: TimeDb;
   /** Who calls: the mock's signed-in user is employee 0. An account owner may decide his own record. */
@@ -54,6 +82,15 @@ export interface SheetDb {
   exclusions: Map<string, NonNullable<SheetEmployee['exclusion']>>;
   opinions: Map<string, NonNullable<SheetItem['opinion']>>;
   reviewedAt: Map<string, string>;
+  /** Confirmed versions and the history, by `entity|month`. */
+  records: Map<string, SheetRecord>;
+  /** The pay run of `entity|month`. */
+  payRuns: Map<string, SheetPayRunState>;
+  differences: StoredDifference[];
+  /** Cases a test switches on: a narrow reach, a pay run at work, too long a file. */
+  narrowReach: boolean;
+  payrollBusy: boolean;
+  tooManyRows: boolean;
   now: () => string;
   seq: number;
 }
@@ -83,11 +120,64 @@ export function createSheetDb(time: TimeDb, { owner = false, seed = false }: { o
     exclusions: new Map(),
     opinions: new Map(),
     reviewedAt: new Map(),
+    records: new Map(),
+    payRuns: new Map(),
+    differences: [],
+    narrowReach: false,
+    payrollBusy: false,
+    tooManyRows: false,
     now: () => new Date().toISOString(),
     seq: 0,
   };
-  if (seed) seedCases(db);
+  if (seed) {
+    seedCases(db);
+    seedConfirmed(db);
+  }
   return db;
+}
+
+/** The demo company confirmed the month before last; two days of it changed afterwards. */
+function seedConfirmed(db: SheetDb) {
+  const { time } = db;
+  const month = time.today.slice(0, 7);
+  const [year, number] = month.split('-').map(Number) as [number, number];
+  const two = number > 2 ? `${year}-${String(number - 2).padStart(2, '0')}` : `${year - 1}-${String(number + 10).padStart(2, '0')}`;
+  const current = scopeOf(db, MOCK_LEGAL_ENTITIES[0]!.id, two);
+  for (const item of current.people.flatMap((employee) => itemsOf(db, current, employee))) {
+    if (item.state !== 'OPEN' || !item.must_decide || item.type === 'LEAVE_PENDING') continue;
+    const overtime = item.type === 'OVERTIME';
+    store(db, current, {
+      employee_id: item.employee.id,
+      work_date: item.work_date,
+      decision: overtime ? 'ACCEPTED' : 'CONFIRMED',
+      facts_key: item.facts_key,
+      ...(overtime ? { accepted_minutes: item.overtime?.minutes ?? 0 } : {}),
+    });
+  }
+  confirmSheet(db, current, false, null);
+  const days = current.people
+    .filter((employee) => employee.id !== db.me)
+    .flatMap((employee) => daysOf(db, current, employee).map((day) => ({ employee, day })));
+  // A late punch for an absent day, and a check-in that proves to be later than it was.
+  const absent = days.find(({ day }) => day.status === 'ABSENT');
+  if (absent) {
+    for (const [direction, at] of [['IN', '08:00'], ['OUT', '17:00']] as const) {
+      db.seq += 1;
+      time.punches.push({
+        id: uuid('81100000', db.seq),
+        employee_id: absent.employee.id,
+        punched_at: new Date(toSaudiInstant(absent.day.date, at)).toISOString(),
+        direction,
+        source: 'IMPORT',
+        recorded_by_membership_id: null,
+        note: null,
+        created_at: db.now(),
+      });
+    }
+  }
+  const onTime = days.find(({ day, employee }) => employee.id !== absent?.employee.id && day.checkIn && day.checkOut && day.late === 0);
+  const punch = time.punches.find((row) => row.employee_id === onTime?.employee.id && new Date(row.punched_at).toISOString() === onTime.day.checkIn);
+  if (onTime && punch) punch.punched_at = new Date(toSaudiInstant(onTime.day.date, '08:50')).toISOString();
 }
 
 /** The demo company also shows overtime, a leave that waits, a correction that waits and a day without a pattern. */
@@ -412,7 +502,8 @@ function personOf(db: SheetDb, scope: Scope, employee: Employee): SheetEmployee 
   };
 }
 
-function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
+/** The sheet computed from the days as they are now. */
+function liveSheet(db: SheetDb, scope: Scope): TimeSheet {
   const items = scope.people.flatMap((employee) => itemsOf(db, scope, employee));
   const open = items.filter((item) => item.group === 'DECIDE' && item.state === 'OPEN');
   const count = (type: SheetItemType) => open.filter((item) => item.type === type).length;
@@ -432,6 +523,7 @@ function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
   }
   const me = db.time.employees.find((employee) => employee.id === db.me);
   const yesterday = addDays(db.time.today, -1);
+  const record = db.records.get(scope.key);
   return {
     legal_entity_id: scope.entity,
     month: scope.month,
@@ -441,8 +533,8 @@ function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
     closes_on: scope.to,
     status: 'OPEN',
     month_running: yesterday < scope.to,
-    reopened: false,
-    version_no: null,
+    reopened: Boolean(record && record.version > 0),
+    version_no: record && record.version > 0 ? record.version : null,
     confirmed_at: null,
     confirmed_by: null,
     counts: {
@@ -476,6 +568,273 @@ function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
           },
         ]
       : [],
+    without_effect: false,
+    facts_key: db.narrowReach ? null : keyOf([items.map((item) => [item.employee.id, item.facts_key, item.decision?.id]), [...db.exclusions.keys()]]),
+    pay_run_state: db.payRuns.get(scope.key) ?? 'NONE',
+    differences: countsOf(db, scope),
+  };
+}
+
+/** A short key of some facts; opaque to the page. */
+function keyOf(facts: unknown): string {
+  let hash = 5381;
+  for (const char of JSON.stringify(facts)) hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0;
+  return `facts-${hash.toString(16)}`;
+}
+
+const versionOf = (db: SheetDb, scope: Scope) => db.records.get(scope.key)?.confirmed ?? null;
+
+/** What the page reads: the stored version of a confirmed sheet, the live one otherwise. */
+function sheetOf(db: SheetDb, scope: Scope): TimeSheet {
+  reconcile(db, scope.entity);
+  const version = versionOf(db, scope);
+  if (!version) return liveSheet(db, scope);
+  return { ...version.sheet, pay_run_state: db.payRuns.get(scope.key) ?? 'NONE', differences: countsOf(db, scope) };
+}
+
+const peopleOf = (db: SheetDb, scope: Scope) => versionOf(db, scope)?.people ?? scope.people.map((employee) => personOf(db, scope, employee));
+const rowsOf = (db: SheetDb, scope: Scope) => versionOf(db, scope)?.items ?? scope.people.flatMap((employee) => itemsOf(db, scope, employee));
+
+function mustBeOpen(db: SheetDb, scope: Scope) {
+  if (versionOf(db, scope)) throw new Refused(409, 'CONFLICT', [{ field: 'month', code: 'SHEET_CONFIRMED' }]);
+}
+
+const conflict = (field: string, code: string) => new Refused(409, 'CONFLICT', [{ field, code }]);
+
+// --- confirming, reopening, differences ----------------------------------------------------------
+
+/** One day as the sheet counts it, with the decisions in force. */
+function valueOf(db: SheetDb, scope: Scope, employee: Employee, day: Day): SheetDayValue {
+  const decided = (type: DecidableType) => {
+    const row = decisionOf(db, scope, employee.id, day.date, type);
+    return row?.facts === factsOf(day, type) ? row : undefined;
+  };
+  const overtime = decided('OVERTIME');
+  const accepted = overtime?.decision === 'ACCEPTED' ? (overtime.accepted ?? 0) : 0;
+  return {
+    status: day.status,
+    leave_type_code: day.status === 'ON_LEAVE' ? (db.time.leave.get(`${employee.id}|${day.date}`) ?? null) : null,
+    check_in: day.checkIn,
+    check_out: day.checkOut,
+    missing_punch: typesOf(day).includes('MISSING_PUNCH'),
+    absence_excused: day.status === 'ABSENT' && decided('ABSENCE')?.decision === 'EXCUSED',
+    minutes_waived: decided('POLICY') !== undefined,
+    late_minutes: day.late,
+    early_leave_minutes: day.early,
+    short_minutes: day.short,
+    overtime_accepted_minutes: accepted,
+    overtime_refused_minutes: overtime ? day.overtime - accepted : 0,
+    overtime_waiting_minutes: overtime ? 0 : day.overtime,
+  };
+}
+
+function eventOf(db: SheetDb, event: Pick<SheetEvent, 'kind'> & Partial<SheetEvent>): SheetEvent {
+  const actor = db.time.employees.find((row) => row.id === db.me);
+  return { at: db.now(), actor: actor ? refOf(actor) : null, version_no: null, closed_through: null, without_effect: false, reason: null, ...event };
+}
+
+function recordOf(db: SheetDb, scope: Scope): SheetRecord {
+  const record = db.records.get(scope.key) ?? { version: 0, confirmed: null, events: [] };
+  db.records.set(scope.key, record);
+  return record;
+}
+
+/** Stores the sheet as it is now as its next version (no checks: the handler and the demo data do those). */
+export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, reason: string | null) {
+  const live = liveSheet(db, scope);
+  const record = recordOf(db, scope);
+  const event = eventOf(db, { kind: 'CONFIRMED', version_no: record.version + 1, closed_through: scope.computedTo, without_effect: withoutEffect, reason });
+  const days = new Map<string, SheetDayValue>();
+  for (const employee of scope.people) {
+    if (withoutEffect || db.exclusions.has(`${scope.key}|${employee.id}`)) continue;
+    for (const day of daysOf(db, scope, employee)) days.set(`${employee.id}|${day.date}`, valueOf(db, scope, employee, day));
+  }
+  record.version += 1;
+  record.confirmed = {
+    sheet: {
+      ...live,
+      status: 'CONFIRMED',
+      reopened: false,
+      version_no: record.version,
+      confirmed_at: event.at,
+      confirmed_by: event.actor,
+      without_effect: withoutEffect,
+      facts_key: null,
+    },
+    people: scope.people.map((employee) => personOf(db, scope, employee)),
+    items: scope.people.flatMap((employee) => itemsOf(db, scope, employee)),
+    days,
+  };
+  record.events.unshift(event);
+  return event;
+}
+
+const deducted = (value: SheetDayValue | null) =>
+  !value || value.minutes_waived ? 0 : value.late_minutes + value.early_leave_minutes + value.short_minutes;
+const isAbsent = (value: SheetDayValue | null) => value?.status === 'ABSENT' && !value.absence_excused;
+const hasEffect = (value: SheetDayValue) =>
+  isAbsent(value) || deducted(value) > 0 || value.overtime_accepted_minutes + value.overtime_waiting_minutes > 0;
+
+/** Compares every confirmed sheet of the entity with its days as they are now: one waiting difference a person and day. */
+function reconcile(db: SheetDb, entity: string) {
+  for (const [key, record] of db.records) {
+    const version = record.confirmed;
+    if (!version || !key.startsWith(`${entity}|`)) continue;
+    const scope = scopeOf(db, entity, key.slice(entity.length + 1));
+    for (const employee of scope.people) {
+      for (const day of daysOf(db, scope, employee)) {
+        const before = version.days.get(`${employee.id}|${day.date}`) ?? null;
+        const after = valueOf(db, scope, employee, day);
+        const rows = db.differences.filter((row) => row.month === scope.month && row.person === employee.id && row.work_date === day.date);
+        const pending = rows.find((row) => row.status === 'PENDING');
+        const settled = rows.filter((row) => row.status !== 'PENDING' && row.status !== 'VOID').at(-1);
+        // A month without punches has nothing to compare until a punch arrives.
+        const noPunch = version.sheet.without_effect && !after.check_in && !after.check_out;
+        const base = settled ? { ...settled.after, ...ACCEPTED_LATER } : before && { ...before, ...ACCEPTED_LATER };
+        const same = base ? JSON.stringify(base) === JSON.stringify({ ...after, ...ACCEPTED_LATER }) : noPunch || !hasEffect(after);
+        if (same) {
+          if (pending) Object.assign(pending, { status: 'VOID', decided_at: db.now() });
+          continue;
+        }
+        const facts = {
+          after,
+          facts_key: keyOf(after),
+          against_employee:
+            (isAbsent(after) && !isAbsent(before)) ||
+            deducted(after) > deducted(before) ||
+            after.overtime_accepted_minutes + after.overtime_waiting_minutes < (before?.overtime_accepted_minutes ?? 0),
+        };
+        if (pending) {
+          Object.assign(pending, facts);
+          continue;
+        }
+        db.seq += 1;
+        db.differences.push({
+          id: uuid('87000000', db.seq),
+          legal_entity_id: entity,
+          month: scope.month,
+          work_date: day.date,
+          person: employee.id,
+          employee: refOf(employee),
+          cause: before === null ? 'EXCLUSION' : after.status === 'ON_LEAVE' ? 'LEAVE' : after.status === 'HOLIDAY' ? 'HOLIDAY' : 'PUNCH',
+          status: 'PENDING',
+          before,
+          added_to_month: null,
+          reason: null,
+          decided_by: null,
+          decided_at: null,
+          created_at: db.now(),
+          ...facts,
+        });
+      }
+    }
+  }
+}
+
+/** Splitting the overtime between accepted, refused and waiting is a decision, not a change of the day. */
+const ACCEPTED_LATER = { overtime_accepted_minutes: 0, overtime_refused_minutes: 0, overtime_waiting_minutes: 0 };
+
+function countsOf(db: SheetDb, scope: Scope): TimeSheet['differences'] {
+  const rows = db.differences.filter((row) => row.legal_entity_id === scope.entity);
+  const waiting = rows.filter((row) => row.status === 'PENDING');
+  return {
+    earlier: waiting.filter((row) => row.month < scope.month).length,
+    since_confirmed: waiting.filter((row) => row.month === scope.month).length,
+    added: rows.filter((row) => row.added_to_month === scope.month).length,
+  };
+}
+
+const isSent = (state: SheetPayRunState | undefined) => state === 'SENT' || state === 'APPROVED' || state === 'LOCKED';
+const nextMonth = (month: string) => addDays(`${month}-28`, 5).slice(0, 7);
+
+/** The first later month whose sheet is open and whose pay run was not sent. */
+function targetOf(db: SheetDb, row: Pick<StoredDifference, 'legal_entity_id' | 'month'>): string | null {
+  for (let month = nextMonth(row.month); month <= db.time.today.slice(0, 7); month = nextMonth(month)) {
+    const key = `${row.legal_entity_id}|${month}`;
+    if (!db.records.get(key)?.confirmed && !isSent(db.payRuns.get(key))) return month;
+  }
+  return null;
+}
+
+function differenceOf(db: SheetDb, { person, ...row }: StoredDifference): SheetDifference {
+  return { ...row, own_record: person === db.me, target_month: row.status === 'PENDING' ? targetOf(db, row) : null };
+}
+
+const DECIDED_AS = { ADD: 'ADDED', IGNORE: 'IGNORED', SETTLE_OUTSIDE: 'SETTLED_OUTSIDE' } as const satisfies Record<string, SheetDifferenceStatus>;
+
+function decideDifference(db: SheetDb, row: StoredDifference, input: SheetDifferenceInput): SheetDifference {
+  if (row.person === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'difference_id', code: 'OWN_RECORD' }]);
+  if (!db.records.get(`${row.legal_entity_id}|${row.month}`)?.confirmed) throw conflict('difference_id', 'SHEET_REOPENED');
+  if (row.status !== 'PENDING') throw conflict('difference_id', 'ALREADY_DECIDED');
+  if (row.facts_key !== input.facts_key) throw conflict('facts_key', 'DAY_CHANGED');
+  const invalid = (field: string, code: string) => new Refused(400, 'VALIDATION_FAILED', [{ field, code }]);
+  const reason = input.reason?.trim() ?? '';
+  const waiting = row.after.overtime_waiting_minutes;
+  const minutes = input.accepted_minutes ?? null;
+  const add = input.action === 'ADD';
+  if (add && waiting > 0 && minutes === null) throw invalid('accepted_minutes', 'REQUIRED');
+  if (minutes !== null && (!add || waiting === 0 || minutes < 0 || minutes > waiting)) throw invalid('accepted_minutes', 'INVALID_VALUE');
+  if (!reason && (!add || (minutes !== null && minutes < waiting))) throw invalid('reason', 'REQUIRED');
+  if (reason && (reason.length < 3 || reason.length > 300)) throw invalid('reason', 'INVALID_LENGTH');
+  const target = targetOf(db, row);
+  if (add) {
+    if (!target) throw conflict('action', 'NO_OPEN_SHEET');
+    if (!scopeOf(db, row.legal_entity_id, target).people.some((employee) => employee.id === row.person)) throw conflict('action', 'NOT_ON_SHEET');
+    if (row.against_employee && db.policy.difference_recovery === 'OFF') throw conflict('action', 'RECOVERY_OFF');
+    if (db.payrollBusy) throw conflict('action', 'PAYROLL_BUSY');
+  }
+  const { actor, at } = eventOf(db, { kind: 'CONFIRMED' });
+  if (minutes !== null) {
+    row.after = {
+      ...row.after,
+      overtime_accepted_minutes: row.after.overtime_accepted_minutes + minutes,
+      overtime_refused_minutes: row.after.overtime_refused_minutes + waiting - minutes,
+      overtime_waiting_minutes: 0,
+    };
+  }
+  Object.assign(row, { status: DECIDED_AS[input.action], added_to_month: add ? target : null, reason: reason || null, decided_by: actor, decided_at: at });
+  return differenceOf(db, row);
+}
+
+function myMonth(db: SheetDb, month: string): MyAttendanceMonth {
+  const employee = db.time.employees.find((row) => row.id === db.me);
+  if (!employee?.legal_entity_id) throw new Refused(404, 'NOT_FOUND');
+  const scope = scopeOf(db, employee.legal_entity_id, month);
+  const sheet = sheetOf(db, scope);
+  const person = peopleOf(db, scope).find((row) => row.employee.id === db.me);
+  if (!person) throw new Refused(404, 'NOT_FOUND');
+  return {
+    month,
+    from: scope.from,
+    to: scope.to,
+    computed_to: sheet.computed_to,
+    status: sheet.status,
+    confirmed_at: sheet.confirmed_at,
+    without_effect: sheet.without_effect,
+    left_out: person.exclusion !== null,
+    left_out_reason: person.exclusion?.reason ?? null,
+    totals: person.totals,
+    days: rowsOf(db, scope)
+      .filter((item) => item.employee.id === db.me)
+      .sort((a, b) => a.work_date.localeCompare(b.work_date))
+      .map((item) => ({
+        type: item.type,
+        state: item.state,
+        work_date: item.work_date,
+        day_status: item.day_status,
+        check_in: item.check_in,
+        check_out: item.check_out,
+        late_minutes: item.late_minutes,
+        early_leave_minutes: item.early_leave_minutes,
+        short_minutes: item.short_minutes,
+        overtime_minutes: item.overtime?.minutes ?? 0,
+        decision: item.decision?.decision ?? null,
+        accepted_minutes: item.decision?.accepted_minutes ?? null,
+        reason: item.decision?.reason ?? null,
+      })),
+    differences: db.differences
+      .filter((row) => row.person === db.me && row.month === month && row.added_to_month !== null)
+      .map(({ work_date, before, after, added_to_month }) => ({ work_date, before, after, added_to_month: added_to_month! })),
   };
 }
 
@@ -563,23 +922,123 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     if (employee.id === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'employee_id', code: 'OWN_RECORD' }]);
     return employee;
   };
-  const reasonOf = (text: string | undefined) => {
+  const reasonOf = (text: string | null | undefined, least = 3) => {
     const reason = text?.trim() ?? '';
     if (!reason) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'REQUIRED' }]);
-    if (reason.length < 3 || reason.length > 300) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'INVALID_LENGTH' }]);
+    if (reason.length < least || reason.length > 300) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'INVALID_LENGTH' }]);
     return reason;
   };
 
+  const file = (kind: string) =>
+    http.get(`${BASE}/${kind}`, ({ params }) =>
+      guard(() => {
+        scope(params);
+        if (db.tooManyRows) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'org_unit_id', code: 'TOO_MANY_ROWS' }]);
+        return new HttpResponse('mock file', { headers: { 'content-type': 'application/octet-stream' } });
+      }),
+    );
+
   return [
+    http.get('*/v1/time/sheets', ({ request }) =>
+      guard(() => {
+        const month = new URL(request.url).searchParams.get('month') ?? '';
+        const items: TimeSheetListItem[] = MOCK_LEGAL_ENTITIES.filter((entity) => db.time.employees.some((row) => row.legal_entity_id === entity.id))
+          .map((entity) => {
+            const current = scopeOf(db, entity.id, month);
+            return {
+              legal_entity_id: entity.id,
+              name_ar: entity.name_ar,
+              name_en: entity.name_en,
+              month,
+              status: versionOf(db, current) ? ('CONFIRMED' as const) : ('OPEN' as const),
+              employees: current.people.length,
+            };
+          })
+          .filter((item) => item.employees > 0);
+        return HttpResponse.json({ items });
+      }),
+    ),
+    http.post(`${BASE}/confirm`, ({ params, request }) =>
+      guard(async () => {
+        const current = scope(params);
+        const input = (await request.json()) as SheetConfirmInput;
+        const reason = input.without_effect ? reasonOf(input.reason) : null;
+        const sheet = sheetOf(db, current);
+        if (db.narrowReach) throw new Refused(403, 'FORBIDDEN', [{ field: 'employees', code: 'OUT_OF_REACH' }]);
+        if (sheet.status === 'CONFIRMED') throw conflict('month', 'ALREADY_CONFIRMED');
+        if (db.time.today <= sheet.closes_on) throw conflict('month', 'NOT_OVER');
+        if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
+        if (input.without_effect && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
+        if (input.facts_key !== sheet.facts_key) throw conflict('facts_key', 'SHEET_CHANGED');
+        if (sheet.differences.earlier > 0) throw conflict('differences', 'ITEMS_OPEN');
+        const open = db.policy.open_exceptions === 'STOP' ? sheet.counts.open_items : sheet.counts.must_items;
+        if (!input.without_effect && open > 0) throw conflict('items', 'ITEMS_OPEN');
+        const event = confirmSheet(db, current, Boolean(input.without_effect), reason);
+        return HttpResponse.json({ status: 'CONFIRMED', version_no: event.version_no, at: event.at });
+      }),
+    ),
+    http.post(`${BASE}/reopen`, ({ params, request }) =>
+      guard(async () => {
+        const current = scope(params);
+        const reason = reasonOf(((await request.json()) as { reason?: string }).reason, 10);
+        const record = recordOf(db, current);
+        if (db.narrowReach) throw new Refused(403, 'FORBIDDEN', [{ field: 'employees', code: 'OUT_OF_REACH' }]);
+        if (!record.confirmed) throw conflict('month', 'NOT_CONFIRMED');
+        if (isSent(db.payRuns.get(current.key))) throw conflict('month', 'PAYROLL_SENT');
+        if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
+        const rows = db.differences.filter((row) => row.legal_entity_id === current.entity && row.month === current.month);
+        if (rows.some((row) => row.status === 'ADDED' || row.status === 'SETTLED_OUTSIDE')) throw conflict('differences', 'DIFFERENCE_SETTLED');
+        const event = eventOf(db, { kind: 'REOPENED', version_no: record.version, reason });
+        rows.filter((row) => row.status === 'PENDING').forEach((row) => Object.assign(row, { status: 'VOID', decided_at: event.at }));
+        record.confirmed = null;
+        record.events.unshift(event);
+        return HttpResponse.json({ status: 'OPEN', version_no: record.version, at: event.at });
+      }),
+    ),
+    http.get(`${BASE}/history`, ({ params }) => guard(() => HttpResponse.json({ items: db.records.get(scope(params).key)?.events ?? [] }))),
+    file('pdf'),
+    file('xlsx'),
+    http.get('*/v1/time/sheet-differences', ({ request }) =>
+      guard(() => {
+        const url = new URL(request.url);
+        const entity = url.searchParams.get('legal_entity_id') ?? '';
+        const status = url.searchParams.get('status') ?? 'PENDING';
+        const month = url.searchParams.get('month');
+        const addedTo = url.searchParams.get('added_to_month');
+        reconcile(db, entity);
+        const rows = db.differences
+          .filter((row) => row.legal_entity_id === entity && row.status === status && (!month || row.month === month) && (!addedTo || row.added_to_month === addedTo))
+          .sort((a, b) => a.work_date.localeCompare(b.work_date))
+          .map((row) => differenceOf(db, row));
+        return HttpResponse.json({ ...paged(rows, url), total: rows.length });
+      }),
+    ),
+    http.get('*/v1/time/sheet-differences/:difference', ({ params }) =>
+      guard(() => {
+        const row = db.differences.find((item) => item.id === params.difference);
+        if (!row) throw new Refused(404, 'NOT_FOUND');
+        reconcile(db, row.legal_entity_id);
+        return HttpResponse.json(differenceOf(db, row));
+      }),
+    ),
+    http.post('*/v1/time/sheet-differences/:difference/decide', ({ params, request }) =>
+      guard(async () => {
+        const input = (await request.json()) as SheetDifferenceInput;
+        const row = db.differences.find((item) => item.id === params.difference);
+        if (!row) throw new Refused(404, 'NOT_FOUND');
+        reconcile(db, row.legal_entity_id);
+        return HttpResponse.json(decideDifference(db, row, input));
+      }),
+    ),
+    http.get('*/v1/me/attendance-months/:month', ({ params }) => guard(() => HttpResponse.json(myMonth(db, String(params.month))))),
     http.get(BASE, ({ params }) => guard(() => HttpResponse.json(sheetOf(db, scope(params))))),
     http.get(`${BASE}/employees`, ({ params, request }) =>
       guard(() => {
         const current = scope(params);
         const url = new URL(request.url);
         const state = url.searchParams.get('state');
-        const people = current.people
-          .filter((employee) => matches({ ...refOf(employee), unit: employee.org_unit_id }, url))
-          .map((employee) => personOf(db, current, employee))
+        const people = peopleOf(db, current)
+          .filter((row) => matches({ ...row.employee, unit: row.org_unit_id }, url))
           .filter((row) => !state || row.state === state);
         return HttpResponse.json(paged(people, url));
       }),
@@ -594,11 +1053,10 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         const state = read('state') ?? (group === 'POLICY' ? null : 'OPEN');
         const only = read('employee_id');
         const byEmployee = read('sort') === 'EMPLOYEE';
-        const rows = current.people
-          .filter((employee) => !only || employee.id === only)
-          .flatMap((employee) => itemsOf(db, current, employee))
+        const rows = rowsOf(db, current)
           .filter(
             (item) =>
+              (!only || item.employee.id === only) &&
               item.group === group &&
               (!type || item.type === type) &&
               (!state || item.state === state) &&
@@ -617,6 +1075,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.post(`${BASE}/decisions`, ({ params, request }) =>
       guard(async () => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const { decisions } = (await request.json()) as { decisions: SheetDecisionInput[] };
         if (decisions.length === 0) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'decisions', code: 'REQUIRED' }]);
         if (decisions.length > 200) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'decisions', code: 'TOO_MANY' }]);
@@ -640,6 +1099,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.delete(`${BASE}/decisions/:decision`, ({ params }) =>
       guard(() => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const row = db.decisions.find((decision) => decision.id === params.decision && decision.sheet === current.key);
         if (!row) throw new Refused(404, 'NOT_FOUND');
         if (row.employee === db.me && !db.owner) throw new Refused(403, 'FORBIDDEN', [{ field: 'decision_id', code: 'OWN_RECORD' }]);
@@ -651,6 +1111,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.put(`${BASE}/exclusions/:employee`, ({ params, request }) =>
       guard(async () => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const reason = reasonOf(((await request.json()) as { reason?: string }).reason);
         const employee = person(current, String(params.employee));
         const me = db.time.employees.find((row) => row.id === db.me);
@@ -662,6 +1123,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.delete(`${BASE}/exclusions/:employee`, ({ params }) =>
       guard(() => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const employee = person(current, String(params.employee));
         if (!db.exclusions.delete(`${current.key}|${employee.id}`)) throw new Refused(404, 'NOT_FOUND');
         return new HttpResponse(null, { status: 204 });
@@ -670,6 +1132,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.post(`${BASE}/opinions`, ({ params, request }) =>
       guard(async () => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const body = (await request.json()) as SheetOpinionInput;
         const employee = person(current, body.employee_id);
         const type: DecidableType = body.opinion === 'ASSIGNED' || body.opinion === 'NOT_ASSIGNED' ? 'OVERTIME' : 'ABSENCE';
@@ -685,7 +1148,9 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     http.post(`${BASE}/team-review`, ({ params }) =>
       guard(() => {
         const current = scope(params);
+        mustBeOpen(db, current);
         const at = db.now();
+        recordOf(db, current).events.unshift(eventOf(db, { kind: 'TEAM_REVIEWED', at }));
         db.reviewedAt.set(current.key, at);
         return HttpResponse.json({ employee_count: current.people.filter((employee) => employee.id !== db.me).length, reviewed_at: at });
       }),

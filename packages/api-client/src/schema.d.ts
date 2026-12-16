@@ -1657,6 +1657,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawLoanChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/disburse": {
         parameters: {
             query?: never;
@@ -1667,6 +1699,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["disburseLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/disbursement/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctLoanDisbursement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1793,6 +1841,29 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getLoanSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/attendance-months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The caller's own month (the person comes from the session, never from the address): whether the sheet is confirmed, his
+         *     totals, his days that need something or were decided with the reason, and the differences added to a later salary. When
+         *     he moved to another legal entity in the month, both parts count as one and it is confirmed when both are.
+         *     Needs `time.attendance.read`. Never a manager's opinion, another person or the company's policy. 404 when the user is
+         *     not linked to an employee; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+         */
+        get: operations["getMyAttendanceMonth"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2062,6 +2133,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/company-entry-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The company's own addition and deduction names: every name HR typed so far, the stopped ones too. The
+         *     listed types every company has are in `/v1/payroll/entry-names`. Needs `payroll.run.manage`.
+         */
+        get: operations["listCompanyEntryNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/company-entry-names/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+         *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
+         *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
+         *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
+         *     has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+         */
+        patch: operations["updateCompanyEntryName"];
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/pay": {
         parameters: {
             query?: never;
@@ -2238,6 +2352,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/entries-excel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
+         *     rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
+         *     them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
+         *     answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
+         *     `checkPayrollEntryFile` does.
+         */
+        post: operations["savePayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
+         *     file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
+         *     header, in any order; formulas are never calculated (the value saved in the file counts).
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
+         *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
+         *     REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
+         */
+        post: operations["checkPayrollEntryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/refused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
+         *     the last column. Corrected, it is checked and saved like any other file. Send the file before or after
+         *     saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        post: operations["downloadRefusedPayrollEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries-excel/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
+         *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
+         *     row may be copied for a second entry of the same employee.
+         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         */
+        get: operations["downloadPayrollEntryTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/entries/{entry_id}": {
         parameters: {
             query?: never;
@@ -2249,6 +2457,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["deletePayrollEntry"];
+        options?: never;
+        head?: never;
+        patch: operations["updatePayrollEntry"];
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollEntries"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2414,6 +2638,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeContact"];
+        put: operations["updateEmployeeContact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/contracts": {
         parameters: {
             query?: never;
@@ -2462,6 +2702,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/dependants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listDependants"];
+        put?: never;
+        post: operations["createDependant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/dependants/{dependant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateDependant"];
+        post?: never;
+        delete: operations["deleteDependant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/documents": {
         parameters: {
             query?: never;
@@ -2494,6 +2766,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/emergency-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmergencyContacts"];
+        put?: never;
+        post: operations["createEmergencyContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/emergency-contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateEmergencyContact"];
+        post?: never;
+        delete: operations["deleteEmergencyContact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/employment-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployeeEmploymentChanges"];
+        put?: never;
+        post: operations["createEmploymentChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/employment-changes/{change_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelEmploymentChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/events": {
         parameters: {
             query?: never;
@@ -2510,6 +2846,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeHome"];
+        put: operations["updateEmployeeHome"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/qualifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listQualifications"];
+        put?: never;
+        post: operations["createQualification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/qualifications/{qualification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateQualification"];
+        post?: never;
+        delete: operations["deleteQualification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/user-link": {
         parameters: {
             query?: never;
@@ -2519,6 +2903,22 @@ export interface paths {
         };
         get?: never;
         put: operations["linkEmployeeUser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employment-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmploymentChanges"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2650,6 +3050,38 @@ export interface paths {
          */
         get: operations["listMyTeam"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/work-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listWorkLocations"];
+        put?: never;
+        post: operations["createWorkLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/work-locations/{work_location_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateWorkLocation"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3004,6 +3436,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/task-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How far the tasks of an approved request are, as two numbers (T-0199): for its requester, for who took part in deciding it, and for `tasks.rule.manage`. Anyone else gets 403. No title, person or answer. */
+        get: operations["getTaskProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-rule-runs": {
         parameters: {
             query?: never;
@@ -3132,7 +3581,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). RECEIVED = done tasks whose result was sent to me: rows with `result_only`, `q` finds title and number, any other filter than `state` is refused (422 NOT_ALLOWED). */
         get: operations["listTasks"];
         put?: never;
         /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
@@ -3150,7 +3599,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). A person who is only told the result of a done task reads that alone (`result_only`). */
         get: operations["getTask"];
         put?: never;
         post?: never;
@@ -3671,7 +4120,7 @@ export interface paths {
         /** @description Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`; only employees inside the caller's reach. */
         get: operations["listEmployeeRules"];
         put?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         post: operations["createEmployeeRule"];
         delete?: never;
         options?: never;
@@ -3687,10 +4136,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
         delete: operations["deleteEmployeeRule"];
         options?: never;
         head?: never;
@@ -3757,7 +4206,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.shift.manage`. Audited. */
+        /** @description Needs `time.shift.manage`. It also counts again on the days since it was turned off. 409 `from` SHEET_CONFIRMED when people follow it on such a day and the attendance sheet of that day is confirmed (T-0149). Audited. */
         post: operations["activateWorkPattern"];
         delete?: never;
         options?: never;
@@ -3841,7 +4290,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.assign` on every employee (company-wide for an org unit). Creates DRAFT assignments only; nothing changes until published. 409 CONFLICT with one detail per overlapping temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE) and a `change_reason`, and is refused inside a locked payroll month (409, detail `from` PAYROLL_LOCKED). Custom times need `time.shift.manage`. Audited. */
+        /** @description Needs `time.roster.assign` on every employee (company-wide for an org unit). Creates DRAFT assignments only; nothing changes until published. 409 CONFLICT with one detail per overlapping temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE) and a `change_reason`, and is refused inside a locked payroll month (409, detail `from` PAYROLL_LOCKED) or on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). Custom times need `time.shift.manage`. Audited. */
         post: operations["createRosterChanges"];
         delete?: never;
         options?: never;
@@ -3909,7 +4358,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month. */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -3951,6 +4400,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheet-differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Days that changed after their sheet was confirmed: what was paid and what is true now. Needs `time.attendance.read`
+         *     beyond one's own record; only the people in reach. PENDING ones wait for HR, oldest day first.
+         */
+        get: operations["listTimeSheetDifferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheet-differences/{difference_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description One difference in any status, VOID included, for whoever can see it in the list: `time.attendance.read` beyond one's own
+         *     record, covering the person. 404 for an unknown id and for a person outside the caller's reach.
+         */
+        get: operations["getTimeSheetDifference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheet-differences/{difference_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
+         *     the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
+         *     then); IGNORE and SETTLE_OUTSIDE need a reason. It is
+         *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
+         *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
+         *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+         *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
+         *     not recover differences) or PAYROLL_BUSY; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
+         *     INVALID_LENGTH. Audited without the reason.
+         */
+        post: operations["decideTimeSheetDifference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
+         *     his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
+         *     reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+         */
+        get: operations["listTimeSheets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets/{legal_entity_id}/{month}": {
         parameters: {
             query?: never;
@@ -3961,12 +4498,38 @@ export interface paths {
         /**
          * @description The monthly attendance sheet of one legal entity (T-0149, spec ux/15): status, counts, policy, reviewed teams.
          *     Needs `time.attendance.read` beyond one's own record (403 for a caller who reaches only himself). Counts cover
-         *     only the people in reach. Days are computed live up to yesterday or the closing day, whichever is earlier. 404
-         *     for an unknown legal entity; 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+         *     only the people in reach. Days are computed live up to yesterday or the closing day, whichever is earlier; a
+         *     confirmed sheet shows the stored days, which never change. 404 for an unknown legal entity; 400 `month`
+         *     INVALID_FORMAT or IN_THE_FUTURE.
          */
         get: operations["getTimeSheet"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.confirm` covering every person on the sheet. Stores the numbers as a new version that never changes,
+         *     records who and when, and tells the employees. Refusals, in this order: 403 `employees` OUT_OF_REACH; 409 `month`
+         *     ALREADY_CONFIRMED (the sheet says by whom and when); 409 `month` NOT_OVER (possible from the day after `closes_on`);
+         *     409 `without_effect` HAS_PUNCHES; 409 `facts_key` SHEET_CHANGED (the numbers changed since they were read: show the new
+         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
+         *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
+         *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
+         */
+        post: operations["confirmTimeSheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3986,8 +4549,9 @@ export interface paths {
          * @description Needs `time.sheet.manage` covering the person. 1–200 decisions (400 `decisions` REQUIRED / TOO_MANY). Each carries
          *     the `facts_key` of the row it was based on.
          *     One decision: 200, or the error itself: 409 DAY_CHANGED (read the row again), 409 ALREADY_DECIDED, 409
-         *     NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH, 404 for a
-         *     person who is not on the sheet, 400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
+         *     NOT_APPLICABLE, 403 OWN_RECORD (nobody decides his own record; the account owner may), 403 OUT_OF_REACH (also
+         *     for an unknown person, unless the caller reaches the whole company), 404 for a person who is not on the sheet,
+         *     400 REASON_REQUIRED / INVALID_REASON / INVALID_MINUTES. The code is in
          *     `details[0].code`, the field is `decisions[0].…`. Several decisions: always 200, with the result of each row; the
          *     good rows are saved. 409 SHEET_CONFIRMED on a confirmed sheet. Nothing here changes pay (part 2a). Audited.
          */
@@ -4059,6 +4623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheets/{legal_entity_id}/{month}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `time.sheet.manage`. Every confirmation, reopening and team review of the sheet, newest first. */
+        get: operations["getTimeSheetHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets/{legal_entity_id}/{month}/items": {
         parameters: {
             query?: never;
@@ -4102,6 +4683,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheets/{legal_entity_id}/{month}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Needs `time.sheet.manage`; only the people in reach. One row a person, then the decisions with their reasons and the
+         *     signature lines. An open sheet says on every page, in words, that it is a draft. The filters are printed on the sheet.
+         *     400 `org_unit_id` TOO_MANY_ROWS when it is too long for one file. Audited.
+         */
+        get: operations["downloadTimeSheetPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/sheets/{legal_entity_id}/{month}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Needs `time.sheet.confirm` covering every person on the sheet. The decisions stay, the confirmed version stays in the
+         *     history, and the differences that still wait are closed, because the days count in the sheet again. 409 `month`
+         *     NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
+         *     `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
+         *     payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
+         *     Audited without the reason.
+         */
+        post: operations["reopenTimeSheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/sheets/{legal_entity_id}/{month}/team-review": {
         parameters: {
             query?: never;
@@ -4122,6 +4748,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/sheets/{legal_entity_id}/{month}/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Needs `time.sheet.manage`; only the people in reach. Sheets: information (with the filters), people, decisions,
+         *     differences. Text is never read as a formula. 400 `org_unit_id` TOO_MANY_ROWS. Audited.
+         */
+        get: operations["downloadTimeSheetXlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/shift-assignments": {
         parameters: {
             query?: never;
@@ -4131,6 +4777,7 @@ export interface paths {
         };
         get: operations["listShiftAssignments"];
         put?: never;
+        /** @description 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). */
         post: operations["createShiftAssignment"];
         delete?: never;
         options?: never;
@@ -4148,6 +4795,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** @description 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). */
         delete: operations["deleteShiftAssignment"];
         options?: never;
         head?: never;
@@ -4178,6 +4826,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** @description Turning a shift on again: 409 `from` SHEET_CONFIRMED when people follow it on a day since it was turned off and the attendance sheet of that day is confirmed (T-0149). */
         put: operations["updateShift"];
         post?: never;
         delete?: never;
@@ -5021,6 +5670,42 @@ export interface components {
             /** @description Sum of the book values of the outstanding items (items without a value count 0). */
             outstanding_value: components["schemas"]["Money"];
         };
+        /** @description HR closes an approved early-payment request that was not paid. */
+        CloseLoanChangeInput: {
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+        };
+        /** @description A name HR typed once and the company remembers. */
+        CompanyEntryName: {
+            /** @description Its line code: never changes, also when the name does. */
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Entries in all runs that carry it.
+             */
+            entry_count: number;
+            kind: components["schemas"]["EntryKind"];
+            /** @description The newest payroll month with such an entry (`YYYY-MM`). Null: none. */
+            last_month: string | null;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+        };
+        CompanyEntryNameList: {
+            /** @description Additions, then deductions, by Arabic name; the stopped ones too. */
+            items: components["schemas"]["CompanyEntryName"][];
+        };
+        /** @description What changes; a field that is not sent stays as it is. */
+        CompanyEntryNamePatch: {
+            /** @description The new name, with the limits of `name_ar` of a new entry. */
+            name_ar?: string | null;
+            /** @description The new English name; an empty text removes it. */
+            name_en?: string | null;
+            /** @description true: stop using it; false: use it again. */
+            stopped?: boolean | null;
+        };
         /** @description The company's display names. A name is null until it is first set. */
         CompanyProfile: {
             display_name_ar: string | null;
@@ -5164,6 +5849,21 @@ export interface components {
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
+        /** @description The payout record as it should have been (the amount is the loan's and cannot be corrected). */
+        CorrectDisbursementInput: {
+            /**
+             * Format: int32
+             * @description How many `corrections` the caller saw, 0 when there were none (409 STALE otherwise).
+             */
+            corrections_seen: number;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Not in the future, not before the approval date. */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 10–300 characters; the employee sees it on his loan. Never logged. */
+            reason: string;
+            /** @description Up to 60 characters; required for a bank transfer. */
+            reference?: string | null;
+        };
         /** @description A new correction. */
         CorrectionInput: {
             check_in_at?: components["schemas"]["Timestamp"] | null;
@@ -5303,6 +6003,39 @@ export interface components {
             items: components["schemas"]["Delegation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description A dependant (decrypted for the reader). */
+        Dependant: {
+            birth_date: null | components["schemas"]["RecordedDate"];
+            /** Format: uuid */
+            id: string;
+            identity_number: string | null;
+            name: string;
+            purposes: components["schemas"]["DependantPurpose"][];
+            relationship: components["schemas"]["DependantRelationship"];
+        };
+        /** @description The writable fields of a dependant (create and full replace). */
+        DependantInput: {
+            /** @description Not in the future. */
+            birth_date?: null | components["schemas"]["RecordedDate"];
+            /** @description National ID, iqama or passport number, 1–30 letters, digits or `-`. */
+            identity_number?: string | null;
+            /** @description 1–200 characters. */
+            name: string;
+            /** @description Why this person's data is kept, at least one. */
+            purposes: components["schemas"]["DependantPurpose"][];
+            relationship: components["schemas"]["DependantRelationship"];
+        };
+        /** @description An employee's dependants in the order they were added. */
+        DependantList: {
+            items: components["schemas"]["Dependant"][];
+        };
+        /**
+         * @description Why the company keeps the data of a dependant.
+         * @enum {string}
+         */
+        DependantPurpose: "MEDICAL_INSURANCE" | "TRAVEL_TICKET" | "RESIDENCE_FEES";
+        /** @enum {string} */
+        DependantRelationship: "HUSBAND" | "WIFE" | "SON" | "DAUGHTER" | "FATHER" | "MOTHER" | "OTHER";
         /** @description The payment made to the employee outside the system. */
         DisburseInput: {
             method: components["schemas"]["PayoutMethod"];
@@ -5479,6 +6212,37 @@ export interface components {
          * @enum {string}
          */
         EligibilityCode: "SERVICE_MONTHS" | "ONE_ACTIVE" | "MIN_AMOUNT" | "MAX_AMOUNT" | "MAX_WAGE_MULTIPLE" | "MAX_INSTALLMENTS" | "INSTALLMENT_SHARE" | "EXIT_DATE" | "PROBATION" | "ADVANCE_DISABLED" | "WAGE_UNKNOWN";
+        /** @description An emergency contact (decrypted for the reader). */
+        EmergencyContact: {
+            /** Format: int32 */
+            call_order: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            relationship: components["schemas"]["EmergencyRelationship"];
+            second_phone: string | null;
+        };
+        /** @description The writable fields of an emergency contact (create and full replace). */
+        EmergencyContactInput: {
+            /**
+             * Format: int32
+             * @description 1 = call first, 5 = last.
+             */
+            call_order: number;
+            /** @description 1–200 characters. */
+            name: string;
+            /** @description 8–15 digits, optionally starting with `+`. */
+            phone: string;
+            relationship: components["schemas"]["EmergencyRelationship"];
+            second_phone?: string | null;
+        };
+        /** @description An employee's emergency contacts in the order to call them. */
+        EmergencyContactList: {
+            items: components["schemas"]["EmergencyContact"][];
+        };
+        /** @enum {string} */
+        EmergencyRelationship: "SPOUSE" | "PARENT" | "SIBLING" | "CHILD" | "RELATIVE" | "FRIEND" | "OTHER";
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
@@ -5525,6 +6289,33 @@ export interface components {
             employee_id: string;
             from: components["schemas"]["CivilDate"];
             totals: components["schemas"]["AttendanceTotals"];
+        };
+        /** @description Business contact data of an employee; every field may be unknown (null). */
+        EmployeeContact: {
+            work_email: string | null;
+            work_phone: string | null;
+            work_phone_extension: string | null;
+        };
+        /** @description Full replace of the business contact data; a missing field is cleared. */
+        EmployeeContactInput: {
+            /** @description Stored in lower case. 409 DUPLICATE when another active employee has it. */
+            work_email?: string | null;
+            /** @description 8–15 digits, optionally starting with `+`. */
+            work_phone?: string | null;
+            /** @description 1–6 digits; needs a work phone. */
+            work_phone_extension?: string | null;
+        };
+        /** @description Home data of an employee; every part may be unknown (null). */
+        EmployeeHome: {
+            home_country_address: null | components["schemas"]["HomeCountryAddress"];
+            national_address: null | components["schemas"]["NationalAddress"];
+            personal_email: string | null;
+        };
+        /** @description Full replace of the home data; a missing part is cleared. */
+        EmployeeHomeInput: {
+            home_country_address?: null | components["schemas"]["HomeCountryAddress"];
+            national_address?: null | components["schemas"]["NationalAddress"];
+            personal_email?: string | null;
         };
         /**
          * @description The writable fields of an employee (create and full replace). Status changes only through
@@ -5670,6 +6461,61 @@ export interface components {
             position_title_en: string | null;
             status: components["schemas"]["EmployeeStatus"];
         };
+        /** @description The employment inside the month and the full wage, as the calculation used them. */
+        Employment: {
+            /** @description First day of the month inside the employment. */
+            first_day: components["schemas"]["CivilDate"];
+            /** @description Last day of the month inside the employment. */
+            last_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Every fixed component of a full month, in halalas; 0 without a contract.
+             */
+            monthly_wage: number;
+        };
+        /** @description A change of an employee's placement with its date, reason and state. */
+        EmploymentChange: {
+            applied_at: null | components["schemas"]["Timestamp"];
+            cancelled_at: null | components["schemas"]["Timestamp"];
+            /** @description Empty when nothing was left to change on its date. */
+            changes: components["schemas"]["EmploymentFieldChange"][];
+            created_at: components["schemas"]["Timestamp"];
+            effective_date: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            failure_code: null | components["schemas"]["EmploymentChangeFailure"];
+            /** Format: uuid */
+            id: string;
+            reason: string;
+            /** @description Who entered it; null when that user has no employee record. */
+            requested_by: null | components["schemas"]["EmployeeRef"];
+            status: components["schemas"]["EmploymentChangeStatus"];
+        };
+        /**
+         * @description Why a waiting change could not be done on its date.
+         * @enum {string}
+         */
+        EmploymentChangeFailure: "EMPLOYEE_INACTIVE" | "BEFORE_HIRE_DATE" | "MANAGER_INACTIVE" | "MANAGER_CYCLE" | "WORK_LOCATION_ARCHIVED" | "LATER_CHANGE";
+        /** @description A change of one or more fields from a date, with a reason. */
+        EmploymentChangeInput: {
+            /** @description 1–4 different fields, each with a value that differs from the present one. */
+            changes: components["schemas"]["EmploymentFieldRequest"][];
+            /** @description From the hire date to 366 days ahead. Up to today = done at once. */
+            effective_date: components["schemas"]["CivilDate"];
+            /** @description 3–500 characters; shown in the employee's history. */
+            reason: string;
+        };
+        /** @description An employee's present placement and his changes, latest date first (at most 200). */
+        EmploymentChangeList: {
+            current: components["schemas"]["EmploymentPlacement"];
+            items: components["schemas"]["EmploymentChange"][];
+        };
+        /** @description A page of the company's changes, earliest date first. */
+        EmploymentChangePage: {
+            items: components["schemas"]["EmploymentChange"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        EmploymentChangeStatus: "SCHEDULED" | "APPLIED" | "CANCELLED" | "FAILED";
         /** @description One entry of an employee's employment history. */
         EmploymentEvent: {
             changes: components["schemas"]["FieldChange"][];
@@ -5680,6 +6526,8 @@ export interface components {
             event_type: components["schemas"]["EmploymentEventType"];
             /** Format: uuid */
             id: string;
+            /** @description Why, when the line comes from a dated employment change; null otherwise. */
+            reason?: string | null;
         };
         /** @description An employee's history, newest first. */
         EmploymentEventList: {
@@ -5687,6 +6535,100 @@ export interface components {
         };
         /** @enum {string} */
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
+        /** @enum {string} */
+        EmploymentField: "ORG_UNIT" | "POSITION" | "MANAGER" | "WORK_LOCATION";
+        /** @description One field of a change. `before` = the value it replaced (APPLIED) or today's value. */
+        EmploymentFieldChange: {
+            /** Format: uuid */
+            after: string | null;
+            /** Format: uuid */
+            before: string | null;
+            field: components["schemas"]["EmploymentField"];
+        };
+        /** @description One field to change and its new value. */
+        EmploymentFieldRequest: {
+            field: components["schemas"]["EmploymentField"];
+            /**
+             * Format: uuid
+             * @description The id of the unit, position, manager (employee) or work location; null = none.
+             */
+            value: string | null;
+        };
+        /** @description Where an employee is placed today. */
+        EmploymentPlacement: {
+            /** Format: uuid */
+            manager_id: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            /** Format: uuid */
+            position_id: string | null;
+            /** Format: uuid */
+            work_location_id: string | null;
+        };
+        /** @description What saving this file would do now. */
+        EntryFileCheck: {
+            /** Format: int64 */
+            already_saved: number;
+            /** @description Send it back as `check` to save exactly the READY rows. Null when there is none. */
+            check: string | null;
+            /** Format: int64 */
+            ready: number;
+            /** @description Sum of the READY additions. */
+            ready_additions: components["schemas"]["Money"];
+            /** @description Sum of the READY deductions. */
+            ready_deductions: components["schemas"]["Money"];
+            /** Format: int64 */
+            refused: number;
+            /** @description In the order of the file. */
+            rows: components["schemas"]["EntryFileRow"][];
+        };
+        /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
+        EntryFileRow: {
+            amount: components["schemas"]["Money"] | null;
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null: no employee of the run has this number.
+             */
+            employee_id: string | null;
+            employee_name_ar: string | null;
+            employee_name_en: string | null;
+            kind: components["schemas"]["EntryKind"] | null;
+            /** @description The name the entry gets: of a listed type, of a remembered name, or as typed. */
+            name_ar: string;
+            name_en: string | null;
+            /** @description The company does not know this name yet; saving the file remembers it. */
+            new_name: boolean;
+            note: string | null;
+            /** Format: int32 */
+            overtime_minutes: number | null;
+            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row. */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            /**
+             * @description The run already holds an entry of this employee with this name, with another amount or note: show
+             *     it as a warning. The row is saved as one more entry; nothing is replaced.
+             */
+            same_name_in_run: boolean;
+            status: components["schemas"]["EntryRowStatus"];
+        };
+        /** @description What was saved. */
+        EntryFileSaved: {
+            /** Format: int64 */
+            already_saved: number;
+            /** Format: int64 */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Entries added now; 0 when the same file had been saved before.
+             */
+            saved: number;
+        };
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
         /** @description A name an addition or a deduction can be saved with. */
@@ -5708,6 +6650,12 @@ export interface components {
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
         };
+        /**
+         * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
+         *     saved, `problems` says why. ALREADY_SAVED: the run already holds this entry, it is not saved again.
+         * @enum {string}
+         */
+        EntryRowStatus: "READY" | "REFUSED" | "ALREADY_SAVED";
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
@@ -5923,7 +6871,7 @@ export interface components {
         FileList: {
             items: components["schemas"]["FileRecord"][];
         };
-        /** @description One file of a record (never its content or its hash). */
+        /** @description One file of a record (never its content). */
         FileRecord: {
             content_type: string;
             created_at: components["schemas"]["Timestamp"];
@@ -5933,6 +6881,11 @@ export interface components {
             /** Format: uuid */
             owner_id: string;
             owner_type: string;
+            /**
+             * @description The declared SHA-256 (64 hex characters), only while the bytes have not arrived and only for the
+             *     person who registered the file: after a lost answer his screen finds this registration again.
+             */
+            sha256?: string | null;
             /** Format: int64 */
             size_bytes: number;
             status: components["schemas"]["FileStatus"];
@@ -6257,6 +7210,15 @@ export interface components {
         };
         HolidayList: {
             items: components["schemas"]["Holiday"][];
+        };
+        /** @description An address outside Saudi Arabia. */
+        HomeCountryAddress: {
+            /** @description The address as it is written there, 1–500 characters. */
+            address: string;
+            /** @description 1–100 characters. */
+            city?: string | null;
+            /** @description ISO 3166-1 alpha-3. */
+            country: string;
         };
         /** @description One section card the caller may open. */
         HubSection: {
@@ -6808,6 +7770,10 @@ export interface components {
             amount: components["schemas"]["Money"] | null;
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description Why it ended without a payment, if a reason was given. Left out otherwise. */
+            close_reason?: string | null;
+            /** @description When an approved early-payment request ended without a payment (`outcome_code` NOT_PAID or WITHDRAWN). Left out otherwise. */
+            closed_at?: null | components["schemas"]["Timestamp"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             effect: components["schemas"]["SettleEffect"] | null;
@@ -6822,7 +7788,7 @@ export interface components {
             /** Format: uuid */
             loan_id: string;
             monthly_amount: components["schemas"]["Money"] | null;
-            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent. */
+            /** @description NOT_APPLIED: why the approved change could not be applied (IN_PAYROLL, POSTPONE_LIMIT, AFTER_EXIT, NOT_REPAYING, …); PAID_MEANWHILE: an early payment was recorded after this SETTLE request was sent; NOT_PAID / WITHDRAWN: HR closed / the employee withdrew an approved SETTLE request without a payment. */
             outcome_code: string | null;
             reason: string | null;
             status: components["schemas"]["LoanChangeStatus"];
@@ -6835,16 +7801,21 @@ export interface components {
          * @enum {string}
          */
         LoanChangeStatus: "PENDING" | "APPROVED" | "APPLIED" | "NOT_APPLIED" | "REJECTED" | "CANCELLED";
-        /** @description The recorded payment of the loan to the employee (made outside the system). */
+        /** @description The recorded payment of the loan to the employee (made outside the system). Date, method and reference are the valid ones: those of the last correction, if there was one. */
         LoanDisbursement: {
+            /** @description Every correction, oldest first. Left out when there are none. */
+            corrections?: components["schemas"]["LoanPayoutCorrection"][];
+            /** @description What was recorded first. Left out when nothing was corrected. */
+            first_entry?: null | components["schemas"]["LoanPayoutEntry"];
             method: components["schemas"]["PayoutMethod"];
             note: string | null;
             paid_on: components["schemas"]["CivilDate"];
+            /** @description When the payment was first recorded. */
             recorded_at: components["schemas"]["Timestamp"];
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees to an instalment above the policy share of his wage (stored with the time). */
@@ -6909,6 +7880,20 @@ export interface components {
         LoanPage: {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description One correction of the payout record: the complete corrected values and why. */
+        LoanPayoutCorrection: {
+            corrected_at: components["schemas"]["Timestamp"];
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reason: string;
+            reference: string | null;
+        };
+        /** @description The payout as it was first recorded. */
+        LoanPayoutEntry: {
+            method: components["schemas"]["PayoutMethod"];
+            paid_on: components["schemas"]["CivilDate"];
+            reference: string | null;
         };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
@@ -7093,6 +8078,57 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
         };
+        /** @description A day of this month that changed after the confirmation and was added to a later salary. */
+        MyAttendanceDifference: {
+            /** @description `YYYY-MM`. */
+            added_to_month: string;
+            after: components["schemas"]["SheetDayValue"];
+            /** @description Null when the day did not enter the confirmed sheet. */
+            before: components["schemas"]["SheetDayValue"] | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The caller's own month. */
+        MyAttendanceMonth: {
+            /** @description The last judged day; null when no day is over. */
+            computed_to: components["schemas"]["CivilDate"] | null;
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            /** @description The rows of his days, oldest first. */
+            days: components["schemas"]["MyAttendanceMonthItem"][];
+            /** @description Differences of this month that were added to a later salary. */
+            differences: components["schemas"]["MyAttendanceDifference"][];
+            from: components["schemas"]["CivilDate"];
+            /** @description He is left out of the sheet; his days do not count yet. */
+            left_out: boolean;
+            left_out_reason: string | null;
+            /** @description `YYYY-MM`. */
+            month: string;
+            status: components["schemas"]["SheetStatus"];
+            to: components["schemas"]["CivilDate"];
+            totals: components["schemas"]["SheetTotals"];
+            /** @description Confirmed with no effect on pay. */
+            without_effect: boolean;
+        };
+        /** @description One row of one of his days. */
+        MyAttendanceMonthItem: {
+            /** Format: int64 */
+            accepted_minutes: number | null;
+            check_in: components["schemas"]["Timestamp"] | null;
+            check_out: components["schemas"]["Timestamp"] | null;
+            day_status: components["schemas"]["DayStatus"];
+            decision: components["schemas"]["SheetDecisionCode"] | null;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /** Format: int64 */
+            overtime_minutes: number;
+            reason: string | null;
+            /** Format: int64 */
+            short_minutes: number;
+            state: components["schemas"]["SheetItemState"];
+            type: components["schemas"]["SheetItemType"];
+            work_date: components["schemas"]["CivilDate"];
+        };
         /** @description The caller's own employee record, if his user is linked to one. */
         MyLeave: {
             /** Format: uuid */
@@ -7224,6 +8260,23 @@ export interface components {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description A Saudi national address. Every field is optional, at least one is needed. */
+        NationalAddress: {
+            /** @description 4 digits. */
+            additional_no?: string | null;
+            /** @description 4 digits. */
+            building_no?: string | null;
+            /** @description 1–100 characters. */
+            city?: string | null;
+            /** @description 1–100 characters. */
+            district?: string | null;
+            /** @description 5 digits. */
+            postal_code?: string | null;
+            /** @description 4 letters and 4 digits. */
+            short_address?: string | null;
+            /** @description 1–200 characters. */
+            street?: string | null;
+        };
         NewFileInput: {
             /** @description `application/pdf`, `image/jpeg` or `image/png`. */
             content_type: string;
@@ -7293,15 +8346,15 @@ export interface components {
             id: string;
         };
         /**
-         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`).
+         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary; not sent before payroll reads the sheet).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -7335,7 +8388,10 @@ export interface components {
              *     since the handover when the notification was written (T-0140), 0–36600.
              */
             pending_days: number | null;
-            /** @description PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`. */
+            /**
+             * @description PAYSLIP_AVAILABLE, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+             *     ATTENDANCE_*: the attendance month.
+             */
             period: string | null;
             /** @description APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code. */
             request_type_code: string | null;
@@ -7709,7 +8765,8 @@ export interface components {
             amount: number;
             /**
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
+             *     WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
@@ -7734,6 +8791,11 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /**
+         * @description How a person can be paid, as far as the system knows it (T-0198).
+         * @enum {string}
+         */
+        PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
         /** @enum {string} */
         PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
         PayrollAmounts: {
@@ -7876,6 +8938,29 @@ export interface components {
              *     pay, T-0182).
              */
             warnings: string[];
+            /**
+             * @description Days paid and not paid, why, and the amount each reason moved (T-0198d). Read from `lines` and
+             *     `facts`: also for payslips calculated before.
+             */
+            work_days: components["schemas"]["WorkDays"];
+        };
+        /**
+         * @description A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+         *     by `employee_id`.
+         */
+        PayslipEmployee: {
+            /** @description The employee number today. */
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The job title; null when none is set. */
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            /** @description The department (org unit); null when none is set. */
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            /** @description Never with a bank number. */
+            payment_method: components["schemas"]["PaymentMethod"];
         };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
@@ -7896,6 +8981,7 @@ export interface components {
              *     calculated before.
              */
             early_leave_minutes?: number;
+            employment?: components["schemas"]["Employment"] | null;
             /**
              * Format: int64
              * @description Late minutes of the month (attendance).
@@ -7930,6 +9016,8 @@ export interface components {
          */
         PayslipLanguage: "AR" | "EN";
         PayslipPage: {
+            /** @description The people of `items`, by employee code: what the payroll table shows next to the amounts. */
+            employees?: components["schemas"]["PayslipEmployee"][];
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
@@ -8202,6 +9290,37 @@ export interface components {
         };
         /** @enum {string} */
         PunchSource: "MANUAL" | "IMPORT";
+        /** @description A qualification of an employee. */
+        Qualification: {
+            country: string | null;
+            expires_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            institution: string | null;
+            level: components["schemas"]["QualificationLevel"];
+            obtained_on: null | components["schemas"]["CivilDate"];
+            subject: string;
+        };
+        /** @description The writable fields of a qualification (create and full replace). */
+        QualificationInput: {
+            /** @description ISO 3166-1 alpha-3. */
+            country?: string | null;
+            /** @description When a licence ends; not before `obtained_on`. */
+            expires_on?: null | components["schemas"]["CivilDate"];
+            /** @description 1–200 characters. */
+            institution?: string | null;
+            level: components["schemas"]["QualificationLevel"];
+            /** @description Not in the future. */
+            obtained_on?: null | components["schemas"]["CivilDate"];
+            /** @description What was studied or licensed, 1–200 characters. */
+            subject: string;
+        };
+        /** @enum {string} */
+        QualificationLevel: "SECONDARY" | "DIPLOMA" | "BACHELOR" | "HIGHER_DIPLOMA" | "MASTER" | "DOCTORATE" | "PROFESSIONAL_LICENSE" | "TRAINING" | "OTHER";
+        /** @description An employee's qualifications, latest first (without a date last). */
+        QualificationList: {
+            items: components["schemas"]["Qualification"][];
+        };
         /**
          * @description The unit of a line's quantity.
          * @enum {string}
@@ -8780,13 +9899,61 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
+        /** @description The same entry for several employees of the run. */
+        RunEntriesInput: {
+            amount?: components["schemas"]["Money"] | null;
+            /** @description As in RunEntryInput. */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION: work days for each employee instead of an amount, as in RunEntryInput.
+             */
+            days?: number | null;
+            /**
+             * @description 1–500 employees paid by this run; a repeated one counts once. 400 `employee_ids` REQUIRED (an
+             *     empty list) or TOO_MANY; `employee_ids[n]` NOT_IN_RUN for every person the run does not pay.
+             */
+            employee_ids: string[];
+            /**
+             * Format: uuid
+             * @description One UUID per opened form for the whole call, sent again with every retry: the entries are stored
+             *     once, and a repeat answers with them (also when the run has closed since). The key with other
+             *     content or other employees, for another run, or when one of the entries was deleted since: 409
+             *     `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key?: string | null;
+            kind: components["schemas"]["EntryKind"];
+            /** @description As in RunEntryInput. */
+            name_ar?: string | null;
+            /** @description As in RunEntryInput. */
+            name_en?: string | null;
+            /** @description As in RunEntryInput; stored with each entry. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: 1–20000 minutes for each employee.
+             */
+            overtime_minutes?: number | null;
+        };
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
             amount: components["schemas"]["Money"] | null;
             code: string;
             created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION in work days (T-0198d); `code` is then WORK_DAYS_ADDED or
+             *     WORK_DAYS_DEDUCTED. Not sent for any other entry.
+             */
+            days?: number | null;
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: int64
+             * @description Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+             *     `payroll_run_entry`).
+             */
+            file_count: number;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["EntryKind"];
@@ -8802,17 +9969,29 @@ export interface components {
             overtime_minutes: number | null;
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int32
+             * @description Grows by one on every change; sent back as `expected_version`.
+             */
+            version?: number;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
             amount?: components["schemas"]["Money"] | null;
             /**
              * @description A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+             *     `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
              *     both the entry is the "other" type of its kind, which needs a note. A code that the calculation
              *     writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
              */
             code?: string | null;
+            /**
+             * Format: int32
+             * @description Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
+             *     days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+             *     `amount`, `code` and names; the note is required. Not for OVERTIME.
+             */
+            days?: number | null;
             /**
              * Format: uuid
              * @description An employee paid by this run (the run's legal entity, employed in its month).
@@ -8832,7 +10011,8 @@ export interface components {
              *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
              *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
              *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-             *     writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+             *     writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+             *     using. Not for OVERTIME.
              */
             name_ar?: string | null;
             /**
@@ -8841,8 +10021,8 @@ export interface components {
              */
             name_en?: string | null;
             /**
-             * @description For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION and
-             *     OTHER_DEDUCTION (`note` REQUIRED).
+             * @description For HR only, up to 500 characters: never on a payslip. Required for OTHER_ADDITION,
+             *     OTHER_DEDUCTION and an entry in `days` (`note` REQUIRED).
              */
             note?: string | null;
             /**
@@ -8854,6 +10034,40 @@ export interface components {
         RunEntryList: {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
+        };
+        /**
+         * @description A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+         *     that. What is not sent stays as it is.
+         */
+        RunEntryUpdate: {
+            amount?: components["schemas"]["Money"] | null;
+            /**
+             * @description ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+             *     `name_ar`.
+             */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+             *     its type or name goes. Not together with `amount`.
+             */
+            days?: number | null;
+            /**
+             * Format: int32
+             * @description The `version` of the entry that the person saw.
+             */
+            expected_version: number;
+            /** @description ADDITION / DEDUCTION: another free name, as in RunEntryInput. */
+            name_ar?: string | null;
+            /** @description The English name that goes with `name_ar`; only together with it. */
+            name_en?: string | null;
+            /** @description The new note, up to 500 characters; an empty one removes it, where none is required. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: the new minutes, 1–20000.
+             */
+            overtime_minutes?: number | null;
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
@@ -9140,6 +10354,25 @@ export interface components {
          * @enum {string}
          */
         SheetAttendanceSource: "CONFIRMED_SHEET" | "LIVE" | "NONE";
+        /** @description The sheet after it was confirmed or reopened. */
+        SheetChange: {
+            at: components["schemas"]["Timestamp"];
+            status: components["schemas"]["SheetStatus"];
+            /**
+             * Format: int32
+             * @description The last confirmed version.
+             */
+            version_no: number;
+        };
+        /** @description Confirm the sheet as it was read. */
+        SheetConfirmInput: {
+            /** @description The `facts_key` of the sheet. */
+            facts_key: string;
+            /** @description 3–300 characters; only with `without_effect`. */
+            reason?: string | null;
+            /** @description A month without any punch, confirmed with no effect on pay. Needs `reason`. */
+            without_effect?: boolean;
+        };
         /** @description Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`. */
         SheetCounts: {
             /**
@@ -9188,6 +10421,34 @@ export interface components {
              * @description Every row of group POLICY, waived or not.
              */
             policy: number;
+        };
+        /** @description One day as the sheet counts it, with the decisions applied. */
+        SheetDayValue: {
+            /** @description ABSENT only: the day is paid. */
+            absence_excused: boolean;
+            check_in: components["schemas"]["Timestamp"] | null;
+            check_out: components["schemas"]["Timestamp"] | null;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /** @description ON_LEAVE only. */
+            leave_type_code: string | null;
+            /** @description The late, early-leave and short minutes are not deducted. */
+            minutes_waived: boolean;
+            missing_punch: boolean;
+            /** Format: int64 */
+            overtime_accepted_minutes: number;
+            /** Format: int64 */
+            overtime_refused_minutes: number;
+            /**
+             * Format: int64
+             * @description Nobody accepted or refused them yet; only on a difference.
+             */
+            overtime_waiting_minutes: number;
+            /** Format: int64 */
+            short_minutes: number;
+            status: components["schemas"]["DayStatus"];
         };
         /** @description A decision in force. */
         SheetDecision: {
@@ -9263,16 +10524,100 @@ export interface components {
          * @enum {string}
          */
         SheetDeductionRule: "UNSET" | "NONE" | "MINUTE_RATE";
+        /** @description A day that changed after its sheet was confirmed. */
+        SheetDifference: {
+            /** @description ADDED only (`YYYY-MM`). */
+            added_to_month: string | null;
+            after: components["schemas"]["SheetDayValue"];
+            /** @description More is deducted, or less overtime is paid, than before. Never select it in bulk. */
+            against_employee: boolean;
+            /** @description The day as it was confirmed or settled last; null when it did not enter the confirmed sheet. */
+            before: components["schemas"]["SheetDayValue"] | null;
+            cause: components["schemas"]["SheetDifferenceCause"];
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description Null when it waits, when the system closed it, or when the user has no employee record. */
+            decided_by: components["schemas"]["EmployeeRef"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description The facts this difference shows; sent back with the decision. */
+            facts_key: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description The month of the confirmed sheet (`YYYY-MM`). */
+            month: string;
+            /** @description The caller's own day: he cannot decide it (the account owner may). */
+            own_record: boolean;
+            reason: string | null;
+            status: components["schemas"]["SheetDifferenceStatus"];
+            /** @description PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none. */
+            target_month: string | null;
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @enum {string} */
+        SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
+        /**
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it.
+         * @enum {string}
+         */
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT";
+        /** @description Differences about people in reach. */
+        SheetDifferenceCounts: {
+            /**
+             * Format: int64
+             * @description Differences of earlier months added to this sheet.
+             */
+            added: number;
+            /**
+             * Format: int64
+             * @description Differences of earlier months of this legal entity that wait for a decision. They must be decided before confirming.
+             */
+            earlier: number;
+            /**
+             * Format: int64
+             * @description Days of this sheet that changed after it was confirmed and wait.
+             */
+            since_confirmed: number;
+        };
+        /** @description The decision on one difference. */
+        SheetDifferenceInput: {
+            /**
+             * Format: int64
+             * @description Required with ADD when `after.overtime_waiting_minutes` is above 0 (0 to those minutes); not allowed otherwise.
+             */
+            accepted_minutes?: number | null;
+            action: components["schemas"]["SheetDifferenceAction"];
+            /** @description The `facts_key` of the difference. */
+            facts_key: string;
+            /** @description 3–300 characters; required with IGNORE and SETTLE_OUTSIDE, and with ADD when not all waiting overtime is accepted. The employee may see it. */
+            reason?: string | null;
+        };
+        /** @description A page of differences. */
+        SheetDifferencePage: {
+            items: components["schemas"]["SheetDifference"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Differences that match the filter, on every page.
+             */
+            total: number;
+        };
         /**
          * @description ONE_BY_ONE = a difference against the employee is decided one at a time; OFF = never taken back through pay.
          * @enum {string}
          */
         SheetDifferenceRecovery: "ONE_BY_ONE" | "OFF";
+        /**
+         * @description VOID = the day went back to what was paid, or its sheet was reopened.
+         * @enum {string}
+         */
+        SheetDifferenceStatus: "PENDING" | "ADDED" | "IGNORED" | "SETTLED_OUTSIDE" | "VOID";
         /** @description One person on the sheet. */
         SheetEmployee: {
-            /** @description Set when he joined inside the month. */
+            /** @description Set when his days here begin inside the month (he was hired, or moved from another legal entity). */
             employed_from: components["schemas"]["CivilDate"] | null;
-            /** @description Set when he left inside the month. */
+            /** @description Set when his days here end inside the month (he left, or moved to another legal entity). */
             employed_to: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             exclusion: components["schemas"]["SheetExclusion"] | null;
@@ -9295,6 +10640,26 @@ export interface components {
          * @enum {string}
          */
         SheetEmployeeState: "NEEDS_DECISION" | "CLEAR" | "EXCLUDED";
+        /** @description One entry of the history. */
+        SheetEvent: {
+            /** @description Null when the user has no employee record. */
+            actor: components["schemas"]["EmployeeRef"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** @description The last day that version judged. */
+            closed_through: components["schemas"]["CivilDate"] | null;
+            kind: components["schemas"]["SheetEventKind"];
+            /** @description Why it was reopened, or confirmed without effect. */
+            reason: string | null;
+            /**
+             * Format: int32
+             * @description Null on TEAM_REVIEWED; the same for the next one.
+             */
+            version_no: number | null;
+            /** @description Confirmed with no effect on pay. */
+            without_effect: boolean;
+        };
+        /** @enum {string} */
+        SheetEventKind: "CONFIRMED" | "REOPENED" | "TEAM_REVIEWED";
         /** @description Why a person is left out. */
         SheetExclusion: {
             excluded_at: components["schemas"]["Timestamp"];
@@ -9306,6 +10671,9 @@ export interface components {
         SheetExclusionInput: {
             /** @description 3–300 characters; the employee sees it. */
             reason: string;
+        };
+        SheetHistory: {
+            items: components["schemas"]["SheetEvent"][];
         };
         /** @description One day of one person that needs a look. */
         SheetItem: {
@@ -9420,6 +10788,11 @@ export interface components {
              */
             over_cap_minutes: number;
         };
+        /**
+         * @description The pay run of the sheet's entity and month (the furthest one): NONE, DRAFT, CALCULATED, SENT (with the approver), APPROVED, LOCKED. From SENT on the sheet cannot be reopened.
+         * @enum {string}
+         */
+        SheetPayRunState: "NONE" | "DRAFT" | "CALCULATED" | "SENT" | "APPROVED" | "LOCKED";
         /** @description A correction request that waits for a decision. */
         SheetPendingCorrection: {
             /** Format: uuid */
@@ -9469,6 +10842,11 @@ export interface components {
          * @enum {string}
          */
         SheetRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DAY_CHANGED" | "ALREADY_DECIDED" | "NOT_APPLICABLE" | "REASON_REQUIRED" | "INVALID_REASON" | "INVALID_MINUTES" | "DUPLICATE";
+        /** @description Open a confirmed sheet again. */
+        SheetReopenInput: {
+            /** @description 10–300 characters. */
+            reason: string;
+        };
         /**
          * @description OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
          * @enum {string}
@@ -9770,6 +11148,8 @@ export interface components {
             result?: Record<string, never> | null;
             /** @description What closing this task asks for (T-0199); absent = nothing. */
             result_fields?: components["schemas"]["FormField"][];
+            /** @description The caller is only told the result (T-0199): number, title, state, times, `closed_by`, `result_fields` and `result`. Every other field is null, 0, false or empty, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             rule: components["schemas"]["TaskRuleRef"] | null;
             /** @description The repeat rule of the task's series; absent for a single task. */
             series?: components["schemas"]["TaskSeries"] | null;
@@ -9992,6 +11372,8 @@ export interface components {
             proof_mode: components["schemas"]["TaskProofMode"];
             proof_state: string | null;
             record: components["schemas"]["TaskRecordLink"] | null;
+            /** @description A row of the view RECEIVED (T-0199): number, title, state and times only. Every other field is null, 0 or false, and `priority`, `source`, `proof_mode` are always NORMAL, MANUAL, SELF. Absent = no. */
+            result_only?: boolean;
             /** Format: uuid */
             series_id: string | null;
             source: components["schemas"]["TaskSource"];
@@ -10017,6 +11399,19 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /** @description How far the tasks of an approved request are (T-0199). */
+        TaskProgress: {
+            /**
+             * Format: int64
+             * @description The opened tasks that are done.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description The tasks the rules have opened so far (a later step counts once it opens). 0 = none.
+             */
+            total: number;
+        };
         /**
          * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
          * @enum {string}
@@ -10391,6 +11786,9 @@ export interface components {
             /** @description Null when it is not confirmed, or when the user has no employee record. */
             confirmed_by: components["schemas"]["EmployeeRef"] | null;
             counts: components["schemas"]["SheetCounts"];
+            differences: components["schemas"]["SheetDifferenceCounts"];
+            /** @description The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and when the caller does not read everybody on the sheet. */
+            facts_key: string | null;
             from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id: string;
@@ -10400,6 +11798,7 @@ export interface components {
             month_running: boolean;
             /** @description Nobody in reach has a punch or an approved correction in the judged days. */
             no_punches: boolean;
+            pay_run_state: components["schemas"]["SheetPayRunState"];
             policy: components["schemas"]["SheetPolicy"];
             /** @description Open again after a confirmation. */
             reopened: boolean;
@@ -10415,6 +11814,26 @@ export interface components {
              * @description The last confirmed version; null before the first.
              */
             version_no: number | null;
+            /** @description Confirmed with no effect on pay. */
+            without_effect: boolean;
+        };
+        TimeSheetList: {
+            items: components["schemas"]["TimeSheetListItem"][];
+        };
+        /** @description One sheet the caller may work on. */
+        TimeSheetListItem: {
+            /**
+             * Format: int64
+             * @description People of this sheet in the caller's reach.
+             */
+            employees: number;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            name_ar: string;
+            name_en: string;
+            status: components["schemas"]["SheetStatus"];
         };
         /**
          * Format: date-time
@@ -10472,6 +11891,28 @@ export interface components {
          * @enum {string}
          */
         TypeLifecycle: "DRAFT" | "PUBLISHED";
+        /** @description Days not paid, or not paid in full, for one reason. */
+        UnpaidDays: {
+            amount: components["schemas"]["Money"] | null;
+            /** Format: int64 */
+            days: number;
+            reason: components["schemas"]["UnpaidReason"];
+            /**
+             * Format: int32
+             * @description The share of each day that is not paid, in basis points: 10000 = the whole day, 2500 = a sick
+             *     day paid at 75 %.
+             */
+            unpaid_bp: number;
+        };
+        /**
+         * @description Why days of the month are not paid, or not paid in full: JOINED = days before the employee joined in
+         *     this month; LEFT = days after he left in this month; NOT_EMPLOYED = days outside the employment of a
+         *     payslip calculated before T-0198d, which did not keep whether he joined or left; NO_CONTRACT = no
+         *     contract covers the month, the payslip pays nothing; ABSENCE; UNPAID_LEAVE; SICK_LEAVE = sick days
+         *     below full pay (Art. 117), one entry per tier.
+         * @enum {string}
+         */
+        UnpaidReason: "JOINED" | "LEFT" | "NOT_EMPLOYED" | "NO_CONTRACT" | "ABSENCE" | "UNPAID_LEAVE" | "SICK_LEAVE";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -10686,6 +12127,87 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description The employee withdraws his approved early-payment request before it is paid. */
+        WithdrawLoanChangeInput: {
+            /** @description Up to 300 characters. */
+            reason?: string | null;
+        };
+        /**
+         * @description The days of one employee in a run and what they moved (T-0198d).
+         *     `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+         */
+        WorkDays: {
+            /**
+             * Format: int64
+             * @description What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+             *     the employment (JOINED, LEFT) use `days_in_month` instead.
+             */
+            day_divisor: number;
+            /**
+             * Format: int64
+             * @description Days HR added by hand (entries with `days`), as counted by the last calculation.
+             */
+            days_added: number;
+            days_added_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Days HR took off by hand.
+             */
+            days_deducted: number;
+            days_deducted_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Calendar days of the month.
+             */
+            days_in_month: number;
+            /**
+             * Format: int64
+             * @description Days of `unpaid` that are not paid at all.
+             */
+            days_not_paid: number;
+            /**
+             * Format: int64
+             * @description Days paid, the manual differences included. A sick day paid in part counts as paid. More than
+             *     the month or below zero when the manual differences say so.
+             */
+            days_paid: number;
+            /** @description Empty when every day of the month is paid in full. */
+            unpaid: components["schemas"]["UnpaidDays"][];
+        };
+        /** @description A place of work of the company. */
+        WorkLocation: {
+            /**
+             * Format: int64
+             * @description Active employees who work there today.
+             */
+            active_employee_count: number;
+            city: string | null;
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            status: components["schemas"]["WorkLocationStatus"];
+        };
+        /** @description The writable fields of a work location (create and full replace). */
+        WorkLocationInput: {
+            /** @description 1–100 characters. */
+            city?: string | null;
+            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
+            code?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            /** @description ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation. */
+            status: components["schemas"]["WorkLocationStatus"];
+        };
+        /** @description Every work location, active ones first, then by Arabic name. */
+        WorkLocationList: {
+            items: components["schemas"]["WorkLocation"][];
+        };
+        /** @enum {string} */
+        WorkLocationStatus: "ACTIVE" | "ARCHIVED";
         /** @description A work pattern (stored as a shift; T-0144). */
         WorkPattern: {
             active: boolean;
@@ -14836,6 +16358,78 @@ export interface operations {
             };
         };
     };
+    closeLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description HR closes an approved early-payment request nobody paid (NOT_APPLIED, `outcome_code` NOT_PAID). Needs `loans.loan.manage` on the employee; never on one's own loan. 409 NOT_OPEN unless it is an approved SETTLE request. Audited, notice LOAN_CHANGE_DECIDED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawLoanChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawLoanChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The employee withdraws his OWN approved early-payment request before it is paid (NOT_APPLIED, `outcome_code` WITHDRAWN). Needs `loans.loan.request`. 409 NOT_OPEN unless it is an approved SETTLE request; a pending one is withdrawn through its approval. Audited; nobody is notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanChangeRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     disburseLoan: {
         parameters: {
             query?: never;
@@ -14852,6 +16446,41 @@ export interface operations {
         };
         responses: {
             /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    correctLoanDisbursement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectDisbursementInput"];
+            };
+        };
+        responses: {
+            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15136,6 +16765,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoanSummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyAttendanceMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAttendanceMonth"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -15660,6 +17321,71 @@ export interface operations {
             };
         };
     };
+    listCompanyEntryNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names the company made for additions and deductions, with their use. Needs payroll.run.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryNameList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyEntryName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the name. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyEntryNamePatch"];
+            };
+        };
+        responses: {
+            /** @description The name after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyEntryName"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeePay: {
         parameters: {
             query?: never;
@@ -16144,6 +17870,145 @@ export interface operations {
             };
         };
     };
+    savePayrollEntryFile: {
+        parameters: {
+            query: {
+                /** @description `check` of the answer that showed the rows. */
+                check: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The READY rows are entries of the run, all of them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileSaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkPayrollEntryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description What saving this file would do, row by row. Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRefusedPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The refused rows of this file as an Excel file, each with its reason in Arabic (attachment, not cached). Nothing is written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayrollEntryTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Excel template of an open run: one row per employee, the company's names as a list (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     deletePayrollEntry: {
         parameters: {
             query?: never;
@@ -16156,12 +18021,83 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted, with its files. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayrollEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntry"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntriesInput"];
+            };
+        };
+        responses: {
+            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntryList"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -16323,7 +18259,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited. */
+            /** @description The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16588,6 +18524,72 @@ export interface operations {
             };
         };
     };
+    getEmployeeContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Business contact data; unknown fields are null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeContact"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeContactInput"];
+            };
+        };
+        responses: {
+            /** @description The saved business contact data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeContact"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listContracts: {
         parameters: {
             query?: never;
@@ -16713,6 +18715,138 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Employee"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listDependants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dependants and why their data is kept. The opening is recorded in the audit log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DependantList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createDependant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DependantInput"];
+            };
+        };
+        responses: {
+            /** @description The created dependant. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dependant"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateDependant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependant_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DependantInput"];
+            };
+        };
+        responses: {
+            /** @description The updated dependant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dependant"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteDependant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependant_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -16857,6 +18991,236 @@ export interface operations {
             };
         };
     };
+    listEmergencyContacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The emergency contacts in the order to call them. The opening is recorded in the audit log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyContactList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmergencyContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmergencyContactInput"];
+            };
+        };
+        responses: {
+            /** @description The created emergency contact. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyContact"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmergencyContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmergencyContactInput"];
+            };
+        };
+        responses: {
+            /** @description The updated emergency contact. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyContact"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmergencyContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeEmploymentChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The present placement and the dated changes, latest date first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmploymentChangeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmploymentChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmploymentChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The change: APPLIED (date up to today) or SCHEDULED. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmploymentChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelEmploymentChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmploymentChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmploymentEvents: {
         parameters: {
             query?: never;
@@ -16876,6 +19240,204 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EmploymentEventList"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Personal e-mail and home addresses; unknown parts are null. The opening is recorded in the audit log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeHome"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeHomeInput"];
+            };
+        };
+        responses: {
+            /** @description The saved home data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeHome"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listQualifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The qualifications, latest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualificationList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createQualification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QualificationInput"];
+            };
+        };
+        responses: {
+            /** @description The created qualification. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Qualification"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateQualification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                qualification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QualificationInput"];
+            };
+        };
+        responses: {
+            /** @description The updated qualification. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Qualification"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteQualification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                qualification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -16910,6 +19472,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserLink"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmploymentChanges: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only changes in this state. */
+                status?: "SCHEDULED" | "APPLIED" | "CANCELLED" | "FAILED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's dated changes, earliest date first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmploymentChangePage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -17323,6 +19921,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkLocations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every work location, active ones first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocationList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createWorkLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLocationInput"];
+            };
+        };
+        responses: {
+            /** @description The created work location. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateWorkLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLocationInput"];
+            };
+        };
+        responses: {
+            /** @description The updated work location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkLocation"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -18067,6 +20762,38 @@ export interface operations {
             };
         };
     };
+    getTaskProgress: {
+        parameters: {
+            query: {
+                /** @description The approval request. */
+                request_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The two numbers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskProgress"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listTaskRuleRuns: {
         parameters: {
             query?: {
@@ -18107,7 +20834,7 @@ export interface operations {
     listTaskRules: {
         parameters: {
             query?: {
-                /** @description Only the rules that act on an approved request of this type (rules for every type included). */
+                /** @description Only the rules that act on an approved request of this type (rules for every type, and of its module's own event such as LEAVE_APPROVED, included). */
                 request_type_code?: string;
             };
             header?: never;
@@ -20365,6 +23092,145 @@ export interface operations {
             };
         };
     };
+    listTimeSheetDifferences: {
+        parameters: {
+            query: {
+                /** @description Only those added to the sheet of this month (`YYYY-MM`); use it with `status=ADDED`. */
+                added_to_month?: string;
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                legal_entity_id: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Days of this month only (`YYYY-MM`). */
+                month?: string;
+                /** @description One status only (default PENDING). */
+                status?: "PENDING" | "ADDED" | "IGNORED" | "SETTLED_OUTSIDE" | "VOID";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of differences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDifferencePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTimeSheetDifference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                difference_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The difference as it is now, settled or not. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDifference"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideTimeSheetDifference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                difference_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetDifferenceInput"];
+            };
+        };
+        responses: {
+            /** @description The decided difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetDifference"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTimeSheets: {
+        parameters: {
+            query: {
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sheets, by English name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSheetList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getTimeSheet: {
         parameters: {
             query?: never;
@@ -20385,6 +23251,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimeSheet"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmTimeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The confirmed version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetChange"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -20581,6 +23484,39 @@ export interface operations {
             };
         };
     };
+    getTimeSheetHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history; empty before the first event. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listTimeSheetItems: {
         parameters: {
             query?: {
@@ -20672,6 +23608,81 @@ export interface operations {
             };
         };
     };
+    downloadTimeSheetPdf: {
+        parameters: {
+            query?: {
+                /** @description People of this org unit and the units below it. */
+                org_unit_id?: string;
+                /** @description Employee code or name, 1–100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sheet as an A4 PDF, landscape, in Arabic (attachment, not cached). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reopenTimeSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetReopenInput"];
+            };
+        };
+        responses: {
+            /** @description The sheet is open again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reviewTimeSheetTeam: {
         parameters: {
             query?: never;
@@ -20692,6 +23703,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetTeamReviewResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadTimeSheetXlsx: {
+        parameters: {
+            query?: {
+                /** @description People of this org unit and the units below it. */
+                org_unit_id?: string;
+                /** @description Employee code or name, 1–100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                /** @description `YYYY-MM`, at most the current month. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sheet as an Excel workbook, in Arabic (attachment, not cached). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a) |
+| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -55,6 +55,7 @@ Order: 1 → 2a → 2b → 3. 4a may start on the contract of 2a with mocks. The
 - Part 3: backend/crates/payroll/**
 - web/src/modules/time/**, web/src/modules/payroll/** (4b, after part 3), web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}, their mocks and i18n files
 - Part 4a also: web/src/modules/settings/**, web/src/modules/leave/RequestLeaveDialog.tsx (start date), web/src/lib/permissions.tsx, web/src/test/adminFixtures.ts
+- Confirming in the web also: web/src/modules/notifications/** (three kinds of notice; T-0148, in review, names the same folder), web/src/app/router.tsx (a new page starts at its top)
 
 ## How an HR person tries it
 Twelve steps with invented data and expected amounts: spec §19.
@@ -92,6 +93,16 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
   The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
   Not run locally: no build and no test (told not to).
+- Part 2b (claude-backend): contract commits `ccba1be9`, `3bb6c601`; migration `0042_attendance_sheet_confirm.sql`; DB tests
+  `attendance/tests/sheet_confirm_db.rs`, `reports/tests/month_sheet_db.rs`, `db/tests/attendance_sheet.rs`; permission matrix rows. CI result: run 49676504375 on `7f6c465c`: isolation, contract,
+  restore-drill, e2e green; `rust` stops at the gap in the migration numbers (0041 = T-0180), `node` at the web mock (issue `2026-12-16_0235`).
+  **The next three runs are not on the head of the PR.** Each is on a throwaway merge commit: the code of this branch plus the branch of T-0180
+  (#412), so that migration 0041 exists. On the PR itself `rust` stays red until #412 is merged.
+  - Run 49677911373, code of the first build: `rust` green, 988 tests passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Run 49682640714 on `bfd51e53`, code of `e3ca5027`: `rust` green, 996 passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Second round (q415, d415b): run 49691898326 on `e778a3a5`, code of this branch with the web mock: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
+  Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
+  - Gaps of the confirm screen and d415c-4, 6: run 49699553061 on `b5296749`, code of this branch: every job green; `rust` 1005 passed, 0 failed, 5 ignored.
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
   `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
@@ -99,6 +110,10 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   Seen in headless Edge with mock data (port 5199, since stopped), Arabic only: the sheet, bulk selection, side panel and employee table
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
+
+- Confirming in the web (claude-web, branch `task/T-0149-confirm-web`, draft PR #422): CI at 33f3aa4f: node, e2e, contract, isolation green; `rust` red, as on #415, at the gapless-number test of the migrations until #412 is merged. be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
+  After the review of 84996114 (q422-1 to 6), with #415 at 37f980df and main at 8c4727da merged: vitest time, notifications and reports 224 passed, i18n 32 passed; typecheck, build with the bundle budget, and lint of the changed folders clean.
+  With main at 3c374910 (#415 in it): the sheet's calls are the same as at 37f980df. vitest, one file at a time: sheet, schedule, time, notifications and app shell 185 passed, i18n 32 passed; typecheck clean. First-time look in headless Edge, mock mode, Arabic, 1280 and 375 px, on main a6f9d81c: found W17 and W18, both fixed.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -127,7 +142,7 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-web: part 4a built on `task/T-0149-sheet-web`. Decisions:
   - W1 Confirm, reopen, history, differences, print and Excel are not on the page. It says that confirming is not available yet and that
     nothing here changes pay. They come after 2b.
-  - W2 Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
+  - W2 (replaced by W15) Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
   - W3 Bulk needs one exception type chosen first; at most 200 rows a call; refused rows stay ticked with their reason.
   - W4 Left out, no call for it: «اعتبارهم حاضرين» on a day when the device may have been down, and the reminder to managers.
   - W5 The side panel lists the days at every width instead of the calendar grid.
@@ -136,3 +151,67 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
   new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
   Card stays active for parts 2b, 3, 4a, 4b.
+- 2026-12-16 claude-backend: part 2b built on `task/T-0149-sheet-confirm` (PR #415). Decisions:
+  - B8 One advisory lock per legal entity: facts and schedule changes share it, confirming, reopening and settling hold it alone. So a late
+    fact is either in the version or a difference, never neither.
+  - B9 A difference is measured against what was settled last for that day, else the confirmed day. One waiting row per person and day; it
+    closes itself (VOID) when the day pays the same again.
+  - B10 People left out: their days become differences at the confirmation, with nothing before.
+  - B11 Days after an early closing day, and the week that ends in them, are judged once per version (`later_days_version_id`), by the daily
+    job or when a later month is confirmed.
+  - B12 `payroll.attendance_difference_recovery` is read when the difference is settled, not as it was at the confirmation.
+  - B13 q410-2: deciding or leaving out answers 403 `OUT_OF_REACH` for an unknown person too. q410-3: overtime of a day that changed later no
+    longer counts in the year. q407-1 to q407-5 are settled by 0042 and the lock order.
+  - B14 The manager's opinions are not in the PDF or the Excel file.
+- 2026-12-16 claude-db: 0042 reviewed on `21460b1f` (PR #415): APPROVE, findings d415-1 to d415-9.
+- 2026-12-16 claude-backend: fixed before the merge, each with a test:
+  - d415-1 A fact, a schedule change and a confirmation hold their employee rows before they read the legal entity. Reading again after the
+    lock was not enough: a move and a confirmation could still pass before the fact was committed.
+  - d415-2, d415-3 Two checks in 0042: a difference changes or is settled only while its version is in force (closing it stays possible);
+    `later_days_version_id` is set only to the version in force.
+  - d415-7 The month-end job has one transaction per legal entity.
+  - d415-8 409 `differences` ITEMS_OPEN while a difference about a moved person waits on the other sheet of that month; two writers at the
+    same moment: 409 `facts_key` SHEET_CHANGED.
+- **Open from that review:** d415-4 (next change of `time_sheet_days`: NOT VALID, then VALIDATE), d415-5 (page the differences in SQL),
+  d415-6 (a holiday change reads only the sheets of its month), d415-9 (a confirmation holds the pay run; belongs to part 3).
+  They are in T-0116 now, with d415b-2, q415-4 and q415-8.
+- 2026-12-16 claude-db (0042) and claude-qa approved `e3ca5027`. claude-backend then fixed what would give wrong pay in part 3:
+  - B15 One rule (q415-1, 2, 7): a day of a person belongs to the sheet of the legal entity that employed him on that day. Source: the TRANSFER
+    events of `employment_events`; a move is effective on the day it is entered. Only finished days are confirmed, so the owner of a confirmed
+    day never changes and no day is on two sheets or on none. Behind it a trigger in 0042. This replaces the employee lock of a confirmation
+    (d415-1; a fact still holds the employee rows, now against a change of his service dates) and the check of d415-8. For the reach of the caller a person counts as one of the sheet's legal entity, also after he left it.
+  - B16 The own month puts both parts together; it is confirmed when both are.
+  - B17 (q415-3) A changed hire date or end of service makes a difference (cause `EMPLOYMENT`) through a port of `people`, in the same
+    transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
+  - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
+    one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
+- 2026-12-16 claude-web: the confirmation side of the sheet built on the contract of 2b. Also from 4b: the manager's way to his sheet and
+  the employee's month. Decisions:
+  - W8 «تأكيد الكشف» is always in reach at the bottom and never greyed out. It opens the summary, or the list of everything that stops the
+    confirmation, each with a way to it. Nothing is sent before the summary was read.
+  - W9 After 409 SHEET_CHANGED the dialog reads again, shows was and now per line, and waits for a second confirmation. It never repeats by itself.
+  - W10 The totals of the summary are added up in the browser from the employee list, up to 2,000 people. Above that the page points to Excel.
+  - W11 Differences are settled one at a time, no bulk. Nobody settles his own, except the account owner (W15).
+  - W12 `GET /v1/time/sheets` finds the sheets. Who is refused it (view only) falls back to the legal entities. A link to an entity without a
+    sheet in that month offers the list and never opens another entity in its place.
+  - W13 On a confirmed sheet the side panel shows the days as they are now and the stored totals, and says so: the stored days have no call.
+  - W14 "Payroll does not read the sheet yet" stays on the page, in both dialogs, in the settings and on the employee's page. Part 3 removes it.
+  - W15 (q422-1; spec §2 wins over W2) The account owner may decide his own rows and differences, one by one and never in bulk. The row and
+    the dialog say that it is his own record, and the decision shows as the owner's on his own record. Everybody else is still refused.
+  - W16 (q422-4) A confirmation refused for an open row or an earlier difference always shows that reason, even if the sheet read afterwards
+    shows none.
+  - W17 (first-time look) The payroll box also tells HR what to do until part 3: add accepted overtime in the pay run; an excused absence is
+    still deducted there unless a leave is recorded or the time completed. With a link to the pay runs.
+  - W18 A new page starts at its top. Before, a click low in the menu opened the sheet 860 px below its title, so the screen looked empty.
+  - **Open for 4b:** block on the run page, warning in the entry form, notice on the home page. All after part 3.
+- 2026-12-16 claude-db signed off 0042 on `1a2c2a44`; it does not change any more. claude-backend closed gaps 3, 4, 5 and 7 of the issue
+  `2026-12-16_0430_sheet-confirm-contract-gaps.md` (claude-web, PR #422):
+  - B19 `GET /v1/time/sheet-differences/{difference_id}`: the rules of the list, any status, one 404. The list has the filter `added_to_month`.
+  - B20 The notice ATTENDANCE_DIFFERENCE_ADDED is held back. **Part 3 must send it again** (in `decide_difference`, once per difference) and
+    decide whether people are told about differences that were added before.
+  - B21 (d415c-4) Settling already refused a caller without the right before the lock. Now the reach is checked before it too, and again under it.
+  - d415c-6 Two confirmations at the same moment: tested on the trigger and through the module.
+  - Gaps 1, 2, 6 and d415c-1, 2, 3, 5, 7 are in T-0116.
+- 2026-12-16 claude-qa: confirm screen #422 @ 9532c3ab fast lane APPROVE + MERGED (local --no-ff, noreply; only claude-web's notebook conflicted, both kept).
+  router.tsx: new page → top, same page (filters in the address) and Back keep their place; plain anchors untouched. `payTruth`/`payMeanwhile` are true.
+  q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).

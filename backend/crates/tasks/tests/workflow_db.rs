@@ -4,6 +4,8 @@
 //! and nothing more, the log shows no answers, and another company sees none of it. Synthetic data
 //! only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+// One test writes a whole task as one `json!` value.
+#![recursion_limit = "256"]
 
 use std::sync::Arc;
 
@@ -157,8 +159,8 @@ fn pair(field: &str, code: &str) -> (String, String) {
     (field.to_owned(), code.to_owned())
 }
 
-/// Runs the engine until the queue is empty.
-async fn drain(w: &World) {
+/// A worker process of the engine that claims `batch` jobs at a time.
+fn worker(w: &World, id: &str, batch: u8) -> Worker {
     let mut registry = JobRegistry::new();
     registry
         .register_job(
@@ -176,12 +178,16 @@ async fn drain(w: &World) {
             .subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(3))
             .unwrap();
     }
-    let worker = Worker::new(
-        w.db.app_worker().clone(),
-        registry,
-        WorkerConfig::new("workflow-test"),
-    )
-    .unwrap();
+    let config = WorkerConfig {
+        batch_size: batch,
+        ..WorkerConfig::new(id)
+    };
+    Worker::new(w.db.app_worker().clone(), registry, config).unwrap()
+}
+
+/// Runs the engine until the queue is empty.
+async fn drain(w: &World) {
+    let worker = worker(w, "workflow-test", 10);
     for _ in 0..40 {
         if worker.run_once().await.unwrap() == 0 {
             return;
@@ -772,6 +778,24 @@ async fn a_plan_that_cannot_work_is_refused_with_the_place_of_the_mistake() {
             "lines[0].result_to[0].membership_id",
             "NOT_FOUND",
         ),
+        // A name no leave request carries: misspelled, or of another type.
+        (
+            json!([line(
+                json!({"condition": {"field": "request.dayz", "op": "gte", "value": 10}})
+            )]),
+            "lines[0].condition",
+            "UNKNOWN_FIELD",
+        ),
+        (
+            json!([
+                line(asks.clone()),
+                line(json!({"after": {"line": 0}, "condition": {"all": [
+                    {"field": "result.f1", "op": "eq", "value": "o1"},
+                    {"field": "request.principal", "op": "gte", "value": 10}]}}))
+            ]),
+            "lines[1].condition",
+            "UNKNOWN_FIELD",
+        ),
     ];
     for (lines, field, code) in cases {
         let refused = rule(&w, &["leave"], lines).await.unwrap_err();
@@ -784,6 +808,32 @@ async fn a_plan_that_cannot_work_is_refused_with_the_place_of_the_mistake() {
     )
     .await
     .unwrap();
+
+    // The same name fits where a type carries it: every request, or the types named.
+    let asked = |name: &str| {
+        json!([line(
+            json!({"condition": {"field": name, "op": "gte", "value": 10}})
+        )])
+    };
+    rule(&w, &[], asked("request.principal")).await.unwrap();
+    rule(&w, &["leave", "loan"], asked("request.principal"))
+        .await
+        .unwrap();
+    let refused = rule(&w, &[], asked("request.principle")).await;
+    assert_eq!(
+        details(&refused.unwrap_err()),
+        vec![pair("lines[0].condition", "UNKNOWN_FIELD")]
+    );
+    let mut of_leave = rule_input(&[], asked("request.principal"));
+    of_leave.event_code = "LEAVE_APPROVED".into();
+    let refused = tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &of_leave).await;
+    assert_eq!(
+        details(&refused.unwrap_err()),
+        vec![pair("lines[0].condition", "UNKNOWN_FIELD")]
+    );
+    // A company type without a form takes any name from its requester, so none is refused.
+    request(&w, "c_free", None, "APPROVED", w.staff_employee, json!({})).await;
+    rule(&w, &["c_free"], asked("request.wish")).await.unwrap();
 
     // A task closed by its record has nobody to answer.
     let mut by_record = rule_input(&[], json!([line(asks)]));
@@ -882,5 +932,389 @@ async fn a_task_type_of_the_company_asks_its_own_questions() {
     let refused = done(&w, &w.staff, plain.id, result).await.unwrap_err();
     assert_eq!(details(&refused), vec![pair("result", "NOT_ALLOWED")]);
     done(&w, &w.staff, plain.id, None).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// Waits until two sessions of this database stand in front of a lock.
+async fn two_wait(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 2 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the two sessions never met at the lock");
+}
+
+#[tokio::test]
+async fn two_closings_at_the_same_moment_open_the_next_step_once() {
+    let w = world().await;
+    let mut plan = cover_plan(&w);
+    // Without receivers the two jobs below meet at the new task itself, not earlier.
+    plan[0].as_object_mut().unwrap().remove("result_to");
+    rule(&w, &["leave"], plan).await.unwrap();
+    let source = leave(&w, 12).await;
+    let task = list(&w, &w.manager, TaskView::Mine).await[0].id;
+    let t = *w.tenant.tenant_id.as_uuid();
+
+    // Two windows close the task with opposite answers. The test holds the row until both wait.
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM tasks WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(t)
+        .bind(task)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (yes, no, ()) = tokio::join!(
+        done(&w, &w.manager, task, Some(json!({"f1": true}))),
+        done(&w, &w.manager, task, Some(json!({"f1": false}))),
+        async {
+            two_wait(&w).await;
+            gate.commit().await.unwrap();
+        }
+    );
+    assert!(yes.is_ok() != no.is_ok(), "exactly one closing");
+    let said_yes = yes.is_ok();
+    let refused = if said_yes { no } else { yes }.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(details(&refused), vec![pair("task", "STATE_CHANGED")]);
+    let closed = tasks::tasks::get(&w.module, &caller(&w.manager), task)
+        .await
+        .unwrap();
+    assert_eq!(closed.result, Some(json!({"f1": said_yes})));
+
+    // The closing is delivered twice, to two workers that decide the next step side by side.
+    publish(
+        &w,
+        DomainEvent::new(tasks::engine::TASK_CLOSED, json!({"task_id": task})),
+    )
+    .await;
+    let dispatched = worker(&w, "dispatch", 10).run_once().await.unwrap();
+    assert_eq!(dispatched, 2, "one event of the closing, one repeated");
+    let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    // Both stop at the number of the new task: each has already found the step undecided.
+    sqlx::query("SELECT last_value FROM task_counters WHERE tenant_id = $1 FOR UPDATE")
+        .bind(t)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (first, second) = (worker(&w, "first", 1), worker(&w, "second", 1));
+    let (one, two, ()) = tokio::join!(first.run_once(), second.run_once(), async {
+        two_wait(&w).await;
+        gate.commit().await.unwrap();
+    });
+    assert_eq!((one.unwrap(), two.unwrap()), (1, 1));
+    drain(&w).await;
+
+    // One next task, on the branch of the answer that was kept.
+    let officers = list(&w, &w.officer, TaskView::Mine).await.len();
+    let admins = list(&w, &w.admin, TaskView::Mine).await.len();
+    assert_eq!(
+        (officers, admins),
+        if said_yes { (1, 0) } else { (0, 1) },
+        "the next step opens once"
+    );
+    let runs = log(&w, source).await;
+    assert_eq!(runs.len(), 1);
+    let opened = |step: &TaskRuleStepOutcome| *step == TaskRuleStepOutcome::Opened;
+    assert_eq!(outcomes(&runs[0]).iter().filter(|s| opened(s)).count(), 2);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_requester_and_the_approvers_see_two_numbers_and_nobody_else_does() {
+    let w = world().await;
+    rule(&w, &["leave"], cover_plan(&w)).await.unwrap();
+    let short = leave(&w, 3).await;
+    let source = leave(&w, 12).await;
+    let of = async |who: &Principal, request: Uuid| {
+        tasks::runs::progress(&w.module, &caller(who), request).await
+    };
+    let numbers = |progress| serde_json::to_value::<tasks::model::TaskProgress>(progress).unwrap();
+
+    // No task opened: 0 of 0.
+    let none = of(&w.staff, short).await.unwrap();
+    assert_eq!(numbers(none), json!({"done": 0, "total": 0}));
+    let start = of(&w.staff, source).await.unwrap();
+    assert_eq!(numbers(start), json!({"done": 0, "total": 1}));
+    let task = list(&w, &w.manager, TaskView::Mine).await[0].id;
+    done(&w, &w.manager, task, Some(json!({"f1": true})))
+        .await
+        .unwrap();
+    drain(&w).await;
+    // The whole answer is the two numbers; the requester and the rule manager read the same.
+    for who in [&w.staff, &w.admin] {
+        let now = of(who, source).await.unwrap();
+        assert_eq!(numbers(now), json!({"done": 1, "total": 2}));
+    }
+
+    // A colleague, HR without the right, and the doer of a task are no party to the request.
+    for who in [&w.other, &w.officer, &w.manager] {
+        let refused = of(who, source).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+    // Once he has approved it, the colleague sees the numbers of this request and of no other.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO approval_history (tenant_id, request_id, round, step, event, actor_membership_id) \
+         VALUES ($1, $2, 1, 1, 'APPROVE', $3)",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(source)
+    .bind(w.other.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let approver = of(&w.other, source).await.unwrap();
+    assert_eq!(numbers(approver), json!({"done": 1, "total": 2}));
+    let refused = of(&w.other, short).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // The person a request is about, when someone else sent it, is no party by that alone.
+    let about = request(
+        &w,
+        "leave",
+        Some("leave"),
+        "APPROVED",
+        w.manager_employee,
+        json!({"days": 3}),
+    )
+    .await;
+    let refused = of(&w.manager, about).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // An unknown request looks like someone else's, except to who may read every run.
+    let unknown = Uuid::now_v7();
+    let refused = of(&w.staff, unknown).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let missing = of(&w.admin, unknown).await.unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+
+    // Another company: not even its HR admin finds this request.
+    let tenant = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let foreign = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let hidden = of(&foreign, source).await.unwrap_err();
+    assert_eq!(hidden.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_whole_answer_to_a_receiver_holds_the_result_and_nothing_about_the_task() {
+    let w = world().await;
+    let mut input = rule_input(
+        &["leave"],
+        json!([{"title": "Find a replacement", "details": "Synthetic details", "priority": "URGENT",
+            "assignee": {"kind": "SUBJECT_MANAGER"}, "due": {"kind": "AFTER_EVENT", "days": 2},
+            "checklist": ["Ask the team"],
+            "result_fields": [
+                {"key": "f1", "field_type": "YES_NO", "label_ar": "وُجد", "label_en": "Found", "required": true}],
+            "result_to": [{"kind": "REQUESTER"}, {"kind": "ROLE", "role_id": w.officer_role}]}]),
+    );
+    input.escalation_days = Some(1);
+    tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &input)
+        .await
+        .unwrap();
+    leave(&w, 12).await;
+    let mine = list(&w, &w.manager, TaskView::Mine).await;
+    let id = mine[0].id;
+    assert!(!mine[0].result_only && mine[0].subject.is_some() && mine[0].due_on.is_some());
+    let full = tasks::tasks::get(&w.module, &caller(&w.manager), id)
+        .await
+        .unwrap();
+    assert!(!full.result_only);
+    tasks::checklist::tick(
+        &w.module,
+        &caller(&w.manager),
+        id,
+        full.checklist[0].id,
+        &TaskChecklistTickInput { done: true },
+    )
+    .await
+    .unwrap();
+    done(&w, &w.manager, id, Some(json!({"f1": true})))
+        .await
+        .unwrap();
+    drain(&w).await;
+
+    // The row, field by field: what is not listed here is not in the answer.
+    let row = serde_json::to_value(&list(&w, &w.staff, TaskView::Received).await[0]).unwrap();
+    let number = row["number"].clone();
+    let expected_row = json!({
+        "id": id, "number": number, "title": "Find a replacement", "title_key": null, "state": "DONE",
+        "priority": "NORMAL", "source": "MANUAL", "record": null, "subject": null, "assignee": null,
+        "pool_role": null, "in_pool": false, "due_on": null, "due_at": null, "overdue_days": null,
+        "due_soon": false, "proof_mode": "SELF", "proof_state": null, "closed_as": null,
+        "waiting_reason": null, "checklist_total": 0, "checklist_done": 0, "series_id": null,
+        "created_at": row["created_at"], "updated_at": row["updated_at"], "version": row["version"],
+        "asks_result": true, "result_only": true,
+    });
+    assert_eq!(row, expected_row);
+
+    // The task itself: the same, who closed it, and the result.
+    let seen = tasks::tasks::get(&w.module, &caller(&w.staff), id)
+        .await
+        .unwrap();
+    let seen = serde_json::to_value(&seen).unwrap();
+    assert_eq!(
+        seen["closed_by"]["membership_id"],
+        json!(w.manager.membership_id)
+    );
+    let expected = json!({
+        "id": id, "number": number, "title": "Find a replacement", "title_key": null, "details": null,
+        "state": "DONE", "priority": "NORMAL", "source": "MANUAL", "record": null, "record_summary": null,
+        "subject": null, "requester": null, "creator": null, "rule": null, "template_id": null,
+        "series_id": null, "assignee": null, "pool_role": null, "in_pool": false, "due_on": null,
+        "due_at": null, "overdue_days": null, "due_soon": false, "proof_mode": "SELF", "proof_state": null,
+        "closed_as": null, "closed_at": seen["closed_at"], "closed_by": seen["closed_by"],
+        "close_reason": null, "waiting_reason": null, "reassign_allowed": false, "last_reminded_at": null,
+        "checklist": [], "checklist_total": 0, "checklist_done": 0,
+        "actions": serde_json::to_value(tasks::model::TaskActions::default()).unwrap(),
+        "created_at": seen["created_at"], "updated_at": seen["updated_at"], "version": seen["version"],
+        "result_fields": seen["result_fields"], "result": {"f1": true}, "result_only": true,
+    });
+    assert_eq!(seen, expected);
+
+    // HR reads tasks by right, but this list stays a list of results.
+    let officer = list(&w, &w.officer, TaskView::Received).await;
+    assert_eq!(officer.len(), 1);
+    assert!(officer[0].result_only && officer[0].subject.is_none());
+    let by_right = tasks::tasks::get(&w.module, &caller(&w.officer), id)
+        .await
+        .unwrap();
+    assert!(!by_right.result_only && by_right.subject.is_some());
+
+    // The notice carries the number: not the employee, not the due date.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let notices: Vec<(Option<Uuid>, Value)> = sqlx::query_as(
+        "SELECT employee_id, params FROM notifications WHERE tenant_id = $1 AND kind = 'TASK_DONE'",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(notices.len(), 2);
+    for notice in notices {
+        assert_eq!(notice, (None, json!({"task_number": number})));
+    }
+
+    // Searching and filtering tell nothing the rows hide.
+    let page = PageRequest::new(None, None).unwrap();
+    let find = async |filter: TaskFilter| {
+        let filter = TaskFilter {
+            view: Some(TaskView::Received),
+            ..filter
+        };
+        tasks::tasks::list(&w.module, &caller(&w.staff), filter, &page).await
+    };
+    let by = |q: &str| TaskFilter {
+        q: Some(q.to_owned()),
+        ..TaskFilter::default()
+    };
+    // The employee's name; the same search finds the task for his manager, who sees the name.
+    assert!(find(by("تجريبي")).await.unwrap().items.is_empty());
+    let manager_finds = TaskFilter {
+        include_closed: true,
+        ..by("تجريبي")
+    };
+    let found = tasks::tasks::list(&w.module, &caller(&w.manager), manager_finds, &page).await;
+    assert_eq!(found.unwrap().items.len(), 1);
+    assert_eq!(
+        find(by(number.as_str().unwrap()))
+            .await
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    let hidden = TaskFilter {
+        priority: Some(tasks::model::TaskPriority::Urgent),
+        assignee_membership_id: Some(w.manager.membership_id),
+        subject_employee_id: Some(w.staff_employee),
+        due: Some(tasks::model::TaskDueFilter::Overdue),
+        ..TaskFilter::default()
+    };
+    let refused = find(hidden).await.unwrap_err();
+    assert_eq!(
+        details(&refused),
+        vec![
+            pair("priority", "NOT_ALLOWED"),
+            pair("due", "NOT_ALLOWED"),
+            pair("assignee_membership_id", "NOT_ALLOWED"),
+            pair("subject_employee_id", "NOT_ALLOWED"),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_rules_of_a_request_type_include_those_of_its_own_event() {
+    let w = world().await;
+    let mut input = rule_input(
+        &[],
+        json!([{"title": "Hand over the work", "assignee": {"kind": "SUBJECT"},
+                "due": {"kind": "AFTER_EVENT", "days": 1}}]),
+    );
+    let every_request = tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    input.event_code = "LEAVE_APPROVED".into();
+    let every_leave = tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    let of = async |code: &str| {
+        tasks::rules::list(&w.module, &caller(&w.admin), Some(code))
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(|rule| rule.id)
+            .collect::<Vec<_>>()
+    };
+    // Before the first leave request (the type has no row yet) and after it.
+    let before = of("leave").await;
+    let source = leave(&w, 3).await;
+    let after = of("leave").await;
+    assert_eq!(before, after);
+    assert!(after.contains(&every_request) && after.contains(&every_leave));
+    for other in ["letter", "c_unknown"] {
+        let rules = of(other).await;
+        assert!(rules.contains(&every_request) && !rules.contains(&every_leave));
+    }
+    // The list says what happens: both rules ran for the leave.
+    let mut ran: Vec<Uuid> = log(&w, source)
+        .await
+        .iter()
+        .map(|run| run.rule.id)
+        .collect();
+    let mut both = vec![every_request, every_leave];
+    ran.retain(|id| both.contains(id));
+    ran.sort_unstable();
+    both.sort_unstable();
+    assert_eq!(ran, both);
     w.db.drop_database().await;
 }

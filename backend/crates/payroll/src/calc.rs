@@ -10,6 +10,7 @@
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
 //!   when the company chose `MINUTE_RATE`;
+//! - days HR adds or takes off by hand are worth the same daily wage (T-0198d);
 //! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage;
 //! - GOSI: contribution wage = basic + housing, bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
@@ -46,7 +47,8 @@ pub enum LineUnit {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off
+    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
+    /// WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -99,6 +101,10 @@ pub struct EmployeeMonth {
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
     pub overtime_minutes: i64,
+    /// Days HR added by hand, paid at the daily wage (T-0198d).
+    pub days_added: i64,
+    /// Days HR took off by hand, deducted at the daily wage (T-0198d).
+    pub days_deducted: i64,
     /// (code, amount) one-off additions.
     pub additions: Vec<(String, i64)>,
     /// (code, amount) one-off deductions.
@@ -139,6 +145,17 @@ pub struct Calculated {
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
 /// due and is not an Art. 92 deduction from a wage (T-0169).
 const NOT_EARNED: [&str; 4] = ["ABSENCE", "UNPAID_LEAVE", SICK_LEAVE_REDUCED, "LATE"];
+
+/// The line codes of the days HR adds or takes off by hand (T-0198d). Taking days off is a deduction
+/// HR entered, like the other entries: it is not in [`NOT_EARNED`].
+pub const WORK_DAYS_ADDED: &str = "WORK_DAYS_ADDED";
+pub const WORK_DAYS_DEDUCTED: &str = "WORK_DAYS_DEDUCTED";
+
+/// What the run's own deduction entries take, the days taken off by hand included.
+pub fn manual_deductions(month: &EmployeeMonth) -> i64 {
+    let entered: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
+    entered + month.days_at_daily_wage(month.days_deducted)
+}
 
 /// The line code of the unpaid share of sick days.
 pub const SICK_LEAVE_REDUCED: &str = "SICK_LEAVE_REDUCED";
@@ -230,6 +247,15 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
+    /// `days` at the daily wage: the full monthly wage / 30 (D2), rounded once.
+    fn days_at_daily_wage(&self, days: i64) -> i64 {
+        mul_div(
+            i128::from(self.monthly_wage()),
+            i128::from(days.max(0)),
+            DAYS_PER_MONTH_BASIS,
+        )
+    }
+
     fn prorate(&self, amount: i64) -> i64 {
         if self.employed_days >= self.days_in_period {
             amount
@@ -300,6 +326,15 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             LineUnit::Minutes,
         ));
     }
+    if input.days_added > 0 {
+        lines.push(counted(
+            WORK_DAYS_ADDED,
+            LineKind::Earning,
+            input.days_at_daily_wage(input.days_added),
+            input.days_added,
+            LineUnit::Days,
+        ));
+    }
     for (code, amount) in &input.additions {
         lines.push(line(code, LineKind::Earning, *amount));
     }
@@ -358,6 +393,15 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             input.minutes_at(wage, chargeable),
             chargeable,
             LineUnit::Minutes,
+        ));
+    }
+    if input.days_deducted > 0 {
+        lines.push(counted(
+            WORK_DAYS_DEDUCTED,
+            LineKind::Deduction,
+            input.days_at_daily_wage(input.days_deducted),
+            input.days_deducted,
+            LineUnit::Days,
         ));
     }
     for (code, amount) in &input.deductions {
@@ -428,6 +472,8 @@ mod tests {
             unpaid_leave_days: 0,
             sick_reduced: vec![],
             overtime_minutes: 0,
+            days_added: 0,
+            days_deducted: 0,
             additions: vec![],
             deductions: vec![],
             gosi: None,
@@ -463,6 +509,24 @@ mod tests {
         assert_eq!(result.deductions, 0);
         assert_eq!(result.net, 1_300_000);
         assert!(result.warnings.is_empty());
+    }
+
+    /// T-0198d: 1 300 000 / 30 a day, the same as a day of absence, whatever the month's length.
+    #[test]
+    fn days_by_hand_are_worth_the_daily_wage() {
+        let mut input = month();
+        input.days_added = 3;
+        input.days_deducted = 1;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, WORK_DAYS_ADDED), Some(130_000));
+        assert_eq!(amount(&result, WORK_DAYS_DEDUCTED), Some(43_333));
+        assert_eq!(result.net, 1_300_000 + 130_000 - 43_333);
+        let mut absent = month();
+        absent.absent_days = 1;
+        assert_eq!(amount(&calculate(&absent), "ABSENCE"), Some(43_333));
+        // HR's deduction, not pay that was never earned: it uses up the room of the half wage.
+        assert_eq!(wage_due(&result), 1_430_000);
+        assert_eq!(manual_deductions(&input), 43_333);
     }
 
     #[test]
