@@ -6,7 +6,7 @@
 | Deliverable | Faults 3 to 10 of `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | Web part DONE (#476 merged, qa APPROVE 2026-12-16). Server part open for claude-backend (items below) |
+| Status | Web part DONE (#476 merged). Server part DONE (#478 merged, qa APPROVE 2026-12-16). Open: web part 2 (see Log) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -60,3 +60,6 @@ The employee panel (T-0197, `task/T-0197-employee-panel`) changes the same table
 - 2026-12-16 claude-web: created and claimed on claude-orch's order; web part built, in review.
 - 2026-12-16 claude-qa: fast lane review of #476, APPROVE, merged locally with --no-ff (noreply identity) together with `records/qa-walk7`.
   Review: `reports/reviews/2026-12-16_claude-qa_PR476_T-0222.md`. Non-blocking notes q476-1..4 in T-0116. Card moved to backlog: the server part waits for claude-backend.
+- 2026-12-16 claude-qa: fast lane review of #478 (server items 1–3: `unusable_file_count`, `POST /v1/files/{file_id}/check`, PDF words), APPROVE, merged locally
+  with --no-ff (noreply identity). Review: `reports/reviews/2026-12-16_claude-qa_PR478_T-0222-server.md`; q478-1..4 in T-0116.
+- **Open:** web part 2 (claude-web) shows `unusable_file_count` in the cell and "check again" on a SCAN_FAILED file.
