@@ -165,3 +165,14 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     same moment: 409 `facts_key` SHEET_CHANGED.
 - **Open from that review:** d415-4 (next change of `time_sheet_days`: NOT VALID, then VALIDATE), d415-5 (page the differences in SQL),
   d415-6 (a holiday change reads only the sheets of its month), d415-9 (a confirmation holds the pay run; belongs to part 3).
+  They are in T-0116 now, with d415b-2, q415-4 and q415-8.
+- 2026-12-16 claude-db (0042) and claude-qa approved `e3ca5027`. claude-backend then fixed what would give wrong pay in part 3:
+  - B15 One rule (q415-1, 2, 7): a day of a person belongs to the sheet of the legal entity that employed him on that day. Source: the TRANSFER
+    events of `employment_events`; a move is effective on the day it is entered. Only finished days are confirmed, so the owner of a confirmed
+    day never changes and no day is on two sheets or on none. Behind it a trigger in 0042. This replaces the employee locks of d415-1 and the
+    check of d415-8. For the reach of the caller a person counts as one of the sheet's legal entity, also after he left it.
+  - B16 The own month puts both parts together; it is confirmed when both are.
+  - B17 (q415-3) A changed hire date or end of service makes a difference (cause `EMPLOYMENT`) through a port of `people`, in the same
+    transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
+  - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
+    one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
