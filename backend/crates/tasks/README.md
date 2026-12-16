@@ -31,6 +31,7 @@ Rules that must hold:
 
 For card part A3: a module announces a record state by publishing, in its own transaction,
 `record.state_changed` `{record_type, record_id, state, cancelled?}` (codes of `TaskRecordType` /
-`rules::CATALOG` proof states). Then enable the matching seeded rule.
+`rules::CATALOG` proof states). Then enable the matching seeded rule. `REQUEST` with `cancelled: true` = what was approved is taken
+back: it ends every open automatic task made from that request and proves nothing, the approval stays APPROVED (T-0223).
 
 Must NOT live here: another module's SQL (use its public services), UI text, settings definitions (tenancy).

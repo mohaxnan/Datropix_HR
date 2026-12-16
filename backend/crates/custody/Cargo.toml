@@ -1,6 +1,6 @@
 [package]
 name = "custody"
-description = "Layer 3 HR domain, module `custody`: asset catalog, assignment to employees with condition and signed acknowledgement, return, outstanding custody and the end-of-service clearance read."
+description = "Layer 3 HR domain, module `custody`: asset catalog, assignment to employees with condition and signed acknowledgement, the employee's requests, disputes, transfer, return, printed receipts, outstanding custody and the end-of-service clearance read."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,14 +14,19 @@ openapi = ["dep:utoipa", "kernel/openapi"]
 [dependencies]
 access = { workspace = true }
 alerts = { workspace = true }
+approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+documents = { workspace = true }
+jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+tenancy = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }

@@ -201,6 +201,19 @@ pub fn render(header: &ScrHeader, records: &[EdrRecord]) -> Result<String, AppEr
     String::from_utf8(bytes).map_err(|_| AppError::internal())
 }
 
+/// Why the bank file leaves a person out who is not paid yet, the reason it names first; empty = he is in
+/// it. The check before the month ([`crate::month`]) asks the same.
+pub(crate) fn skip_reasons(net: Money, has_iban: bool, has_id_number: bool) -> Vec<SkipReason> {
+    [
+        (net.halalas() <= 0, SkipReason::NetNotPositive),
+        (!has_iban, SkipReason::NoIban),
+        (!has_id_number, SkipReason::NoIdNumber),
+    ]
+    .into_iter()
+    .filter_map(|(skips, reason)| skips.then_some(reason))
+    .collect()
+}
+
 /// (fixed, variable) of a payslip's net pay.
 fn split(payslip: &Payslip) -> (i64, i64) {
     let net = payslip.net_amount.halalas().max(0);
@@ -253,16 +266,12 @@ pub async fn export(
         let details = bank.get(&payslip.employee_id);
         let iban = details.and_then(|d| d.iban.clone());
         let id_number = details.and_then(|d| d.id_number.clone());
-        let reason = if payslip.net_amount.halalas() <= 0 {
-            Some(SkipReason::NetNotPositive)
-        } else if paid.contains(&payslip.employee_id) {
+        let reason = if paid.contains(&payslip.employee_id) {
             Some(SkipReason::AlreadyPaid)
-        } else if iban.is_none() {
-            Some(SkipReason::NoIban)
-        } else if id_number.is_none() {
-            Some(SkipReason::NoIdNumber)
         } else {
-            None
+            skip_reasons(payslip.net_amount, iban.is_some(), id_number.is_some())
+                .first()
+                .copied()
         };
         match (reason, iban, id_number) {
             (None, Some(iban), Some(id_number)) => {

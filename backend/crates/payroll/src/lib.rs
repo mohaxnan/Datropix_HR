@@ -19,6 +19,7 @@
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
+//! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
@@ -44,6 +45,7 @@ pub mod entry_names;
 pub mod gosi;
 pub mod history;
 mod inputs;
+pub mod month;
 mod overtime;
 pub mod payments;
 pub mod payslip_pdf;

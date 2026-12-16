@@ -56,6 +56,11 @@ pub struct Tenant {
     pub today_alert: Uuid,
     /// T-0124: an AVAILABLE custody asset of this tenant (assignment FK probe).
     pub custody_asset: Uuid,
+    /// T-0154 B2: a custody type, an undertaking, a request and an assignment (custody FK probes).
+    pub custody_type: Uuid,
+    pub custody_undertaking: Uuid,
+    pub custody_request: Uuid,
+    pub custody_assignment: Uuid,
     /// T-0142: a violation of this tenant (statement / objection FK probes).
     pub violation: Uuid,
     /// T-0148: a task template, a task rule, a task series and a task of this tenant (tasks FK probes).
@@ -486,6 +491,10 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         letter_template,
         today_alert,
         custody_asset,
+        custody_type: Uuid::nil(),
+        custody_undertaking: Uuid::nil(),
+        custody_request: Uuid::nil(),
+        custody_assignment: Uuid::nil(),
         violation,
         task_template: Uuid::nil(),
         task_rule: Uuid::nil(),
@@ -525,6 +534,43 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("approval request");
+    // T-0154 B2: a type, an undertaking, a request and an assignment of its own asset (custody FK probes).
+    (tenant.custody_type, tenant.custody_undertaking) = sqlx::query_as(
+        "WITH t AS (INSERT INTO custody_types (tenant_id, category, name_ar, name_en) \
+                    VALUES ($1, 'VEHICLE', 'نوع', $2) RETURNING id), \
+              u AS (INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en) \
+                    VALUES ($1, 1, $2 || ' undertaking', $2 || ' undertaking') RETURNING id) \
+         SELECT t.id, u.id FROM t, u",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("custody type and undertaking");
+    tenant.custody_request = sqlx::query_scalar(
+        "INSERT INTO custody_requests (tenant_id, employee_id, kind, type_id, wanted_on, reason, \
+         requested_by_membership_id) VALUES ($1, $2, 'ISSUE', $3, DATE '2027-01-01', $4, $5) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.custody_type)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("custody request");
+    tenant.custody_assignment = sqlx::query_scalar(
+        "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($1, 'SEED_HELD', 'KEY', $3) RETURNING id) \
+         INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+         SELECT $1, a.id, $2, DATE '2026-02-01', 'GOOD' FROM a RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("custody assignment");
     // T-0148: a template, a rule, a series and a task of this tenant (tasks FK probes).
     tenant.task_template = sqlx::query_scalar(
         "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) \

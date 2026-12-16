@@ -16,6 +16,7 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         letters::approval_type(),
         attendance::approval_type(),
         discipline::approval_type(),
+        custody::approval_type(),
     ]
 }
 

@@ -11,9 +11,10 @@ use documents::RenderError;
 use kernel::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, LineUnit, PayLine};
+use crate::calc::{LineKind, LineUnit, OvertimeBasis, PayLine};
 use crate::payslips::{CarryReason, Payslip};
 use crate::runs::{PayrollRun, RunStatus};
 use crate::work_days::WorkDays;
@@ -239,6 +240,109 @@ fn detail(line: &PayLine, language: PayslipLanguage) -> String {
     rate.unwrap_or_default()
 }
 
+/// How an OVERTIME line was calculated, in the steps and words of the screen (T-0218). Every figure is
+/// the one stored with the payslip; nothing is calculated here but hours out of minutes.
+fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
+    let pick = |a: &'static str, e: &'static str| if ar { a } else { e };
+    let sar = |halalas: i64| ltr(&documents::format_money(halalas));
+    let days = days_word(basis.month_days, ar);
+    let day = hours_word(basis.day_minutes, ar);
+    let (wage, basic) = (sar(basis.hourly_wage), sar(basis.hourly_basic));
+    let hour = sar(basis.hour_amount);
+    let premium = ltr(&format!("{}%", two_places(i64::from(basis.premium_bp))));
+    let mut steps = vec![
+        format!(
+            "{}: {} ÷ {days} ÷ {day} = {wage}",
+            pick("أجر الساعة من الأجر الكامل", "Hour of the full wage"),
+            sar(basis.monthly_wage)
+        ),
+        format!(
+            "{}: {} ÷ {days} ÷ {day} = {basic}",
+            pick("أجر الساعة من الراتب الأساسي", "Hour of the basic salary"),
+            sar(basis.monthly_basic)
+        ),
+        format!(
+            "{}: {wage} + {premium} {} {basic} = {hour}",
+            pick("أجر الساعة الإضافية", "One overtime hour"),
+            pick("من", "of")
+        ),
+    ];
+    if let Some(minutes) = line.quantity {
+        steps.push(format!(
+            "{} {} × {hour} = {}",
+            pick("الساعات", "Hours"),
+            ltr(&format!("{}:{:02}", minutes / 60, minutes % 60)),
+            sar(line.amount)
+        ));
+    }
+    // The result stays beside its "=" when the line breaks.
+    let steps: Vec<String> = steps.iter().map(|s| s.replace("= ", "=\u{a0}")).collect();
+    let rule = match basis.day_rule {
+        OvertimeDayRule::EightOrContract => pick(
+            "8 ساعات، أو ساعات يوم العقد إن كانت أقل",
+            "8 hours, or the contract's day when it is shorter",
+        ),
+        OvertimeDayRule::Contract => pick("ساعات يوم العقد كما هي", "the contract's day as it is"),
+    };
+    json!({
+        "title": pick("كيف حُسب العمل الإضافي", "How the overtime was calculated"),
+        "steps": steps,
+        "notes": [
+            format!(
+                "{}: {rule}.",
+                pick(
+                    "ساعات اليوم بحسب إعداد الشركة وقت الحساب",
+                    "Hours of a day by the company setting at the time"
+                )
+            ),
+            pick(
+                "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
+                "The amounts here are rounded for reading and can differ from the item's amount by a few halalas."
+            ),
+        ],
+    })
+}
+
+/// A figure in a left-to-right isolate: it keeps its own order inside an Arabic sentence.
+fn ltr(text: &str) -> String {
+    format!("\u{2066}{text}\u{2069}")
+}
+
+/// Hundredths as a short decimal: 800 is 8, 960 is 9.6, 725 is 7.25.
+fn two_places(hundredths: i64) -> String {
+    let text = format!("{}.{:02}", hundredths / 100, hundredths % 100);
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// `30 يومًا`, `30 days`.
+fn days_word(days: i64, ar: bool) -> String {
+    match (ar, days) {
+        (false, 1) => "1 day".to_owned(),
+        (false, _) => format!("{days} days"),
+        (true, 1) => "يوم واحد".to_owned(),
+        (true, 2) => "يومان".to_owned(),
+        (true, _) => match days % 100 {
+            3..=10 => format!("{days} أيام"),
+            11..=99 => format!("{days} يومًا"),
+            _ => format!("{days} يوم"),
+        },
+    }
+}
+
+/// Minutes of a day as hours in words: 480 is `8 ساعات`, 576 is `9.6 ساعة`.
+fn hours_word(minutes: i64, ar: bool) -> String {
+    let hundredths = (minutes * 100 + 30) / 60;
+    let figure = ltr(&two_places(hundredths));
+    match (ar, hundredths) {
+        (false, 100) => format!("{figure} hour"),
+        (false, _) => format!("{figure} hours"),
+        (true, 100) => "ساعة واحدة".to_owned(),
+        (true, 200) => "ساعتان".to_owned(),
+        (true, h) if h % 100 == 0 && (300..=1_000).contains(&h) => format!("{figure} ساعات"),
+        (true, _) => format!("{figure} ساعة"),
+    }
+}
+
 /// The printed reference of a payslip: `PS-` + the first 8 hex digits of its id.
 pub fn reference(id: Uuid) -> String {
     let simple = id.simple().to_string().to_uppercase();
@@ -285,11 +389,14 @@ pub fn layout_inputs(
             .iter()
             .filter(|l| l.kind == kind)
             .map(|l| {
-                json!([
-                    line_name(l, header, language),
-                    detail(l, language),
-                    money(l.amount)
-                ])
+                let mut row = vec![
+                    json!(line_name(l, header, language)),
+                    json!(detail(l, language)),
+                    json!(money(l.amount)),
+                ];
+                // A payslip from before T-0218 has no figures and prints as it did.
+                row.extend(l.overtime.as_ref().map(|basis| explained(basis, l, ar)));
+                Value::Array(row)
             })
             .collect()
     };
@@ -476,13 +583,20 @@ impl Prepared {
     /// stop the compile, so the place goes with the work and not with the request.
     pub(crate) async fn render_holding(self, place: Option<Place>) -> Result<PayslipPdf, AppError> {
         let Prepared {
-            inputs,
+            mut inputs,
             count,
             file_name,
         } = self;
         let work = move || {
             let _place = place;
-            render_file(&inputs, count <= TAGGED_PAYSLIPS)
+            let tagged = count <= TAGGED_PAYSLIPS;
+            match render_file(&inputs, tagged) {
+                // A long file that fitted before the overtime was explained still comes out.
+                Err(RenderError::TooLarge) if shorten_explanations(&mut inputs) => {
+                    render_file(&inputs, tagged)
+                }
+                result => result,
+            }
         };
         let bytes = tokio::task::spawn_blocking(work)
             .await
@@ -497,6 +611,30 @@ impl Prepared {
             })?;
         Ok(PayslipPdf { file_name, bytes })
     }
+}
+
+/// Puts one sentence in place of every overtime explanation, for a file that would be too large.
+/// `false` = there was none.
+fn shorten_explanations(inputs: &mut Value) -> bool {
+    let sentence = if inputs["lang"] == "ar" {
+        "تجد طريقة حساب العمل الإضافي في القسيمة إذا نُزّلت وحدها."
+    } else {
+        "How the overtime was calculated is shown on the payslip when it is downloaded on its own."
+    };
+    let mut shortened = false;
+    let slips = inputs["slips"].as_array_mut().into_iter().flatten();
+    for section in slips
+        .filter_map(|slip| slip["sections"].as_array_mut())
+        .flatten()
+    {
+        for row in section["rows"].as_array_mut().into_iter().flatten() {
+            if let Some(explanation) = row.get_mut(3) {
+                *explanation = json!({ "title": "", "steps": [], "notes": [sentence] });
+                shortened = true;
+            }
+        }
+    }
+    shortened
 }
 
 fn render_file(inputs: &Value, tagged: bool) -> Result<Vec<u8>, RenderError> {
@@ -734,6 +872,25 @@ mod tests {
         }
     }
 
+    /// Two hours at a basic wage of 12 000 and a full wage of 16 850, as the calculation stores them.
+    fn overtime() -> PayLine {
+        let mut overtime = line("OVERTIME", LineKind::Earning, 19_042);
+        overtime.quantity = Some(120);
+        overtime.unit = Some(LineUnit::Minutes);
+        overtime.overtime = Some(OvertimeBasis {
+            day_rule: OvertimeDayRule::EightOrContract,
+            month_days: 30,
+            day_minutes: 480,
+            monthly_wage: 1_685_000,
+            monthly_basic: 1_200_000,
+            hourly_wage: 7_021,
+            hourly_basic: 5_000,
+            premium_bp: 5_000,
+            hour_amount: 9_521,
+        });
+        overtime
+    }
+
     fn header() -> PayslipHeader {
         PayslipHeader {
             company_ar: "شركة المثال للتجارة".to_owned(),
@@ -913,6 +1070,110 @@ mod tests {
         }
     }
 
+    /// T-0218: the overtime line explains itself in the four steps of the screen, figures left to right.
+    #[test]
+    fn overtime_explains_itself_from_the_stored_figures() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let inputs = |slip: &Payslip, language| {
+            layout_inputs(slip, &run(RunStatus::Locked), &header(), language, day)
+        };
+        let mut slip = payslip();
+        slip.lines.push(overtime());
+        // Without the marks that hold the figures together.
+        let plain = |text: &Value| {
+            text.as_str()
+                .unwrap()
+                .replace(['\u{2066}', '\u{2069}'], "")
+                .replace('\u{a0}', " ")
+        };
+        let steps = |inputs: &Value| -> Vec<String> {
+            let steps = inputs["sections"][0]["rows"][3][3]["steps"].as_array();
+            steps.unwrap().iter().map(plain).collect()
+        };
+        let english = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            steps(&english),
+            [
+                "Hour of the full wage: 16,850.00 ÷ 30 days ÷ 8 hours = 70.21",
+                "Hour of the basic salary: 12,000.00 ÷ 30 days ÷ 8 hours = 50.00",
+                "One overtime hour: 70.21 + 50% of 50.00 = 95.21",
+                "Hours 2:00 × 95.21 = 190.42",
+            ]
+        );
+        let arabic = inputs(&slip, PayslipLanguage::Ar);
+        assert_eq!(
+            steps(&arabic),
+            [
+                "أجر الساعة من الأجر الكامل: 16,850.00 ÷ 30 يومًا ÷ 8 ساعات = 70.21",
+                "أجر الساعة من الراتب الأساسي: 12,000.00 ÷ 30 يومًا ÷ 8 ساعات = 50.00",
+                "أجر الساعة الإضافية: 70.21 + 50% من 50.00 = 95.21",
+                "الساعات 2:00 × 95.21 = 190.42",
+            ]
+        );
+        let row = &arabic["sections"][0]["rows"][3];
+        assert_eq!(row[2], "190.42");
+        assert_eq!(
+            row[3]["steps"][3],
+            "الساعات \u{2066}2:00\u{2069} × \u{2066}95.21\u{2069} =\u{a0}\u{2066}190.42\u{2069}"
+        );
+
+        // A payslip from before has no figures: the row is as it was, and no amount differs.
+        let mut old = slip.clone();
+        old.lines.last_mut().unwrap().overtime = None;
+        let before = inputs(&old, PayslipLanguage::Ar);
+        assert_eq!(
+            before["sections"][0]["rows"][3],
+            json!(["العمل الإضافي", "120 دقيقة", "190.42"])
+        );
+        assert_eq!(
+            (&before["net"], &before["sections"][0]["total"]),
+            (&arabic["net"], &arabic["sections"][0]["total"])
+        );
+
+        for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+            for one in [&slip, &old] {
+                let mut inputs = file(2, one, RunStatus::Locked, language, day);
+                assert!(render_file(&inputs, true).unwrap().starts_with(b"%PDF-"));
+                // Too large a file says where the explanation is, and keeps every amount.
+                let whole = inputs.clone();
+                assert_eq!(
+                    shorten_explanations(&mut inputs),
+                    one.lines.last().unwrap().overtime.is_some()
+                );
+                assert_eq!(
+                    inputs["slips"][1]["sections"][0]["rows"][3][2],
+                    whole["slips"][1]["sections"][0]["rows"][3][2]
+                );
+                assert!(render_file(&inputs, false).unwrap().starts_with(b"%PDF-"));
+            }
+        }
+    }
+
+    #[test]
+    fn hours_and_days_read_in_words() {
+        let words = [480, 576, 432, 435, 60, 120, 660]
+            .map(|minutes| hours_word(minutes, true).replace(['\u{2066}', '\u{2069}'], ""));
+        assert_eq!(
+            words,
+            [
+                "8 ساعات",
+                "9.6 ساعة",
+                "7.2 ساعة",
+                "7.25 ساعة",
+                "ساعة واحدة",
+                "ساعتان",
+                "11 ساعة"
+            ]
+        );
+        assert_eq!(hours_word(60, false), "\u{2066}1\u{2069} hour");
+        assert_eq!(days_word(30, true), "30 يومًا");
+        assert_eq!(days_word(30, false), "30 days");
+        assert_eq!(
+            (two_places(5_000), two_places(1_250)),
+            ("50".into(), "12.5".into())
+        );
+    }
+
     /// T-0180: two free names are two rows with their own names; without an English name the Arabic
     /// one is printed. The name on the line wins over everything else.
     #[test]
@@ -1032,11 +1293,18 @@ mod tests {
             named.name_ar = Some(format!("حسم تجريبي رقم {number}"));
             slip.lines.push(named);
         }
+        // Since T-0218 with the explanation; a file that is then too large gets the short sentence.
+        slip.lines.push(overtime());
         for people in [TAGGED_PAYSLIPS, MAX_PAYSLIPS] {
-            let inputs = file(people, &slip, RunStatus::Approved, PayslipLanguage::Ar, day);
-            let pdf = render_file(&inputs, people <= TAGGED_PAYSLIPS)
-                .unwrap_or_else(|e| panic!("{people}: {e:?}"));
-            println!("{people} payslips: {} bytes", pdf.len());
+            let mut inputs = file(people, &slip, RunStatus::Approved, PayslipLanguage::Ar, day);
+            let tagged = people <= TAGGED_PAYSLIPS;
+            match render_file(&inputs, tagged) {
+                Ok(pdf) => println!("{people} explained payslips: {} bytes", pdf.len()),
+                Err(e) => println!("{people} explained payslips: {e:?}"),
+            }
+            shorten_explanations(&mut inputs);
+            let pdf = render_file(&inputs, tagged).unwrap_or_else(|e| panic!("{people}: {e:?}"));
+            println!("{people} shortened payslips: {} bytes", pdf.len());
         }
     }
 
@@ -1047,7 +1315,9 @@ mod tests {
     fn write_sample_payslips() {
         let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
         for (language, name) in [(PayslipLanguage::Ar, "ar"), (PayslipLanguage::En, "en")] {
-            let inputs = file(1, &payslip(), RunStatus::Locked, language, day);
+            let mut slip = payslip();
+            slip.lines.push(overtime());
+            let inputs = file(1, &slip, RunStatus::Locked, language, day);
             let pdf = documents::render_pdf(LAYOUT, &inputs).unwrap();
             let path = std::env::temp_dir().join(format!("datropix-payslip-sample-{name}.pdf"));
             std::fs::write(path, pdf).unwrap();

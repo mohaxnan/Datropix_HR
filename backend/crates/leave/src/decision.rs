@@ -22,6 +22,9 @@ use crate::requests::LeaveStatus;
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("leave.request.decided");
 
+/// The job applied a decision (T-0223).
+pub const DECIDED: audit::Action = audit::Action::new("leave.request.decide");
+
 #[derive(Debug, Deserialize)]
 struct Payload {
     event_type: String,
@@ -129,6 +132,15 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             JobFailure::retry("a leave did not reach its confirmed sheet")
         })?;
     }
+    audit::record_decision(
+        &mut tx,
+        DECIDED,
+        ("leave_request", leave_id),
+        &current,
+        status.db_value(),
+    )
+    .await
+    .map_err(|_| JobFailure::retry("audit of the decision failed"))?;
     tx.commit().await?;
     tracing::info!(leave_request_id = %leave_id, status = status.db_value(), "leave request decided");
     Ok(Applied::Decided(status))

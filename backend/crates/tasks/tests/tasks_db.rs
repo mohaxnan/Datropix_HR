@@ -993,3 +993,31 @@ async fn a_member_without_a_role_is_refused_everywhere() {
     let _ = TaskRecordType::Loan;
     w.db.drop_database().await;
 }
+
+/// T-0210: the tasks of one person's first page. Without the right on him it is a refusal, never an
+/// empty list that reads as "nothing waits".
+#[tokio::test]
+async fn the_open_tasks_about_a_person_need_the_right_on_him() {
+    let w = world().await;
+    tasks::tasks::create(
+        &w.module,
+        &caller(&w.admin),
+        &NewTaskInput {
+            subject_employee_id: Some(w.staff_employee),
+            ..manual("Synthetic follow-up", w.officer.membership_id)
+        },
+    )
+    .await
+    .unwrap();
+    let page = PageRequest::new(Some(20), None).unwrap();
+    let found = tasks::tasks::open_about(&w.module, &caller(&w.admin), w.staff_employee, &page)
+        .await
+        .unwrap();
+    assert_eq!(found.items.len(), 1);
+    assert_eq!(found.items[0].title, "Synthetic follow-up");
+    let refused = tasks::tasks::open_about(&w.module, &caller(&w.staff), w.staff_employee, &page)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
