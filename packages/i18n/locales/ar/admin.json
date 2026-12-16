@@ -630,6 +630,7 @@
       "role_lookup": "من يستطيع ماذا؟",
       "role_compare": "مقارنة دورين",
       "alert_schedule": "أيام التنبيه وأنواعه",
+      "work_locations": "أماكن العمل",
       "special_cases": "حالات خاصة"
     },
     "syn": {
@@ -664,6 +665,7 @@
       "role_lookup": "من يستطيع، البحث عن صلاحية، who can, permission lookup",
       "role_compare": "مقارنة الأدوار، compare roles",
       "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end",
+      "work_locations": "الفروع، المواقع، مقر العمل، branches, sites, offices",
       "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours",
       "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up"
     },

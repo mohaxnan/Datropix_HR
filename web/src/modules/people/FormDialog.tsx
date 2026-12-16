@@ -21,6 +21,7 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   submitVariant = 'default',
+  cancelLabel,
   children,
 }: {
   title: string;
@@ -33,6 +34,8 @@ export function FormDialog({
   onSubmit: () => Promise<boolean> | boolean;
   submitLabel?: string;
   submitVariant?: 'default' | 'destructive';
+  /** Where "Cancel" could be read as the action itself. */
+  cancelLabel?: string;
   children?: ReactNode;
 }) {
   const { t } = usePeopleTranslation();
@@ -69,7 +72,7 @@ export function FormDialog({
           {children}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-              {t('common.cancel')}
+              {cancelLabel ?? t('common.cancel')}
             </Button>
             <Button type="submit" variant={submitVariant} disabled={saving}>
               {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}

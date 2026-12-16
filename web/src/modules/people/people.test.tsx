@@ -132,6 +132,7 @@ describe('Employees list', () => {
 describe('Employee profile', () => {
   it('shows personal details with masked ID and IBAN, Hijri birth date', async () => {
     const { client } = mockApi();
+    window.history.replaceState(null, '', '/?tab=personal');
     renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client });
     expect(await screen.findByRole('heading', { level: 1, name: 'أحمد المثالي' })).toBeInTheDocument();
     expect(screen.getByText('••••••0000')).toBeInTheDocument();
@@ -155,7 +156,7 @@ describe('Employee profile', () => {
     await user.click(screen.getByRole('tab', { name: 'History' }));
     expect(await screen.findByText('Hired')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Organization' }));
+    await user.click(screen.getByRole('tab', { name: 'Job and work location' }));
     expect(await screen.findByRole('link', { name: 'Ahmad Almithali' })).toHaveAttribute('href', `/people/employees/${FIRST_ID}`);
     expect(await screen.findByText('Finance')).toBeInTheDocument();
   }, 20_000);

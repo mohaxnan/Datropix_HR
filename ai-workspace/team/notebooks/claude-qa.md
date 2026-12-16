@@ -1213,3 +1213,6 @@
   main ee116c2b; q465-1..4. Lesson: for "totals shown before saving are exact", trace each figure to its source — two came from the
   server as integer halalas, the third (overtime) was summed in the web; and for a re-check after a lost save, ask what the warning says
   when the lost save did go through.
+- 2026-12-16: review #468 + #471 (T-0200 web W1/W2, stacked) → APPROVE, merged locally (noreply). Scope = trial `merge --no-commit` of the
+  stack head onto origin/main and `diff --cached` (three-dot showed main's own payroll files because of multiple merge bases). Lesson: for a
+  full-replace PUT, check both that every contract field is sent AND whether the base object is re-read before save (q468-1/2).

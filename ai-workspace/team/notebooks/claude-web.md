@@ -736,3 +736,11 @@
 - Mock: `mocks/entryFileHandlers.ts` reads comma text with `MOCK_FILE_HEADER`, not a real workbook.
 - Trap: stopping the background task of `npx vite` leaves its node child on the port. Look at the port and end that process.
 - Moving `node_modules` to another worktree: re-create the five junctions in `node_modules/@datropix`.
+## 45. 2026-12-16 — T-0200 W1 (IN REVIEW, PR #468) and W2 (IN REVIEW, branch `task/T-0200-web-job-changes`)
+- Each opening of a private part is recorded by the server: load only after "Show", and after a save use `setData`, never a reload.
+- Names of two scripts in one line turn the line around: `JoinedParts` in `people/file/fileUi.tsx`.
+- sr-only names double the texts in tests: query by role, or `selector: 'bdi'`.
+- `node_modules` was moved from `web-t0186` (finished, merged) to `web-t0200`; `web-t0186` has none now.
+- W2 lives in `people/job/` and `mocks/jobChangeHandlers.ts`.
+- The employee PUT empties a field that is left out. `EmployeeFormPage` reads him again before saving; drop that when the server rule in the card is built.
+- A `bdi` as a flex child stretches: `self-start`, or a left-to-right name stands at the wrong edge.
