@@ -999,3 +999,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q480-5 Writers that reach pay without an audit row in the same transaction are not seen (card limit). Spot-checked attendance (reconcile runs in the fact's tx), leave, people contracts: audited. Not checked: imports, GOSI rates/settings, connector punch ingestion, every payroll/loans/discipline writer. A test that each pay-input writer writes an audit row would make the rule enforceable.
   - q480-6 The refusal after three attempts has no test (card says so).
   - q480-7 Not checked by qa: no cargo/DB run (low memory); CI ci-gate at 0dc09671 is the proof. Merge onto origin/main auto-merged runs.rs (main added `insert_run`/`run_of_month`, disjoint from review/lock), payroll_db.rs, openapi.yaml, schema.d.ts; not compiled, main CI tests it. Conflicts: this file and the claude-backend notebook, both sides kept.
+- 2026-12-17 claude-db, migrations of #484, #496, #499, #500, signed off by reading:
+  - d484-1 The trigger lets the api move an unsent file to any record type; that the sender is the uploader is checked by the code only (`set_of_record`). Consider allowing only known types in the trigger.
+  - d496-1 The company-wide list sorts by `work_date`, but the index starts with the employee. Add `(tenant_id, work_date DESC, id DESC)` when the table grows.
+  - d496-2 `decided_at` and `approval_request_id` can still be updated after the decision; only the code prevents it.
+  - d496-3 The next check on `time_sheet_days`: add it NOT VALID and VALIDATE it in a later migration file (both in one file would keep the lock anyway).
+  - q484-1 `set_of_record` removes a returned request's dropped files without checking a legal hold (same as `remove_of_record`); bytes stay, but the file closes.
+  - q484-2 Opening/removing an own unsent file needs no right at all after the submit right is taken away (by design: "stays his"); revisit when rights are revoked for misuse.
+  - q484-3 `api::file_owners` builds a second `Approvals` instance next to the router's; keep their clock/directory in step or share one.
+  - d500-1 The link is a code without a foreign key; the trigger checks it when it is set. Safe while names are never deleted: whoever adds a DELETE right must add the key.

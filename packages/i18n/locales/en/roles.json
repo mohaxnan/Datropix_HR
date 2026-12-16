@@ -60,6 +60,7 @@
     "leave_request_submit": "Request leave for oneself",
     "leave_request_submit_on_behalf": "Request leave for an employee",
     "leave_type_manage": "Manage leave types, public holidays and balance adjustments",
+    "leave_paper_open": "Open the papers of leave requests (may be medical)",
     "payroll_run_read": "View payroll runs, payslips and pay components",
     "payroll_run_manage": "Prepare and calculate a payroll run and edit its lines",
     "payroll_run_lock": "Approve a payroll run for good (lock)",

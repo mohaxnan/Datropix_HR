@@ -17,7 +17,8 @@ const FIELDS_BYTES: usize = 32 * 1024;
 
 /// Checks and normalizes the result fields sent under `field`: keys and option codes are the
 /// client's (`f1`, `o1`, so a condition in the same save can name them) or given here. EMPLOYEE is
-/// not allowed yet (it needs the org scope check of a request).
+/// not allowed yet (it needs the org scope check of a request), nor ATTACHMENT (the files of a task's
+/// result are slice 5 of T-0199).
 pub(crate) fn clean_fields(
     input: &[FormField],
     field: &str,
@@ -32,7 +33,7 @@ pub(crate) fn clean_fields(
     }
     let before = problems.len();
     for (index, one) in input.iter().enumerate() {
-        if one.field_type == FieldType::Employee {
+        if matches!(one.field_type, FieldType::Employee | FieldType::Attachment) {
             problems.push(field_error(
                 format!("{field}[{index}].field_type"),
                 "NOT_ALLOWED",
