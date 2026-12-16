@@ -565,13 +565,6 @@ export function EntryDialog({
                   <p className="text-xs text-muted-foreground">{t('entries.newName')}</p>
                 ) : null}
               </div>
-              {asksEnglish ? (
-                <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
-                  {(control) => (
-                    <Input {...control} dir="ltr" lang="en" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />
-                  )}
-                </Field>
-              ) : null}
             </>
           ) : null}
           {overtime ? (
@@ -600,6 +593,14 @@ export function EntryDialog({
           >
             {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
           </Field>
+          {/* It appears while the name is typed: after the other fields, so that Tab goes from the name to the amount. */}
+          {asksEnglish ? (
+            <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
+              {(control) => (
+                <Input {...control} dir="ltr" lang="en" value={values.name_en} onChange={(event) => set('name_en', event.target.value)} />
+              )}
+            </Field>
+          ) : null}
           {people ? (
             <details className="text-sm">
               <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">

@@ -27,7 +27,10 @@ export function MobileNav({ currentPath }: { currentPath: string }) {
           <SheetTitle className="text-base font-semibold text-primary">{t('app.productName')}</SheetTitle>
         </div>
         <TodayDate placement="menu" />
-        <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
+        {/* The drawer is as high as the window and the menu is longer: it scrolls here, under the title. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
+        </div>
       </SheetContent>
     </Sheet>
   );

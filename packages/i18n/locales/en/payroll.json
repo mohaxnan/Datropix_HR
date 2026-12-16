@@ -348,6 +348,8 @@
     "PENALTIES_OVER_MONTHLY_CAP": "Penalties exceed five days’ wage: the rest is carried to next month (Art. 70).",
     "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them.",
+    "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
+    "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Attendance recorded but not deducted. Early leave: {{early}} min. Short hours: {{short}} min. Days with a missing punch: {{missing}}. Review before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
     "ATTENDANCE_PARTIAL": "The month is not over: attendance is counted up to yesterday only. Calculate again after the month ends.",
@@ -569,9 +571,11 @@
     "entered": "entered this month",
     "enteredCorrected": "entered this month, then changed",
     "hours": "h",
+    "open": "view",
+    "openToChange": "edit or delete",
+    "overtimeRate": "An overtime hour is worth the full hourly wage plus half the hourly basic salary.",
     "days_one": "day",
     "days_other": "days",
-    "show": "({{name}}): show the items",
     "close": "Close"
   },
   "edit": {
