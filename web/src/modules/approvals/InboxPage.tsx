@@ -29,6 +29,7 @@ import {
 import { DelegationsPanel } from './DelegationsPanel';
 import { APPROVALS_PATHS } from './paths';
 import { DecisionDialog } from './RequestDialogs';
+import { RequestFactsLine } from './requestFactsUi';
 import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -89,7 +90,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
   const rows = list.items.filter((request) => !overdueOnly || isOverdue(request.step_due_at));
   const typeName = (request: ApprovalRequest) => {
     const type = types.find((candidate) => candidate.id === request.request_type_id);
-    return type ? pick(type.name_ar, type.name_en) : request.request_type_code;
+    return type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   };
 
   function decided(request: ApprovalRequest, decision: Decision) {
@@ -145,6 +146,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
                       </Link>
                       {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
                       {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
+                      <RequestFactsLine request={request} />
                       <span className="block text-xs font-normal text-muted-foreground">
                         <Ltr>{number}</Ltr>
                         {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}

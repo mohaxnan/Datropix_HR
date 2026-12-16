@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { NavLinks } from '@/app/layout/NavLinks';
 import { SessionProvider } from '@/modules/auth/session';
@@ -84,5 +84,59 @@ describe('menu shows a page only to those who may open it (own effective permiss
     renderNav(() => errorResponse(500, 'INTERNAL'));
     expect(await screen.findByRole('link', { name: 'الإعدادات' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'الموظفون' })).toBeInTheDocument();
+  });
+});
+
+/** T-0184: a department head may hold the `employee` role only; what waits for him must be in his menu. */
+describe('«الموافقات» in the menu of an employee', () => {
+  function renderEmployeeNav(inbox: () => Response, currentPath = '/') {
+    const { client, requests } = fakeApi({
+      'GET /v1/auth/session': () =>
+        jsonResponse(
+          200,
+          testSession({ memberships: [{ ...testSession().memberships[0]!, role_codes: ['employee'] }], permissions: ['approvals.type.read'] }),
+        ),
+      'GET /v1/approvals/inbox': inbox,
+    });
+    renderScreen(
+      <SessionProvider>
+        <MyPermissionsProvider>
+          <NavLinks currentPath={currentPath} />
+        </MyPermissionsProvider>
+      </SessionProvider>,
+      { client },
+    );
+    return requests;
+  }
+  const inbox = (items: unknown[]) => () => jsonResponse(200, { items, page: { has_more: false, next_cursor: null } });
+
+  it('is listed after «طلباتي» when a request waits for him', async () => {
+    const requests = renderEmployeeNav(inbox([{ id: 'r' }]));
+    // Until the session is known the full menu is drawn; the employee's own menu has no employee list.
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
+    expect(await screen.findByRole('link', { name: 'الموافقات' })).toHaveAttribute('href', '/approvals');
+    const pages = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(pages.indexOf('/approvals')).toBe(pages.indexOf('/requests') + 1);
+    expect(requests.filter((request) => request.path.startsWith('/v1/approvals/inbox'))).toHaveLength(1);
+  });
+
+  it('is left out when nothing waits or the inbox cannot be read, and stays on the page itself', async () => {
+    let asked = 0;
+    const count = (answer: () => Response) => () => {
+      asked += 1;
+      return answer();
+    };
+    renderEmployeeNav(count(inbox([])));
+    await waitFor(() => expect(asked).toBe(1));
+    await act(async () => undefined);
+    expect(screen.queryByRole('link', { name: 'الموافقات' })).not.toBeInTheDocument();
+    cleanup();
+    renderEmployeeNav(count(() => errorResponse(500, 'INTERNAL')));
+    await waitFor(() => expect(asked).toBe(2));
+    await act(async () => undefined);
+    expect(screen.queryByRole('link', { name: 'الموافقات' })).not.toBeInTheDocument();
+    cleanup();
+    renderEmployeeNav(inbox([]), '/approvals');
+    expect(await screen.findByRole('link', { name: 'الموافقات' })).toHaveAttribute('aria-current', 'page');
   });
 });
