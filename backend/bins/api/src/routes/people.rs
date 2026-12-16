@@ -8,7 +8,7 @@ use std::sync::Arc;
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::PageRequest;
+use kernel::{CivilDate, PageRequest};
 use people::contracts::{Contract, ContractInput, ContractList};
 use people::directory::{UserLink, UserLinkInput};
 use people::documents::{
@@ -67,6 +67,20 @@ pub struct EmployeeQuery {
     /// Only employees with this status.
     #[param(inline)]
     pub status: Option<EmployeeStatus>,
+    /// Only employees with this position.
+    pub position_id: Option<Uuid>,
+    /// Only employees who report directly to this employee.
+    pub manager_id: Option<Uuid>,
+    /// Only employees of this work location.
+    pub work_location_id: Option<Uuid>,
+    /// Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
+    pub nationality: Option<String>,
+    /// Only employees whose latest contract ends on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub contract_end_from: Option<CivilDate>,
+    /// Only employees whose latest contract ends on or before this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub contract_end_to: Option<CivilDate>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -156,6 +170,12 @@ pub async fn list_employees(
         legal_entity_id: query.legal_entity_id,
         org_unit_id: query.org_unit_id,
         status: query.status,
+        position_id: query.position_id,
+        manager_id: query.manager_id,
+        work_location_id: query.work_location_id,
+        nationality: query.nationality,
+        contract_end_from: query.contract_end_from,
+        contract_end_to: query.contract_end_to,
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(

@@ -9,7 +9,15 @@ import { usePeopleTranslation } from './usePeopleTranslation';
  * active language. The value is the alpha-3 code. A native select: keyboard type-ahead and screen
  * readers work as everywhere else.
  */
-export function NationalitySelect({ value, ...props }: Omit<ComponentProps<'select'>, 'children'> & { value: string }) {
+export function NationalitySelect({
+  value,
+  emptyLabel,
+  ...props
+}: Omit<ComponentProps<'select'>, 'children'> & {
+  value: string;
+  /** What no choice means, where that is an answer (a filter: "All"). */
+  emptyLabel?: string;
+}) {
   const { t } = usePeopleTranslation();
   const { locale } = useBilingual();
   const common: readonly string[] = COMMON_NATIONALITIES;
@@ -17,7 +25,7 @@ export function NationalitySelect({ value, ...props }: Omit<ComponentProps<'sele
   const known = common.includes(value) || all.includes(value);
   return (
     <Select value={value} {...props}>
-      <option value="">{t('form.choose')}</option>
+      <option value="">{emptyLabel ?? t('form.choose')}</option>
       {/* A stored code the list does not know stays selectable instead of silently changing. */}
       {value && !known ? <option value={value}>{value}</option> : null}
       <optgroup label={t('nationality.common')}>
