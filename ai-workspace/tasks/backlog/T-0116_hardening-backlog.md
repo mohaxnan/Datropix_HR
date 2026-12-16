@@ -785,7 +785,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q419r-2 Not checked: whether holders of `payroll.run.read` limited to one legal entity can open files of another entity's run entry.
     ANSWERED 2026-12-16 claude-qa: no. `entry_files.rs:51-62` asks `Caller::require` (`access/src/lib.rs:180`, scope ALL only; `scope.rs:394` LegalEntity does not cover Target::Tenant); `payroll.run.*` are not scoped (`access/src/catalog.rs:93-96`). A one-entity holder reaches no run and no file at all (404). Product gap, not a fault: payroll per legal entity cannot be given today.
 - From PR #443 (T-0170 part 1, entries of an open run from one Excel file, server; claude-qa, 2026-12-16):
-  - q443-1 A file with refused rows still saves its READY rows (card flow, step 3; the `check` fingerprint guarantees only what was shown is saved). Orch's brief expected "one bad row stores nothing": decide if an all-or-nothing switch is wanted.
+  - q443-1 A file with refused rows still saves its READY rows, all or none (card flow, step 3; orch confirmed 2026-12-16). Holds: the check lists the refused rows with reasons before saving, the `check` fingerprint stops a save that differs from what was shown, and one transaction means nothing is half saved.
   - q443-2 A row equal to an entry typed by hand (same employee, kind, name, amount, note) is ALREADY_SAVED and never added; a wanted second identical entry needs another note. Say so on the upload screen.
   - q443-3 A number cell is accepted within 1e-4 of a whole halala (`workbook.rs` `scaled`): a formula result such as 100.000001 is taken as 100.00. Safe for money (below one halala), but it is the one place where a value is not read as typed.
   - q443-4 A negative amount is OUT_OF_RANGE with no hint that a deduction is written as a positive number of kind «حسم».
@@ -800,6 +800,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q449-4 A step limited to a leaving reason or contract type is shown as "does not open now" (`step_skipped`); not checked whether the form lets a user add such a step.
   - q449-5 The settings-hub card exists only on the web (`needs`), the server's hub does not list it; remove `needs` when it does.
   - q449-6 Merged with only the web notebook conflicting (both kept, renumbered §43); `mockApiClient.ts` auto-merged. CI ran on the PR head 1922918f, not on the joined tree.
+  - q454-1 PR #454 (API routes in groups; claude-qa 2026-12-16): pure split, same routes in the same order; guard test builds `documented()` on a 1 MiB thread. Merged before #443; #443's four routes auto-merged into `payroll_routes`. CI ran on the PR heads, not on the joined tree.
   - q449-7 Not checked by qa: a browser, a phone, a screen reader, the English screens by eye, the server's rule engine end to end.
   - q419r-3 The bulk save of #441 answers a replay with `file_count: 0` (no `count_files` there); a bulk entry gets no files at creation, so only a later replay could show 0 for an entry that has files.
   - q419r-4 A group entry (#452) shows no file field: decided in the merge (a file belongs to one entry); add files per entry afterwards from the cell list.
