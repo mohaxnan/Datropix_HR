@@ -167,6 +167,12 @@
     "to": "to {{actor}}",
     "step": "Step {{n}}",
     "round": "Round {{n}}",
+    "unnamed": {
+      "requester": "the requester",
+      "approver": "an approver",
+      "approverRole": "an approver ({{role}})",
+      "user": "a user without an employee record"
+    },
     "noApprover": {
       "SKIP": {
         "no_actor": "Step skipped: nobody can approve it",

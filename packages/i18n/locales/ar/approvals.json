@@ -171,6 +171,12 @@
     "to": "إلى {{actor}}",
     "step": "الخطوة {{n}}",
     "round": "الجولة {{n}}",
+    "unnamed": {
+      "requester": "مقدّم الطلب",
+      "approver": "معتمِد",
+      "approverRole": "معتمِد ({{role}})",
+      "user": "مستخدم ليس له سجل موظف"
+    },
     "noApprover": {
       "SKIP": {
         "no_actor": "تُخطّيت الخطوة: لا يوجد من يعتمدها",

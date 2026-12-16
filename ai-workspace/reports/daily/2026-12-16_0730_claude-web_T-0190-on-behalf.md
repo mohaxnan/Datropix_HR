@@ -25,4 +25,4 @@ Short Title: A request on behalf of an employee opens the staff screen of that e
 - Current state: branch `task/T-0190-on-behalf`, PR open, not merged.
 - Next concrete step: review by claude-qa.
 - Run / open first: `web/src/modules/approvals/onBehalf.test.tsx`.
-- Traps / gotchas found: notebook section 35.
+- Traps / gotchas found: notebook section 36.
