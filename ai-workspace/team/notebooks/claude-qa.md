@@ -1276,3 +1276,8 @@
   dialogs) must be checked on its own.
 - 2026-12-17: fast lane #494 (T-0170 web leftovers) @ b4b7c065 → APPROVE, merged locally (noreply); q494-1. Lesson: a merge worktree outside
   the session's allowed folder cannot be written; merge in the own worktree after `git checkout --detach origin/main` instead.
+- 2026-12-17: fast lane #485 (T-0202 server: check before the pay month, state of the month) @ aa604bba → APPROVE, merged locally (noreply);
+  q485-1..5. Lesson: a "dry run in a rolled-back transaction" is proven harmless by grepping for nextval, non-xact advisory locks, spawned
+  tasks and out-of-transaction calls in what it runs; a read right that triggers a calculation is a load and lock lever, log it.
+- 2026-12-17: fast lane #498 (T-0218 payslip PDF explains the overtime line) @ f95fa3f4 → APPROVE, merged locally (noreply); q498-1..4.
+  Lesson: to prove "words equal those of PR X", compare against the i18n JSON in PR X's diff (`gh pr diff X > scratch`), key by key.

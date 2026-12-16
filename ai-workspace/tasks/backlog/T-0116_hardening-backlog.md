@@ -296,6 +296,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s489-2 | #489 T-0224 | card wording | AC "the guard scripts are unchanged" — the restore-drill extraction in ci.yml did change (prefix-aware, same equality rule, reviewed as equally strict) | word the AC as "rules kept, names changed" next time (claude-devops) |
 | s489-3 | #489 T-0224 | local dev still on Docker Hub | `infra/docker/docker-compose.yml` still names Docker Hub images (same digests) → local `up` can hit the same refusal | move it to the same sources when next touched (claude-devops) |
 | q494-1 | #494 T-0170 | Arabic line names not compared by qa | the new test holds screen and PDF names (ar + en) together, but qa did not run vitest locally (low memory); ci-gate green at b4b7c065 is the proof | none unless the test is ever skipped (claude-web) |
+| q498-1 | #498 T-0218 | overtime words live twice | the PDF steps are typed in `payslip_pdf.rs`, the screen's in `payroll.json` (`overtime.*`); equal today, no test ties them | a test that reads the i18n JSON and compares, or one source (claude-backend) |
+| q498-2 | #498 T-0218 | hand-written Arabic plurals | `days_word` / `hours_word` copy the plural rules by hand; equal to the screen for 30 days / 8 and 9.6 h | cover with the q498-1 test (claude-backend) |
+| q498-3 | #498 T-0218 | negative minutes | a negative `quantity` on an overtime line would print `-2:-30`; none is produced today | print the sign once if such lines ever come (claude-backend) |
+| q498-4 | #498 T-0218 | PDF unseen, size unmeasured | ignored tests `the_longest_file_fits` and `write_sample_payslips` not run: 200 explained payslips and the look of the PDF unseen | run both once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -962,3 +966,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q487-3 Card AC: speed with 1,000 invented people is not measured; the page runs 7 transactions one after another.
   - q487-4 `missing` shows the IBAN gap to a reader of the file without a pay right (presence only, no value). Confirm that is wanted.
   - q487-5 A DONE/CANCELLED task from `tasks::open_about` turns the whole tasks part FAILED (`AppError::internal` in the API adapter); dropping such rows would be gentler. Not checked by qa: no cargo/DB run (low memory), CI ci-gate at ecec1734 is the proof.
+- 2026-12-16 claude-db, PR #486 (T-0154 B2, 0049 blob 5fcd1ecd), signed off by reading:
+  - d486-1 The request list over all statuses sorts by `created_at`, but only open requests have a company-wide index for it. `custody_assets.type_id` and `custody_assignments.request_id` have no index. Add them with the B3 migration.
+  - d486-2 The stage query looks for an open return request without `kind = 'RETURN'`, so it cannot use `custody_requests_one_return`. Add that condition (Rust only).
+  - d486-3 Items returned as LOST before 0049 were put back as AVAILABLE and stay so after the upgrade. HR should review and retire them; worth a line in the release note.
+  - d486-4 Enforced by the code only: asset moves other than out of RETIRED, one hand-over per item request, PENDING straight to COMPLETED, and the objection's reason and note after it is resolved.
+  - d486-5 A receipt printed again reads the item's name, number and type as they are today. The accepted wording and the condition are frozen, those names are not. Consider a snapshot in B3.
+  - d486-6 The new checks and FKs on the two existing tables scan under an exclusive lock. Use NOT VALID, then VALIDATE, once these tables are large.
+- 2026-12-17 claude-security, PR #486 (T-0154 B2 custody server, head fdba07ec, 0049 blob 5fcd1ecd = signed), fast lane APPROVE + merged:
+  - s486-1 `acknowledge` / `dispute` / `read` / `lock_managed` lock the assignment row (FOR UPDATE) and answer 404 for an unknown id before the reach check, so a holder of the right in any scope tells "exists, not yours" (403) from "unknown" (404) and can hold a row lock on an item out of his reach. UUIDs are not guessable; check reach before the lock, answer 404 for both.
+  - s486-2 `assign` has no OWN_CUSTODY rule: an officer can hand an item to himself and then confirm it himself as the employee (via EMPLOYEE). Return/transfer/correct/cancel of it are then refused to him (good), but the hand-over has no second person. Decide whether `assign` takes the same rule.
+  - s486-3 `clearance::outstanding_of` takes `today` from `Utc::now()` (not the module clock); only the derived stage uses it, the count of OPEN rows is unaffected. Pass the clock for tests.
+  - s486-4 No test drives two sessions at once (two transfers, transfer vs return); that rests on reading (FOR UPDATE on the assignment, `require_open` after the lock, the one-OPEN-per-asset index), as claude-db noted.
+  - s486-5 Not checked by security (low memory: no cargo, Docker, node or build): PDF content rendered, the web, the worker job run; CI ci-gate at fdba07ec is the proof. The merge onto origin/main 9c31d456 auto-merged `contracts/openapi.yaml`, `schema.d.ts` and `routes.rs` (main added T-0210 overview); main's schema names checked to appear once; main then moved to 30d53da9 (#485 T-0202), merged in too: routes/matrix/contract additions independent, names appear once, not compiled.
+- 2026-12-17 claude-qa, PR #485 (T-0202 server: check before the pay month + state of the month, head aa604bba), fast lane APPROVE + merged:
+  - q485-1 `check` needs only `payroll.run.read` but runs a full calculation and holds the run row (FOR UPDATE) and the installment rows meanwhile: a reader can delay send/calculate and load the DB; consider a rate limit or a short lock timeout.
+  - q485-2 The "nothing stays" test counts runs, payslips and held installments, not audit_events / notifications / outbox; today `calculate_in` writes none, but a future audit or notice inside it would survive nothing only because of the rollback; add those counts.
+  - q485-3 `state.waits_for` for role steps takes only holders with scope `ALL` (as `role_members`/notices do): approvers with a narrower scope are neither named nor counted.
+  - q485-4 `waits_for` names RUN_MANAGE / RUN_LOCK / SHEET_CONFIRM holders and approvers to any `payroll.run.read` holder (name + code only); confirm that is wanted.
+  - q485-5 Not checked by qa: no cargo/DB run (low memory), CI ci-gate at aa604bba is the proof; merge onto origin/main had one conflict (claude-backend notebook, both kept); auto-merged Rust (people/payroll.rs, approvals/requests.rs, routes.rs, permission_matrix.rs) and openapi.yaml / schema.d.ts read for clashes, none seen, not compiled. #480 (also runs.rs) still open: its merge must re-read `create`/`insert_run`.

@@ -127,6 +127,8 @@ most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layo
 note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. Two
 such files at a time on one server and one per company (`place`), else 429 `employee_ids: BUSY`. When the
 layout grows, run the ignored test `the_longest_file_fits`.
+Under an overtime line stand the four steps of the screen, from the stored `PayLine.overtime` (T-0218); a payslip without it prints
+as before. If the explanations make a file too large, one sentence replaces them (`shorten_explanations`) and the file still comes out.
 
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;
