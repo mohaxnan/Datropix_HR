@@ -15,6 +15,7 @@
 //! - [`columns`] — one column per named item of a run, adding up to its totals (T-0180);
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
+//! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
@@ -35,6 +36,7 @@ pub mod entry_files;
 pub mod entry_names;
 pub mod gosi;
 pub mod history;
+mod inputs;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;

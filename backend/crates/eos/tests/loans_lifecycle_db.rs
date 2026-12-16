@@ -1285,9 +1285,10 @@ async fn recalculate_and_lock(w: &World, run: Uuid) -> Option<i64> {
 }
 
 /// T-0164 (s394-2): February is calculated (the loan starts in March: nothing held), then HR
-/// moves the schedule to start in February (still open). The stale run cannot be locked: 409
-/// `LOANS_CHANGED`, back to CALCULATED. Recalculated it locks with the installment, and March
-/// takes one installment, not two. The other employee (no loan) is untouched throughout.
+/// moves the schedule to start in February (still open). The stale run cannot even be sent: 409
+/// `INPUTS_CHANGED` (T-0217; the next tests have the lock's own check). Recalculated it locks with
+/// the installment, and March takes one installment, not two. The other employee (no loan) is
+/// untouched throughout.
 #[tokio::test]
 async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductions() {
     let w = world().await;
@@ -1301,11 +1302,18 @@ async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductio
     assert_eq!(first_open(&moved), "2027-02");
     assert_balanced(&moved);
 
-    approve_run(&w, february).await;
-    let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+    let error = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
         .await
         .unwrap_err();
-    assert_loans_changed(&error);
+    let details: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        details,
+        [("run", "INPUTS_CHANGED"), ("employee:LN01", "LOAN_CHANGED")]
+    );
     assert_eq!(run_status(&w, february).await, RunStatus::Calculated);
     let still = loans::loans::get(&w.loans, &caller(&w.hr), loan.id)
         .await
@@ -1315,7 +1323,7 @@ async fn a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductio
             .installments
             .iter()
             .all(|i| i.status != InstallmentStatus::Deducted),
-        "nothing deducted by the refused lock"
+        "nothing deducted by the refused run"
     );
 
     assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));

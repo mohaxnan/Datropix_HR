@@ -8,7 +8,8 @@
 //! One-off entries (additions, deductions, overtime minutes, days more or less) belong to the run and
 //! change only while it is DRAFT or CALCULATED. Changing one after the calculation raises
 //! `needs_recalculation`: the run cannot be sent for approval until it is calculated again (T-0168;
-//! second layer: the status trigger of migration 0037).
+//! second layer: the status trigger of migration 0037). Every other input (loans, contracts, leave,
+//! punches, penalties, GOSI rates) is checked when the run is sent ([`crate::inputs`], T-0217).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -42,6 +43,8 @@ use discipline::payroll::CapReason;
 pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
 pub const RUN_REVIEWED: Action = Action::new("payroll.run.review");
+/// Sending was refused: the pay would be different now (T-0217).
+pub const RUN_OUT_OF_DATE: Action = Action::new("payroll.run.out_of_date");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
 /// The run went back to CALCULATED: a refused lock (T-0140) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
@@ -130,8 +133,9 @@ pub struct PayrollRun {
     pub employer_contribution_total: Money,
     /// Payslips with at least one warning.
     pub warning_count: i32,
-    /// An entry was added or deleted after the calculation (or a lock was refused): the totals are
-    /// out of date and the run cannot be sent for approval until it is calculated again.
+    /// An entry changed after the calculation, or sending or locking the run was refused because the pay
+    /// changed: the totals are out of date and the run cannot be sent for approval until it is
+    /// calculated again. False is no promise: the inputs are checked when the run is sent (T-0217).
     pub needs_recalculation: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub calculated_at: Option<Timestamp>,
@@ -1415,6 +1419,16 @@ pub async fn calculate_in(
     tx: &mut TenantTx,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
+    calculate_up_to(module, tx, run_id, None).await
+}
+
+/// [`calculate_in`] with the attendance of the month up to `counted_to`; None = up to yesterday.
+pub(crate) async fn calculate_up_to(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    counted_to: Option<NaiveDate>,
+) -> Result<PayrollRun, AppError> {
     let run = lock_status(tx, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
@@ -1435,7 +1449,7 @@ pub async fn calculate_in(
 
     // Attendance: the days of the month up to yesterday (today is still running).
     let today = module.today();
-    let attendance_to = to.min(today.pred_opt().unwrap_or(today));
+    let attendance_to = to.min(counted_to.unwrap_or(today.pred_opt().unwrap_or(today)));
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
         .await?
         .into_iter()
@@ -1763,7 +1777,10 @@ fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>
 // --- review / lock ------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED, and 409
-/// `run: ENTRIES_CHANGED` while an entry changed after the calculation (T-0168). Moves
+/// `run: ENTRIES_CHANGED` while an entry changed after the calculation (T-0168). 409
+/// `run: INPUTS_CHANGED` with one `employee:<code>` detail per reason when anything else the
+/// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
+/// `needs_recalculation`, and that is committed and audited. Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited.
 pub async fn review(
@@ -1787,6 +1804,35 @@ pub async fn review(
     }
     if run.needs_recalculation {
         return Err(entries_changed());
+    }
+    let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
+    if !changed.is_empty() {
+        mark_stale(&mut tx, &run).await?;
+        let employees: BTreeSet<&str> = changed.iter().map(|d| d.field.as_str()).collect();
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            AuditEvent {
+                action: RUN_OUT_OF_DATE,
+                entity_type: "payroll_run",
+                entity_id: Some(run_id),
+                before: Some(json!({ "needs_recalculation": false })),
+                after: Some(json!({
+                    "needs_recalculation": true, "reason": "INPUTS_CHANGED",
+                    "employees": employees.len(),
+                })),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        let mut error = conflict(
+            "The pay of some employees changed after this run was calculated. Calculate it again, check it, then send it.",
+            "run",
+            "INPUTS_CHANGED",
+        );
+        error.details.extend(changed);
+        return Err(error);
     }
     ensure_setup(&mut tx).await?;
     // What the approver reads (T-0185): the company's legal entity, never a person's name.

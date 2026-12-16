@@ -8106,9 +8106,9 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /**
-             * @description True when an entry was added or deleted after the last calculation, or a refused lock reopened the
-             *     run: the payslips and totals are out of date and the run cannot be sent for approval (409 `run`
-             *     ENTRIES_CHANGED) until it is calculated again.
+             * @description An entry changed after the calculation, or sending or locking the run was refused because the pay
+             *     changed: the totals are out of date and the run cannot be sent for approval until it is
+             *     calculated again. False is no promise: the inputs are checked when the run is sent (T-0217).
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
@@ -17028,7 +17028,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). */
             200: {
                 headers: {
                     [name: string]: unknown;

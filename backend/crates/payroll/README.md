@@ -21,6 +21,12 @@ never resubmitted: the corrected run is sent as a new request. Request facts: `m
 review answers 409 `run: ENTRIES_CHANGED`, and the status trigger refuses REVIEWED / APPROVED / LOCKED on any code path.
 A run approved before 0037 with a newer entry is sent back to `CALCULATED` by the decision job or by the lock.
 
+**Everything else that changes the pay (src/inputs.rs, T-0217).** Loans, contracts, dates, leave, punches, penalties, GOSI rates and
+settings raise no flag. Sending the run calculates it once more inside a savepoint, compares the payslips and rolls back: a
+difference is 409 `run: INPUTS_CHANGED` with `employee:<code>` details and the reason, and the run gets `needs_recalculation`. A
+new input of the calculation is covered without any code here. Attendance is compared up to the day the stored payslips counted.
+The lock still has its own two checks (loans, objections); it does not repeat this one.
+
 ## Pay history (src/history.rs, T-0168)
 `GET /v1/payroll/employees/{id}/pay-history?year=` (`payroll.run.read`): the months of a year with a payslip or an entry of
 that employee, newest first, in any status, with the totals of the LOCKED months only. Stored payslips, nothing calculated
