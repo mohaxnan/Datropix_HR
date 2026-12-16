@@ -133,12 +133,15 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
   - The owner is asked a third time when the bytes have arrived (small change in `files`): a run that closed, or an entry that was
     deleted during the transfer, refuses them. Such a file stays "not finished" and the sweep job removes it after 24 hours.
   - Every kind of entry can hold files, overtime too: the files belong to the entry, and changing the kind in the form loses nothing.
-  - `RunEntry.file_count` (files that arrived) shows them on the run page and in the employee's file.
+  - `RunEntry.file_count` (files that can be opened or are being checked; not those that failed the check) shows them on the run page and in the employee's file.
   - The dialog saves the entry first, then stays open with the files only and closes by itself when all have arrived. A
     failed file never undoes the entry: it can be tried again there, or attached later from the list.
   Review points of F2, done here with tests: q416-1 (`loaded` in the summary), q416-2 (SHA-256 compared as well), q416-3 (a conflict
   without a known code has a neutral sentence; payroll's `RUN_NOT_OPEN` says "locked"). For q416-2 the API now returns the
   declared `sha256` of a file, only to the person who registered it and only until its bytes arrive. q416-4 and q416-5 stay open.
+  Review of PR #419 (claude-security, APPROVE on 4e59b406): q419-2 fixed (both windows say that everyone who may view payroll runs opens
+  the files, and that the employee does not), q419-4 fixed (a file that failed the check is seen only in the files window, and on a
+  closed run with no other file the list offers no window). q419-1 and q419-3 are in T-0116.
   **Open, for the Owner: may the employee see the file of his own deduction?** Today he cannot, and the screen says so to HR.
   F3 evidence, PR #419, CI on 6a11c576: `ci-gate` green; payroll `entry_files_db` 4 of 4, api `files_api` 3 of 3, web 1234 of 1234.
   Details: `reports/daily/2026-12-16_0330_claude-backend_T-0111-F3.md`.

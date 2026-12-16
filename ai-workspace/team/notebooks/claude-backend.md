@@ -14,7 +14,7 @@
 ## 2. Current state of my area (true today)
 - 2026-12-16 DRAFT PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`, stacked on
   #412). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
-  `files::lifecycle::count_of_records` for lists. The next module that attaches files copies this: owner, delete, count.
+  `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock
   order); after a transfer ask the owner again; `cargo metadata --offline` updates Cargo.lock without a build;
   `npm --prefix contracts/tools run ci` (and `check`) starts a cargo build: locally run only `generate`.

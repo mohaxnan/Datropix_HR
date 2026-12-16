@@ -216,7 +216,8 @@ pub struct RunEntry {
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
-    /// Files that arrived for this entry, checked or not (`/v1/files`, owner type `payroll_run_entry`).
+    /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+    /// `payroll_run_entry`).
     pub file_count: i64,
     pub created_at: Timestamp,
 }

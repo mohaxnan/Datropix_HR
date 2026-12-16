@@ -57,7 +57,8 @@ async function fillDeduction(api: Setup, names = ['fine.pdf']) {
   await view.user.type(within(dialog).getByRole('combobox', { name: /^Type/ }), 'Broken tool');
   await view.user.type(within(dialog).getByLabelText(/Amount in SAR/), '50');
   fireEvent.change(await within(dialog).findByTestId('attachments-file'), { target: { files: names.map((name) => pdf(name)) } });
-  expect(await within(dialog).findAllByText('Uploads after saving')).toHaveLength(names.length);
+  // Files are read one after the other.
+  await waitFor(() => expect(within(dialog).getAllByText('Uploads after saving')).toHaveLength(names.length));
   return { ...view, dialog, save: within(dialog).getByRole('button', { name: /^Save/ }) };
 }
 
@@ -68,7 +69,7 @@ function heldUpload() {
     release = resolve;
   });
   // No answer from this handler: the request goes on to the files mock.
-  return { release: () => release(), handler: http.put('*/v1/files/:id/content', async () => void (await gate)) };
+  return { gate, release: () => release(), handler: http.put('*/v1/files/:id/content', async () => void (await gate)) };
 }
 
 describe('a file on a new addition or deduction', () => {
@@ -91,6 +92,26 @@ describe('a file on a new addition or deduction', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.db.entries).toHaveLength(1);
     expect(api.files.files[0]?.record).toMatchObject({ owner_type: ENTRY_OWNER_TYPE, owner_id: api.db.entries[0]!.id });
+    expect(await screen.findByRole('button', { name: 'Files: 1 Broken tool' })).toBeInTheDocument();
+  });
+
+  it('says who can open the files before one is chosen', async () => {
+    const api = await setup();
+    const { dialog } = await fillDeduction(api);
+    expect(within(dialog).getByText(/Everyone in the company who may view payroll runs can open these files, not only HR. The employee doesn't see them./)).toBeInTheDocument();
+  });
+
+  it('a file that failed the check while the other one was on its way is not counted', async () => {
+    const upload = heldUpload();
+    let sent = 0;
+    // The first file goes through at once, the second one is held.
+    const second = http.put('*/v1/files/:id/content', async () => (++sent > 1 ? void (await upload.gate) : undefined));
+    const api = await setup({ files: createFilesDb({ checks: 0 }), extra: [second] });
+    const { user, dialog, save } = await fillDeduction(api, ['harmful.pdf', 'fine.pdf']);
+    await user.click(save);
+    expect(await within(dialog).findByText('Harmful file', {}, { timeout: 5000 })).toBeInTheDocument();
+    upload.release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('button', { name: 'Files: 1 Broken tool' })).toBeInTheDocument();
   });
 
@@ -172,6 +193,19 @@ describe('the files of a saved entry', () => {
     expect(within(dialog).queryByRole('button', { name: /Remove/ })).toBeNull();
   });
 
+  it('a file that failed the check is not counted, and the files window shows it', async () => {
+    const api = await setup({ withEntry: true });
+    for (const [name, status] of [['harmful.pdf', 'INFECTED'], ['unclear.pdf', 'SCAN_FAILED']] as const) {
+      seedFile(api.files, ENTRY_OWNER_TYPE, api.db.entries[0]!.id, { name, status });
+    }
+    const { user } = await openEntries(api);
+    expect(screen.queryByRole('button', { name: /^Files:/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /^Add a file Traffic fine/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Harmful file')).toBeInTheDocument();
+    expect(within(dialog).getByText('Could not be checked')).toBeInTheDocument();
+  });
+
   it('deleting the entry says that its files go too', async () => {
     const api = await setup({ withEntry: true });
     const file = fileOn(api);
@@ -190,7 +224,9 @@ describe('the files of a saved entry', () => {
     api.run.status = 'LOCKED';
     const { user } = await openEntries(api, MANAGE, 'ar');
     await user.click(await screen.findByRole('button', { name: /^الملفات: 1/ }));
-    expect(await screen.findByText('يمكن فتح الملفات، ولا يمكن تغييرها في هذه المرحلة.')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/يمكن فتح الملفات، ولا يمكن تغييرها في هذه المرحلة\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/كل من لديه صلاحية عرض مسيرات الرواتب في الشركة، وليس الموارد البشرية وحدها\. ولا يراها الموظف\./)).toBeInTheDocument();
   });
 
   it('a read that fails leaves the table as it is', async () => {

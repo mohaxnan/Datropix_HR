@@ -14,7 +14,8 @@ use crate::model::FileStatus;
 use crate::store::{self, FileRow};
 use crate::{query_failed, refused};
 
-/// How many files arrived for each record, checked or not. A record without one is not in the map.
+/// How many files of each record can be opened or are still being checked. One that failed the check is
+/// never usable, so it is not counted; the list of the record shows it. A record without one is not in the map.
 pub async fn count_of_records(
     tx: &mut TenantTx,
     owner_type: &str,
@@ -23,7 +24,7 @@ pub async fn count_of_records(
     let tenant = store::tenant_of(tx);
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT owner_id, count(*) FROM files WHERE tenant_id = $1 AND owner_type = $2 \
-         AND owner_id = ANY($3) AND status NOT IN ('AWAITING_UPLOAD', 'REMOVED') GROUP BY owner_id",
+         AND owner_id = ANY($3) AND status IN ('QUARANTINED', 'CLEAN') GROUP BY owner_id",
     )
     .bind(tenant)
     .bind(owner_type)

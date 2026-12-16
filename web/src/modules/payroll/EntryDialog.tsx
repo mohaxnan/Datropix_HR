@@ -36,7 +36,7 @@ interface LostSave {
   before: ReadonlySet<string>;
 }
 
-const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0 };
+const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0, checkFailed: 0 };
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
@@ -139,8 +139,8 @@ export function EntryDialog({
     setSaving(true);
     // Someone may have calculated the run while the dialog was open: the message follows its state now.
     const fresh = await callApi(() => payrollApi.getRun(client, target.id));
-    const { loaded, attached } = filesNow.current;
-    onSaved(loaded ? { ...entry, file_count: attached } : entry, fresh.ok ? fresh.data : target);
+    const { loaded, attached, checkFailed } = filesNow.current;
+    onSaved(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
   }
 
   async function finish(entry: RunEntry, target: PayrollRun) {
@@ -399,6 +399,8 @@ export function EntryDialog({
           setFiles(summary);
         }}
       />
+      {/* Before a file is chosen: a medical or police paper is read by everybody named here. */}
+      {saved ? null : <p className="text-xs text-muted-foreground">{t('files.audience')}</p>}
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {saved ? (

@@ -65,7 +65,7 @@ export interface RunEntry {
   amount: number | null;
   overtime_minutes: number | null;
   note: string | null;
-  /** Files that arrived for this entry, checked or not (T-0111 F3). */
+  /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
   file_count: number;
   created_at: string;
 }

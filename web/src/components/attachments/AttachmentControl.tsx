@@ -42,6 +42,8 @@ export interface AttachmentsSummary {
   readonly notUploaded: number;
   /** Files the server holds, checked or not. */
   readonly attached: number;
+  /** Those of `attached` that failed the check and never open. */
+  readonly checkFailed: number;
 }
 
 export interface AttachmentsProps {
@@ -93,6 +95,7 @@ function summaryOf(items: readonly Attachment[], loaded: boolean): AttachmentsSu
     pending: count((item) => PENDING.has(item.state)),
     notUploaded: count((item) => item.state === 'not_uploaded'),
     attached: count((item) => ATTACHED.has(item.state)),
+    checkFailed: count((item) => item.state === 'harmful' || item.state === 'check_failed'),
   };
 }
 
@@ -128,8 +131,14 @@ export default function AttachmentControl({
     report.current = onSummaryChange;
   });
   useEffect(() => {
-    report.current?.({ loaded: summary.loaded, pending: summary.pending, notUploaded: summary.notUploaded, attached: summary.attached });
-  }, [summary.loaded, summary.pending, summary.notUploaded, summary.attached]);
+    report.current?.({
+      loaded: summary.loaded,
+      pending: summary.pending,
+      notUploaded: summary.notUploaded,
+      attached: summary.attached,
+      checkFailed: summary.checkFailed,
+    });
+  }, [summary.loaded, summary.pending, summary.notUploaded, summary.attached, summary.checkFailed]);
 
   // A pressed button may leave with its file or its state. The focus then goes to the file's row, or to the
   // control when the row left too, never to the top of the page (WCAG 2.4.3).

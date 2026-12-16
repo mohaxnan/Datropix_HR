@@ -52,7 +52,9 @@ export function EntryFilesDialog({ entry, readOnly, onClose }: { entry: RunEntry
         }}
       >
         <DialogTitle>{t('files.title', { type: lineLabel(entry) })}</DialogTitle>
-        <DialogDescription>{t(readOnly ? 'files.readOnly' : 'files.hint')}</DialogDescription>
+        <DialogDescription>
+          {t('files.audience')} {t(readOnly ? 'files.readOnly' : 'files.hint')}
+        </DialogDescription>
         <Attachments ownerType={ENTRY_OWNER_TYPE} ownerId={entry.id} readOnly={readOnly} onSummaryChange={setFiles} />
         <p role="status" className="text-sm text-muted-foreground empty:hidden">
           {uploading ? t('files.wait') : null}

@@ -8725,7 +8725,8 @@ export interface components {
             employee_id: string;
             /**
              * Format: int64
-             * @description Files that arrived for this entry, checked or not (`/v1/files`, owner type `payroll_run_entry`).
+             * @description Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+             *     `payroll_run_entry`).
              */
             file_count: number;
             /** Format: uuid */

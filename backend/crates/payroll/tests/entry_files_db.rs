@@ -12,7 +12,7 @@ use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use files::content::sha256_of;
-use files::scan::SAMPLE_PDF;
+use files::scan::{SAMPLE_PDF, harmless_test_marker};
 use files::{Backend, FileRecord, FileStatus, Files, NewFileInput, Owners, Storage, StorageError};
 use jobs::{JobOptions, Registry as JobRegistry, Worker, WorkerConfig};
 use kernel::{AppError, ErrorCode, FakeClock, Money, TenantContext};
@@ -160,14 +160,14 @@ async fn world() -> World {
     }
 }
 
-fn declaration(entry_id: Uuid) -> NewFileInput {
+fn declaration(entry_id: Uuid, bytes: &[u8]) -> NewFileInput {
     NewFileInput {
         owner_type: ENTRY_OWNER_TYPE.into(),
         owner_id: entry_id,
         file_name: "synthetic-fine.pdf".into(),
         content_type: "application/pdf".into(),
-        size_bytes: i64::try_from(SAMPLE_PDF.len()).unwrap(),
-        sha256: sha256_of(SAMPLE_PDF)
+        size_bytes: i64::try_from(bytes.len()).unwrap(),
+        sha256: sha256_of(bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect(),
@@ -199,7 +199,7 @@ impl World {
 
     async fn register(&self, who: &Principal, entry_id: Uuid) -> Result<FileRecord, AppError> {
         self.files
-            .register(&caller(who), &meta(), &declaration(entry_id))
+            .register(&caller(who), &meta(), &declaration(entry_id, SAMPLE_PDF))
             .await
     }
 
@@ -377,6 +377,50 @@ async fn a_file_that_did_not_arrive_is_not_counted() {
     let entry = w.entry().await;
     w.register(&w.hr, entry.id).await.unwrap();
     assert_eq!(w.listed_count().await, 0);
+}
+
+#[tokio::test]
+async fn a_file_that_failed_the_check_is_not_counted_but_listed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let entry = w.entry().await;
+    let mut harmful = SAMPLE_PDF.to_vec();
+    harmful.extend(harmless_test_marker().bytes());
+    let mut unknown = SAMPLE_PDF.to_vec();
+    unknown.push(b'\n');
+    for bytes in [harmful.as_slice(), unknown.as_slice(), SAMPLE_PDF] {
+        let file = w
+            .files
+            .register(&hr, &meta(), &declaration(entry.id, bytes))
+            .await
+            .unwrap();
+        let pending = w.files.begin_upload(&hr, file.id).await.unwrap();
+        w.files
+            .finish_upload(&hr, &meta(), pending, bytes)
+            .await
+            .unwrap();
+    }
+    // Still being checked: each of them may become usable.
+    assert_eq!(w.listed_count().await, 3);
+    w.run_jobs().await;
+    assert_eq!(w.listed_count().await, 1);
+    let history =
+        payroll::history::pay_history(&w.module, &caller(&w.officer), w.employee, Some(2026))
+            .await
+            .unwrap();
+    assert_eq!(history.months[0].entries[0].file_count, 1);
+    let list = w.files.list(&hr, ENTRY_OWNER_TYPE, entry.id).await.unwrap();
+    assert_eq!(list.items.len(), 3);
+    for status in [
+        FileStatus::Infected,
+        FileStatus::ScanFailed,
+        FileStatus::Clean,
+    ] {
+        assert!(
+            list.items.iter().any(|file| file.status == status),
+            "{status:?} is missing in the list"
+        );
+    }
 }
 
 #[tokio::test]

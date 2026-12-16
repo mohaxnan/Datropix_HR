@@ -83,9 +83,9 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
   };
 }
 
-/** The files of an entry that arrived, checked or not. */
+/** The files of an entry that can be opened or are still being checked. */
 const filesOf = (db: PayrollDb, entry: RunEntry) =>
-  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && !['AWAITING_UPLOAD', 'REMOVED'].includes(record.status));
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
 const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
 
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
