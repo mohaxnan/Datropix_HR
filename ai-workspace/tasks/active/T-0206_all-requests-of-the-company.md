@@ -90,3 +90,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   `/xlsx`, `approvals::overview`, `reports::all_requests`. No migration. Nothing compiled locally (machine): CI is the test.
   Tests: `reports/tests/all_requests_db.rs`, two rows in the permission matrix. Also locked: `backend/crates/reports/**`,
   `backend/crates/people/src/directory.rs` (the org port).
+- 2026-12-17 claude-backend: server of slice 2 built on branch -s2, on top of -s1: `POST /v1/approvals/requests/{id}/remind`,
+  `GET …/{id}/pdf`, setting `approvals.remind_before_days` (0 to 14, default 1), notice APPROVAL_REMINDER. No migration: the notices
+  already written say when a request was last reminded. Also locked: `backend/crates/{alerts,today,tenancy,leave}` (one function or
+  entry each). For the web: texts of the new kind and the new setting, the buttons, the print in both languages.

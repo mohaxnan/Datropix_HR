@@ -1,6 +1,6 @@
 //! T-0206: the list of all requests through the real people directory on PostgreSQL (TestDb, RLS). A
 //! reader learns of a request only when he may open it: not by the rows, the total, the search or the
-//! Excel file. Synthetic data only.
+//! Excel file. And the reminder and the paper of one request. Synthetic data only.
 //!
 //! Two legal entities. ALI (first) reports to MIDDLE, who has no user, who reports to TOP. BASMA
 //! (second) reports to TOP.
@@ -21,6 +21,7 @@ use audit::RequestMeta;
 use chrono::{TimeDelta, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use payroll::payslip_pdf::PayslipLanguage;
 use people::directory::PeopleDirectory;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -222,6 +223,55 @@ impl World {
         let found = self.list(reader, filter).await.unwrap();
         assert_eq!(found.total, i64::try_from(found.items.len()).unwrap());
         found.items.into_iter().map(|item| item.id).collect()
+    }
+
+    async fn approve(&self, by: Principal, id: Uuid) {
+        let engine = self.engine();
+        let opened = requests::get(&engine, &caller(by), id).await.unwrap();
+        let input = DecisionInput {
+            decision: Decision::Approve,
+            activation: opened.request.activation,
+            comment: None,
+        };
+        requests::decide(&engine, &caller(by), &meta(), id, &input)
+            .await
+            .unwrap();
+    }
+
+    async fn remind(&self, by: Principal, id: Uuid) -> Result<i64, AppError> {
+        approvals::remind::remind(&self.engine(), &caller(by), &meta(), id)
+            .await
+            .map(|sent| sent.recipient_count)
+    }
+
+    /// The daily scan: (requests, notices).
+    async fn remind_before_limit(&self, days: u16) -> (usize, u64) {
+        let mut tx = self
+            .db
+            .app_worker()
+            .begin_tenant(&self.tenant)
+            .await
+            .unwrap();
+        let now = self.engine().clock.now();
+        let done = approvals::remind::before_limit(&mut tx, &PeopleDirectory, now, days)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        (done.requests, done.notices)
+    }
+
+    /// How many reminders `who` has.
+    async fn reminders_of(&self, who: Principal) -> i64 {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 \
+               AND kind = 'APPROVAL_REMINDER'",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
     }
 
     async fn exports(&self) -> Vec<Value> {
@@ -427,20 +477,7 @@ async fn a_row_says_whom_it_waits_for_and_since_when() {
     assert!(only(w.list(w.hr_all, &late).await.unwrap()).overdue);
 
     // The next step waits for a role, from now on.
-    let opened = requests::get(&engine, &caller(w.owner), id).await.unwrap();
-    requests::decide(
-        &engine,
-        &caller(w.owner),
-        &meta(),
-        id,
-        &DecisionInput {
-            decision: Decision::Approve,
-            activation: opened.request.activation,
-            comment: None,
-        },
-    )
-    .await
-    .unwrap();
+    w.approve(w.owner, id).await;
     let second = only(w.list(w.hr_all, &all).await.unwrap());
     assert_eq!(second.current_step, Some(2));
     assert_eq!(second.assignee_membership_id, None);
@@ -537,6 +574,26 @@ async fn amounts_need_the_right_of_their_module() {
         detail.request.facts,
         json!({"month": "2026-11", "employee_count": 3})
     );
+    // The paper says what the screen says, for whoever may open the request and for nobody else.
+    for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+        for id in [payroll, loan] {
+            let paper =
+                reports::request_print::pdf(&engine, &caller(w.hr_first), &meta(), id, language)
+                    .await
+                    .unwrap();
+            assert!(paper.bytes.starts_with(b"%PDF"));
+        }
+    }
+    let refused = reports::request_print::pdf(
+        &engine,
+        &caller(w.basma),
+        &meta(),
+        payroll,
+        PayslipLanguage::Ar,
+    )
+    .await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+
     // Loans are read per person: his right covers ALI.
     let detail = requests::get(&engine, &caller(w.hr_first), loan)
         .await
@@ -555,5 +612,85 @@ async fn amounts_need_the_right_of_their_module() {
             (false, &run)
         );
     }
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn one_reminder_a_day_goes_to_whoever_may_decide() {
+    let w = World::new().await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let of_basma = w.send(w.basma, "leave", json!({"days": 2})).await;
+    let conflict = |refused: Result<i64, AppError>| {
+        let error = refused.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        error.details[0].code.clone()
+    };
+    let shown = || async {
+        let found = w
+            .list(w.hr_first, &OverviewFilter::default())
+            .await
+            .unwrap();
+        (
+            found.items[0].can_remind,
+            found.items[0].last_reminded_at.is_some(),
+        )
+    };
+    assert_eq!(shown().await, (true, false));
+
+    // Without the right; out of reach, which answers like a request that does not exist.
+    let refused = w.remind(w.ali, id).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    for unknown in [of_basma, Uuid::now_v7()] {
+        let refused = w.remind(w.hr_first, unknown).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+    }
+    // The approver does not remind himself.
+    assert_eq!(conflict(w.remind(w.owner, id).await), "NOBODY_TO_REMIND");
+    assert_eq!(w.reminders_of(w.owner).await, 0);
+
+    // Once today, whoever presses.
+    assert_eq!(w.remind(w.hr_first, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.owner).await, 1);
+    assert_eq!(conflict(w.remind(w.hr_all, id).await), "ALREADY_SENT_TODAY");
+    assert_eq!(shown().await, (false, true));
+    let detail = requests::get(&w.engine(), &caller(w.ali), id)
+        .await
+        .unwrap();
+    assert!(detail.last_reminded_at.is_some() && !detail.can_remind);
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind(w.hr_all, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.owner).await, 2);
+
+    // The next step waits for a role: its members are told, the first approver is not.
+    w.approve(w.owner, id).await;
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind(w.hr_all, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.admin).await, 1);
+    assert_eq!(w.reminders_of(w.owner).await, 2);
+    w.approve(w.admin, id).await;
+    assert_eq!(conflict(w.remind(w.hr_all, id).await), "NOT_WAITING");
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_scan_reminds_before_the_limit_once() {
+    let w = World::new().await;
+    // Two days to decide.
+    w.send(w.ali, "leave", json!({"days": 2})).await;
+    // No limit: never by itself.
+    w.send(w.ali, "loan", json!({"kind": "LOAN"})).await;
+    // Not on the day it reached the approver.
+    assert_eq!(w.remind_before_limit(14).await, (0, 0));
+    w.clock.advance(TimeDelta::days(1));
+    assert_eq!(w.remind_before_limit(0).await, (0, 0));
+    assert_eq!(w.remind_before_limit(1).await, (1, 1));
+    // Not again for the same approver.
+    assert_eq!(w.remind_before_limit(1).await, (0, 0));
+    assert_eq!(w.reminders_of(w.owner).await, 1);
+
+    // After the limit the step's own rule takes over.
+    w.send(w.basma, "leave", json!({"days": 2})).await;
+    w.clock.advance(TimeDelta::days(3));
+    assert_eq!(w.remind_before_limit(14).await, (0, 0));
     w.db.drop_database().await;
 }

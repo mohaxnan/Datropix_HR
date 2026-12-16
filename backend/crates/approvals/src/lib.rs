@@ -6,6 +6,7 @@
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
 //! - [`overview`] — every request the reader may see, with whom it waits for (T-0206);
+//! - [`remind`] — telling the approver again, by a press or before the time limit (T-0206);
 //! - [`delegations`] — "Y may decide for X between two civil dates";
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
@@ -32,6 +33,7 @@ mod names;
 mod notices;
 pub mod org;
 pub mod overview;
+pub mod remind;
 pub mod request_names;
 pub mod requests;
 mod templates;
@@ -238,6 +240,11 @@ pub fn saudi_date(instant: DateTime<Utc>) -> NaiveDate {
     (instant + SAUDI_OFFSET).date_naive()
 }
 
+/// The instant a Saudi civil day begins.
+pub(crate) fn day_start(day: NaiveDate) -> DateTime<Utc> {
+    day.and_time(chrono::NaiveTime::MIN).and_utc() - SAUDI_OFFSET
+}
+
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
 pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
     move |error| {
@@ -284,6 +291,12 @@ mod tests {
         let after = Utc.with_ymd_and_hms(2026, 12, 11, 21, 0, 0).unwrap();
         assert_eq!(saudi_date(before).to_string(), "2026-12-11");
         assert_eq!(saudi_date(after).to_string(), "2026-12-12");
+    }
+
+    #[test]
+    fn a_day_begins_at_saudi_midnight() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        assert_eq!(day_start(day).to_rfc3339(), "2026-12-15T21:00:00+00:00");
     }
 
     #[test]

@@ -1,0 +1,104 @@
+//! The words of a printed request (T-0206): the facts of the built-in types and their codes, as the
+//! screen says them (`packages/i18n/locales/*/approvals.json`, `fact`).
+
+/// How a fact is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Money,
+    Count,
+    /// Basis points.
+    Share,
+    /// One `YYYY-MM`, or several joined by commas.
+    Months,
+    Day,
+    LeaveType,
+    /// One of [`CODES`], or several joined by commas.
+    Code,
+    /// The Arabic name; the English one is the fact beside it.
+    EntityName,
+}
+
+/// (fact, Arabic, English, kind) in reading order.
+#[rustfmt::skip]
+pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
+    ("legal_entity_name_ar", "الكيان النظامي", "Legal entity", Kind::EntityName),
+    ("month", "الشهر", "Month", Kind::Months),
+    ("employee_count", "عدد الموظفين", "Employees", Kind::Count),
+    ("gross_total", "إجمالي الاستحقاقات", "Total earnings", Kind::Money),
+    ("deduction_total", "إجمالي الحسميات", "Total deductions", Kind::Money),
+    ("net_total", "الصافي", "Net", Kind::Money),
+    ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
+    ("language", "لغة الخطاب", "Letter language", Kind::Code),
+    ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),
+    ("days", "عدد الأيام", "Days", Kind::Count),
+    ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
+    ("kind", "النوع", "Kind", Kind::Code),
+    ("principal", "مبلغ السلفة", "Loan amount", Kind::Money),
+    ("months", "الأشهر المطلوب تأجيلها", "Months to postpone", Kind::Months),
+    ("postponed_amount", "مجموع الأقساط المؤجلة", "Total of the postponed installments", Kind::Money),
+    ("from_month", "أول شهر في الخطة الجديدة", "First month of the new plan", Kind::Months),
+    ("last_month", "آخر شهر في الخطة الجديدة", "Last month of the new plan", Kind::Months),
+    ("installment_count", "عدد الأقساط", "Installments", Kind::Count),
+    ("first_month", "أول شهر للخصم", "First month to deduct", Kind::Months),
+    ("installment_share_bp", "أكبر قسط من الأجر الشهري", "Largest installment, share of the monthly wage", Kind::Share),
+    ("monthly_amount", "القسط الشهري الجديد", "New monthly installment", Kind::Money),
+    ("settle_amount", "مبلغ السداد المبكر", "Early payment amount", Kind::Money),
+    ("effect", "أثر السداد", "Effect of the payment", Kind::Code),
+    ("intended_on", "اليوم الذي ينوي السداد فيه", "Day they plan to pay", Kind::Day),
+    ("warnings", "للمراجعة قبل الاعتماد", "To review before approval", Kind::Code),
+    ("occurrence", "التكرار", "Occurrence", Kind::Count),
+    ("penalty_kind", "الجزاء", "Penalty", Kind::Code),
+    ("deduction_amount", "مبلغ الحسم", "Deduction", Kind::Money),
+    ("termination_type", "سبب انتهاء الخدمة", "Reason for leaving", Kind::Code),
+    ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
+    ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
+];
+
+/// Facts that only lead to the record, or stand beside another one.
+pub(crate) const NOT_PRINTED: &[&str] = &["loan_id", "violation_code", "legal_entity_name_en"];
+
+/// (fact, code, Arabic, English).
+#[rustfmt::skip]
+pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
+    ("letter_type", "SALARY_CERTIFICATE", "تعريف بالراتب", "Salary certificate"),
+    ("letter_type", "EXPERIENCE", "شهادة خبرة", "Experience letter"),
+    ("letter_type", "NOC", "خطاب عدم ممانعة", "No-objection letter"),
+    ("letter_type", "EMBASSY", "خطاب للسفارة", "Embassy letter"),
+    ("letter_type", "SALARY_TRANSFER", "خطاب تحويل راتب", "Salary transfer letter"),
+    ("language", "AR", "عربي", "Arabic"),
+    ("language", "EN", "إنجليزي", "English"),
+    ("kind", "LOAN", "سلفة", "Loan"),
+    ("kind", "ADVANCE", "سلفة على الراتب", "Salary advance"),
+    ("kind", "POSTPONE", "تأجيل أقساط", "Postpone installments"),
+    ("kind", "RESCHEDULE", "إعادة جدولة الأقساط", "Reschedule the installments"),
+    ("kind", "SETTLE", "سداد مبكر", "Early settlement"),
+    ("effect", "FULL", "سداد كل المتبقي خارج مسيرات الرواتب المحسوبة", "Pays all that is left outside calculated payroll runs"),
+    ("effect", "FEWER_INSTALLMENTS", "أقساط أقل بالمبلغ نفسه", "Fewer installments of the same amount"),
+    ("effect", "SMALLER_INSTALLMENTS", "العدد نفسه بمبلغ أقل", "The same number at a lower amount"),
+    ("warnings", "SERVICE_MONTHS", "مدة الخدمة أقل من المطلوب", "Service is shorter than required"),
+    ("warnings", "ONE_ACTIVE", "لديه سلفة قائمة", "Already has an open loan"),
+    ("warnings", "MIN_AMOUNT", "المبلغ أقل من الحد الأدنى", "Amount is below the minimum"),
+    ("warnings", "MAX_AMOUNT", "المبلغ أعلى من الحد الأعلى", "Amount is above the maximum"),
+    ("warnings", "MAX_WAGE_MULTIPLE", "المبلغ أعلى من المسموح نسبةً إلى الأجر", "Amount is above the allowed multiple of the wage"),
+    ("warnings", "MAX_INSTALLMENTS", "عدد الأقساط أكثر من المسموح", "More installments than allowed"),
+    ("warnings", "INSTALLMENT_SHARE", "القسط أعلى من النسبة المسموحة من الأجر", "Installment is above the allowed share of the wage"),
+    ("warnings", "EXIT_DATE", "السداد يمتد بعد تاريخ انتهاء الخدمة", "Repayment runs past the end of service"),
+    ("warnings", "PROBATION", "الموظف في فترة التجربة", "The employee is on probation"),
+    ("warnings", "ADVANCE_DISABLED", "السلفة على الراتب غير مفعّلة", "Salary advances are turned off"),
+    ("warnings", "WAGE_UNKNOWN", "لا يوجد أجر مسجل للموظف", "The employee has no wage on record"),
+    ("penalty_kind", "WRITTEN_WARNING", "إنذار كتابي", "Written warning"),
+    ("penalty_kind", "DEDUCTION", "خصم من الأجر", "Wage deduction"),
+    ("penalty_kind", "SUSPENSION", "إيقاف بدون أجر", "Suspension without pay"),
+    ("penalty_kind", "DISMISSAL_WITH_AWARD", "فصل مع المكافأة", "Dismissal with award"),
+    ("penalty_kind", "DISMISSAL_WITHOUT_AWARD", "فصل دون مكافأة", "Dismissal without award"),
+    ("penalty_kind", "WITHHOLD_RAISE", "حرمان من العلاوة", "Withhold raise"),
+    ("penalty_kind", "DEFER_PROMOTION", "تأجيل الترقية", "Defer promotion"),
+    ("termination_type", "EMPLOYER_TERMINATION", "إنهاء من صاحب العمل", "Terminated by the employer"),
+    ("termination_type", "CONTRACT_END", "انتهاء مدة العقد", "Contract term ended"),
+    ("termination_type", "RESIGNATION", "استقالة", "Resignation"),
+    ("termination_type", "ART_81_EMPLOYEE_EXIT", "ترك العمل وفق المادة 81", "Employee left under Article 81"),
+    ("termination_type", "FORCE_MAJEURE", "قوة قاهرة", "Force majeure"),
+    ("termination_type", "RETIREMENT", "تقاعد", "Retirement"),
+    ("termination_type", "DEATH", "وفاة", "Death"),
+    ("termination_type", "ART_80_DISMISSAL", "فصل وفق المادة 80", "Dismissal under Article 80"),
+];

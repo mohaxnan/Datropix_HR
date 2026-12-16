@@ -29,6 +29,10 @@ and Excel. Permission, reach, filters and audit event are the sheet's (`time.she
 The list of the company's requests (`all_requests.rs`, T-0206): Excel only, the rows of `approvals::overview` with its
 permission (`approvals.request.read`), reach, filters and audit event (`approvals.request.export`). Limit 5,000 requests.
 
+One request on paper (`request_print.rs`, `request_words.rs`, `request_print.typ`, T-0206): PDF, Arabic or English, exactly what
+`approvals::requests::get` answers the same reader; audited as `approvals.request.print`. A new fact of a built-in type needs its
+words in `request_words.rs` (a unit test fails otherwise); a code without words is counted on the paper, never printed.
+
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
 - No identity number, IBAN, birth date or mobile is read by any report.

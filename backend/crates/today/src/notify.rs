@@ -9,6 +9,7 @@
 //! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
+//! | APPROVAL_REMINDER | the step of a request reaches its time limit within `approvals.remind_before_days` (T-0206) | whoever may decide it |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
 //! "HR" = the holders of `alerts.hr_alert.receive` whose scope covers the employee; "direct
@@ -221,6 +222,14 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
     }
+    // The company's days before the time limit of a step; 0 = off (T-0206).
+    let days = tenancy::settings::current_settings(tx)
+        .await?
+        .approval_remind_before_days;
+    let org = people::directory::PeopleDirectory;
+    let reminded = approvals::remind::before_limit(tx, &org, now, days).await?;
+    scanned.alerts += reminded.requests;
+    scanned.created += reminded.notices;
     // Objections past their answer deadline: marked unanswered once, deciders + employee alerted
     // (T-0142). Never decided by the scan.
     let unanswered = discipline::objections::scan_unanswered(tx, now).await?;
