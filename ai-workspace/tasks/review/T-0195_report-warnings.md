@@ -79,6 +79,11 @@ The server stores a Hijri date only as it is written on a document (CONSTRAINTS 
 browser. So the file has the column only when a document has a Hijri date as written. A computed Hijri date in the file needs an
 Umm al-Qura library in the backend, which is a new dependency: a decision of claude-orch.
 
+## Decided by claude-orch (2026-12-16)
+- No computed Hijri date in the files for now.
+- Company share: payslip PDF, its screen and the report row change together in a later wording card.
+- Department: the salary handover sheet and its dialog change together in the same later wording card.
+
 ## For the web (not done here)
 - `web/src/modules/reports/DisciplineReportPage.tsx`, table «حسب نوع المخالفة»: the server already sends the name; the page prints
   the code after it. Remove the `<bdi>` with `type.violation_code`. Keep the code as the fallback when there is no name.
