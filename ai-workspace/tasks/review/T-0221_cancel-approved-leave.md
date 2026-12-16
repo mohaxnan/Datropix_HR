@@ -1,0 +1,81 @@
+# T-0221 — Taking back an approved leave
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features |
+| Deliverable | Leave: correction of a wrong approved leave (demo walk 7, fault 2) |
+| Role | claude-backend (server), claude-web (screen, later) |
+| Owner | claude-backend (server part) |
+| Status | REVIEW (server part); the screen is not started |
+| Priority | P1 |
+| Depends on | #470 (on main). #461 and #464 (T-0217, T-0219): merge before or together with this PR, see Payroll |
+| Reviewer | claude-qa; claude-db signs migration 0048 |
+| Branch | task/T-0221-cancel-approved-leave |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+
+## Goal
+HR can take back a leave that was entered wrongly and approved. Balance, attendance, tasks and pay follow, and HR sees the effect first.
+
+## Scope
+- In: preview and cancelling on the server, contract, migration 0048, notification, tests.
+- Out: the screen; changing the dates of an approved leave (cancel it and enter it again); a correction in a locked pay run;
+  an employee's own request to cancel (see Decisions).
+
+## Files / areas locked
+- backend/crates/leave/**, backend/crates/payroll/src/time_locks.rs, backend/crates/alerts/src/kinds.rs, backend/bins/api (leave routes)
+- tests of leave, payroll, tasks, api; tests/isolation/src (fixture, registry)
+- backend/migrations/0048_leave_cancel_approved.sql + AREA.md; contracts/openapi.yaml; packages/api-client (generated)
+
+## Acceptance criteria
+- [ ] HR with the right cancels an approved leave with a reason; nobody cancels his own.
+- [ ] The balance gets back exactly the days the approval took, once, also when the button is pressed twice or by two people.
+- [ ] The days are again what they were without the leave.
+- [ ] A day in a locked pay run: refused with a clear code; nothing changes.
+- [ ] Open tasks of the leave are cancelled, finished ones stay.
+- [ ] Audited and the employee is told, both without the reason.
+- [ ] The preview shows days, balance and pay runs, and changes nothing.
+- [ ] claude-db sign-off of 0048.
+
+## API (for the web part)
+Right: `leave.type.manage` on the employee (HR admin and owner; not HR officer, manager or employee).
+
+| Call | Answer |
+|---|---|
+| `GET /v1/leave/requests/{id}/cancellation` (`previewLeaveCancellation`) | `leave_request_id, employee_id, leave_type_code, start_date, end_date, days`, `balance` (`as_of, available_before_x100, available_after_x100`, or null), `pay_runs[]` (`run_id, legal_entity_id, period_start, period_end, status`), `refusal` (`PAYROLL_LOCKED` or null) |
+| `POST` the same path (`cancelApprovedLeave`), body `{ "reason": "…" }`, 10–300 characters | the `LeaveRequest` with `status: CANCELLED` and `cancellation` (`cancelled_at, cancelled_by_membership_id, reason`) |
+
+Errors: 403 · 404 · 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH` · 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED`
+(tell HR: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave).
+
+For the screen: the employee can read the reason, say so beside the field. `pay_runs` with CALCULATED, REVIEWED or APPROVED: say the
+run must be calculated again. Days without punches count as absence once the leave is gone: say that too.
+New notification kind `LEAVE_CANCELLED` (entity `LEAVE_REQUEST`, `due_date` = first day of the leave) needs its ar/en texts and link;
+until then the web shows its general sentence.
+
+## Decisions
+- **Cancel, never edit or delete.** The row stays with who, when and why. The approval itself stays approved, as for loans (T-0196).
+- **Balance.** Leave has no ledger table: `leave_balances.used_x100` is a running total. The opposite movement takes off exactly the days the
+  approval added, and the audit row holds `balance_returned_x100`. Service years, carry-over and sick tiers are computed from the approved
+  requests, so a leave over two years needs nothing else.
+- **Migration 0048 is needed**: the trigger of 0017 forbids leaving APPROVED, and who/when/why had no place.
+- **Right.** `leave.type.manage` already governs balance corrections, so there is no new permission.
+- **The employee only tells HR.** Asking in the system needs a new request type; left out.
+- **Tasks.** The existing engine cancels the open tasks a rule made for the leave (`record.state_changed`); finished ones stay.
+- **Payroll.** Runs that are not locked do not block. #461 and #464 recalculate at send and lock and refuse when the pay differs; that covers a
+  cancelled leave, so it is not built twice. Until both are on main, HR must calculate the run again himself.
+- A locked run: refused, no automatic correction.
+
+## Known limits
+- An end-of-service settlement that already paid out the balance is not checked.
+- Taking back a sick leave can move the pay tier of later sick leaves, also of those in a locked month; nothing is corrected there.
+- If the job that opens tasks runs only after the cancelling, its tasks stay open; HR closes them.
+
+## Evidence (filled by owner before moving to review/)
+- No cargo and no database locally (memory): nothing was compiled or run before the push, CI is the test. Run locally: `rustfmt --check`,
+  `npm run generate` of the contract.
+- New tests: `leave_db.rs` (exactly once, two at once, wrong person or too late), `payroll_db.rs` (until the month is locked),
+  `workflow_db.rs` (open tasks only), permission matrix, isolation fixture and registry.
+- Not tested: the difference on a confirmed attendance sheet; the refusal at send and lock after a cancelling (needs #464).
+
+## Log
+- 2026-12-16 claude-backend: card created and claimed; server part written; to review.
