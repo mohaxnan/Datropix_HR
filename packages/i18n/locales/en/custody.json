@@ -210,7 +210,7 @@
     "returned": "Returned on {{date}} · Condition: {{condition}}"
   },
   "refused": {
-    "own": "You can't do this with your own custody. Someone else who may manage custody has to do it.",
+    "own": "You can't do this with your own custody: not hand over to yourself, not return, not transfer. Someone else who may manage custody has to do it.",
     "closed": "This hand-over was closed a moment ago, so nothing changed. Close the window to see where it stands now.",
     "notDisputed": "Nobody objects to this hand-over any more, so nothing changed. Close the window to see where it stands now.",
     "disputed": "The employee objected to this hand-over. Correct or cancel it first.",
@@ -225,7 +225,7 @@
     "itemMoved": "This asset changed a moment ago, so nothing was done. Close the window to see where it stands now."
   },
   "own": {
-    "note": "This is your own custody: someone else who may manage custody takes it back or passes it on."
+    "note": "This is your own custody: someone else who may manage custody hands it to you or takes it back."
   },
   "assetState": {
     "AVAILABLE": "Available",
@@ -242,7 +242,8 @@
     "RETURNED": "Returned",
     "CANCELLED": "Hand-over cancelled",
     "lost": "Lost",
-    "overdue": "Return overdue"
+    "overdue": "Return overdue",
+    "HELD_own": "With you"
   },
   "transfer": {
     "title": "Transfer {{name}} to another employee",

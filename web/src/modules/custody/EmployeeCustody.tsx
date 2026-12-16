@@ -99,7 +99,7 @@ export function EmployeeCustodyTab({ employeeId }: { employeeId: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <ClearanceSummary state={clearance.state} />
         {clearance.state.status === 'ready' && clearance.state.data.cleared ? <PaperButton paper={{ kind: 'CLEARANCE', employeeId }} /> : null}
-        {mayManage ? (
+        {mayManage && !own ? (
           <Button type="button" className="ms-auto max-sm:h-11 max-sm:w-full" onClick={() => setDialog({ kind: 'assign' })}>
             <UserPlusIcon aria-hidden="true" />
             {t('tab.assign')}

@@ -8,6 +8,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Ltr, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
+import { useNarrow } from '@/modules/approvals/designer/designerUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
@@ -48,6 +49,7 @@ export function CustodyRequestsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const narrow = useNarrow();
   const mayManage = can(PERMISSION.custodyAssignmentManage);
   const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
 
@@ -75,6 +77,37 @@ export function CustodyRequestsPage() {
   }
 
   const name = (id: string) => directory.name(id) || t('common.unknownEmployee');
+  const what = (request: CustodyRequest) => t(`request.${request.kind}`, { what: request.asset_name ?? typeName(request.custody_type) });
+  const actions = (request: CustodyRequest) => (
+    <>
+      {mayManage && request.status === 'APPROVED' ? (
+        <>
+          {request.employee_id === myId ? (
+            <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p>
+          ) : request.kind === 'ISSUE' ? (
+            <RowButton icon={UserPlusIcon} label={t('assets.assign')} onClick={() => setDialog({ kind: 'assign', request })} />
+          ) : (
+            <RowButton
+              icon={UndoIcon}
+              label={opening === request.id ? t('common.loading') : t('requests.collect')}
+              disabled={opening !== null}
+              onClick={() => void collect(request)}
+            />
+          )}
+          <RowButton icon={CircleMinusIcon} label={t('requests.close')} onClick={() => setDialog({ kind: 'withdraw', request })} />
+        </>
+      ) : null}
+      {request.approval_request_id && request.status !== 'APPROVED' ? (
+        <Link
+          href={APPROVALS_PATHS.request(request.approval_request_id)}
+          className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
+        >
+          {t('requests.openApproval')}
+        </Link>
+      ) : null}
+    </>
+  );
+
   const caption = t('requests.caption');
   return (
     <>
@@ -98,81 +131,75 @@ export function CustodyRequestsPage() {
         <EmptyState icon={InboxIcon} title={t(`requests.empty.${view}`)} description={t('requests.emptyHint')} />
       ) : (
         <>
-          <TableRegion label={caption}>
-            <table className="w-full text-sm">
-              <caption className="sr-only">{caption}</caption>
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th scope="col" className={thClasses}>{t('field.employee')}</th>
-                  <th scope="col" className={thClasses}>{t('requests.what')}</th>
-                  <th scope="col" className={thClasses}>{t('requests.when')}</th>
-                  <th scope="col" className={thClasses}>{t('ask.reason')}</th>
-                  <th scope="col" className={thClasses}>{t('col.status')}</th>
-                  <th scope="col" className={thClasses}>
-                    <span className="sr-only">{t('col.actions')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.items.map((request) => (
-                  <tr key={request.id} className="border-t border-border">
-                    <th scope="row" className={thClasses}>
-                      <Link href={`${PEOPLE_PATHS.employee(request.employee_id)}?tab=custody`} className="text-primary underline-offset-4 hover:underline">
-                        {name(request.employee_id)}
-                      </Link>
+          {narrow ? (
+            <ul aria-label={caption} className="flex flex-col gap-3">
+              {list.items.map((request) => (
+                <li key={request.id} className="flex min-w-0 flex-col gap-2 rounded-card border border-border bg-card p-4 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h2 className="font-semibold wrap-anywhere">{what(request)}</h2>
+                    <RequestBadge status={request.status} kind={request.kind} />
+                  </div>
+                  <Link href={`${PEOPLE_PATHS.employee(request.employee_id)}?tab=custody`} className="inline-flex min-h-11 items-center self-start text-primary underline-offset-4 hover:underline">
+                    {name(request.employee_id)}
+                  </Link>
+                  <p>{t(request.kind === 'ISSUE' ? 'request.wanted' : 'request.back', { date: dates.civil(request.wanted_on) })}</p>
+                  {request.expected_return_on ? <p>{t('request.until', { date: dates.civil(request.expected_return_on) })}</p> : null}
+                  {request.reason ? <p className="whitespace-pre-line wrap-anywhere">{request.reason}</p> : null}
+                  <div className="flex flex-wrap gap-2 empty:hidden">{actions(request)}</div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <TableRegion label={caption}>
+              <table className="w-full text-sm">
+                <caption className="sr-only">{caption}</caption>
+                <thead className="bg-muted text-muted-foreground">
+                  <tr>
+                    <th scope="col" className={thClasses}>{t('field.employee')}</th>
+                    <th scope="col" className={thClasses}>{t('requests.what')}</th>
+                    <th scope="col" className={thClasses}>{t('requests.when')}</th>
+                    <th scope="col" className={thClasses}>{t('ask.reason')}</th>
+                    <th scope="col" className={thClasses}>{t('col.status')}</th>
+                    <th scope="col" className={thClasses}>
+                      <span className="sr-only">{t('col.actions')}</span>
                     </th>
-                    <td className={tdClasses}>
-                      {t(`request.${request.kind}`, { what: request.asset_name ?? typeName(request.custody_type) })}
-                      {request.asset_code ? (
-                        <span className="block text-xs text-muted-foreground">
-                          <Ltr>{request.asset_code}</Ltr>
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className={tdClasses}>
-                      {dates.civil(request.wanted_on)}
-                      {request.expected_return_on ? (
-                        <span className="block text-xs text-muted-foreground">{t('request.until', { date: dates.civil(request.expected_return_on) })}</span>
-                      ) : null}
-                    </td>
-                    <td className={`${tdClasses} max-w-64 min-w-40 whitespace-pre-line wrap-anywhere`}>{request.reason ?? '—'}</td>
-                    <td className={tdClasses}>
-                      <RequestBadge status={request.status} kind={request.kind} />
-                    </td>
-                    <td className={tdClasses}>
-                      <div className="flex flex-wrap gap-2">
-                        {mayManage && request.status === 'APPROVED' ? (
-                          <>
-                            {request.kind === 'ISSUE' ? (
-                              <RowButton icon={UserPlusIcon} label={t('assets.assign')} onClick={() => setDialog({ kind: 'assign', request })} />
-                            ) : request.employee_id === myId ? (
-                              <p className="max-w-60 text-xs text-muted-foreground">{t('own.note')}</p>
-                            ) : (
-                              <RowButton
-                                icon={UndoIcon}
-                                label={opening === request.id ? t('common.loading') : t('requests.collect')}
-                                disabled={opening !== null}
-                                onClick={() => void collect(request)}
-                              />
-                            )}
-                            <RowButton icon={CircleMinusIcon} label={t('requests.close')} onClick={() => setDialog({ kind: 'withdraw', request })} />
-                          </>
-                        ) : null}
-                        {request.approval_request_id && request.status !== 'APPROVED' ? (
-                          <Link
-                            href={APPROVALS_PATHS.request(request.approval_request_id)}
-                            className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0"
-                          >
-                            {t('requests.openApproval')}
-                          </Link>
-                        ) : null}
-                      </div>
-                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableRegion>
+                </thead>
+                <tbody>
+                  {list.items.map((request) => (
+                    <tr key={request.id} className="border-t border-border">
+                      <th scope="row" className={thClasses}>
+                        <Link href={`${PEOPLE_PATHS.employee(request.employee_id)}?tab=custody`} className="text-primary underline-offset-4 hover:underline">
+                          {name(request.employee_id)}
+                        </Link>
+                      </th>
+                      <td className={tdClasses}>
+                        {what(request)}
+                        {request.asset_code ? (
+                          <span className="block text-xs text-muted-foreground">
+                            <Ltr>{request.asset_code}</Ltr>
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className={tdClasses}>
+                        {dates.civil(request.wanted_on)}
+                        {request.expected_return_on ? (
+                          <span className="block text-xs text-muted-foreground">{t('request.until', { date: dates.civil(request.expected_return_on) })}</span>
+                        ) : null}
+                      </td>
+                      <td className={`${tdClasses} max-w-64 min-w-40 whitespace-pre-line wrap-anywhere`}>{request.reason ?? '—'}</td>
+                      <td className={tdClasses}>
+                        <RequestBadge status={request.status} kind={request.kind} />
+                      </td>
+                      <td className={tdClasses}>
+                        <div className="flex flex-wrap gap-2">{actions(request)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableRegion>
+          )}
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}

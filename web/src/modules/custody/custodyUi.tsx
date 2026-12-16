@@ -20,9 +20,11 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { cn } from '@/lib/utils';
 import { Badge, Ltr, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
+import { useNarrow } from '@/modules/approvals/designer/designerUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { custodyApi } from './custodyApi';
 import { isOpenStage, refusalOf, stageOf } from './custodyModel';
@@ -75,7 +77,7 @@ const STAGE_LOOK: Record<CustodyStage, { tone: Tone; icon: LucideIcon }> = {
 };
 
 /** Where an assignment stands; a late or lost one says so. */
-export function StageBadge({ assignment }: { assignment: Assignment }) {
+export function StageBadge({ assignment, own = false }: { assignment: Assignment; /** On his own page: "with you". */ own?: boolean }) {
   const { t } = useCustodyTranslation();
   const stage = stageOf(assignment);
   if (stage === 'RETURNED' && assignment.condition_in === 'LOST') {
@@ -95,7 +97,7 @@ export function StageBadge({ assignment }: { assignment: Assignment }) {
   const look = STAGE_LOOK[stage] ?? STAGE_LOOK.HELD;
   return (
     <Badge tone={look.tone} icon={look.icon}>
-      {t(`stage.${stage}`)}
+      {t(own && stage === 'HELD' ? 'stage.HELD_own' : `stage.${stage}`)}
     </Badge>
   );
 }
@@ -227,6 +229,19 @@ export function AssignmentsTable({
 }) {
   const { t } = useCustodyTranslation();
   const dates = useDateFormatters();
+  const narrow = useNarrow();
+  if (narrow) {
+    return (
+      <ul aria-label={caption} className="flex flex-col gap-3">
+        {assignments.map((assignment) => (
+          <AssignmentCard key={assignment.id} item={assignment}>
+            <DisputeNote assignment={assignment} />
+            {actions?.(assignment)}
+          </AssignmentCard>
+        ))}
+      </ul>
+    );
+  }
   return (
     <TableRegion label={caption}>
       <table className="w-full text-sm">
@@ -294,6 +309,36 @@ export function AssignmentsTable({
         </tbody>
       </table>
     </TableRegion>
+  );
+}
+
+/** One item; its buttons stand under it, so a phone needs no sideways scrolling. */
+export function AssignmentCard({ item, own = false, highlight = false, children }: { item: Assignment; own?: boolean; highlight?: boolean; children?: ReactNode }) {
+  const { t } = useCustodyTranslation();
+  const dates = useDateFormatters();
+  return (
+    <li className={cn('flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4', highlight ? 'border-warning-border' : 'border-border')}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="font-semibold wrap-anywhere">{item.asset_name}</h3>
+          <p className="text-sm text-muted-foreground">
+            <ItemDetails item={item} />
+          </p>
+        </div>
+        <StageBadge assignment={item} own={own} />
+      </div>
+      <div className="text-sm">
+        <p>{t('mine.handedOver', { date: dates.civil(item.assigned_on), condition: t(`condition.${item.condition_out}`) })}</p>
+        {item.returned_on && item.condition_in ? (
+          <p>{t('mine.returned', { date: dates.civil(item.returned_on), condition: t(`condition.${item.condition_in}`) })}</p>
+        ) : null}
+        {item.expected_return_on && isOpenStage(stageOf(item)) ? (
+          <p className={item.overdue ? 'font-medium text-danger-fg' : undefined}>{t('assignment.expected', { date: dates.civil(item.expected_return_on) })}</p>
+        ) : null}
+        <AccessoriesText assignment={item} />
+      </div>
+      <div className="flex flex-wrap items-start gap-2 empty:hidden">{children}</div>
+    </li>
   );
 }
 

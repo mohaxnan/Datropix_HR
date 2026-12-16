@@ -310,6 +310,7 @@ export function validateRequest(
  */
 const REFUSALS: Readonly<Record<string, string>> = {
   'employee_id.OWN_CUSTODY': 'own',
+  'to_employee_id.OWN_CUSTODY': 'own',
   'status.NOT_OPEN': 'closed',
   'status.NOT_DISPUTED': 'notDisputed',
   'status.DISPUTED': 'disputed',

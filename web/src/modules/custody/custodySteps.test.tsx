@@ -23,7 +23,6 @@ const HR = grantedPermissions([
   PERMISSION.custodyAssignmentRead,
   PERMISSION.custodyAssignmentManage,
 ]);
-const LAPTOP = 'حاسب محمول 14 بوصة';
 const CAR = 'سيارة خدمة';
 const today = todayCivilDate();
 
@@ -177,7 +176,21 @@ describe('his own custody', () => {
     api.db.meEmployeeId = api.second.id;
     api.tab(api.second.id);
     expect(await screen.findByText(/This is your own custody: someone else who may manage custody/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: /^(Return|Transfer)/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Return|Transfer|Hand over custody)/ })).toBeNull();
+  });
+
+  it('he is not offered as the receiver, and his own approved request is handed over by somebody else', async () => {
+    const api = setup();
+    api.db.meEmployeeId = api.third.id;
+    const page = api.requests();
+    expect(await screen.findByText(/^This is your own custody/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Hand over' })).toBeNull();
+    page.unmount();
+    const { user } = api.tab(api.second.id);
+    await user.click(await button(/^Transfer$/));
+    const to = within(await screen.findByRole('dialog')).getByLabelText(/^To the employee/);
+    await waitFor(() => expect(within(to).getAllByRole('option').length).toBeGreaterThan(3));
+    await waitFor(() => expect(within(to).queryByRole('option', { name: new RegExp(api.third.employee_code) })).toBeNull());
   });
 
   it('and when only the server knows it, its refusal says the same', async () => {
@@ -190,7 +203,7 @@ describe('his own custody', () => {
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText(/الحالة عند الإرجاع/), 'GOOD');
     await user.click(within(dialog).getByRole('button', { name: 'سجّل الإرجاع' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('لا يمكنك تنفيذ هذا على عهدتك أنت. يجب أن ينفذه شخص آخر');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/لا يمكنك تنفيذ هذا على عهدتك أنت.*يجب أن ينفذه شخص آخر/);
   });
 });
 

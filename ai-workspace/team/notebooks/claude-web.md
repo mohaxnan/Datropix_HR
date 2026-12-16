@@ -833,3 +833,11 @@
 - Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
+
+## 54. 2026-12-17 — T-0154 W2a web: what people do with custody (IN REVIEW, branch `task/T-0154w2a-custody-people`)
+- `stateOf(asset)` and `stageOf(assignment)` (custodyModel), never `status`: it reads maintenance and lost as RETIRED.
+- `CustodyForm` + `useSave` (CustodyForm.tsx): a refusal of `REFUSALS` (`field.code`) replaces the form by a sentence; `onClose(true)` means "read the list again".
+- `AssignmentCard` is the phone form of `AssignmentsTable`, and the only form on `/custody/mine`.
+- Receivers come from `useReceivers` (MovementDialogs): never the officer himself.
+- Mock `custodyHandlers.ts`: `meEmployeeId` decides OWN_CUSTODY; `withRequests` for the demo. A request for an item stays PENDING: no approval is played.
+- A command longer than about 32,000 characters does not reach the shell here: write files with the Write tool.

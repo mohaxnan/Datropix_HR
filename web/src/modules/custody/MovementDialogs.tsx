@@ -4,7 +4,7 @@ import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
-import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
+import { EmployeeSelect, useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { AccessoriesField, CustodyForm, MissingField, type OnClose, textareaClasses, useSave } from './CustodyForm';
 import { CUSTODY_MAX_PAGE, custodyApi } from './custodyApi';
 import {
@@ -32,6 +32,14 @@ import { useCustodyTranslation } from './useCustodyTranslation';
 
 // HR moves an item: hand over, take back, pass on, correct or cancel a hand-over.
 
+/** Who can get an item: everybody in reach but the officer himself (a second person does that: OWN_CUSTODY). */
+function useReceivers() {
+  const directory = useEmployeeDirectory({ activeOnly: true });
+  const me = useMyEmployee();
+  const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
+  return { directory, receivers: directory.list.filter((employee) => employee.id !== myId) };
+}
+
 /**
  * Hand an asset to an employee. Opened from an asset (the employee is picked), from an employee (an available
  * asset is picked) or from his approved request (an asset of that type is picked). `signed_form` = the paper
@@ -54,7 +62,7 @@ export function AssignDialog({
   const { t } = useCustodyTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
-  const directory = useEmployeeDirectory({ activeOnly: true });
+  const { directory, receivers } = useReceivers();
   const typeName = useTypeName();
   const typeList = useApiLoad(() => custodyApi.types(client), [client]);
   const types = typeList.state.status === 'ready' ? typeList.state.data.items : [];
@@ -103,7 +111,7 @@ export function AssignDialog({
           {(control) => (
             <EmployeeSelect
               control={control}
-              employees={directory.list}
+              employees={receivers}
               value={values.employee_id}
               onChange={(id) => set('employee_id', id)}
               placeholder={t('field.pickEmployee')}
@@ -311,7 +319,7 @@ export function TransferDialog({ assignment, onClose, onSaved }: { assignment: A
   const { t } = useCustodyTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
-  const directory = useEmployeeDirectory({ activeOnly: true });
+  const { directory, receivers } = useReceivers();
   const [values, setValues] = useState<TransferFormValues>({
     to_employee_id: '',
     transferred_on: today,
@@ -345,7 +353,7 @@ export function TransferDialog({ assignment, onClose, onSaved }: { assignment: A
           <EmployeeSelect
             control={control}
             name="to_employee_id"
-            employees={directory.list.filter((employee) => employee.id !== assignment.employee_id)}
+            employees={receivers.filter((employee) => employee.id !== assignment.employee_id)}
             value={values.to_employee_id}
             onChange={(id) => set('to_employee_id', id)}
             placeholder={t('field.pickEmployee')}

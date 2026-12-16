@@ -8,7 +8,6 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { cn } from '@/lib/utils';
 import { LoadMore, Notice } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
@@ -16,9 +15,9 @@ import { useMyEmployee } from '@/modules/time/timeUi';
 import { ReceiptDialog } from './ReceiptDialog';
 import { AskDialog, WithdrawDialog } from './RequestDialogs';
 import { custodyApi } from './custodyApi';
-import { isOpenStage, stageOf } from './custodyModel';
+import { stageOf } from './custodyModel';
 import type { Assignment, CustodyRequest, CustodyStage } from './custodyTypes';
-import { AccessoriesText, AssignmentPapers, DisputeNote, ItemDetails, RequestBadge, StageBadge, useTypeName } from './custodyUi';
+import { AssignmentCard, AssignmentPapers, DisputeNote, RequestBadge, useTypeName } from './custodyUi';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
 /** `/custody/mine`: what waits for his confirmation, what he holds, what he asked for, what he gave back. */
@@ -97,28 +96,28 @@ function MyCustody({ employeeId }: { employeeId: string }) {
           {waiting.length > 0 ? (
             <Section title={t('mine.waitingTitle')} count={waiting.length}>
               {waiting.map((item) => (
-                <ItemCard key={item.id} item={item} waiting>
+                <AssignmentCard key={item.id} item={item} own highlight>
                   <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setDialog({ kind: 'receipt', assignment: item })}>
                     <BadgeCheckIcon aria-hidden="true" />
                     {t('mine.review')} <span className="sr-only">{item.asset_name}</span>
                   </Button>
-                </ItemCard>
+                </AssignmentCard>
               ))}
             </Section>
           ) : null}
           {disputed.length > 0 ? (
             <Section title={t('mine.disputedTitle')} count={disputed.length} hint={t('mine.disputedHint')}>
               {disputed.map((item) => (
-                <ItemCard key={item.id} item={item}>
+                <AssignmentCard key={item.id} item={item} own>
                   <DisputeNote assignment={item} own />
-                </ItemCard>
+                </AssignmentCard>
               ))}
             </Section>
           ) : null}
           {held.length > 0 ? (
             <Section title={t('mine.heldTitle')} count={held.length}>
               {held.map((item) => (
-                <ItemCard key={item.id} item={item}>
+                <AssignmentCard key={item.id} item={item} own>
                   {askedBack(item) ? (
                     <p className="w-full text-sm text-muted-foreground">{t('mine.returnAsked')}</p>
                   ) : mayAsk && requests.state.status === 'ready' ? (
@@ -128,7 +127,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
                     </Button>
                   ) : null}
                   <AssignmentPapers assignment={item} />
-                </ItemCard>
+                </AssignmentCard>
               ))}
             </Section>
           ) : waiting.length + disputed.length === 0 ? (
@@ -138,9 +137,9 @@ function MyCustody({ employeeId }: { employeeId: string }) {
           {past.length > 0 ? (
             <Section title={t('mine.pastTitle')}>
               {past.map((item) => (
-                <ItemCard key={item.id} item={item}>
+                <AssignmentCard key={item.id} item={item} own>
                   <AssignmentPapers assignment={item} />
-                </ItemCard>
+                </AssignmentCard>
               ))}
             </Section>
           ) : null}
@@ -174,36 +173,6 @@ function Section({ title, count, hint, children }: { title: string; count?: numb
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
       <ul className="grid gap-3 lg:grid-cols-2">{children}</ul>
     </section>
-  );
-}
-
-/** One item; its buttons stand under it, so a phone needs no sideways scrolling. */
-function ItemCard({ item, waiting = false, children }: { item: Assignment; waiting?: boolean; children?: ReactNode }) {
-  const { t } = useCustodyTranslation();
-  const dates = useDateFormatters();
-  return (
-    <li className={cn('flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4', waiting ? 'border-warning-border' : 'border-border')}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="font-semibold wrap-anywhere">{item.asset_name}</h3>
-          <p className="text-sm text-muted-foreground">
-            <ItemDetails item={item} />
-          </p>
-        </div>
-        <StageBadge assignment={item} />
-      </div>
-      <div className="text-sm">
-        <p>{t('mine.handedOver', { date: dates.civil(item.assigned_on), condition: t(`condition.${item.condition_out}`) })}</p>
-        {item.returned_on && item.condition_in ? (
-          <p>{t('mine.returned', { date: dates.civil(item.returned_on), condition: t(`condition.${item.condition_in}`) })}</p>
-        ) : null}
-        {item.expected_return_on && isOpenStage(stageOf(item)) ? (
-          <p className={item.overdue ? 'font-medium text-danger-fg' : undefined}>{t('assignment.expected', { date: dates.civil(item.expected_return_on) })}</p>
-        ) : null}
-        <AccessoriesText assignment={item} />
-      </div>
-      <div className="flex flex-wrap items-start gap-2 empty:hidden">{children}</div>
-    </li>
   );
 }
 
