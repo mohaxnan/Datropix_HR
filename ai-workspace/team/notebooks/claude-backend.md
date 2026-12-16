@@ -31,6 +31,12 @@
   LESSONS: INSERT is granted per column, so a new column in an INSERT (even `created_at`) needs a migration; calamine reserves memory for the
   `uniqueCount` a file announces, measure an uploaded workbook before parsing it; look at the other branches of the same module before extracting a
   helper (T-0198 had cut the same function in another shape).
+- 2026-12-16 IN REVIEW T-0196 server part (branch task/T-0196-loan-corrections, worktree `.claude/worktrees/be-t0196`, migration 0047): a payout
+  record is corrected by a new row (`loan_disbursement_corrections`), `loans.disbursed_*` keeps the first entry, `show_corrections` puts the
+  valid one on `Loan.disbursement`; an approved early payment ends unpaid by `changes::close` (HR) or `changes::withdraw` (employee).
+  LESSONS: `apply_decision` locks the request before the loan, so code that holds the loan never waits for the request (conditional
+  UPDATE only); a second notice of the same kind about the same request needs its own `once_per` key; a new foreign key needs grants
+  for BOTH runtime roles, or isolation sql7 gets 42501 instead of 23503.
 - 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
   Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
   rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
@@ -44,7 +50,7 @@
   `expected_version`, the same change again changes nothing. Item 4 = T-0198d (branch task/T-0198d-work-days).
   LESSONS: audit_events has `occurred_at`, not `created_at`; api routes answer with `ApiJson`, axum's `Json` is not in scope;
   a `push` workflow on a scratch branch renders PDFs and uploads them, quicker than the whole CI.
-- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0047.
+- PAUSED: T-0154 B2 custody (branch task/T-0154-b2-custody, worktree `be-t0154b2`, never compiled). Its migration 0043 must become 0048 (0047 = T-0196).
 - 2026-12-16 IN REVIEW PR #419: T-0111 F3 files on a payroll entry (branch task/T-0111-f3-entry-file, worktree `.claude/worktrees/be-f3`). `payroll::entry_files` = the owner (rights of the entry, run row lock); `delete_entry` removes the files in its transaction;
   `files::lifecycle::count_of_records` for lists (leaves out files that failed the check). The next module that attaches files copies this: owner, delete, count.
   LESSONS: an owner's `authorize` must lock its own record for a change, and `files` asks it before locking the file (one lock

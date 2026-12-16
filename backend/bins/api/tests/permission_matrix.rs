@@ -38,10 +38,15 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 11] = [
+const SELF_LINKED: [(&str, &str); 12] = [
     // T-0154: a change request on one's OWN repaying loan (403 for anyone else's); tested with a
     // linked employee in crates/eos tests/loans_lifecycle_db.rs.
     ("POST", "/v1/loans/{loan_id}/change-requests"),
+    // T-0196: withdrawing one's OWN approved early payment (403 for anyone else's); same test file.
+    (
+        "POST",
+        "/v1/loans/{loan_id}/change-requests/{request_id}/withdraw",
+    ),
     // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
     // crates/attendance tests/roster_db.rs.
     ("GET", "/v1/me/schedule"),
@@ -430,7 +435,9 @@ struct EosIds {
     /// ACTIVE and paid out (T-0154: repaying), two installments from 2027-01 (nothing held by a
     /// run): read, postpone, reschedule, settle.
     loan: Uuid,
-    /// T-0154: ACTIVE, payment not recorded: disburse.
+    /// T-0196: an APPROVED early-payment request of `loan` nobody paid: close.
+    unpaid_request: Uuid,
+    /// T-0154: ACTIVE, payment not recorded: disburse, then correct.
     awaiting_payout: Uuid,
     /// T-0154: ACTIVE, payment not recorded: cancel.
     loan_to_cancel: Uuid,
@@ -1525,6 +1532,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let EosIds {
         loan,
+        unpaid_request,
         awaiting_payout,
         loan_to_cancel,
         draft,
@@ -1587,6 +1595,17 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"paid_on": today.to_string(), "method": "CASH"})),
             ADMINS,
         ),
+        // T-0196: the payment just recorded.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/disbursement/corrections",
+            format!("/v1/loans/{awaiting_payout}/disbursement/corrections"),
+            Some(json!({
+                "paid_on": today.to_string(), "method": "CHEQUE", "reference": "SYN-1",
+                "reason": "Synthetic correction reason", "corrections_seen": 0
+            })),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/loans/{loan_id}/cancel",
@@ -1640,6 +1659,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/loans/{loan}/statement/pdf"),
             None,
             HR,
+        ),
+        // T-0196: closed first, or the settlement below would have to name it.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/change-requests/{request_id}/close",
+            format!("/v1/loans/{loan}/change-requests/{unpaid_request}/close"),
+            Some(json!({"reason": "Synthetic closing reason"})),
+            ADMINS,
         ),
         case(
             "POST",
@@ -1869,6 +1896,24 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     .execute(&mut *tx)
     .await
     .unwrap();
+    // T-0196: an approved early payment of it that HR did not record.
+    let unpaid_request: Uuid = sqlx::query_scalar(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+         SELECT $1, $2, $3, 'SETTLE', id FROM user_memberships WHERE tenant_id = $1 LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(loan)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE loan_change_requests SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(unpaid_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     // T-0154: two approved loans whose payment is not recorded (disburse, cancel).
     let mut awaiting = Vec::new();
     for _ in 0..2 {
@@ -1915,6 +1960,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     tx.commit().await.unwrap();
     EosIds {
         loan,
+        unpaid_request,
         awaiting_payout: awaiting[0],
         loan_to_cancel: awaiting[1],
         draft: drafts[0],
@@ -3517,6 +3563,7 @@ fn the_matrix_lists_every_documented_operation() {
         },
         eos: EosIds {
             loan: Uuid::nil(),
+            unpaid_request: Uuid::nil(),
             awaiting_payout: Uuid::nil(),
             loan_to_cancel: Uuid::nil(),
             draft: Uuid::nil(),
