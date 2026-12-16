@@ -12,6 +12,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0170 server part 3 (branch task/T-0170-names-join-basis, worktree `.claude/worktrees/T-0170-join`, migration 0055):
+  `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
+  of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
+  `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
+  LESSONS: a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
+  the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
+  the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

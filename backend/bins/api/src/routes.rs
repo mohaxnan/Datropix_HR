@@ -359,6 +359,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
         .routes(routes!(payroll::update_company_entry_name))
+        .routes(routes!(
+            payroll::preview_company_entry_name_join,
+            payroll::join_company_entry_names
+        ))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
         .routes(routes!(
             payroll::list_payroll_runs,

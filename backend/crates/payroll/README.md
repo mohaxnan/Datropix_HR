@@ -94,7 +94,22 @@ Only for an open run, all with `payroll.run.manage`. No table and no file kept: 
   their entries show the copy saved with them. Open runs show the new name (`runs::use_current_names`); a CALCULATED one that uses
   it gets `needs_recalculation`. Lock order: open runs, then the name, as a new entry does.
 - A stopped name is in no suggestion and no template; a new entry with it: 400 NAME_STOPPED (`name_ar`, `code`, or `name` in a file).
-- The new name is another remembered name: 409 NAME_TAKEN (joining is not built). A listed type: 409 LISTED_NAME.
+- The new name is another remembered name (also a stopped or joined one): 409 NAME_TAKEN. A listed type: 409 LISTED_NAME.
+- `legal_basis` + `legal_basis_note` (deductions only, migration 0055): what allows the deduction (Art. 92, R-DD-01), as HR recorded it.
+  A record: no amount, limit or approval reads it; the Art. 93 room and `MANUAL_DEDUCTIONS_OVER_HALF_WAGE` are as before. Nothing is
+  required to save an entry. The entry list of an open run answers `legal_warnings`: `BASIS_MISSING`, or `CONSENT_FILE_MISSING` when the
+  basis is WRITTEN_CONSENT and the entry has no usable file. Listed types get no warning. The note is never logged.
+
+## Joining two names (src/name_join.rs, T-0170, migration 0055)
+`GET …/company-entry-names/{code}/join?into=` shows the effect, `POST …/{code}/join` with its `check` does it (409 `check: CHANGED` when the
+effect moved). Same kind only, into a name in use; it cannot be undone.
+- Entries of open runs take the other code and name (their `version` grows); a CALCULATED run gets `needs_recalculation`. Amounts stay:
+  two entries stay two lines, and `employees_with_both` says who has both.
+- Sent, approved and locked runs keep code, names, payslips, columns and reports, and an approved run is still locked as it is. One that is
+  opened again reads as `needs_recalculation` (`runs_with_joined`); the calculation moves its entries first (`follow`).
+- The joined name stays with `joined_into`, stopped for good. Typed by hand, in a file or as a code it gives the name that stayed, and
+  the suggestions find that one by the old letters. Links are one step: joining b into c moves every name joined into b along.
+- The month comparison counts a joined code as the one it was joined into. Nothing stored is changed for that.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
