@@ -12,7 +12,8 @@ objection, his own requests, the transfer, the return and what he still holds.
 - `decision` — the worker job that applies the approval decision.
 - `assignments` — hand over (one OPEN assignment per asset), confirm or object, correct / cancel a disputed hand-over,
   expected return, transfer, return, list / get / summary. `CustodyStage` is derived by the server. An officer never
-  closes or changes his own custody (400 `employee_id` OWN_CUSTODY).
+  hands an item to himself and never closes or changes his own custody (400 OWN_CUSTODY). A record out of the caller's
+  reach answers 404 like an unknown one, before any row is locked (`require_on_record`).
 - `receipts` — hand-over / return receipt and the clearance as PDF (`custody.typ`), rendered on demand, never stored.
 - `clearance` — `outstanding_of(tx, employee_id)`: what the end-of-service module calls (no permission check: the
   caller checked its own); the clearance endpoint for HR and the employee.

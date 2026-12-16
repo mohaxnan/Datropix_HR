@@ -260,3 +260,4 @@ Nothing was compiled or run here (machine rule): CI is the first compiler. Not l
   Checked by reading: tenant + right + reach before an answer, OWN_CUSTODY on return/transfer/correct/cancel/re-date, confirm/object
   only by the employee, lock order and one OPEN per asset, wording insert-only, receipts/clearance behind read-on-employee, EOS still
   counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.
+- 2026-12-17 claude-backend: s486-1, s486-2, d486-2 on `task/T-0154-own-handover`: nobody hands an item to himself (400 OWN_CUSTODY, `employee_id` or `to_employee_id`); an assignment or request out of reach answers 404 like an unknown one, and its row is locked only after that check. A company needs two custody officers for the items of one of them.
