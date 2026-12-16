@@ -1,0 +1,211 @@
+/**
+ * What the built-in request types say about themselves (`request.facts`), as a person reads it.
+ * The server sends flat facts for its routing conditions: money in halalas, months as `YYYY-MM`,
+ * choices as codes. Only a fact named here is shown with a label; nothing else may reach the screen
+ * as a raw key, a raw code or a bare number that looks like money (T-0184).
+ */
+
+const CODES = {
+  letterType: ['SALARY_CERTIFICATE', 'EXPERIENCE', 'NOC', 'EMBASSY', 'SALARY_TRANSFER'],
+  letterLanguage: ['AR', 'EN'],
+  loanKind: ['LOAN', 'ADVANCE'],
+  loanChange: ['POSTPONE', 'RESCHEDULE', 'SETTLE'],
+  loanWarning: [
+    'SERVICE_MONTHS',
+    'ONE_ACTIVE',
+    'MIN_AMOUNT',
+    'MAX_AMOUNT',
+    'MAX_WAGE_MULTIPLE',
+    'MAX_INSTALLMENTS',
+    'INSTALLMENT_SHARE',
+    'EXIT_DATE',
+    'PROBATION',
+    'ADVANCE_DISABLED',
+    'WAGE_UNKNOWN',
+  ],
+  penaltyKind: [
+    'WRITTEN_WARNING',
+    'DEDUCTION',
+    'SUSPENSION',
+    'DISMISSAL_WITH_AWARD',
+    'DISMISSAL_WITHOUT_AWARD',
+    'WITHHOLD_RAISE',
+    'DEFER_PROMOTION',
+  ],
+  occurrence: ['1', '2', '3', '4'],
+  terminationType: [
+    'CONTRACT_END',
+    'EMPLOYER_TERMINATION',
+    'ART_80_DISMISSAL',
+    'ART_81_EMPLOYEE_EXIT',
+    'RESIGNATION',
+    'RETIREMENT',
+    'DEATH',
+    'FORCE_MAJEURE',
+  ],
+} as const;
+
+export type FactCodes = { [G in keyof typeof CODES]: `${G}.${(typeof CODES)[G][number]}` }[keyof typeof CODES];
+
+export type FactValue =
+  | { kind: 'money'; halalas: number }
+  | { kind: 'count'; n: number }
+  | { kind: 'percent'; percent: number }
+  | { kind: 'month'; month: string }
+  | { kind: 'date'; date: string }
+  /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
+  | { kind: 'names'; keys: FactCodes[] }
+  /** The violation is named by its own record, not by the request. */
+  | { kind: 'violation' };
+
+const count = (value: unknown): FactValue | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? { kind: 'count', n: value } : null;
+const money = (value: unknown): FactValue | null => (typeof value === 'number' && Number.isSafeInteger(value) ? { kind: 'money', halalas: value } : null);
+const matching =
+  (pattern: RegExp, make: (text: string) => FactValue) =>
+  (value: unknown): FactValue | null =>
+    typeof value === 'string' && pattern.test(value) ? make(value) : null;
+const month = matching(/^\d{4}-(0[1-9]|1[0-2])$/, (text) => ({ kind: 'month', month: text }));
+const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) => ({ kind: 'date', date: text }));
+const violation = matching(/\S/, () => ({ kind: 'violation' }));
+/** Basis points of the monthly wage (3333 = 33.33%). */
+const share = (value: unknown): FactValue | null =>
+  typeof value === 'number' && Number.isFinite(value) ? { kind: 'percent', percent: value / 100 } : null;
+/** One code, or several joined by commas; one unknown code makes the whole value unknown. */
+const names =
+  (group: keyof typeof CODES) =>
+  (value: unknown): FactValue | null => {
+    const codes = typeof value === 'string' || typeof value === 'number' ? String(value).split(',').map((code) => code.trim()) : [];
+    const known: readonly string[] = CODES[group];
+    return codes.length > 0 && codes.every((code) => known.includes(code))
+      ? { kind: 'names', keys: codes.map((code) => `${group}.${code}` as FactCodes) }
+      : null;
+  };
+
+export const FACT_LABELS = [
+  'month',
+  'employee_count',
+  'net_total',
+  'letter_type',
+  'language',
+  'leave_type_code',
+  'days',
+  'work_date',
+  'loan_kind',
+  'principal',
+  'installment_count',
+  'installment_share_bp',
+  'warnings',
+  'loan_change_kind',
+  'violation_code',
+  'occurrence',
+  'penalty_kind',
+  'deduction_amount',
+  'termination_type',
+  'service_days',
+  'net_amount',
+] as const;
+type FactLabel = (typeof FACT_LABELS)[number];
+
+interface FactSpec {
+  key: string;
+  label: FactLabel;
+  /** Null when the value is not what the server documents for this fact. */
+  read: (value: unknown) => FactValue | null;
+  /** Also in the one-line summary of the inbox row and the decision dialog. */
+  line?: true;
+  /** The line names the number itself ("Net 1,200.00"); a month or a choice needs no label there. */
+  lineLabel?: true;
+}
+
+/** Facts the request's own card already shows (leave, attendance correction) or that only make a link. */
+const ELSEWHERE: Record<string, readonly string[]> = { leave: ['leave_type_code'], loan_change: ['loan_id'] };
+
+/** In reading order. Keys: `submit_in` calls of the payroll, loans, discipline, eos, letters, leave and attendance services. */
+const SPECS: Record<string, readonly FactSpec[]> = {
+  payroll_run: [
+    { key: 'month', label: 'month', read: month, line: true },
+    { key: 'employee_count', label: 'employee_count', read: count },
+    { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
+  ],
+  letter: [
+    { key: 'letter_type', label: 'letter_type', read: names('letterType'), line: true },
+    { key: 'language', label: 'language', read: names('letterLanguage') },
+  ],
+  leave: [{ key: 'days', label: 'days', read: count }],
+  attendance_correction: [{ key: 'work_date', label: 'work_date', read: date }],
+  loan: [
+    { key: 'kind', label: 'loan_kind', read: names('loanKind') },
+    { key: 'principal', label: 'principal', read: money, line: true },
+    { key: 'installment_count', label: 'installment_count', read: count, line: true, lineLabel: true },
+    { key: 'installment_share_bp', label: 'installment_share_bp', read: share },
+    { key: 'warnings', label: 'warnings', read: names('loanWarning') },
+  ],
+  loan_change: [{ key: 'kind', label: 'loan_change_kind', read: names('loanChange'), line: true }],
+  discipline_penalty: [
+    { key: 'violation_code', label: 'violation_code', read: violation },
+    { key: 'occurrence', label: 'occurrence', read: names('occurrence') },
+    { key: 'penalty_kind', label: 'penalty_kind', read: names('penaltyKind'), line: true },
+    { key: 'deduction_amount', label: 'deduction_amount', read: money, line: true },
+  ],
+  eos_settlement: [
+    { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
+    { key: 'service_days', label: 'service_days', read: count },
+    { key: 'net_amount', label: 'net_amount', read: money, line: true, lineLabel: true },
+  ],
+};
+
+/** Request types the product itself submits: their facts come from a module, never from a person. */
+export function isBuiltInType(typeCode: string): boolean {
+  return Object.hasOwn(SPECS, typeCode);
+}
+
+export interface FactRow {
+  key: string;
+  label: FactLabel;
+  value: FactValue;
+  line: boolean;
+  lineLabel: boolean;
+}
+
+export interface ReadFacts {
+  rows: FactRow[];
+  /** Words a person typed into a fact this page has no name for: shown without the key. */
+  texts: string[];
+  /** How many facts exist but cannot be named here. They are counted, never printed. */
+  hidden: number;
+}
+
+/** Copies of the answers of a request form (`f1`, `f2`, …): the answers are shown on their own. */
+const ANSWER_COPY = /^f\d+$/;
+const CODE_LIKE = /^[A-Z0-9_,.:-]+$/;
+const ID_LIKE = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+
+/** True for words a person wrote; false for a code, an id, a date or a number in text form. */
+function isWords(value: unknown): value is string {
+  return typeof value === 'string' && /\p{L}/u.test(value) && !CODE_LIKE.test(value) && !ID_LIKE.test(value) && !/^[a-z0-9]+([_.][a-z0-9]+)+$/.test(value);
+}
+
+/** Sorts the facts of a request into labelled rows, plain words, and a count of what cannot be named. */
+export function readFacts(typeCode: string, facts: unknown): ReadFacts {
+  const all = facts && typeof facts === 'object' && !Array.isArray(facts) ? (facts as Record<string, unknown>) : {};
+  const specs = isBuiltInType(typeCode) ? SPECS[typeCode]! : [];
+  const result: ReadFacts = { rows: [], texts: [], hidden: 0 };
+  const named = new Set<string>(Object.hasOwn(ELSEWHERE, typeCode) ? ELSEWHERE[typeCode] : []);
+  for (const spec of specs) {
+    if (!Object.hasOwn(all, spec.key)) continue;
+    named.add(spec.key);
+    const raw = all[spec.key];
+    // "No warnings", "no deduction": nothing to say, and nothing is kept back.
+    if (raw === null || raw === '') continue;
+    const value = spec.read(raw);
+    if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: !!spec.line, lineLabel: !!spec.lineLabel });
+    else result.hidden += 1;
+  }
+  for (const [key, value] of Object.entries(all)) {
+    if (named.has(key) || ANSWER_COPY.test(key) || value === null || value === '') continue;
+    if (isWords(value)) result.texts.push(value);
+    else result.hidden += 1;
+  }
+  return result;
+}

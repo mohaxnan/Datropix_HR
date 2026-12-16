@@ -50,7 +50,8 @@
     "attendance_correction": "طلب تصحيح الحضور",
     "discipline_penalty": "قرار الجزاء",
     "payroll_run": "مسير الرواتب",
-    "eos_settlement": "تسوية نهاية الخدمة"
+    "eos_settlement": "تسوية نهاية الخدمة",
+    "loan_change": "طلب تغيير السلفة"
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} لـ{{name}} بانتظار قرارك.",
@@ -88,7 +89,13 @@
     "TASK_CANCELLED": "أُلغيت مهمة: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
     "ATTENDANCE_CONFIRMED": "أُكّد كشف حضورك لشهر {{period}}.",
-    "ATTENDANCE_DIFFERENCE_ADDED": "سُجّل فرق في حضورك لشهر {{period}} لراتب لاحق."
+    "ATTENDANCE_DIFFERENCE_ADDED": "سُجّل فرق في حضورك لشهر {{period}} لراتب لاحق.",
+    "SCHEDULE_PUBLISHED": "نُشر جدول دوامك. راجع أيامك وأوقاتك.",
+    "LOAN_DISBURSED": "صُرفت سلفتك.",
+    "LOAN_SHIFTED": "تغيّر موعد أول قسط من سلفتك إلى {{period}}.",
+    "LOAN_CARRIED": "رُحّل قسط من سلفتك إلى شهر لاحق.",
+    "LOAN_COMPLETED": "اكتمل سداد سلفتك.",
+    "LOAN_CHANGE_DECIDED": "صدر القرار في طلب تغيير سلفتك."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

@@ -3,6 +3,7 @@ import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
+import { LOANS_PATHS } from '@/modules/loans/paths';
 import { ME_PATHS } from '@/modules/me/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
@@ -42,6 +43,13 @@ export const KNOWN_KINDS = [
   'ATTENDANCE_OPEN_DAYS',
   'ATTENDANCE_CONFIRMED',
   'ATTENDANCE_DIFFERENCE_ADDED',
+  // Shifts (T-0144) and the loan life cycle (T-0164): fixed sentences; LOAN_SHIFTED names the month.
+  'SCHEDULE_PUBLISHED',
+  'LOAN_DISBURSED',
+  'LOAN_SHIFTED',
+  'LOAN_CARRIED',
+  'LOAN_COMPLETED',
+  'LOAN_CHANGE_DECIDED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -93,6 +101,11 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'ATTENDANCE_SHEET':
       // T-0149: his own month, never the sheet of the entity.
       return n.params.period ? `${TIME_PATHS.attendance}?month=${encodeURIComponent(n.params.period)}` : TIME_PATHS.attendance;
+    case 'SCHEDULE':
+      return ME_PATHS.schedule;
+    case 'LOAN':
+      // Loan notices go to the borrower: his own loans.
+      return LOANS_PATHS.mine;
     default:
       return null;
   }
@@ -141,6 +154,12 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'ATTENDANCE_OPEN_DAYS':
     case 'ATTENDANCE_CONFIRMED':
     case 'ATTENDANCE_DIFFERENCE_ADDED':
+    case 'SCHEDULE_PUBLISHED':
+    case 'LOAN_DISBURSED':
+    case 'LOAN_SHIFTED':
+    case 'LOAN_CARRIED':
+    case 'LOAN_COMPLETED':
+    case 'LOAN_CHANGE_DECIDED':
       return { key: `kind.${n.kind}` };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'

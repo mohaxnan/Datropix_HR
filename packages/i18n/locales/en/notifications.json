@@ -42,7 +42,8 @@
     "attendance_correction": "The attendance correction",
     "discipline_penalty": "The penalty decision",
     "payroll_run": "The payroll run",
-    "eos_settlement": "The end-of-service settlement"
+    "eos_settlement": "The end-of-service settlement",
+    "loan_change": "The loan change request"
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} for {{name}} is waiting for your decision.",
@@ -80,7 +81,13 @@
     "TASK_CANCELLED": "Task cancelled: {{task}}",
     "ATTENDANCE_OPEN_DAYS": "Your attendance for {{period}} has days for you to check.",
     "ATTENDANCE_CONFIRMED": "Your attendance sheet for {{period}} is confirmed.",
-    "ATTENDANCE_DIFFERENCE_ADDED": "A difference in your attendance for {{period}} was recorded for a later salary."
+    "ATTENDANCE_DIFFERENCE_ADDED": "A difference in your attendance for {{period}} was recorded for a later salary.",
+    "SCHEDULE_PUBLISHED": "Your work schedule was published. Check your days and times.",
+    "LOAN_DISBURSED": "Your loan was paid out.",
+    "LOAN_SHIFTED": "The first installment of your loan moved to {{period}}.",
+    "LOAN_CARRIED": "An installment of your loan was moved to a later month.",
+    "LOAN_COMPLETED": "Your loan is fully repaid.",
+    "LOAN_CHANGE_DECIDED": "Your loan change request was decided."
   },
   "settings": {
     "title": "Alert settings",

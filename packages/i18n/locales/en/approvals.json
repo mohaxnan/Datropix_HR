@@ -117,12 +117,14 @@
     "status": "Status",
     "statusLine": "In approval (step {{current}} of {{total}})",
     "noFacts": "No details were entered.",
+    "otherType": "Request",
     "stepWaiting": "Waiting for a decision",
     "stepDone": "Done",
     "stepUpcoming": "Not started yet",
     "stepLabel": "Step {{n}}",
     "stepDue": "Due {{date}}",
-    "stepSla": "Time limit {{days}} days",
+    "stepSla_one": "Time limit: 1 day",
+    "stepSla_other": "Time limit: {{count}} days",
     "stepNoSla": "No time limit",
     "overdue": "Past the time limit",
     "assignedTo": "Now with: {{actor}}",
@@ -142,7 +144,11 @@
     "stepSkipped": "Skipped, not approved",
     "role": {
       "hr_admin": "HR admin",
-      "owner": "Company owner"
+      "owner": "Company owner",
+      "hr_officer": "HR officer",
+      "manager": "Manager",
+      "employee": "Employee",
+      "other": "A company role"
     }
   },
   "history": {
@@ -413,7 +419,8 @@
       "uncovered": "{{n}} of them are covered by nobody: the “If no approver is found” rule applies.",
       "open": "Show them on the organization chart",
       "openNewTab": "Show them on the organization chart (new tab)"
-    }
+    },
+    "defaultName": "Default path"
   },
   "rd": {
     "new_type": "New request type",
@@ -834,5 +841,102 @@
     "detail": {
       "answers": "Request answers"
     }
+  },
+  "fact": {
+    "label": {
+      "month": "Month",
+      "employee_count": "Employees",
+      "net_total": "Net",
+      "letter_type": "Letter type",
+      "language": "Letter language",
+      "leave_type_code": "Leave type",
+      "days": "Days",
+      "work_date": "Day to correct",
+      "loan_kind": "Loan type",
+      "principal": "Loan amount",
+      "installment_count": "Installments",
+      "installment_share_bp": "Largest installment, share of the monthly wage",
+      "warnings": "To review before approval",
+      "loan_change_kind": "Requested change",
+      "violation_code": "Violation",
+      "occurrence": "Occurrence",
+      "penalty_kind": "Penalty",
+      "deduction_amount": "Deduction",
+      "termination_type": "Reason for leaving",
+      "service_days": "Service in days",
+      "net_amount": "Net due",
+      "extra": "Additional information"
+    },
+    "value": {
+      "letterType": {
+        "SALARY_CERTIFICATE": "Salary certificate",
+        "EXPERIENCE": "Experience letter",
+        "NOC": "No-objection letter",
+        "EMBASSY": "Embassy letter",
+        "SALARY_TRANSFER": "Salary transfer letter"
+      },
+      "letterLanguage": {
+        "AR": "Arabic",
+        "EN": "English"
+      },
+      "loanKind": {
+        "LOAN": "Loan",
+        "ADVANCE": "Salary advance"
+      },
+      "loanChange": {
+        "POSTPONE": "Postpone installments",
+        "RESCHEDULE": "Reschedule the installments",
+        "SETTLE": "Early settlement"
+      },
+      "loanWarning": {
+        "SERVICE_MONTHS": "Service is shorter than required",
+        "ONE_ACTIVE": "Already has an open loan",
+        "MIN_AMOUNT": "Amount is below the minimum",
+        "MAX_AMOUNT": "Amount is above the maximum",
+        "MAX_WAGE_MULTIPLE": "Amount is above the allowed multiple of the wage",
+        "MAX_INSTALLMENTS": "More installments than allowed",
+        "INSTALLMENT_SHARE": "Installment is above the allowed share of the wage",
+        "EXIT_DATE": "Repayment runs past the end of service",
+        "PROBATION": "The employee is on probation",
+        "ADVANCE_DISABLED": "Salary advances are turned off",
+        "WAGE_UNKNOWN": "The employee has no wage on record"
+      },
+      "penaltyKind": {
+        "WRITTEN_WARNING": "Written warning",
+        "DEDUCTION": "Wage deduction",
+        "SUSPENSION": "Suspension without pay",
+        "DISMISSAL_WITH_AWARD": "Dismissal with award",
+        "DISMISSAL_WITHOUT_AWARD": "Dismissal without award",
+        "WITHHOLD_RAISE": "Withhold raise",
+        "DEFER_PROMOTION": "Defer promotion"
+      },
+      "occurrence": {
+        "1": "1st time",
+        "2": "2nd time",
+        "3": "3rd time",
+        "4": "4th time or more"
+      },
+      "terminationType": {
+        "EMPLOYER_TERMINATION": "Terminated by the employer",
+        "CONTRACT_END": "Contract term ended",
+        "RESIGNATION": "Resignation",
+        "ART_81_EMPLOYEE_EXIT": "Employee left under Article 81",
+        "FORCE_MAJEURE": "Force majeure",
+        "RETIREMENT": "Retirement",
+        "DEATH": "Death",
+        "ART_80_DISMISSAL": "Dismissal under Article 80"
+      }
+    },
+    "sar": "SAR",
+    "open": {
+      "LOAN": "Open the loan",
+      "EOS": "Open the end-of-service settlement",
+      "VIOLATION": "Open the violation case"
+    },
+    "more_one": "The request has 1 more detail that can't be shown here. Ask the requester about it before you decide.",
+    "more_other": "The request has {{count}} more details that can't be shown here. Ask the requester about them before you decide.",
+    "separator": ", ",
+    "loading": "Loading…",
+    "noName": "The name can't be shown here. Ask the requester."
   }
 }

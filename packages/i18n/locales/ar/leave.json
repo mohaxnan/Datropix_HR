@@ -1,6 +1,11 @@
 {
   "common": {
-    "days": "{{n}} يوم",
+    "days_zero": "{{n}} يوم",
+    "days_one": "يوم واحد",
+    "days_two": "يومان",
+    "days_few": "{{n}} أيام",
+    "days_many": "{{n}} يومًا",
+    "days_other": "{{n}} يوم",
     "close": "إغلاق"
   },
   "status": {

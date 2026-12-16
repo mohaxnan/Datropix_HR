@@ -88,7 +88,7 @@ describe('My home', () => {
     expect(await screen.findByRole('heading', { level: 1, name: `أهلاً ${me.full_name_ar}` })).toBeInTheDocument();
 
     const leave = screen.getByRole('region', { name: 'رصيد الإجازات' });
-    expect(within(leave).getByText('16 يوم')).toBeInTheDocument();
+    expect(within(leave).getByText('16 يومًا')).toBeInTheDocument();
     const attendance = screen.getByRole('region', { name: 'حضور اليوم' });
     expect(within(attendance).getByText('07:58')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'طلباتي المعلّقة' })).getByText('طلبات بانتظار الاعتماد: 1')).toBeInTheDocument();

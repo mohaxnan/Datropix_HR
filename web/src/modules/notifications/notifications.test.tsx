@@ -19,7 +19,7 @@ import { AlertSettingsPage } from './AlertSettingsPage';
 import { NotificationBell, badgeText } from './NotificationBell';
 import { NotificationsPage } from './NotificationsPage';
 import type { Notification } from './notificationsApi';
-import { draftFrom, notificationHref, parseSettings, sentenceKey, serverErrors } from './notificationsModel';
+import { KNOWN_KINDS, draftFrom, notificationHref, parseSettings, sentenceKey, serverErrors } from './notificationsModel';
 import { UNREAD_POLL_MS, useUnreadCount } from './useUnreadCount';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -74,6 +74,9 @@ describe('notification model', () => {
     expect(href({ entity_type: 'CONTRACT', employee: null })).toBeNull();
     // T-0149: the employee's own month, never the sheet of the entity.
     expect(href({ kind: 'ATTENDANCE_CONFIRMED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })).toBe('/time/attendance?month=2026-11');
+    // T-0184: the schedule and the loan notices go to the employee himself.
+    expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
+    expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
   });
 
@@ -91,6 +94,7 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
       'kind.VIOLATION_DECIDED',
     );
+    for (const kind of KNOWN_KINDS) expect(sentenceKey(notification({ kind, params: {} })).key).not.toBe('kind.UNKNOWN');
     expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
   });
 

@@ -33,7 +33,7 @@ export function MyRequestsPage() {
   const canSubmit = permissions.can(PERMISSION.approvalsSubmit) || permissions.can(PERMISSION.approvalsSubmitOnBehalf);
   const typeName = (request: ApprovalRequest) => {
     const type = typeList.find((candidate) => candidate.id === request.request_type_id);
-    return type ? pick(type.name_ar, type.name_en) : request.request_type_code;
+    return type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   };
   const shown = list.items.filter((request) => OPEN_STATUSES.includes(request.status) === (tab === 'open'));
 
