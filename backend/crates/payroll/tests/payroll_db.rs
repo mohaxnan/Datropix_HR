@@ -21,6 +21,7 @@ use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::calc::LineKind;
+use payroll::company_names::{CompanyEntryName, CompanyEntryNamePatch};
 use payroll::components::PayComponentInput;
 use payroll::entry_names::EntryNameList;
 use payroll::payslips::{ComparisonChange, Payslip};
@@ -3513,6 +3514,304 @@ async fn the_worker_changes_no_names_and_no_keys() {
             (true, writes, writes, writes, writes, writes),
             "{role}"
         );
+    }
+    w.db.drop_database().await;
+}
+
+// --- T-0170: the company's names, put in order -----------------------------------------------------
+
+async fn company_names(w: &World) -> Vec<CompanyEntryName> {
+    payroll::company_names::list(&w.module, &caller(&w.hr))
+        .await
+        .unwrap()
+        .items
+}
+
+async fn change_name(
+    w: &World,
+    code: &str,
+    patch: &CompanyEntryNamePatch,
+) -> Result<CompanyEntryName, kernel::AppError> {
+    payroll::company_names::update(&w.module, &caller(&w.hr), &meta(), code, patch).await
+}
+
+fn rename_to(name_ar: &str) -> CompanyEntryNamePatch {
+    CompanyEntryNamePatch {
+        name_ar: Some(name_ar.to_owned()),
+        ..CompanyEntryNamePatch::default()
+    }
+}
+
+fn stop(stopped: bool) -> CompanyEntryNamePatch {
+    CompanyEntryNamePatch {
+        stopped: Some(stopped),
+        ..CompanyEntryNamePatch::default()
+    }
+}
+
+fn first_refusal(error: &kernel::AppError) -> (ErrorCode, String) {
+    let first = &error.details[0];
+    (error.code, format!("{}:{}", first.field, first.code))
+}
+
+/// A rename reaches the open runs (entries at once, payslips with the next calculation) and nothing that
+/// was sent for approval or locked: those payslips, columns, history months and entries keep the old name.
+#[tokio::test]
+async fn a_rename_reaches_open_runs_only() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let (old_name, new_name) = ("عجز الصندوق", "فرق الصندوق");
+    let item = named(w.saudi, EntryKind::Deduction, old_name, 5_000);
+    let locked = calculated_for(&w, w.entity, "2026-09").await;
+    let code = add(&w, locked, &item).await.code;
+    calculate(&w, locked).await;
+    approve(&w, locked).await;
+    lock(&w, locked).await;
+    let sent = calculated_for(&w, w.entity, "2026-10").await;
+    add(&w, sent, &item).await;
+    calculate(&w, sent).await;
+    payroll::runs::review(&w.module, &hr, &meta(), sent)
+        .await
+        .unwrap();
+    let open = calculated_for(&w, w.entity, "2026-11").await;
+    add(&w, open, &item).await;
+    calculate(&w, open).await;
+    // A run that does not use the name is left alone.
+    let other = calculated_for(&w, w.other_entity, "2026-11").await;
+    let frozen = [
+        payslip_of(&w, locked, w.saudi).await,
+        payslip_of(&w, sent, w.saudi).await,
+    ];
+
+    let changed = change_name(&w, &code, &rename_to(new_name)).await.unwrap();
+    assert_eq!(
+        (changed.code.as_str(), changed.name_ar.as_str()),
+        (code.as_str(), new_name)
+    );
+    assert_eq!(changed.entry_count, 3);
+    assert_eq!(changed.last_month.as_deref(), Some("2026-11"));
+
+    for (run, before) in [locked, sent].into_iter().zip(&frozen) {
+        assert_eq!(payslip_of(&w, run, w.saudi).await, *before);
+        assert_eq!(before.component_names[0].name_ar, old_name);
+        assert_eq!(entries(&w, run).await[0].name_ar.as_deref(), Some(old_name));
+        let columns = payroll::columns::run_columns(&w.module, &hr, run)
+            .await
+            .unwrap()
+            .columns;
+        let column = columns.iter().find(|c| c.code == code).unwrap();
+        assert_eq!(column.name_ar, old_name);
+        assert!(!state(&w, run).await.1);
+    }
+    // The employee's own payslip (what he downloads) as well.
+    let own = payroll::payslips::get_own(&w.module, &caller(&w.staff), locked)
+        .await
+        .unwrap();
+    assert_eq!(own, frozen[0]);
+
+    assert_eq!(
+        entries(&w, open).await[0].name_ar.as_deref(),
+        Some(new_name)
+    );
+    assert_review_refused(&w, open).await;
+    assert_eq!(state(&w, other).await, (RunStatus::Calculated, false));
+    let before = payslip_of(&w, open, w.saudi).await;
+    calculate(&w, open).await;
+    let after = payslip_of(&w, open, w.saudi).await;
+    assert_eq!(after.component_names[0].name_ar, new_name);
+    assert_eq!(after.net_amount, before.net_amount);
+    let history = payroll::history::pay_history(&w.module, &hr, w.saudi, Some(2026))
+        .await
+        .unwrap();
+    let shown: Vec<_> = history
+        .months
+        .iter()
+        .map(|m| m.entries[0].name_ar.as_deref().unwrap())
+        .collect();
+    assert_eq!(shown, [new_name, old_name, old_name]);
+    // The trail says that a name changed, not which words.
+    assert_eq!(traces_of(&w, "payroll.entry_name.update").await, 1);
+    assert_eq!(
+        traces_of(&w, old_name).await + traces_of(&w, new_name).await,
+        0
+    );
+    w.db.drop_database().await;
+}
+
+/// A stopped name is offered nowhere and refused for new entries; what has it stays, and it can be used
+/// again.
+#[tokio::test]
+async fn a_stopped_name_takes_no_new_entries() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let item = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 5_000);
+    let code = add(&w, run, &item).await.code;
+    calculate(&w, run).await;
+
+    let stopped = change_name(&w, &code, &stop(true)).await.unwrap();
+    assert!(stopped.stopped_at.is_some());
+    // Nothing changed for the run: no new calculation, the line stays.
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    assert_eq!(entries(&w, run).await.len(), 1);
+    let offered = suggested(&w, &w.hr, EntryKind::Deduction, "عجز").await;
+    assert!(remembered(&offered).is_empty());
+    assert_eq!(company_names(&w).await, std::slice::from_ref(&stopped));
+    for (input, field) in [
+        (item.clone(), "name_ar"),
+        (entry(w.saudi, EntryKind::Deduction, &code, 100, 0), "code"),
+    ] {
+        assert_eq!(
+            refused_entry(&w, run, &input).await,
+            (field.to_owned(), "NAME_STOPPED".to_owned())
+        );
+    }
+    // The entry that has the name can still be corrected (T-0198).
+    let kept = entries(&w, run).await.remove(0);
+    let corrected = change(&w, &kept, new_amount(6_000)).await.unwrap();
+    assert_eq!(corrected.amount, Some(Money::from_halalas(6_000)));
+    assert_eq!(
+        (&corrected.code, &corrected.name_ar),
+        (&code, &kept.name_ar)
+    );
+    // Stopping it twice keeps the first moment and leaves no second audit row.
+    assert_eq!(change_name(&w, &code, &stop(true)).await.unwrap(), stopped);
+    assert_eq!(traces_of(&w, "payroll.entry_name.update").await, 1);
+
+    let again = change_name(&w, &code, &stop(false)).await.unwrap();
+    assert_eq!(again.stopped_at, None);
+    assert_eq!(add(&w, run, &item).await.code, code);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_new_name_follows_the_rules_of_a_typed_one() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let mut codes = Vec::new();
+    for name in ["عجز الصندوق", "كسر جهاز"] {
+        let input = named(w.saudi, EntryKind::Deduction, name, 100);
+        codes.push(add(&w, run, &input).await.code);
+    }
+    let addition = named(w.saudi, EntryKind::Addition, "بدل تجريبي", 100);
+    add(&w, run, &addition).await;
+    for (name, expected) in [
+        ("كسر  جِهاز", (ErrorCode::Conflict, "name_ar:NAME_TAKEN")),
+        (
+            "مخالفة مرورية",
+            (ErrorCode::Conflict, "name_ar:LISTED_NAME"),
+        ),
+        (
+            "الغياب",
+            (ErrorCode::ValidationFailed, "name_ar:RESERVED_NAME"),
+        ),
+        (" ", (ErrorCode::ValidationFailed, "name_ar:REQUIRED")),
+    ] {
+        let error = change_name(&w, &codes[0], &rename_to(name))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            first_refusal(&error),
+            (expected.0, expected.1.to_owned()),
+            "{name}"
+        );
+    }
+    // A name of the other kind is another name.
+    change_name(&w, &codes[0], &rename_to("بدل تجريبي"))
+        .await
+        .unwrap();
+    let english = |name: &str| CompanyEntryNamePatch {
+        name_en: Some(name.to_owned()),
+        ..CompanyEntryNamePatch::default()
+    };
+    let with_english = change_name(&w, &codes[1], &english("Broken device"))
+        .await
+        .unwrap();
+    assert_eq!(with_english.name_en.as_deref(), Some("Broken device"));
+    assert_eq!(with_english.name_ar, "كسر جهاز");
+    let offered = suggested(&w, &w.hr, EntryKind::Deduction, "broken").await;
+    assert_eq!(remembered(&offered), ["كسر جهاز"]);
+    let without = change_name(&w, &codes[1], &english("")).await.unwrap();
+    assert_eq!(without.name_en, None);
+    let unknown = change_name(&w, "NAME_0000000000000000", &stop(true))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_names_belong_to_one_company_and_to_those_who_run_payroll() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let input = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let code = add(&w, run, &input).await.code;
+    let before = company_names(&w).await;
+    for who in [&w.officer, &w.staff] {
+        let who = caller(who);
+        let listed = payroll::company_names::list(&w.module, &who)
+            .await
+            .unwrap_err();
+        assert_eq!(listed.code, ErrorCode::Forbidden);
+        let changed = payroll::company_names::update(&w.module, &who, &meta(), &code, &stop(true))
+            .await
+            .unwrap_err();
+        assert_eq!(changed.code, ErrorCode::Forbidden);
+    }
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let stranger = caller(&stranger);
+    let listed = payroll::company_names::list(&w.module, &stranger)
+        .await
+        .unwrap();
+    assert!(listed.items.is_empty());
+    let patch = CompanyEntryNamePatch {
+        stopped: Some(true),
+        ..rename_to("اسم آخر")
+    };
+    let changed = payroll::company_names::update(&w.module, &stranger, &meta(), &code, &patch)
+        .await
+        .unwrap_err();
+    assert_eq!(changed.code, ErrorCode::NotFound);
+    assert_eq!(company_names(&w).await, before);
+
+    // 0044: the api may rename and stop, never change the code or the kind or delete; the worker nothing.
+    for (role, writes) in [("app_user", true), ("app_worker", false)] {
+        let found: (bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT has_column_privilege($1, 'payroll_entry_names', 'name_ar', 'UPDATE'), \
+                    has_column_privilege($1, 'payroll_entry_names', 'stopped_at', 'UPDATE'), \
+                    has_column_privilege($1, 'payroll_entry_names', 'code', 'UPDATE') \
+                        OR has_column_privilege($1, 'payroll_entry_names', 'kind', 'UPDATE'), \
+                    has_table_privilege($1, 'payroll_entry_names', 'DELETE')",
+        )
+        .bind(role)
+        .fetch_one(w.db.migrator())
+        .await
+        .unwrap();
+        assert_eq!(found, (writes, writes, false, false), "{role}");
+    }
+    w.db.drop_database().await;
+}
+
+/// A rename and a new entry at the same moment wait for each other: no deadlock, and the run is marked.
+#[tokio::test]
+async fn a_rename_and_a_new_entry_at_once_both_hold() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let first = named(w.saudi, EntryKind::Deduction, "عجز الصندوق", 100);
+    let code = add(&w, run, &first).await.code;
+    for round in 0..5 {
+        calculate(&w, run).await;
+        let by_code = entry(w.expat, EntryKind::Deduction, &code, 100 + round, 0);
+        let name = format!("فرق الصندوق {round}");
+        let patch = rename_to(&name);
+        let (saved, renamed) = tokio::join!(add(&w, run, &by_code), change_name(&w, &code, &patch));
+        assert_eq!(saved.code, code);
+        assert_eq!(renamed.unwrap().name_ar, name);
+        assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+        for item in entries(&w, run).await {
+            assert_eq!(item.name_ar.as_deref(), Some(name.as_str()));
+        }
     }
     w.db.drop_database().await;
 }

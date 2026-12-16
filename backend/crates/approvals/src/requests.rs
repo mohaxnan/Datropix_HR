@@ -598,6 +598,9 @@ pub struct FollowUpFacts {
     pub last_approver_membership_id: Option<Uuid>,
     /// `amount` (or `principal`) from the request facts, in halalas, when the type carries one.
     pub amount: Option<i64>,
+    /// The flat request facts the conditions of a task line read (T-0199): codes, whole numbers,
+    /// yes / no; never free text of a form.
+    pub facts: Facts,
 }
 
 /// [`FollowUpFacts`] of request `id`, in the caller's transaction; `None` for an unknown request.
@@ -634,6 +637,10 @@ pub async fn follow_up_facts(
         requester_membership_id: row.try_get("requester_membership_id").map_err(failed)?,
         last_approver_membership_id: row.try_get("last_approver").map_err(failed)?,
         amount,
+        facts: match facts {
+            Value::Object(facts) => facts,
+            _ => Facts::new(),
+        },
     }))
 }
 
@@ -649,6 +656,16 @@ pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, A
     .fetch_optional(&mut **tx)
     .await
     .map_err(|error| AppError::from(db::DbError::from(error)))
+}
+
+/// Is `member` the requester of request `id`, or did he take part in deciding it (T-0199 D8)? The
+/// person the request is about is not a party by that alone. `None` for an unknown request. No
+/// permission check, in the caller's transaction.
+pub async fn is_party(tx: &mut TenantTx, id: Uuid, member: Uuid) -> Result<Option<bool>, AppError> {
+    Ok(match requester_of(tx, id).await? {
+        None => None,
+        Some(requester) => Some(requester == member || acted_on(tx, id, member).await?),
+    })
 }
 
 /// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by

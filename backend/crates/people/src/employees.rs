@@ -665,6 +665,19 @@ pub(crate) async fn ensure_exists(tx: &mut TenantTx, id: Uuid) -> Result<(), App
     }
 }
 
+/// Locks the employee row (so that limits and one-per-employee rows hold under concurrency); 404
+/// unless `id` is one of the tenant's employees.
+pub(crate) async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM employees WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("lock employee"))?;
+    found.map(|_| ()).ok_or_else(AppError::not_found)
+}
+
 /// The validated, normalized input.
 pub(crate) struct Validated {
     pub employee_code: String,

@@ -1,0 +1,147 @@
+# T-0170 — Payroll slice 3: the company's own names and fast entry
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Payroll slice 3 |
+| Deliverable | The end result under Goal, usable from start to finish |
+| Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
+| Owner | claude-backend (server part 1 and 2) |
+| Status | ACTIVE (server part 1 in review: PR #443; web not started) |
+| Priority | P0 |
+| Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
+| Reviewer | claude-qa |
+| Branch | task/T-0170-entries-excel (part 1) |
+| Created / Started / Done | 2026-12-15 / 2026-12-16 / — |
+
+## Goal
+HR adds a deduction called, for example, "Till shortage" to the company's list, uploads one Excel file with the month's thirty entries, and sees each one by that name in the run, the payslip and the reports.
+
+## Scope
+In:
+- The Owner's answer: HR writes the name freely, adds a note and attaches a file. The free name comes earlier, in T-0180; the file in the last part of T-0111. This card keeps both working in every way of entry.
+- Page for the company's names: the 11 listed types and every name written freely so far. Arabic and English name, kind, and for a deduction its legal basis or written consent. Rename, join two that mean the same, stop; a used name is never deleted. No list is needed from the Owner beforehand.
+- A free name stays allowed everywhere, also in the Excel file: a new name is shown as "new" in the check before saving.
+- Note column in the Excel file; the file itself is added on the entry afterwards.
+- Excel entry: template download, check before saving, then a file holding only the rejected rows, each with its reason in Arabic.
+- Monthly deduction with start and end month; one month can be changed or skipped. Today only monthly allowances repeat.
+- Edit an entry in place before approval.
+- The single deductions column opens into absence, loans, penalties, social insurance and other.
+- Payroll keys of T-0157: overtime rate, day-wage divisor, lower deduction cap.
+- Hardening rows q398-1, q398-2 and q398-3 of T-0116.
+
+Out (do NOT do here):
+- Formulas written by the user; accounting codes (slice 5); pay groups.
+
+## Rows closed, and what this card leaves open (2026-12-16)
+Closes P6, P9, P11, S9 and S12 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). Left open:
+- Items by percentage or formula (P12): a line in the roadmap, no card.
+- A repeating allowance is entered in the employee's pay tab. The repeating deduction must stand in the same place, beside it,
+  so that HR looks in one place. Please do this here.
+- Edit of an entry in an open run is built in T-0198 item 3, not here.
+- Opening an amount into its parts and choosing columns: T-0201. This card only splits the deductions column.
+
+## Build steps (each part is one agent session, in this order)
+| Part | Role | Steps |
+|------|------|-------|
+| 0 | claude-ux | Spec: list page, where-it-appears preview, upload steps, rejected file. |
+| 1 | claude-db | Company pay-type table seeded from the 11 types; recurring lines that can be deductions; update right on entries of an open run. |
+| 2 | claude-backend | Contract · types · entry by type id · preview and commit of the file · recurring deductions in calculation · T-0157 payroll keys with today's values as defaults. |
+| 3 | claude-web | List in Settings · upload page · in-place edit · split of the deductions column. |
+
+## Files / areas locked
+- Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
+- backend/crates/payroll/**, backend/crates/settingshub/** (payroll keys)
+- web/src/modules/payroll/**, web/src/modules/settings/** (one page), their mocks and i18n files
+
+## How an HR person tries it (invented data only)
+1. Open the list of names: the ones you typed freely last month are there. Give one its basis and English name, and join two that mean the same.
+2. Download the template and fill five rows: one with a wrong employee number, one with a negative amount.
+3. Upload: three rows are ready, two are rejected with a reason. Save, then download the rejected file.
+4. Open the run: the three entries show your name, and the column total opens into its parts.
+5. Add a deduction for three months, then skip the second month.
+6. Stop the type: it leaves the choices, and old payslips still show it.
+
+## States and error cases
+- Same file uploaded twice: warns about the repeated rows before saving.
+- Run already approved or locked: upload refused, with the month named.
+- Two types with the same name; a name that matches a calculated line: refused.
+- Joined names: open months change, locked payslips keep the name they were printed with.
+- Deductions above the cap: the remainder is carried forward and shown, as today.
+- Empty file, wrong columns, too many rows: one clear message each, nothing saved.
+
+## To check at the official source
+- Which deductions are allowed without written consent, and the caps: R-DD-01 to R-DD-03.
+- Overtime base and rate: R-OT-01, R-OT-02. The server refuses a value below the law.
+
+## Acceptance criteria
+- [ ] The steps under "How an HR person tries it" pass on the demo, and the Owner says the slice is done.
+- [ ] With the default settings, every payslip of the test set equals today's result to the halala.
+- [ ] Changing a type name never changes a locked payslip.
+- [ ] The rejected-rows file can be corrected and uploaded again without duplicating saved rows (test).
+- [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
+- [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
+
+## Server parts (claude-backend, 2026-12-16; order of claude-orch)
+Part 1 = entries from one Excel file, PR #443, no migration. Part 2 = the company's names (rename, stop), PR #448, migration 0044.
+Not in these parts, still open in this card: monthly deductions, editing an entry in place (T-0198), joining two names, legal
+basis of a deduction, the opened deductions column (T-0180 gives the columns), payroll keys of T-0157, rows q398-1 to q398-3.
+
+Decisions, part 1:
+- D1 The same file twice: a row is recognised by what it says (employee, kind, name, amount or minutes, note), compared with the
+  entries of the run while the run is locked. It is then "already saved" and not stored again, also from a sorted, re-saved or
+  corrected file and when two people press at once. Not by file name or hash: a corrected file has another hash and the same rows.
+  Two equal rows in one file: the second is refused; another note makes it a different entry.
+- D2 Another amount for the same name is one more entry, never a replacement; the check warns (`same_name_in_run`).
+- D3 What is saved is what was shown: the check gives a fingerprint of the ready rows and saving needs it (409 CHANGED otherwise).
+- D4 The file is never stored. The browser sends it again for saving and for the refused rows.
+- D5 A row without a name is refused (not silently "other"), and an amount is never rounded: 333.3333 is refused.
+- D6 New library `calamine` 0.39.0 (MIT; 0.38.0 has RUSTSEC-2026-0628 in its .xls/.xlsb/.ods readers, which are not called here): the one in the repo (rust_xlsxwriter) cannot read. Six small crates come with it.
+- D7 Limits: 2 MiB, 10 MiB unpacked, 1000 filled rows. No formula is evaluated.
+- D8 Storing an entry uses the same two functions as the branch of T-0198 (one entry for many), to merge into one way.
+
+Decisions, part 2:
+- D9 A rename keeps the line code. Locked payslips keep the printed name because the calculation writes the name into the payslip
+  (`payroll_payslips.lines`), and the triggers of 0020 refuse any change of a run that was sent for approval. Entries of such a
+  run show the copy saved with them. Test: `a_rename_reaches_open_runs_only`.
+- D10 Open runs get the new name: entries at once, payslips with the next calculation, which is asked for (`needs_recalculation`).
+- D11 A stopped name is not offered and is refused for new entries (NAME_STOPPED); existing entries stay. It can be used again.
+- D12 Renaming to a name the company has already is refused (NAME_TAKEN): joining two names is a step of its own, not built.
+- D13 0044 also sets the default of `payroll_run_entries.created_at` to clock_timestamp(), so a file's entries keep its order.
+
+## Evidence (filled by owner before moving to review/)
+Server part 1 (PR #443):
+- CI run 49742736644 at e3646b0d (first run that compiled): rust, contract, isolation, supply-chain, e2e green. Run in it: 14 unit tests of
+  `entry_import`, 6 database tests `payroll/tests/entry_import_db.rs` (another right or company, shown = saved, same rows once, closed run),
+  3 API tests `payroll_entry_file_api.rs`, the permission matrix.
+- Its `node` job was red in a web test that came with main (T-0197, `runTable.test.tsx`, "a failed recalculation is said in the bar");
+  this PR changes no web code, and the same web code passed in run 49742760423.
+- Not tested: a file written by Excel itself (the tests read files written by rust_xlsxwriter), the pages (no web part yet), load.
+
+Server part 2 (PR #448, migration 0044):
+- PR run 49744234860 at dc0fb2b6: contract, isolation, restore-drill, supply-chain, node, e2e green; rust stopped at the gapless-number test.
+- So that the later crates ran too: run 49744268996 on a scratch commit, the same code with `cargo test --no-fail-fast`. Two tests red, both only
+  because 0042 and 0043 are missing: `versions_are_a_gapless_sequence_from_one` and `migrate_runs_up_from_an_empty_database_and_is_idempotent`
+  (it expects every number from 1). All others green, with the five new ones in `payroll_db.rs`, among them `a_rename_reaches_open_runs_only`.
+- After merging main (0042, #441): the API aborted in run 49834684103 with a stack overflow in a sign-in test. Building the route list took
+  nearly all of a test thread's stack (measured in run 49838660454); d495bd6b registers the routes in groups, for main that is PR #454.
+- At d495bd6b: run 49838079658 (scratch commit, `--no-fail-fast`) has the same two tests red for the missing 0043, every other Rust test green.
+  Its `node` job was red in the flaky web test of reports/issues/2026-12-16_1500_run-table-test-flaky.md.
+- Not tested: together with 0043 and with #419; the pages (no web part yet).
+- Known gap: a name changed while a run is open reaches its payslips, but the copy in the entry row stays as saved. After that run is sent
+  for approval its list of entries shows the old name beside payslips with the new one. Money and payslips are not affected. The entry row
+  has no UPDATE grant for its name today; the edit of an entry (T-0198, 0043) may bring one.
+
+## Log
+- 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-15 claude-research: updated with the Owner's answers of the same day.
+- 2026-12-16 claude-backend: server part 1 (PR #443) and part 2 (PR #448) built; decisions D1 to D13 above.
+- 2026-12-16 claude-backend: the routes in groups came to main with PR #454, so part 2 (#448) keeps main's version of them; its two routes
+  (`company-entry-names`) are in `payroll_routes`. Part 2 reaches main with the integration branch `integration/0044-0047`.
+- 2026-12-16 claude-research: rows and open points added at claude-orch's order. The card was started on 2026-12-16 (branch task/T-0170-entries-excel)
+  and does not wait for T-0150; its header is updated on that branch.
+- 2026-12-16 claude-qa: PR #443 (server part 1) fast lane APPROVE @ 406a320c; main merged into the branch (772e647d, Rust module list
+  conflict, both kept), ci-gate green there, merged to main --no-ff (noreply). Checked by reading: 2 MiB / 10 MiB unpacked / 500 parts /
+  1,000 rows / uniqueCount limits before parsing; formulas never evaluated, text written as string cells; numbers exact (Arabic digits,
+  groups of three, no rounding, negative refused); a repeat or a corrected file adds nothing (row meaning, under the run lock); employees
+  only of this run's entity in the tenant; open run + `payroll.run.manage`; audit with counts only. Partial save of READY rows is the
+  card's flow (q443-1). Backlog q443-1..8. Card stays active (part 2 #448, web).

@@ -74,7 +74,7 @@ const RESERVED_ALIASES: [&str; 22] = [
     "suspension",
 ];
 
-const fn listed(kind: EntryKind) -> &'static [&'static str] {
+pub(crate) const fn listed(kind: EntryKind) -> &'static [&'static str] {
     match kind {
         EntryKind::Addition => &LISTED_ADDITIONS,
         EntryKind::Deduction => &LISTED_DEDUCTIONS,
@@ -294,7 +294,7 @@ fn name_problem(field: &str, name: &str) -> Option<FieldError> {
 }
 
 /// (Arabic, English) printed name of a listed type.
-fn label(code: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
     ENTRY_LABELS
         .iter()
         .chain(SYSTEM_LABELS)
@@ -394,7 +394,7 @@ pub async fn suggest(
         .collect();
     let remembered: Vec<Remembered> = sqlx::query_as(
         "SELECT code, name_ar, name_en FROM payroll_entry_names \
-         WHERE tenant_id = $1 AND kind = $2 \
+         WHERE tenant_id = $1 AND kind = $2 AND stopped_at IS NULL \
            AND ($3 = '' OR position($3 IN match_key) > 0 OR position($3 IN match_key_en) > 0) \
          ORDER BY (match_key = $3 OR match_key_en = $3) DESC, \
                   (starts_with(match_key, $3) OR starts_with(match_key_en, $3)) DESC, \
@@ -415,7 +415,7 @@ pub async fn suggest(
     } else {
         sqlx::query_as(
             "SELECT code, name_ar, name_en FROM payroll_entry_names \
-             WHERE tenant_id = $1 AND kind = $2 AND match_key = $3",
+             WHERE tenant_id = $1 AND kind = $2 AND match_key = $3 AND stopped_at IS NULL",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(other_kind.db_value())
@@ -432,14 +432,38 @@ pub async fn suggest(
     })
 }
 
-/// The remembered name with this code, in the caller's transaction (its tenant only).
+/// A remembered name, and whether the company stopped using it (T-0170).
+pub(crate) struct KnownName {
+    pub kind: EntryKind,
+    pub name: Remembered,
+    pub stopped: bool,
+}
+
+fn stopped(field: &str) -> AppError {
+    invalid(field, "NAME_STOPPED")
+}
+
+/// The remembered name with this code, in the caller's transaction (its tenant only). 400 `code`
+/// NAME_STOPPED when the company stopped using it.
 pub(crate) async fn find(
     tx: &mut TenantTx,
     kind: EntryKind,
     code: &str,
 ) -> Result<Option<Remembered>, AppError> {
-    sqlx::query_as(
-        "SELECT code, name_ar, name_en FROM payroll_entry_names \
+    match find_kept(tx, kind, code).await? {
+        Some((_, true)) => Err(stopped("code")),
+        found => Ok(found.map(|(name, _)| name)),
+    }
+}
+
+/// [`find`] for an entry that has the name already: a stopped one is found too, with `true`.
+pub(crate) async fn find_kept(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    code: &str,
+) -> Result<Option<(Remembered, bool)>, AppError> {
+    let found: Option<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT code, name_ar, name_en, stopped_at IS NOT NULL FROM payroll_entry_names \
          WHERE tenant_id = $1 AND kind = $2 AND code = $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -447,12 +471,36 @@ pub(crate) async fn find(
     .bind(code)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(query_failed("find entry name"))
+    .map_err(query_failed("find entry name"))?;
+    Ok(found.map(|(code, name_ar, name_en, stopped)| ((code, name_ar, name_en), stopped)))
+}
+
+/// Every remembered name with its kind, the newest first, in the caller's transaction.
+pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, AppError> {
+    let rows: Vec<(String, String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT kind, code, name_ar, name_en, stopped_at IS NOT NULL FROM payroll_entry_names \
+         WHERE tenant_id = $1 ORDER BY created_at DESC, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list entry names"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(kind, code, name_ar, name_en, stopped)| {
+            EntryKind::from_db(&kind).map(|kind| KnownName {
+                kind,
+                name: (code, name_ar, name_en),
+                stopped,
+            })
+        })
+        .collect())
 }
 
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
-/// spelling stays; only a missing English name is filled in. A taken code is drawn again.
+/// spelling stays; only a missing English name is filled in. A taken code is drawn again. 400 `name_ar`
+/// NAME_STOPPED when the company stopped using the name.
 pub(crate) async fn remember(
     tx: &mut TenantTx,
     kind: EntryKind,
@@ -468,13 +516,13 @@ pub(crate) async fn remember(
         .map_err(query_failed("savepoint"))?;
     let mut attempts_left = CODE_ATTEMPTS;
     loop {
-        let saved: Result<Remembered, sqlx::Error> = sqlx::query_as(
+        let saved: Result<(String, String, Option<String>, bool), sqlx::Error> = sqlx::query_as(
             "INSERT INTO payroll_entry_names AS n (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
              created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (tenant_id, kind, match_key) DO UPDATE SET \
                  name_en = COALESCE(n.name_en, EXCLUDED.name_en), \
                  match_key_en = CASE WHEN n.name_en IS NULL THEN EXCLUDED.match_key_en ELSE n.match_key_en END \
-             RETURNING n.code, n.name_ar, n.name_en",
+             RETURNING n.code, n.name_ar, n.name_en, n.stopped_at IS NOT NULL",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(kind.db_value())
@@ -493,7 +541,19 @@ pub(crate) async fn remember(
                     .await
                     .map_err(query_failed("rollback savepoint"))?;
             }
-            saved => return saved.map_err(query_failed("remember entry name")),
+            saved => {
+                let (code, name_ar, name_en, is_stopped) =
+                    saved.map_err(query_failed("remember entry name"))?;
+                if is_stopped {
+                    return Err(stopped("name_ar"));
+                }
+                // One transaction may remember many names (an entry file, T-0170).
+                sqlx::query("RELEASE SAVEPOINT entry_name")
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(query_failed("release savepoint"))?;
+                return Ok((code, name_ar, name_en));
+            }
         }
     }
 }
