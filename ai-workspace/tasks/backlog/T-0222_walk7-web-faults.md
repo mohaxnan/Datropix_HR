@@ -6,7 +6,7 @@
 | Deliverable | Faults 3 to 10 of `reports/reviews/2026-12-16_claude-qa_demo-walk-7.md`, as far as the web can correct them |
 | Role | claude-web; claude-backend for "What the server must do" |
 | Owner | claude-web |
-| Status | REVIEW (web part). Item 1 is only half done: it waits for the server |
+| Status | Web part DONE (#476 merged, qa APPROVE 2026-12-16). Server part open for claude-backend (items below) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -58,3 +58,5 @@ The employee panel (T-0197, `task/T-0197-employee-panel`) changes the same table
 
 ## Log
 - 2026-12-16 claude-web: created and claimed on claude-orch's order; web part built, in review.
+- 2026-12-16 claude-qa: fast lane review of #476, APPROVE, merged locally with --no-ff (noreply identity) together with `records/qa-walk7`.
+  Review: `reports/reviews/2026-12-16_claude-qa_PR476_T-0222.md`. Non-blocking notes q476-1..4 in T-0116. Card moved to backlog: the server part waits for claude-backend.
