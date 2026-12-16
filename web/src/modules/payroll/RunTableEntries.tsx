@@ -17,50 +17,81 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 export function AddEntryButton({ kind, name, onAdd }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void }) {
   const { t } = usePayrollTranslation();
   return (
-    <Button type="button" variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
+    <Button type="button" data-add={kind} variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
       <PlusIcon aria-hidden="true" />
       <span className="sr-only">{t('row.add')}</span> {t(`row.kind.${kind}`)} <span className="sr-only">({name})</span>
     </Button>
   );
 }
 
-/** What was added or deleted in one cell since the calculation. `named` = say the kind (no column around it). */
-export function UncalculatedMarks({
+/**
+ * What was entered in one cell: added or deleted since the calculation, and what is in it already.
+ * Each amount that still has entries is a button that opens them. `named` = say the kind (no column around it).
+ */
+export function EntryMarks({
   changes,
   employeeId,
+  name,
   kind,
+  onShow,
   named = false,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
+  name: string;
   kind: EntryKind;
+  onShow: (kind: EntryKind) => void;
   named?: boolean;
 }) {
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
-  if (!cell) return null;
-  const value = (amount: number) => (kind === 'OVERTIME' ? formatHours(amount) : formatSar(amount));
+  const marks = [
+    { key: 'calculated', sign: '', amount: changes.calculated(employeeId, kind), label: t('cell.entered') },
+    { key: 'added', sign: '+', amount: cell?.added ?? 0, label: t('row.uncalculated') },
+    { key: 'removed', sign: '-', amount: cell?.removed ?? 0, label: t('row.uncalculated') },
+  ];
   return (
     <>
-      {[
-        { key: 'added', sign: '+', amount: cell.added },
-        { key: 'removed', sign: '-', amount: cell.removed },
-      ].map(({ key, sign, amount }) =>
-        amount > 0 ? (
-          // In a column on two lines, so that the first mark does not widen the table under the hand.
-          <span
+      {marks.map(({ key, sign, amount, label }) => {
+        if (amount <= 0) return null;
+        // In a column on two lines, so that the first mark does not widen the table under the hand.
+        const look = cn(
+          'inline-flex border px-2 py-0.5 text-xs whitespace-nowrap',
+          key === 'calculated' ? 'border-border text-muted-foreground' : 'border-warning-border bg-warning-bg text-warning-fg',
+          named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
+        );
+        const content = (
+          <>
+            {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
+            <span className="text-sm font-semibold tabular-nums">
+              <bdi dir="ltr">{`${sign}${kind === 'OVERTIME' ? formatHours(amount) : formatSar(amount)}`}</bdi>{' '}
+              {/* The column is in riyals; the hours are not. */}
+              {kind === 'OVERTIME' ? <span className="font-normal">{t('cell.hours')}</span> : null}
+            </span>{' '}
+          </>
+        );
+        // Nothing is left to open behind a deletion.
+        if (key === 'removed') {
+          return (
+            <span key={key} className={look}>
+              {content}
+              <span>{label}</span>
+            </span>
+          );
+        }
+        return (
+          <button
             key={key}
-            className={cn(
-              'inline-flex border border-warning-border bg-warning-bg px-2 py-0.5 text-xs whitespace-nowrap text-warning-fg',
-              named ? 'items-center gap-1.5 rounded-badge' : 'flex-col items-end rounded-input',
-            )}
+            type="button"
+            className={cn(look, 'cursor-pointer outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11')}
+            onClick={() => onShow(kind)}
           >
-            {named ? <span>{t(`kind.${kind}`)} </span> : null}
-            <bdi dir="ltr" className="text-sm font-semibold tabular-nums">{`${sign}${value(amount)}`}</bdi>{' '}
-            <span>{t('row.uncalculated')}</span>
-          </span>
-        ) : null,
-      )}
+            {content}
+            <span className="underline underline-offset-2">{label}</span>{' '}
+            <span className="sr-only">{t('cell.show', { name })}</span>
+          </button>
+        );
+      })}
     </>
   );
 }
@@ -70,17 +101,19 @@ export function PhoneEntries({
   changes,
   employeeId,
   name,
+  onShow,
   onAdd,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
   name: string;
+  onShow: (kind: EntryKind) => void;
   onAdd: ((kind: EntryKind) => void) | null;
 }) {
   return (
     <div className="mt-2 flex w-72 flex-col items-start gap-2 empty:hidden">
       {ENTRY_KINDS.map((kind) => (
-        <UncalculatedMarks key={kind} changes={changes} employeeId={employeeId} kind={kind} named />
+        <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} named />
       ))}
       {onAdd ? (
         <div className="flex flex-wrap gap-2">

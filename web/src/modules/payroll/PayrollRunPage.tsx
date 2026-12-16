@@ -27,10 +27,11 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
+import { CellEntriesDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
-import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, UncalculatedMarks } from './RunTableEntries';
+import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
@@ -637,6 +638,8 @@ function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readon
   const monthLabel = useMonthLabel();
   const { run, entries, items, editable } = month;
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
   const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
   return (
     <>
@@ -650,10 +653,23 @@ function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readon
         </InlineMessage>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable run={run} items={items} deleted={deleted} onAdd={onAdd} />
+        <EmployeesTable run={run} items={items} deleted={deleted} onShow={onShow} onAdd={onAdd} />
       ) : (
-        <DraftTable run={run} items={items} onAdd={onAdd} />
+        <DraftTable run={run} items={items} onShow={onShow} onAdd={onAdd} />
       )}
+      {showing ? (
+        <CellEntriesDialog
+          kind={showing.kind}
+          name={showing.name}
+          month={run.month}
+          entries={items.filter((item) => item.employee_id === showing.employeeId && item.kind === showing.kind)}
+          calculatedAt={run.calculated_at}
+          editable={editable}
+          onClose={() => setShowing(null)}
+          onDeleted={month.onDeleted}
+          onRefused={month.onStale}
+        />
+      ) : null}
       {adding ? (
         <EntryDialog
           run={run}
@@ -682,13 +698,14 @@ function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readon
   );
 }
 
-type AddFor = ((employeeId: string, name: string) => (kind: EntryKind) => void) | null;
+type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
+type AddFor = ShowFor | null;
 
 /**
  * Before the first calculation there are no salaries, but the month can be filled in: the active
  * employees of the legal entity with what was entered for each. Who is paid is decided by the server.
  */
-function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly RunEntry[]; onAdd: AddFor }) {
+function DraftTable({ run, items, onShow, onAdd }: { run: PayrollRun; items: readonly RunEntry[]; onShow: ShowFor; onAdd: AddFor }) {
   const { t } = usePayrollTranslation();
   const directory = useEmployeeDirectory({ activeOnly: true });
   const pick = usePick();
@@ -735,13 +752,13 @@ function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly Ru
                     <span className="block text-xs font-normal text-muted-foreground">
                       <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                     </span>
-                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onAdd={onAdd(employee.id, name)} />}
+                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onShow={onShow(employee.id, name)} onAdd={onAdd(employee.id, name)} />}
                   </th>
                   {wide
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
-                            <UncalculatedMarks changes={changes} employeeId={employee.id} kind={kind} />
+                            <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} />
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>
@@ -764,11 +781,13 @@ function EmployeesTable({
   run,
   items: entered,
   deleted,
+  onShow,
   onAdd,
 }: {
   run: PayrollRun;
   items: readonly RunEntry[];
   deleted: readonly DeletedEntry[];
+  onShow: ShowFor;
   onAdd: AddFor;
 }) {
   const { t } = usePayrollTranslation();
@@ -924,12 +943,13 @@ function EmployeesTable({
                     );
                   });
                 const add = onAdd?.(payslip.employee_id, name) ?? null;
+                const show = onShow(payslip.employee_id, name);
                 /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
                 const entryCell = (kind: EntryKind, amount: number) => (
                   <td className={moneyClasses}>
                     <div className="flex flex-col items-end gap-1.5">
                       <Sar halalas={amount} />
-                      {wide ? <UncalculatedMarks changes={changes} employeeId={payslip.employee_id} kind={kind} /> : null}
+                      {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} /> : null}
                       {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                     </div>
                   </td>
@@ -951,7 +971,7 @@ function EmployeesTable({
                       </span>
                       <PhoneNet halalas={columns.net} />
                       <CarriedForwardNote lines={carriedOf(payslip)} />
-                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onAdd={add} />}
+                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                     </th>
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
                     {entryCell('ADDITION', columns.allowances)}
