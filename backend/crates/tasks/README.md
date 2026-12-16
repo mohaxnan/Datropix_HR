@@ -1,16 +1,18 @@
-# crates/tasks — المهام (T-0148 A1 + A2, UX spec 11, migration 0035)
+# crates/tasks — المهام (T-0148 A1 + A2, UX spec 11, migration 0035; T-0199 slice 1, migration 0045)
 
 Layer 4 (composes people, access, approvals, alerts, tenancy, jobs). What lives here:
 
 | File | What |
 |------|------|
 | `model.rs` | API shapes (contract tag `tasks`) |
-| `tasks.rs` | list (MINE / GIVEN / ALL), summary counts, one task + the caller's actions, create (incl. repeat), edit, timeline |
+| `tasks.rs` | list (MINE / GIVEN / ALL / RECEIVED), summary counts, one task + the caller's actions, create (incl. repeat), edit, timeline |
 | `actions.rs` | take / start / wait / done / reopen / cancel / close-unproven / remind / reassign / bulk — every action locks the row (`FOR UPDATE`) first |
 | `checklist.rs`, `comments.rs` | checklist (last tick closes a CHECKLIST task), comments + mentions |
 | `series.rs` | repeating tasks (D7) |
 | `templates.rs`, `rules.rs` | templates and rules; seeded per company on first use; the event catalog is data (`rules::CATALOG`) |
-| `engine.rs` | job `tasks.rule.apply` on `request.*` and `record.state_changed`: idempotent rule tasks, Rule P proof, source cancel |
+| `engine.rs` | job `tasks.rule.apply` on `request.*`, `record.state_changed` and `task.closed`: idempotent rule tasks, Rule P proof, source cancel, the next lines of a plan |
+| `results.rs` | what a task gives back: the request-form fields and their checks (`approvals::form`) under the names `result_fields` / `result` |
+| `runs.rs` | one run per rule + event with its plan frozen, one step per decided line; the log `GET /v1/task-rule-runs` |
 | `daily.rs` | job `tasks.daily.run` (schedule `tasks.daily`, hourly): occurrences, due soon / today / overdue / escalation in the company's timezone |
 | `report.rs` | the tasks report |
 | `records.rs` | port `RecordReader`: the api reads a linked record through its module with the CALLER's rights (D3) |
@@ -20,7 +22,10 @@ Rules that must hold:
 - **Rule P**: a RECORD task closes only by `record.state_changed` (or `request.approved` for a linked request)
   or by `close-unproven` (permission + reason 10–500, audited, mark forever). `done` → 409 NEEDS_PROOF.
 - **Rule S**: subject / requester / creator / assignee are separate columns.
-- Details, comments and reasons never in logs, audit values, notifications (TASK_* carry `task_number` only) or job payloads.
+- A line comes after a line above it and is decided once per run, from the run's own plan: no loop, and an edited
+  rule changes nothing that is running. A done task with a line after it does not reopen.
+- A person in `result_receiver_ids` who is nothing else to the task sees its result only (`tasks::only_result`).
+- Details, comments, reasons and results never in logs, audit values, notifications (TASK_* carry `task_number` only) or job payloads.
 - No task action changes a payroll run, a loan or an end-of-service case: this crate does not depend on them.
 
 For card part A3: a module announces a record state by publishing, in its own transaction,

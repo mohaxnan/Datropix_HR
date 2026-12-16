@@ -12,6 +12,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #438: T-0199 slice 1, an approved request opens tasks, a task gives a result back, the result opens the next task
+  (branch task/T-0199-workflow, worktree `.claude/worktrees/be-t0199`). Migration 0045 (after 0042 to 0044). `tasks/src/runs.rs` = the run
+  with its frozen plan and the log; `results.rs` = fields and answers (reuses `approvals::form`); `engine.rs` = `task.closed` → receivers, then
+  the lines after it. Conditions: `Condition::parse_with_result` (only a line with `after`). A receiver reads the result only (`reach.rs`).
+  A rule of another request type writes no run; a rule of the right type that does not fit writes NOT_MATCHED and the part.
+  LESSONS: the scratchpad is shared by all agents: use a folder named after the branch; `TENANT_TABLES` in `db/tests/common` has its length
+  in the type: raise it with each new table; run `rustfmt --check` on every changed file before the push; a full CI result while a
+  migration number is missing: a throwaway branch with the file renumbered and `gh workflow run ci.yml --ref`.
 - 2026-12-16 PR #436: T-0195 report files warn as the screens do (branch task/T-0195-report-warnings, worktree
   `.claude/worktrees/be-t0195`). No migration, no contract change. `reports`: an export passes `Figures { used, notes, sheets }`; notes
   stand above the header of every sheet of figures (`xlsx::render_book`). Words come from `locales/ar/reports.json`. Fault 3 of demo

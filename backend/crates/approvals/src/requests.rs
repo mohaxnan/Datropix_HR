@@ -598,6 +598,9 @@ pub struct FollowUpFacts {
     pub last_approver_membership_id: Option<Uuid>,
     /// `amount` (or `principal`) from the request facts, in halalas, when the type carries one.
     pub amount: Option<i64>,
+    /// The flat request facts the conditions of a task line read (T-0199): codes, whole numbers,
+    /// yes / no; never free text of a form.
+    pub facts: Facts,
 }
 
 /// [`FollowUpFacts`] of request `id`, in the caller's transaction; `None` for an unknown request.
@@ -634,6 +637,10 @@ pub async fn follow_up_facts(
         requester_membership_id: row.try_get("requester_membership_id").map_err(failed)?,
         last_approver_membership_id: row.try_get("last_approver").map_err(failed)?,
         amount,
+        facts: match facts {
+            Value::Object(facts) => facts,
+            _ => Facts::new(),
+        },
     }))
 }
 

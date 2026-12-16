@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use approvals::form::FormField;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
@@ -24,7 +25,8 @@ macro_rules! task_columns {
          t.template_id, t.series_id, t.assignee_membership_id, t.pool_role_id, t.state, t.waiting_reason, \
          t.priority, t.due_on, t.due_at, t.proof_mode, t.proof_state, t.closed_as, t.closed_at, \
          t.closed_by_membership_id, t.close_reason, t.reassign_allowed, t.escalation_role_id, t.escalation_days, \
-         t.last_reminded_at, t.version, t.created_at, t.updated_at"
+         t.last_reminded_at, t.version, t.created_at, t.updated_at, t.result_fields, t.result, t.result_facts, \
+         t.result_receiver_ids"
     };
 }
 pub(crate) use task_columns;
@@ -44,6 +46,7 @@ pub(crate) struct TaskRow {
     pub requester_membership_id: Option<Uuid>,
     pub creator_membership_id: Option<Uuid>,
     pub rule_id: Option<Uuid>,
+    pub rule_line: Option<i32>,
     pub template_id: Option<Uuid>,
     pub series_id: Option<Uuid>,
     pub assignee_membership_id: Option<Uuid>,
@@ -66,6 +69,13 @@ pub(crate) struct TaskRow {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// What closing the task asks for (T-0199; empty = nothing).
+    pub result_fields: Vec<FormField>,
+    pub result: Option<serde_json::Value>,
+    /// The condition-usable part of `result`.
+    pub result_facts: Option<serde_json::Value>,
+    /// Who was told the result and may read it.
+    pub result_receiver_ids: Vec<Uuid>,
 }
 
 impl TaskRow {
@@ -128,6 +138,7 @@ pub(crate) fn to_row(row: &PgRow) -> Result<TaskRow, sqlx::Error> {
         _ => None,
     };
     let closed_as: Option<String> = row.try_get("closed_as")?;
+    let result_fields: serde_json::Value = row.try_get("result_fields")?;
     Ok(TaskRow {
         id: row.try_get("id")?,
         number: row.try_get("number")?,
@@ -141,6 +152,7 @@ pub(crate) fn to_row(row: &PgRow) -> Result<TaskRow, sqlx::Error> {
         requester_membership_id: row.try_get("requester_membership_id")?,
         creator_membership_id: row.try_get("creator_membership_id")?,
         rule_id: row.try_get("rule_id")?,
+        rule_line: row.try_get("rule_line")?,
         template_id: row.try_get("template_id")?,
         series_id: row.try_get("series_id")?,
         assignee_membership_id: row.try_get("assignee_membership_id")?,
@@ -167,6 +179,11 @@ pub(crate) fn to_row(row: &PgRow) -> Result<TaskRow, sqlx::Error> {
         version: row.try_get("version")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        result_fields: serde_json::from_value(result_fields)
+            .map_err(|_| decode_err("result_fields"))?,
+        result: row.try_get("result")?,
+        result_facts: row.try_get("result_facts")?,
+        result_receiver_ids: row.try_get("result_receiver_ids")?,
     })
 }
 
@@ -223,7 +240,7 @@ pub(crate) async fn next_number(tx: &mut TenantTx, year: i32) -> Result<String, 
     Ok(format!("TSK-{year:04}-{value:06}"))
 }
 
-/// A new task (the insert columns of migration 0035).
+/// A new task (the insert columns of migrations 0035 and 0045).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NewTask {
     pub title: String,
@@ -250,6 +267,7 @@ pub(crate) struct NewTask {
     pub escalation_role_id: Option<Uuid>,
     pub escalation_days: Option<i32>,
     pub checklist: Vec<String>,
+    pub result_fields: Vec<FormField>,
 }
 
 /// Inserts `task`, its checklist and the CREATED event. Rule tasks are idempotent: a second insert
@@ -264,9 +282,9 @@ pub(crate) async fn insert(
         "INSERT INTO tasks (tenant_id, number, title, title_key, details, source, record_type, record_id, source_ref, \
            subject_employee_id, requester_membership_id, creator_membership_id, rule_id, rule_line, template_id, \
            series_id, assignee_membership_id, pool_role_id, priority, due_on, due_at, proof_mode, proof_state, \
-           reassign_allowed, escalation_role_id, escalation_days) \
+           reassign_allowed, escalation_role_id, escalation_days, result_fields) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-           $23, $24, $25, $26) \
+           $23, $24, $25, $26, $27) \
          ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -295,6 +313,7 @@ pub(crate) async fn insert(
     .bind(task.reassign_allowed.unwrap_or(true))
     .bind(task.escalation_role_id)
     .bind(task.escalation_days)
+    .bind(serde_json::json!(task.result_fields))
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert task"))?;
@@ -516,6 +535,7 @@ pub(crate) fn list_item(
         created_at: Timestamp::from_datetime(row.created_at),
         updated_at: Timestamp::from_datetime(row.updated_at),
         version: row.version,
+        asks_result: !row.result_fields.is_empty(),
     }
 }
 
@@ -584,6 +604,7 @@ mod tests {
             requester_membership_id: None,
             creator_membership_id: None,
             rule_id: None,
+            rule_line: None,
             template_id: None,
             series_id: None,
             assignee_membership_id: None,
@@ -606,6 +627,10 @@ mod tests {
             version: 1,
             created_at: DateTime::<Utc>::MIN_UTC,
             updated_at: DateTime::<Utc>::MIN_UTC,
+            result_fields: Vec::new(),
+            result: None,
+            result_facts: None,
+            result_receiver_ids: Vec::new(),
         }
     }
 

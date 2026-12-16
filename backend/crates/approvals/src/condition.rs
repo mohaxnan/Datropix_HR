@@ -9,8 +9,10 @@
 //!
 //! Facts are flat JSON objects of text (≤ 200 chars), integers (money in halalas) and booleans
 //! ([`validate_facts`]); `request.*` fields read the request's facts, `employee.*` fields read the
-//! subject's facts from the org directory. A missing fact or a type mismatch makes a leaf false
-//! (only `is_not_set` is true on a missing fact): no error, no guess.
+//! subject's facts from the org directory, `result.*` fields read what a task gave back (task rules
+//! only, T-0199: [`Condition::parse_with_result`]; a chain condition may not name them). A missing
+//! fact or a type mismatch makes a leaf false (only `is_not_set` is true on a missing fact): no
+//! error, no guess.
 
 use kernel::{AppError, FieldError};
 use serde_json::{Map, Value};
@@ -46,6 +48,8 @@ pub struct Leaf {
 pub enum Source {
     Request,
     Employee,
+    /// The answers of the task before (task rules only).
+    Result,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,11 +97,23 @@ impl Condition {
     /// Parses and validates a stored or submitted condition. Errors name the JSON path
     /// (`condition.all[1].op`) and never echo a value.
     pub fn parse(value: &Value) -> Result<Condition, AppError> {
+        Self::parse_sources(value, false)
+    }
+
+    /// [`Condition::parse`] that also accepts `result.*` fields (a task line after another one).
+    pub fn parse_with_result(value: &Value) -> Result<Condition, AppError> {
+        Self::parse_sources(value, true)
+    }
+
+    fn parse_sources(value: &Value, allow_result: bool) -> Result<Condition, AppError> {
         let mut leaves = 0;
         let mut problems = Vec::new();
         let parsed = parse_node(value, "condition", 1, &mut leaves, &mut problems);
         if leaves > MAX_LEAVES {
             problems.push(field_error("condition", "TOO_MANY_LEAVES"));
+        }
+        if !allow_result && parsed.as_ref().is_some_and(Condition::names_result) {
+            problems.push(field_error("condition", "RESULT_NOT_ALLOWED"));
         }
         match parsed {
             Some(condition) if problems.is_empty() => Ok(condition),
@@ -105,22 +121,38 @@ impl Condition {
         }
     }
 
-    /// True when the condition holds for these facts.
-    pub fn matches(&self, request: &Facts, employee: &Facts) -> bool {
+    /// Does any leaf read a `result.*` field?
+    fn names_result(&self) -> bool {
         match self {
-            Condition::All(items) => items.iter().all(|item| item.matches(request, employee)),
-            Condition::Any(items) => items.iter().any(|item| item.matches(request, employee)),
-            Condition::Leaf(leaf) => leaf.matches(request, employee),
+            Condition::All(items) | Condition::Any(items) => {
+                items.iter().any(Condition::names_result)
+            }
+            Condition::Leaf(leaf) => leaf.source == Source::Result,
+        }
+    }
+
+    /// True when the condition holds for these facts (a `result.*` leaf sees no result).
+    pub fn matches(&self, request: &Facts, employee: &Facts) -> bool {
+        self.matches_with_result(request, employee, &Facts::new())
+    }
+
+    /// True when the condition holds for these facts and this task result.
+    pub fn matches_with_result(&self, request: &Facts, employee: &Facts, result: &Facts) -> bool {
+        let holds = |item: &Condition| item.matches_with_result(request, employee, result);
+        match self {
+            Condition::All(items) => items.iter().all(holds),
+            Condition::Any(items) => items.iter().any(holds),
+            Condition::Leaf(leaf) => leaf.matches(match leaf.source {
+                Source::Request => request,
+                Source::Employee => employee,
+                Source::Result => result,
+            }),
         }
     }
 }
 
 impl Leaf {
-    fn matches(&self, request: &Facts, employee: &Facts) -> bool {
-        let facts = match self.source {
-            Source::Request => request,
-            Source::Employee => employee,
-        };
+    fn matches(&self, facts: &Facts) -> bool {
         let fact = facts
             .get(&self.key)
             .filter(|value| !value.is_null())
@@ -221,6 +253,7 @@ fn parse_leaf(
     let (source, key) = match field.and_then(|field| field.split_once('.')) {
         Some(("request", key)) if is_fact_key(key) => (Source::Request, key.to_owned()),
         Some(("employee", key)) if is_fact_key(key) => (Source::Employee, key.to_owned()),
+        Some(("result", key)) if is_fact_key(key) => (Source::Result, key.to_owned()),
         _ => {
             problems.push(field_error(format!("{path}.field"), "INVALID_VALUE"));
             return None;
@@ -444,6 +477,22 @@ mod tests {
             json!({"amount_halalas": 1}),
             json!({"grade": "g8"})
         ));
+    }
+
+    #[test]
+    fn a_task_result_is_a_third_source_that_chains_may_not_name() {
+        let condition = json!({"all": [
+            {"field": "result.f1", "op": "eq", "value": true},
+            {"field": "request.days", "op": "gte", "value": 10}
+        ]});
+        let refused = Condition::parse(&condition).unwrap_err();
+        assert_eq!(refused.details[0].code, "RESULT_NOT_ALLOWED");
+        let parsed = Condition::parse_with_result(&condition).unwrap();
+        let (request, none) = (facts(json!({"days": 12, "f1": true})), Facts::new());
+        assert!(parsed.matches_with_result(&request, &none, &facts(json!({"f1": true}))));
+        assert!(!parsed.matches_with_result(&request, &none, &facts(json!({"f1": false}))));
+        // The request's own `f1` is never read as the result.
+        assert!(!parsed.matches(&request, &none));
     }
 
     #[test]

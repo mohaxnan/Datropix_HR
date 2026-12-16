@@ -8462,7 +8462,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [MINE, GIVEN, ALL]
+            enum: [MINE, GIVEN, ALL, RECEIVED]
         - name: state
           in: query
           required: false
@@ -8868,7 +8868,9 @@ paths:
       operationId: completeTask
       description: >-
         The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record),
-        409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick).
+        409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). A task with `result_fields` (T-0199) needs
+        its answers in `result` (422 `result.f1` REQUIRED / INVALID_VALUE / …; nothing changes) and every checklist item
+        ticked first (409 NEEDS_CHECKLIST); the close then opens the next steps of its rule.
       parameters:
         - name: task_id
           in: path
@@ -8880,7 +8882,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/TaskActionInput"
+              $ref: "#/components/schemas/TaskDoneInput"
         required: true
       responses:
         "200":
@@ -9432,6 +9434,13 @@ paths:
       tags: [tasks]
       operationId: listTaskRules
       description: Needs `tasks.rule.manage`. The seeded rules are created on first use; `events` is the event catalog.
+      parameters:
+        - name: request_type_code
+          in: query
+          description: Only the rules that act on an approved request of this type (rules for every type included).
+          required: false
+          schema:
+            type: string
       responses:
         "200":
           description: The rules and the event catalog.
@@ -9495,6 +9504,55 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskRule"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/task-rule-runs:
+    get:
+      tags: [tasks]
+      operationId: listTaskRuleRuns
+      description: >-
+        Needs `tasks.rule.manage`. What each rule did for each event and why, newest first (T-0199): the plan as it was
+        that day, each step with its outcome and task number. No answers and no names: those are read on the task.
+      parameters:
+        - name: rule_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: source_ref
+          in: query
+          description: The request the event was about.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of runs, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRuleRunPage"
         default:
           description: Any error, in the standard error format.
           content:
@@ -21211,8 +21269,8 @@ components:
       type: string
       description: >-
         PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) /
-        LAST_APPROVER (who approved the request last; rules only).
-      enum: [PERSON, ROLE, SUBJECT_MANAGER, SUBJECT, LAST_APPROVER]
+        LAST_APPROVER (who approved the request last; rules only) / REQUESTER (who sent the request; rules only).
+      enum: [PERSON, ROLE, SUBJECT_MANAGER, SUBJECT, LAST_APPROVER, REQUESTER]
     TaskDueKind:
       type: string
       description: AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
@@ -21448,6 +21506,9 @@ components:
         version:
           type: integer
           format: int32
+        asks_result:
+          type: boolean
+          description: Closing this task asks for a result (T-0199); absent = no.
     TaskPage:
       type: object
       required: [items, page]
@@ -21590,6 +21651,46 @@ components:
           oneOf:
             - $ref: "#/components/schemas/TaskSeries"
             - type: "null"
+        result_fields:
+          type: array
+          description: What closing this task asks for (T-0199); absent = nothing.
+          items:
+            $ref: "#/components/schemas/FormField"
+        result:
+          type: [object, "null"]
+          description: The answers by field key; kept as the earlier answer after a reopening.
+        previous_results:
+          type: array
+          description: The results of the earlier steps that led to this task, oldest first.
+          items:
+            $ref: "#/components/schemas/TaskResult"
+    TaskResult:
+      type: object
+      description: The result of an earlier step of the same plan (T-0199).
+      required: [task_id, number, title, closed_by, closed_at, result_fields, result]
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        closed_by:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        result_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormField"
+        result:
+          type: object
+          description: The answers by field key.
     TaskSummary:
       type: object
       description: Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today.
@@ -21743,6 +21844,20 @@ components:
         version:
           type: [integer, "null"]
           format: int32
+      additionalProperties: false
+    TaskDoneInput:
+      type: object
+      description: >-
+        Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer
+        shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used.
+      properties:
+        reason:
+          type: [string, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+        result:
+          type: [object, "null"]
       additionalProperties: false
     TaskReassignInput:
       type: object
@@ -22053,6 +22168,11 @@ components:
         version:
           type: integer
           format: int32
+        result_fields:
+          type: array
+          description: What a task of this template asks for when it closes; absent = nothing.
+          items:
+            $ref: "#/components/schemas/FormField"
     TaskTemplateList:
       type: object
       required: [items]
@@ -22089,6 +22209,11 @@ components:
           type: array
           items:
             type: string
+        result_fields:
+          type: array
+          description: At most 10 fields, EMPLOYEE not allowed.
+          items:
+            $ref: "#/components/schemas/FormField"
         version:
           type: [integer, "null"]
           format: int32
@@ -22104,9 +22229,20 @@ components:
           type: integer
           format: int32
       additionalProperties: false
+    TaskRuleAfter:
+      type: object
+      required: [line]
+      properties:
+        line:
+          type: integer
+          format: int32
+          description: Index in `lines`, from 0; always a line above this one.
+      additionalProperties: false
     TaskRuleLine:
       type: object
-      description: One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200).
+      description: >-
+        One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). Without `after` the line
+        opens with the event.
       required: [assignee, due]
       properties:
         template_id:
@@ -22141,6 +22277,27 @@ components:
           description: Plans — create this line only for these contract type codes (empty = any).
           items:
             type: string
+        after:
+          description: This line opens when the task of that earlier line closes as done.
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleAfter"
+            - type: "null"
+        condition:
+          type: [object, "null"]
+          description: >-
+            Must hold when the line's turn comes, else the line is skipped. The approval-chain condition (`all` / `any` /
+            `{field, op, value}`) on `request.*`, `employee.*` and, with `after`, `result.*` = the answers of that line's
+            task (a DATE answer as days from the day of closing).
+        result_fields:
+          type: array
+          description: What closing the task asks for (empty = the template's). At most 10 fields, EMPLOYEE not allowed.
+          items:
+            $ref: "#/components/schemas/FormField"
+        result_to:
+          type: array
+          description: Who is told when the task is done and may read its result (at most 10).
+          items:
+            $ref: "#/components/schemas/TaskAssigneeSpec"
       additionalProperties: false
     TaskRuleCondition:
       type: object
@@ -22279,6 +22436,97 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskEventDef"
+    TaskRuleRunOutcome:
+      type: string
+      enum: [MATCHED, NOT_MATCHED]
+    TaskRuleMismatch:
+      type: string
+      description: The part of the rule's condition that did not match.
+      enum: [ENTITY, ORG_UNIT, AMOUNT]
+    TaskRuleStepOutcome:
+      type: string
+      description: >-
+        OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled
+        before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never
+        opened or was cancelled).
+      enum: [OPENED, CONDITION_FALSE, NO_ASSIGNEE, NO_RECORD, NOT_SUPPORTED, SOURCE_CANCELLED, WAITING, NOT_REACHED]
+    TaskRuleStepNote:
+      type: string
+      description: ASSIGNEE_FALLBACK = nobody fitted the line, so the HR admin role got the task.
+      enum: [ASSIGNEE_FALLBACK]
+    TaskRuleStep:
+      type: object
+      description: One line of the plan of a run. No answers and no names (those are read on the task).
+      required: [line, after_line, title, condition, outcome, note, task_id, task_number, task_state, at]
+      properties:
+        line:
+          type: integer
+          format: int32
+        after_line:
+          type: [integer, "null"]
+          format: int32
+        title:
+          type: string
+          description: The title pattern, placeholders not filled in.
+        condition:
+          type: [object, "null"]
+        outcome:
+          $ref: "#/components/schemas/TaskRuleStepOutcome"
+        note:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleStepNote"
+            - type: "null"
+        task_id:
+          type: [string, "null"]
+          format: uuid
+        task_number:
+          type: [string, "null"]
+        task_state:
+          oneOf:
+            - $ref: "#/components/schemas/TaskState"
+            - type: "null"
+        at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    TaskRuleRun:
+      type: object
+      description: What one rule did for one event (T-0199). `steps` is empty when the rule did not match.
+      required: [id, rule, event_code, source_ref, outcome, mismatch, steps, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rule:
+          $ref: "#/components/schemas/TaskRuleRef"
+        event_code:
+          type: string
+        source_ref:
+          type: string
+          format: uuid
+          description: The request the event was about.
+        outcome:
+          $ref: "#/components/schemas/TaskRuleRunOutcome"
+        mismatch:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRuleMismatch"
+            - type: "null"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleStep"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    TaskRuleRunPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleRun"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     TaskSourceAverage:
       type: object
       required: [source, closed, average_hours]

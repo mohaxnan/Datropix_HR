@@ -8,11 +8,18 @@
 //!   CANCELLED (SOURCE_CANCELLED) and their assignees told;
 //! - [`RECORD_STATE_CHANGED`] `{record_type, record_id, state, cancelled}` (published by the owning
 //!   modules, card part A3) → RECORD tasks of that record waiting for that state close as PROVEN;
-//!   `cancelled: true` cancels the record's open automatic tasks.
+//!   `cancelled: true` cancels the record's open automatic tasks;
+//! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
+//!   told, then the lines that come after this one open, when their condition holds for the request,
+//!   the employee and the result. They are read from the run's own plan, so editing a rule changes
+//!   nothing that is running, and each line is decided once.
 //!
 //! The engine only writes tasks; it never changes the record, a payroll run, a loan or an
 //! end-of-service case. Payloads carry ids and codes only.
 
+use approvals::condition::{Condition, Facts};
+use approvals::org::OrgDirectory;
+use approvals::requests::RequestStatus;
 use chrono::{DateTime, Datelike, Utc};
 use db::TenantTx;
 use jobs::{BoxFuture, EventType, JobContext, JobFailure, JobHandler, JobKind};
@@ -23,11 +30,13 @@ use uuid::Uuid;
 
 use crate::actions::close;
 use crate::model::{
-    TaskAssigneeKind, TaskClosure, TaskDueKind, TaskEventKind, TaskPriority, TaskProofMode,
-    TaskRecordLink, TaskRecordType, TaskState,
+    TaskAssigneeKind, TaskAssigneeSpec, TaskClosure, TaskDueKind, TaskEventKind, TaskPriority,
+    TaskProofMode, TaskRecordLink, TaskRecordType, TaskRuleLine, TaskRuleMismatch,
+    TaskRuleStepNote, TaskRuleStepOutcome, TaskState,
 };
 use crate::query_failed;
 use crate::rules::{EventDef, RuleRow, event_def};
+use crate::runs::{self, Plan, Run};
 use crate::store::{self, NewTask, TaskRow};
 use crate::tasks::company_day;
 use crate::time::add_days;
@@ -36,6 +45,10 @@ use crate::time::add_days;
 pub const APPLY_JOB: JobKind = JobKind::from_static("tasks.rule.apply");
 /// A record reached a state (published by the owning module in the same transaction; A3).
 pub const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
+/// A rule's task closed as done (published by this crate in the same transaction; T-0199).
+pub const TASK_CLOSED: EventType = EventType::from_static("task.closed");
+/// Who may be told one result (CHECK of migration 0045).
+const RECEIVERS_MAX: usize = 200;
 
 #[derive(Debug, Deserialize)]
 struct Payload {
@@ -48,6 +61,11 @@ struct RequestEvent {
     request_id: Uuid,
     module: Option<String>,
     entity_ref: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ClosedEvent {
+    task_id: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +155,13 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
             }
             applied
         }
+        "task.closed" => {
+            let event: ClosedEvent = serde_json::from_value(payload.event)
+                .map_err(|_| JobFailure::permanent("task event does not match"))?;
+            on_task_closed(&mut tx, event.task_id, now)
+                .await
+                .map_err(failed)?
+        }
         _ => Applied::default(),
     };
     tx.commit().await?;
@@ -196,8 +221,14 @@ async fn on_request_approved(
             continue;
         };
         for rule in crate::rules::enabled_rules(tx, code).await? {
-            if !context.matches(&rule) {
-                continue;
+            match context.verdict(&rule) {
+                Verdict::Matches => {}
+                // A rule for other request types has nothing to say about this one.
+                Verdict::OtherType => continue,
+                Verdict::Not(mismatch) => {
+                    runs::not_matched(tx, rule.id, code, event.request_id, mismatch).await?;
+                    continue;
+                }
             }
             let record = match def.record_type {
                 Some(TaskRecordType::Request) => Some(TaskRecordLink {
@@ -209,8 +240,11 @@ async fn on_request_approved(
                     .map(|id| TaskRecordLink { record_type, id }),
                 None => None,
             };
-            applied.created +=
-                create_lines(tx, &rule, def, &context, record, event.request_id).await?;
+            let plan = plan_of(tx, &rule, def, record).await?;
+            let Some(run) = runs::start(tx, rule.id, code, event.request_id, plan).await? else {
+                continue;
+            };
+            applied.created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
         }
     }
     Ok(applied)
@@ -227,6 +261,16 @@ struct Context {
     request_type_code: String,
     amount: Option<i64>,
     today: chrono::NaiveDate,
+    /// What the conditions of the lines read.
+    request_facts: Facts,
+    employee_facts: Facts,
+}
+
+/// Does a rule act on this event?
+enum Verdict {
+    Matches,
+    OtherType,
+    Not(TaskRuleMismatch),
 }
 
 impl Context {
@@ -249,6 +293,9 @@ impl Context {
             None => None,
         };
         let day = company_day(tx, now).await?;
+        let employee_facts = people::directory::PeopleDirectory
+            .facts(tx, facts.subject_ref)
+            .await?;
         Ok(Context {
             subject_employee_id: employee.as_ref().map(|e| e.id),
             legal_entity_id: employee.as_ref().map(|e| e.legal_entity_id),
@@ -259,12 +306,14 @@ impl Context {
             request_type_code: facts.request_type_code.clone(),
             amount: facts.amount,
             today: day.today,
+            request_facts: facts.facts.clone(),
+            employee_facts,
         })
     }
 
-    fn matches(&self, rule: &RuleRow) -> bool {
+    fn verdict(&self, rule: &RuleRow) -> Verdict {
         let Some(condition) = &rule.condition else {
-            return true;
+            return Verdict::Matches;
         };
         let entity_ok = condition.legal_entity_ids.is_empty()
             || self
@@ -284,159 +333,361 @@ impl Context {
         let amount_ok = condition
             .min_amount
             .is_none_or(|min| self.amount.is_some_and(|amount| amount > min.halalas()));
-        entity_ok && unit_ok && type_ok && amount_ok
+        if !type_ok {
+            Verdict::OtherType
+        } else if !entity_ok {
+            Verdict::Not(TaskRuleMismatch::Entity)
+        } else if !unit_ok {
+            Verdict::Not(TaskRuleMismatch::OrgUnit)
+        } else if !amount_ok {
+            Verdict::Not(TaskRuleMismatch::Amount)
+        } else {
+            Verdict::Matches
+        }
+    }
+
+    /// Whether the condition of `line` holds now (none = always).
+    fn holds(&self, line: &TaskRuleLine, result: &Facts) -> bool {
+        line.condition.as_ref().is_none_or(|condition| {
+            Condition::parse_with_result(condition).is_ok_and(|condition| {
+                condition.matches_with_result(&self.request_facts, &self.employee_facts, result)
+            })
+        })
+    }
+
+    /// The membership a spec names; `None` for a role and when there is no such person.
+    fn person(&self, spec: &TaskAssigneeSpec) -> Option<Uuid> {
+        match spec.kind {
+            TaskAssigneeKind::Person => spec.membership_id,
+            TaskAssigneeKind::Role => None,
+            TaskAssigneeKind::SubjectManager => self
+                .subject
+                .as_ref()
+                .and_then(|s| s.managers.first().copied()),
+            TaskAssigneeKind::Subject => self.subject.as_ref().and_then(|s| s.membership_id),
+            TaskAssigneeKind::LastApprover => self.last_approver,
+            TaskAssigneeKind::Requester => self.requester,
+        }
     }
 }
 
-/// Creates the lines of `rule` for one event (idempotent per rule + source + line). Returns the
-/// number of new tasks.
-async fn create_lines(
+/// The plan of `rule` for this event: its lines with their templates filled in, so a later edit of
+/// the rule or of a template changes nothing that is running.
+async fn plan_of(
     tx: &mut TenantTx,
     rule: &RuleRow,
     def: &EventDef,
-    context: &Context,
     record: Option<TaskRecordLink>,
-    source_ref: Uuid,
+) -> Result<Plan, AppError> {
+    let mut lines = Vec::with_capacity(rule.lines.len());
+    for line in &rule.lines {
+        let mut line = line.clone();
+        if let Some(id) = line.template_id
+            && let Some(template) = crate::templates::load(tx, id).await?
+        {
+            line.title = line.title.or(Some(template.title_pattern));
+            line.details = line.details.or(template.details);
+            line.priority = line.priority.or(Some(template.priority));
+            if line.checklist.is_empty() {
+                line.checklist = template.checklist;
+            }
+            if line.result_fields.is_empty() {
+                line.result_fields = template.result_fields;
+            }
+        }
+        line.title = line.title.or_else(|| Some(def.code.to_owned()));
+        lines.push(line);
+    }
+    Ok(Plan {
+        seeded: rule.seeded,
+        record,
+        reassign_allowed: rule.reassign_allowed,
+        escalation_role_id: rule.escalation_role_id,
+        escalation_days: rule.escalation_days,
+        lines,
+    })
+}
+
+/// Decides the lines of `run` that come after line `parent` (`None` = with the event), once each:
+/// opens their tasks or notes why not. Returns the number of new tasks.
+async fn open_lines(
+    tx: &mut TenantTx,
+    run: &Run,
+    def: &EventDef,
+    context: &Context,
+    parent: Option<i32>,
+    result: &Facts,
 ) -> Result<u32, AppError> {
     let mut created = 0;
-    for (index, line) in rule.lines.iter().enumerate() {
-        // Plan-line conditions on termination reason / contract type need EOS facts (A3).
-        if !line.termination_reasons.is_empty() || !line.contract_types.is_empty() {
+    for (index, line) in run.plan.after(parent) {
+        if runs::decided(tx, run.id, index).await? {
             continue;
         }
-        let template = match line.template_id {
-            Some(id) => crate::templates::load(tx, id).await?,
-            None => None,
-        };
-        let pattern = line
-            .title
-            .clone()
-            .or_else(|| template.as_ref().map(|t| t.title_pattern.clone()))
-            .unwrap_or_else(|| def.code.to_owned());
-        let title = crate::templates::render(&pattern, context.subject_name.as_deref(), None, None);
-        let (assignee, pool) = match resolve_assignee(
-            tx,
-            line.assignee.kind,
-            &line.assignee,
-            context,
-        )
-        .await?
-        {
-            Some(target) => target,
-            None => {
-                tracing::warn!(rule_id = %rule.id, line = index, "task rule line has no assignee; skipped");
-                continue;
-            }
-        };
-        let checklist = if line.checklist.is_empty() {
-            template
-                .as_ref()
-                .map(|t| t.checklist.clone())
-                .unwrap_or_default()
+        let (outcome, note, task_id) = if context.holds(line, result) {
+            open_line(tx, run, def, context, index, line).await?
         } else {
-            line.checklist.clone()
+            (TaskRuleStepOutcome::ConditionFalse, None, None)
         };
-        let (proof_mode, proof_state) = match (def.proof_state, record) {
-            (Some(state), Some(_)) => (TaskProofMode::Record, Some(state.to_owned())),
-            (Some(_), None) => {
-                tracing::warn!(rule_id = %rule.id, "record-proven rule without a record; skipped");
-                continue;
-            }
-            (None, _) if !checklist.is_empty() => (TaskProofMode::Checklist, None),
-            (None, _) => (TaskProofMode::OwnWord, None),
-        };
-        let due = match line.due.kind {
-            TaskDueKind::AfterEvent | TaskDueKind::EventDate => {
-                add_days(context.today, i64::from(line.due.days))
-            }
-        };
-        let task = NewTask {
-            title,
-            title_key: if rule.seeded && line.template_id.is_none() {
-                Some(def.title_key.to_owned())
-            } else {
-                None
-            },
-            details: line
-                .details
-                .clone()
-                .or_else(|| template.as_ref().and_then(|t| t.details.clone())),
-            source: Some(def.source),
-            record,
-            source_ref: Some(source_ref),
-            subject_employee_id: context.subject_employee_id,
-            requester_membership_id: context.requester,
-            rule_id: Some(rule.id),
-            rule_line: i32::try_from(index).ok(),
-            template_id: line.template_id,
-            assignee_membership_id: assignee,
-            pool_role_id: pool,
-            priority: Some(
-                line.priority
-                    .or_else(|| template.as_ref().map(|t| t.priority))
-                    .unwrap_or(TaskPriority::Normal),
-            ),
-            due_on: Some(due.max(context.today)),
-            proof_mode: Some(proof_mode),
-            proof_state,
-            reassign_allowed: Some(rule.reassign_allowed),
-            escalation_role_id: rule.escalation_role_id,
-            escalation_days: rule.escalation_days,
-            checklist,
-            ..NewTask::default()
-        };
-        if let Some(id) = store::insert(tx, &task, context.today.year()).await? {
+        runs::step(tx, run.id, index, outcome, note, task_id).await?;
+        if outcome == TaskRuleStepOutcome::Opened {
             created += 1;
-            let row = store::load(tx, id).await?.ok_or_else(AppError::internal)?;
-            let doers = store::doers(tx, &row).await?;
-            store::notify(
-                tx,
-                alerts::NotificationKind::TaskAssigned,
-                &row,
-                &doers,
-                None,
-                None,
-            )
-            .await?;
-            tracing::info!(task_id = %id, rule_id = %rule.id, "automatic task created");
+        } else {
+            tracing::info!(rule_id = %run.rule_id, line = index, outcome = outcome.db_value(), "task rule line skipped");
         }
     }
     Ok(created)
 }
 
-/// (person, pool role) of a rule line; `None` when nobody fits (the line is skipped). A role that
-/// is gone falls back to the HR admin pool.
+/// What was decided for one line: the outcome, a note and the task.
+type Decision = (TaskRuleStepOutcome, Option<TaskRuleStepNote>, Option<Uuid>);
+
+async fn open_line(
+    tx: &mut TenantTx,
+    run: &Run,
+    def: &EventDef,
+    context: &Context,
+    index: i32,
+    line: &TaskRuleLine,
+) -> Result<Decision, AppError> {
+    // Plan-line conditions on termination reason / contract type need EOS facts (A3).
+    if !line.termination_reasons.is_empty() || !line.contract_types.is_empty() {
+        return Ok((TaskRuleStepOutcome::NotSupported, None, None));
+    }
+    let plan = &run.plan;
+    let (proof_mode, proof_state) = match (def.proof_state, plan.record) {
+        (Some(state), Some(_)) => (TaskProofMode::Record, Some(state.to_owned())),
+        (Some(_), None) => return Ok((TaskRuleStepOutcome::NoRecord, None, None)),
+        // The last tick cannot carry answers: such a task closes by hand, once every item is ticked.
+        (None, _) if !line.checklist.is_empty() && line.result_fields.is_empty() => {
+            (TaskProofMode::Checklist, None)
+        }
+        (None, _) => (TaskProofMode::OwnWord, None),
+    };
+    let Some(target) = resolve_assignee(tx, &line.assignee, context).await? else {
+        return Ok((TaskRuleStepOutcome::NoAssignee, None, None));
+    };
+    let pattern = line.title.as_deref().unwrap_or(def.code);
+    // Days count from the day the line opens.
+    let due = match line.due.kind {
+        TaskDueKind::AfterEvent | TaskDueKind::EventDate => {
+            add_days(context.today, i64::from(line.due.days))
+        }
+    };
+    let task = NewTask {
+        title: crate::templates::render(pattern, context.subject_name.as_deref(), None, None),
+        title_key: if plan.seeded && line.template_id.is_none() {
+            Some(def.title_key.to_owned())
+        } else {
+            None
+        },
+        details: line.details.clone(),
+        source: Some(def.source),
+        record: plan.record,
+        source_ref: Some(run.source_ref),
+        subject_employee_id: context.subject_employee_id,
+        requester_membership_id: context.requester,
+        rule_id: Some(run.rule_id),
+        rule_line: Some(index),
+        template_id: line.template_id,
+        assignee_membership_id: target.person,
+        pool_role_id: target.pool,
+        priority: Some(line.priority.unwrap_or(TaskPriority::Normal)),
+        due_on: Some(due.max(context.today)),
+        proof_mode: Some(proof_mode),
+        proof_state,
+        reassign_allowed: Some(plan.reassign_allowed),
+        escalation_role_id: plan.escalation_role_id,
+        escalation_days: plan.escalation_days,
+        checklist: line.checklist.clone(),
+        result_fields: line.result_fields.clone(),
+        ..NewTask::default()
+    };
+    let note = target
+        .fallback
+        .then_some(TaskRuleStepNote::AssigneeFallback);
+    let Some(id) = store::insert(tx, &task, context.today.year()).await? else {
+        // Made before runs existed, and the event came again: the task is there already.
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM tasks WHERE tenant_id = $1 AND rule_id = $2 AND source_ref = $3 AND rule_line = $4",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run.rule_id)
+        .bind(run.source_ref)
+        .bind(index)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find rule task"))?;
+        let id = id.ok_or_else(AppError::internal)?;
+        return Ok((TaskRuleStepOutcome::Opened, None, Some(id)));
+    };
+    let row = store::load(tx, id).await?.ok_or_else(AppError::internal)?;
+    let doers = store::doers(tx, &row).await?;
+    store::notify(
+        tx,
+        alerts::NotificationKind::TaskAssigned,
+        &row,
+        &doers,
+        None,
+        None,
+    )
+    .await?;
+    tracing::info!(task_id = %id, rule_id = %run.rule_id, "automatic task created");
+    Ok((TaskRuleStepOutcome::Opened, note, Some(id)))
+}
+
+/// Who gets the task of a line: a person or a role pool.
+struct Target {
+    person: Option<Uuid>,
+    pool: Option<Uuid>,
+    /// Nobody fitted the line, so the HR admin pool got it.
+    fallback: bool,
+}
+
+/// The person or pool of a rule line; a person or role that is gone falls back to the HR admin pool;
+/// `None` when that is missing too (the line is skipped).
 async fn resolve_assignee(
     tx: &mut TenantTx,
-    kind: TaskAssigneeKind,
-    spec: &crate::model::TaskAssigneeSpec,
+    spec: &TaskAssigneeSpec,
     context: &Context,
-) -> Result<Option<(Option<Uuid>, Option<Uuid>)>, AppError> {
-    let person = match kind {
-        TaskAssigneeKind::Person => spec.membership_id,
-        TaskAssigneeKind::Role => {
-            if let Some(role) = spec.role_id
-                && !access::pools::names(tx, &[role]).await?.is_empty()
-            {
-                return Ok(Some((None, Some(role))));
-            }
-            None
-        }
-        TaskAssigneeKind::SubjectManager => context
-            .subject
-            .as_ref()
-            .and_then(|s| s.managers.first().copied()),
-        TaskAssigneeKind::Subject => context.subject.as_ref().and_then(|s| s.membership_id),
-        TaskAssigneeKind::LastApprover => context.last_approver,
-    };
-    if let Some(person) = person
+) -> Result<Option<Target>, AppError> {
+    if spec.kind == TaskAssigneeKind::Role
+        && let Some(role) = spec.role_id
+        && !access::pools::names(tx, &[role]).await?.is_empty()
+    {
+        return Ok(Some(Target {
+            person: None,
+            pool: Some(role),
+            fallback: false,
+        }));
+    }
+    if let Some(person) = context.person(spec)
         && access::pools::is_active_member(tx, person).await?
     {
-        return Ok(Some((Some(person), None)));
+        return Ok(Some(Target {
+            person: Some(person),
+            pool: None,
+            fallback: false,
+        }));
     }
     Ok(access::roles::find_role(tx, "hr_admin")
         .await?
-        .map(|role| (None, Some(role.id))))
+        .map(|role| Target {
+            person: None,
+            pool: Some(role.id),
+            fallback: true,
+        }))
+}
+
+/// A rule's task closed as done: tell the receivers of its result, then decide the lines after it.
+/// Idempotent; a task reopened or cancelled in the meantime opens nothing.
+async fn on_task_closed(
+    tx: &mut TenantTx,
+    task_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Applied, AppError> {
+    let mut applied = Applied::default();
+    let Some(row) = store::load(tx, task_id).await? else {
+        return Ok(applied);
+    };
+    let (Some(rule_id), Some(source_ref), Some(index)) =
+        (row.rule_id, row.source_ref, row.rule_line)
+    else {
+        return Ok(applied);
+    };
+    if row.state != TaskState::Done {
+        return Ok(applied);
+    }
+    // Tasks made before runs existed have no plan: nothing comes after them.
+    let Some(run) = runs::of(tx, rule_id, source_ref).await? else {
+        return Ok(applied);
+    };
+    let Some(line) = usize::try_from(index)
+        .ok()
+        .and_then(|index| run.plan.lines.get(index))
+    else {
+        return Ok(applied);
+    };
+    let Some(def) = event_def(&run.event_code) else {
+        return Ok(applied);
+    };
+    let Some(facts) = approvals::requests::follow_up_facts(tx, source_ref).await? else {
+        return Ok(applied);
+    };
+    let context = Context::of(tx, &facts, now).await?;
+    tell_receivers(tx, &row, &line.result_to, &context).await?;
+    if matches!(
+        approvals::requests::status_of(tx, source_ref).await?,
+        Some(RequestStatus::Cancelled | RequestStatus::Rejected)
+    ) {
+        for (next, _) in run.plan.after(Some(index)) {
+            runs::step(
+                tx,
+                run.id,
+                next,
+                TaskRuleStepOutcome::SourceCancelled,
+                None,
+                None,
+            )
+            .await?;
+        }
+        return Ok(applied);
+    }
+    let result = match &row.result_facts {
+        Some(serde_json::Value::Object(facts)) => facts.clone(),
+        _ => Facts::new(),
+    };
+    applied.created = open_lines(tx, &run, def, &context, Some(index), &result).await?;
+    Ok(applied)
+}
+
+/// Gives the people of `specs` the right to read the result of `row` and tells them it is done. The
+/// notice carries the task number only. Nobody fits → nobody is told (no fallback: an answer goes
+/// only to whom HR chose).
+async fn tell_receivers(
+    tx: &mut TenantTx,
+    row: &TaskRow,
+    specs: &[TaskAssigneeSpec],
+    context: &Context,
+) -> Result<(), AppError> {
+    let mut receivers: Vec<Uuid> = Vec::new();
+    for spec in specs {
+        if spec.kind == TaskAssigneeKind::Role {
+            if let Some(role) = spec.role_id {
+                receivers.extend(access::pools::members(tx, role).await?);
+            }
+        } else if let Some(person) = context.person(spec)
+            && access::pools::is_active_member(tx, person).await?
+        {
+            receivers.push(person);
+        }
+    }
+    receivers.sort_unstable();
+    receivers.dedup();
+    if receivers.len() > RECEIVERS_MAX {
+        tracing::warn!(task_id = %row.id, "a task result has too many receivers; the rest is not told");
+        receivers.truncate(RECEIVERS_MAX);
+    }
+    if receivers.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE tasks SET result_receiver_ids = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(row.id)
+        .bind(&receivers)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("store result receivers"))?;
+    // One notice per close, however often the event is delivered.
+    store::notify(
+        tx,
+        alerts::NotificationKind::TaskDone,
+        row,
+        &receivers,
+        row.closed_by_membership_id,
+        row.closed_at.map(|at| at.timestamp_micros().to_string()),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Closes the open RECORD tasks of `link` waiting for `state` (PROVEN, «وصل الإثبات»).

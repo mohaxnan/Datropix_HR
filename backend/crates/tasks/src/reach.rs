@@ -53,9 +53,12 @@ pub(crate) struct Relation {
     pub reader: bool,
     /// `tasks.task.manage` covers the subject.
     pub manager: bool,
+    /// Was sent the result (T-0199): sees the result and nothing else of the task.
+    pub receiver: bool,
 }
 
 impl Relation {
+    /// Reads the whole task (a receiver alone does not).
     pub fn can_read(&self) -> bool {
         self.assignee || self.creator || self.pool_member || self.reader || self.manager
     }
@@ -79,7 +82,25 @@ pub(crate) async fn relation(
             .is_some_and(|role| my_roles.contains(&role)),
         reader: covers_subject(tx, caller, &read, row.subject_employee_id).await?,
         manager: covers_subject(tx, caller, &manage, row.subject_employee_id).await?,
+        receiver: row.result_receiver_ids.contains(&me),
     })
+}
+
+/// The caller's relation, or 404 when he may neither read the task nor was sent its result. The
+/// caller of this function hides everything but the result from a receiver ([`Relation::can_read`]).
+pub(crate) async fn visible(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    row: &TaskRow,
+) -> Result<Relation, AppError> {
+    crate::gate(tx, caller).await?;
+    let my_roles = access::pools::roles_of(tx, caller.principal.membership_id).await?;
+    let relation = relation(tx, caller, row, &my_roles).await?;
+    if relation.can_read() || relation.receiver {
+        Ok(relation)
+    } else {
+        Err(AppError::not_found())
+    }
 }
 
 /// The caller's relation, or 404 when he may not read the task (no hint it exists).

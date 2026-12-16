@@ -443,6 +443,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::archive_task_template))
         .routes(routes!(tasks::list_task_rules, tasks::create_task_rule))
         .routes(routes!(tasks::update_task_rule))
+        .routes(routes!(tasks::list_task_rule_runs))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

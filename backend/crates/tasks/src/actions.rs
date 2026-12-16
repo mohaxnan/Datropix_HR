@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::model::{
     Task, TaskActionInput, TaskBulkAction, TaskBulkInput, TaskBulkItem, TaskBulkResult,
-    TaskClosure, TaskEventKind, TaskProofMode, TaskReassignInput, TaskState,
+    TaskClosure, TaskDoneInput, TaskEventKind, TaskProofMode, TaskReassignInput, TaskState,
 };
 use crate::reach::{self, Relation};
 use crate::store::{self, TaskRow};
@@ -251,7 +251,8 @@ async fn set_state(
 }
 
 /// Closes an open task (DONE or CANCELLED) with how it closed, who closed it, a reason and when
-/// (the module's clock). `false` when it was no longer open.
+/// (the module's clock). `false` when it was no longer open. A rule's task that closes as DONE is
+/// published in the same transaction, so what comes after it opens exactly when it closed (T-0199).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn close(
     tx: &mut TenantTx,
@@ -262,10 +263,10 @@ pub(crate) async fn close(
     reason: Option<&str>,
     at: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool, AppError> {
-    let changed = sqlx::query(
+    let closed: Option<Option<Uuid>> = sqlx::query_scalar(
         "UPDATE tasks SET state = $3, closed_as = $4, closed_at = $8, closed_by_membership_id = $5, \
            close_reason = $6, waiting_reason = NULL, version = version + 1 \
-         WHERE tenant_id = $1 AND id = $2 AND state = ANY($7)",
+         WHERE tenant_id = $1 AND id = $2 AND state = ANY($7) RETURNING rule_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -275,20 +276,26 @@ pub(crate) async fn close(
     .bind(reason)
     .bind(crate::model::OPEN_STATES.as_slice())
     .bind(at)
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
-    .map_err(query_failed("close task"))?
-    .rows_affected();
-    Ok(changed == 1)
+    .map_err(query_failed("close task"))?;
+    if state == TaskState::Done && closed.flatten().is_some() {
+        jobs::publish(
+            tx,
+            jobs::DomainEvent::new(crate::engine::TASK_CLOSED, json!({ "task_id": id })),
+        )
+        .await?;
+    }
+    Ok(closed.is_some())
 }
 
-/// The assignee marks a SELF task done (409 NEEDS_PROOF / NEEDS_CHECKLIST otherwise). The creator of
-/// a manual task gets TASK_DONE.
+/// The assignee marks a SELF task done (409 NEEDS_PROOF / NEEDS_CHECKLIST otherwise), with the result
+/// the task asks for (422 `result.f1` …; T-0199). The creator of a manual task gets TASK_DONE.
 pub async fn done(
     module: &Tasks,
     caller: &Caller<'_>,
     id: Uuid,
-    input: &TaskActionInput,
+    input: &TaskDoneInput,
 ) -> Result<Task, AppError> {
     let Locked {
         mut tx,
@@ -318,6 +325,28 @@ pub async fn done(
             ));
         }
         TaskProofMode::OwnWord => {}
+    }
+    if let Some(answers) =
+        crate::results::answers(&row.result_fields, input.result.as_ref(), day.today)?
+    {
+        let items = crate::tasks::checklist_items(&mut tx, id).await?;
+        if items.iter().any(|(_, _, _, done_at, _)| done_at.is_none()) {
+            return Err(conflict(
+                "Tick every item of the checklist before closing this task.",
+                "task",
+                NEEDS_CHECKLIST,
+            ));
+        }
+        sqlx::query(
+            "UPDATE tasks SET result = $3, result_facts = $4 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(json!(answers.values))
+        .bind(json!(answers.facts))
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("store task result"))?;
     }
     close(
         &mut tx,
@@ -358,7 +387,8 @@ pub async fn done(
 // --- reopen / cancel / close without proof ------------------------------------------------------
 
 /// The creator or `tasks.task.manage` reopens a task closed by hand within 30 days (reason
-/// required); a record-proven task never reopens (409 NOT_REOPENABLE).
+/// required); a record-proven task, and a done task with a step after it, never reopens (409
+/// NOT_REOPENABLE).
 pub async fn reopen(
     module: &Tasks,
     caller: &Caller<'_>,
@@ -379,9 +409,9 @@ pub async fn reopen(
     if row.state.is_open() {
         return Err(state_changed());
     }
-    if !reopenable(&row, day.now) {
+    if !reopenable(&row, day.now) || crate::runs::went_on(&mut tx, &row).await? {
         return Err(conflict(
-            "This task cannot be reopened (closed by its record, by its source, or more than 30 days ago).",
+            "This task cannot be reopened (closed by its record or its source, followed by a next step, or more than 30 days ago).",
             "task",
             "NOT_REOPENABLE",
         ));
