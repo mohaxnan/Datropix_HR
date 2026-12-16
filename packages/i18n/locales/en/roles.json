@@ -95,6 +95,7 @@
     "approvals_request_submit_on_behalf": "Submit a request for someone else",
     "approvals_request_read": "View requests and their history",
     "approvals_request_cancel_any": "Cancel someone else's request",
+    "approvals_request_act_for": "Give an absent approver's step to someone else or decide it in their place",
     "approvals_delegation_manage_own": "Delegate own approvals",
     "approvals_delegation_manage": "Manage delegations for any user",
     "reports_headcount_read": "Headcount report",

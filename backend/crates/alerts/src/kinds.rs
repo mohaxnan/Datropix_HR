@@ -94,6 +94,9 @@ pub enum NotificationKind {
     /// A request still waits for your decision: somebody reminded you, or its time limit is near
     /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
     ApprovalReminder,
+    /// A step that waited for you was given to somebody else or decided in your place (`decision` =
+    /// HANDED_OVER / APPROVED / REJECTED / RETURNED; who and why stand on the request, T-0206).
+    ApprovalStepTaken,
     /// An employee reported a problem with a custody hand-over (never his text, T-0154).
     CustodyDisputed,
     /// A custody request waits for the hand-over or the collection (`due_date` = the day wanted,
@@ -108,7 +111,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 43] = [
+    pub const ALL: [NotificationKind; 44] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -147,6 +150,7 @@ impl NotificationKind {
         NotificationKind::AttendanceDifferenceAdded,
         NotificationKind::LeaveCancelled,
         NotificationKind::ApprovalReminder,
+        NotificationKind::ApprovalStepTaken,
         NotificationKind::CustodyDisputed,
         NotificationKind::CustodyRequestWaiting,
         NotificationKind::CustodyReturnDue,
@@ -194,6 +198,7 @@ impl NotificationKind {
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
             NotificationKind::ApprovalReminder => "APPROVAL_REMINDER",
+            NotificationKind::ApprovalStepTaken => "APPROVAL_STEP_TAKEN",
             NotificationKind::CustodyDisputed => "CUSTODY_DISPUTED",
             NotificationKind::CustodyRequestWaiting => "CUSTODY_REQUEST_WAITING",
             NotificationKind::CustodyReturnDue => "CUSTODY_RETURN_DUE",

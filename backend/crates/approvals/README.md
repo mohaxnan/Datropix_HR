@@ -39,6 +39,12 @@ amounts of payroll, end of service, loans and penalties need the module's read r
 the daily scan (`today::notify`) `approvals.remind_before_days` before the limit of the step, once per approver. At most one a Saudi
 day for a request; the notices already written are the record, there is no table or column for it.
 
+**The approver is away** (`stand_in`, T-0206): `hand_over` gives the waiting step to another person, `decide_for` decides it in the
+approver's place, both with a reason and the right `approvals.request.act_for` (owner, HR admin). Never on one's own request, never a
+second step of the same round for one person (checked when the step is taken and again when he approves), and the owning module may
+refuse (`StandInGuard`; payroll: whoever prepared the run; without its guard a payroll step cannot be taken over). A role step only
+while one person alone could decide it. History: `reason` = handed_over / in_place, the absent one = `on_behalf_of`.
+
 **Files in a form** (T-0208): a company-defined type can have ATTACHMENT fields (required or not, `max_files`). The person
 sends the files first as `unsent` (crate `files`) and answers with their ids; submit and resubmit take them over in the
 same transaction (`request_files`). Who sees the answers opens the files. Files change only with the answers of a returned
