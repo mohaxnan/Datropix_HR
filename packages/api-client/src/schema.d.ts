@@ -2318,6 +2318,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/payslips/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayslipsPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/review": {
         parameters: {
             query?: never;
@@ -7905,6 +7921,17 @@ export interface components {
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
+         *     TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
+         *     `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN for every chosen person without a
+         *     payslip in this run. Nothing is printed then.
+         */
+        PayslipsPdfInput: {
+            /** @description 1–200 employees of the run; omit for everyone. */
+            employee_ids?: string[] | null;
+            language?: components["schemas"]["PayslipLanguage"] | null;
         };
         /** @description `days` paid at `pay_bp` (10000 = full pay). */
         PayTier: {
@@ -16156,6 +16183,41 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description One employee's payslip as a PDF (Arabic or English; attachment, not cached). Any calculated run; a run not locked yet prints a DRAFT banner. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayslipsPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayslipsPdfInput"];
+            };
+        };
+        responses: {
+            /** @description The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

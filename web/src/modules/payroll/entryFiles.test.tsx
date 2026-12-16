@@ -122,6 +122,21 @@ describe('a file on a new addition or deduction', () => {
     expect(await screen.findByRole('button', { name: 'Files: 1 Broken tool' })).toBeInTheDocument();
   });
 
+  it('a file beside a deduction added from the employee\'s row in the run table (T-0197)', async () => {
+    const api = await setup();
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: grantedPermissions(MANAGE), locale: 'en' });
+    await user.click((await screen.findAllByRole('button', { name: /^Add: Deduction/ }))[0]!);
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /^Type/ }), 'Broken tool');
+    await user.type(within(dialog).getByLabelText(/Amount in SAR/), '50');
+    fireEvent.change(await within(dialog).findByTestId('attachments-file'), { target: { files: [pdf()] } });
+    await within(dialog).findByText('Uploads after saving');
+    await user.click(within(dialog).getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.db.entries).toHaveLength(1);
+    expect(api.files.files[0]?.record).toMatchObject({ owner_type: ENTRY_OWNER_TYPE, owner_id: api.db.entries[0]!.id });
+  });
+
   it('says who can open the files before one is chosen', async () => {
     const api = await setup();
     const { dialog } = await fillDeduction(api);

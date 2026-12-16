@@ -47,6 +47,12 @@ deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late rep
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
 
+## Payslips in one file (src/payslip_pdf.rs, T-0198)
+`POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
+most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft
+note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. When the
+layout grows, run the ignored test `the_longest_file_fits`.
+
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;
 - fixed components = contract basic + housing + other + recurring components valid on the last paid day; pro rata

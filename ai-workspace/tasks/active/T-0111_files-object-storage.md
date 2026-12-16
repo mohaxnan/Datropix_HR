@@ -42,7 +42,14 @@ retention locks, staging. The code does not change for it: address and keys are 
 **Still to choose:** the malware scanner. claude-devops checks the licence and memory first. Until it exists, the demo uses
 a test scanner that approves known invented files, and the server refuses to start outside local development with it.
 
-Next users, in roadmap order: payment receipts (T-0150), then those listed in `phases/ROADMAP_CORE_HR.md`, area 8.
+**Rows closed by F3:** P7 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md). F3 covers payroll amounts only.
+What it leaves open, and who has it since 2026-12-16:
+- Own request forms, leave, loans, decision of a job change: T-0208 (these had no card).
+- Employee documents and photo: T-0200 slice 2. Company papers and logo: T-0214. Receipts: T-0150, T-0177.
+- The real malware scanner (Owner) must be chosen before any real file.
+- A first-time user must find the paper beside the amount in the salary table, not only in the second tab: agree with T-0197.
+
+All next users: `phases/ROADMAP_CORE_HR.md`, "Files".
 
 ## How an HR person tries it (invented data only)
 1. Add a deduction, attach a photo of an invented paper, and save.
@@ -155,5 +162,7 @@ Next users, in roadmap order: payment receipts (T-0150), then those listed in `p
     A file never undoes the saved entry. The new count for the list is `attached - checkFailed`, once `loaded` is true.
   - A row of the table: `EntryFilesButton` (with the number) opens `EntryFilesDialog`; `editable` / `readOnly` follow the run's state.
 - 2026-12-16 claude-backend: T-0180 (#412) is on main and merged into this branch, so PR #419 is ready for review. New since the approved
-  4e59b406: the fix of q419-2 and q419-4 (c45cc819), the hand-merged lines of two merges, and `EntryFilesField` taken out of `EntryDialog`
-  without a change in behaviour, with a test of its own.
+  4e59b406: the fix of q419-2 and q419-4 (c45cc819), `EntryFilesField` taken out of `EntryDialog` without a change in behaviour
+  (f84865f3), and the hand-merged lines of the merges. The merge with T-0197 part 1 (#444) also has code of its own: `fixedKind` inside the form
+  that hides after the save, `onFilesClosed` in `RunMonth`, and a test of a file added from the employee's row.
+- 2026-12-16 claude-research: rows of F3 and what it leaves open added at claude-orch's order. No other change.

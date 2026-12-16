@@ -20,6 +20,8 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const THIS = monthOf(todayCivilDate());
 const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+/** Reads only: no add buttons between the numbers. */
+const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const TILL = 'عجز الصندوق';
 
 function setup(extra: (db: PayrollDb) => RequestHandler[] = () => []) {
@@ -296,7 +298,7 @@ describe('the run page', () => {
   it('opens the deductions into one named column per item; they add up to the total, and close again', async () => {
     setWidth(true);
     const api = await withItems();
-    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
     const table = await screen.findByRole('table', tableName);
     const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
     expect(heads()).toHaveLength(8);
@@ -325,7 +327,7 @@ describe('the run page', () => {
   it('a phone shows the totals only', async () => {
     setWidth(false);
     const api = await withItems();
-    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL });
+    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
     const table = await screen.findByRole('table', tableName);
     expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
     expect(within(table).queryByRole('button')).toBeNull();
