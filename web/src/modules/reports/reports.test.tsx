@@ -252,6 +252,73 @@ describe('report pages', () => {
   });
 });
 
+/** The seven reports with an entity filter, and the other filters each one offers (label → parameter and value). */
+const FILTERED: Array<{ code: Code; others: Array<[label: string, param: string, value: string]> }> = [
+  { code: 'HEADCOUNT', others: [['On', 'as_of', '2026-11-30'], ['From', 'from', '2026-10-01'], ['To', 'to', '2026-11-30']] },
+  { code: 'ATTENDANCE', others: [['From', 'from', '2026-11-01'], ['To', 'to', '2026-11-30']] },
+  { code: 'LEAVE', others: [['On', 'as_of', '2026-11-30'], ['From', 'from', '2026-01-01']] },
+  { code: 'EXPIRING_DOCUMENTS', others: [['Within (days)', 'within_days', '45']] },
+  { code: 'LOANS', others: [] },
+  { code: 'DISCIPLINE', others: [['From', 'from', '2026-11-01'], ['To', 'to', '2026-11-30']] },
+  { code: 'EOS_LIABILITY', others: [['On', 'as_of', '2026-11-30']] },
+];
+
+describe('the chosen filters reach the report and the file (T-0187)', () => {
+  const entity = MOCK_LEGAL_ENTITIES[1]!;
+  const unit = MOCK_ORG_UNITS[1]!;
+  const forms = () => screen.getAllByRole('form', { name: 'Report filters' });
+  const params = (url: URL) => Object.fromEntries(url.searchParams);
+
+  it('covers every report but the payroll one, which is filtered by its run', () => {
+    expect(FILTERED.map((item) => item.code).sort()).toEqual(ALL_REPORTS.filter((code) => code !== 'PAYROLL').sort());
+  });
+
+  it.each(FILTERED)('$code: the entity alone, then every filter, then none', async ({ code, others }) => {
+    const { clicks } = spyDownloads();
+    const { user, requests } = open(REPORT_PATHS.report(code), 'en');
+    const slug = reportSlug(code);
+    /** Applies with `button`, then checks the query of the new report request and of the file. */
+    async function expectSent(button: string, expected: Record<string, string>) {
+      const screens = reportCalls(requests, slug).length;
+      await user.click(screen.getByRole('button', { name: button }));
+      await waitFor(() => expect(reportCalls(requests, slug)).toHaveLength(screens + 1));
+      expect(params(reportCalls(requests, slug).at(-1)!)).toEqual(expected);
+      const files = clicks.mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Export to Excel' }));
+      await waitFor(() => expect(clicks).toHaveBeenCalledTimes(files + 1));
+      expect(params(reportCalls(requests, `${slug}/xlsx`).at(-1)!)).toEqual(expected);
+      expect(forms()).toHaveLength(1);
+      await waitFor(() => expect(screen.getByLabelText('Legal entity')).toHaveValue(expected.legal_entity_id ?? ''));
+    }
+
+    await screen.findByRole('option', { name: entity.name_en });
+    await user.selectOptions(screen.getByLabelText('Legal entity'), entity.id);
+    await expectSent('Show report', { legal_entity_id: entity.id });
+
+    for (const [label, , value] of others) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), value);
+    }
+    await user.selectOptions(await screen.findByLabelText('Department'), await screen.findByRole('option', { name: unit.name_en }));
+    await expectSent('Show report', {
+      legal_entity_id: entity.id,
+      org_unit_id: unit.id,
+      ...Object.fromEntries(others.map(([, param, value]) => [param, value])),
+    });
+
+    await expectSent('Clear filters', {});
+  });
+
+  it('choosing "all entities" again takes the entity out, and keeps the rest', async () => {
+    const { user, requests } = open(`/reports/loans?entity=${entity.id}&unit=${unit.id}`, 'en');
+    await screen.findByRole('option', { name: entity.name_en });
+    await user.selectOptions(screen.getByLabelText('Legal entity'), '');
+    await user.click(screen.getByRole('button', { name: 'Show report' }));
+    await waitFor(() => expect(reportCalls(requests, 'loans')).toHaveLength(2));
+    expect(params(reportCalls(requests, 'loans')[1]!)).toEqual({ org_unit_id: unit.id });
+  });
+});
+
 describe('export to Excel', () => {
   it('downloads the workbook with the same filters, showing progress', async () => {
     const { saved, clicks } = spyDownloads();
@@ -328,5 +395,20 @@ describe('payroll report', () => {
     open(`/reports/payroll?run=${run.id}`, 'ar', api);
     expect(await screen.findByRole('rowheader', { name: 'بدل الاتصال (PHONE)' })).toBeInTheDocument();
     expect(screen.getByRole('rowheader', { name: 'بدل الاتصال (PHONE_2)' })).toBeInTheDocument();
+  });
+
+  it('keeps the entity and the run when the department is applied or cleared, with one form (T-0187)', async () => {
+    const api = mockApi();
+    const run = await calculatedRun(api);
+    const { user, requests } = open(`/reports/payroll?entity=${run.legal_entity_id}&run=${run.id}`, 'en', api);
+    await user.selectOptions(await screen.findByLabelText('Department'), await screen.findByRole('option', { name: MOCK_ORG_UNITS[1]!.name_en }));
+    await user.click(screen.getByRole('button', { name: 'Show report' }));
+    await waitFor(() =>
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ entity: run.legal_entity_id, unit: MOCK_ORG_UNITS[1]!.id, run: run.id }),
+    );
+    await waitFor(() => expect(reportCalls(requests, 'payroll').at(-1)!.searchParams.get('org_unit_id')).toBe(MOCK_ORG_UNITS[1]!.id));
+    expect(screen.getAllByRole('form', { name: 'Report filters' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ entity: run.legal_entity_id, run: run.id }));
   });
 });
