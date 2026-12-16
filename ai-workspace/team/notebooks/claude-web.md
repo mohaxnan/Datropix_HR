@@ -663,3 +663,9 @@
 - A new loan fact needs a line in `SPECS.loan`, `FACT_LABELS` and both languages, merged before the server sends it.
 - `recalculatedSince(run)` in `payroll/ReturnedRun.tsx`: `calculated_at` later than `reviewed_at` (the server keeps it when the run opens again).
 - Mock data: `seedOnBehalf()` gives a new and an old loan request and a letter sent by HR for the colleague.
+
+## 39. 2026-12-16 — T-0193w: loans after the server gaps (IN REVIEW, branch `task/T-0193w-loan-gaps`)
+- `toPayOut(loan)` in `loansModel.ts` is the amount before the payout; `outstanding` is 0 then. Its fallback and `col.inOutstanding` are for a server from
+  before T-0193: remove them once that is deployed.
+- Facts of a loan change are in `requestFacts.ts`; a new kind of value `months` reads `2027-03,2027-04`.
+- Mock: `APPROVED_REQUEST_OPEN` and `PAID_MEANWHILE` follow the server; the last row of the loans report is not paid out.
