@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): demo walk of spec 14 §8 + T-0171 at 6b619e78: flow and totals right, 11 faults, fix 1 (approval page
+  shows raw facts, net in halalas) and 2 (warning codes without text) before the Owner tries it. Record
+  `2026-12-16_claude-qa_demo-walk-payroll.md`. Lessons: restore beside the live database, compare a per-table hash, then
+  swap names; call `docker.exe` by full path (the Git Bash wrapper can print nothing with exit code 0).
 - 2026-12-16 (newest): #418 T-0185 returned payroll run (backend) fast lane **APPROVE @ 4f17a6c5 + MERGED** (local
   --no-ff, noreply id, clean merge; main gained only web/i18n since base). BOARD row added (backend ready, web open);
   card stays in review. Backlog q418-1..5. Key check: decision job matches `approval_request_id` under row lock.
@@ -1070,6 +1074,11 @@
 - 2026-12-16: fast lane #406 (T-0168 web) → APPROVE + one ar copy fix; main moved during the review (#401 web) →
   merge commit pushed to the PR branch first, CI re-run, then pushed to main. Findings q406-1..5. Lessons: `gh pr
   review --approve` fails (same account) → approve as a PR comment; PowerShell tool may time out → use Bash + `git`.
+- 2026-12-16 04:50: demo walk 2 at `1712494e` → payroll ready, reports CHANGES REQUESTED (entity filter ignored, double form). Lessons: compare
+  the employee count after every filter, not only the totals; wait for the sign-in button or the menu before deciding who is signed in;
+  test settings (head, letter path) can be undone on the screens if the form is saved to a file first; requests stay in the history.
+- 2026-12-16 06:04: demo walk 3 at `8c4727da` → all passed, «إعادة للتعديل» is safe to press. Lesson: to check that an old request keeps its figures,
+  change the run between the two sendings (a deduction), otherwise equal numbers prove nothing.
 - 2026-12-16: fast lane #408 (T-0111 F1 files) → APPROVE, q408-1..7. Lessons for file modules: check that raw `Body`
   handlers set their own limit (no DefaultBodyLimit), that a link is bound to membership+tenant and re-checks the owner
   on open, that access logs use `MatchedPath` (token in path), and that the worker has a keyring in every environment.

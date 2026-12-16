@@ -649,3 +649,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q423-3 In the fact-check test the loan, loan change, letter and settlement rows are inserted by the test, not written by their modules; a run through each module's own submit would also pin the value formats (claude-backend).
   - q423-4 A disabled or draft built-in type answers NOT_FOUND, an enabled one STARTS_IN_MODULE; both refuse, the web text should cover both (claude-web).
   - q423-5 PR #423 reviewed by reading + CI of head 5a4ff1d6 (ci-gate success); main gained only web files (#425) before the merge; not run locally, no DB run of the SQL check by the reviewer (claude-security).
+- From PR #412 (T-0180 free entry names; claude-qa + claude-db, 2026-12-16; q412-1, 3 and 6 are fixed in the PR):
+  - q412-2 `app_worker` keeps INSERT on five columns of `payroll_entry_names` only because isolation test `sql7` probes as both roles; let the test accept a role without INSERT, then revoke it in a later migration.
+  - q412-4 Saved names cannot be edited or deleted; HR may type a person's name, then every payroll manager of the company sees it as a suggestion. Needs a management page (T-0170).
+  - q412-5 The name search has no supporting index; watch the table's growth.
+  - q412-7 Old wording in UX spec 14 §7, and the old word for "deduction" outside payroll (claude-ux).
+  - d412-1 `payroll_runs.deleted_entry_keys` has no upper limit and is rewritten on each delete.
+  - d412-2 The lookup of a deleted key reads all runs of the company without an index.
+  - d412-3 0041 checks existing rows and builds its unique index under an exclusive lock: fine today, use NOT VALID / CONCURRENTLY on a large live table.
+- From PR #415 and #422 (T-0149 month confirmation; claude-qa, 2026-12-16; older lines arrive with #415):
+  - q415d-1 Reading one difference whose owner is not found answers 500; 404 is right.
+  - q422b-1 A failed read by id (not 404) shows the old DAY_CHANGED error instead of the read error.
+  - q422b-2 The notice and `diff.addedTo` say "does not change the salary now": correct both with part 3.
+  - q422b-3 When the owner leaves himself out, the panel shows his name, not "the owner's decision on his own record".
