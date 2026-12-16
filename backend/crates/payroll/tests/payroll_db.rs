@@ -2322,7 +2322,7 @@ async fn the_database_lets_only_an_open_run_correct_an_entry() {
     let w = world().await;
     let run = calculated(&w, "2026-11").await;
     let kept = add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
-    let correct = "UPDATE payroll_run_entries SET days = 3, note = 'corrected' WHERE run_id = $1";
+    let correct = "UPDATE payroll_run_entries SET days = 3, note = 'corrected', version = version + 1 WHERE run_id = $1";
     let refused = async |statement: &'static str| refused_state(&w, statement, run).await;
     assert_eq!(refused(correct).await, None);
     assert_eq!(
