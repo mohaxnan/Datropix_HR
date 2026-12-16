@@ -5,6 +5,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
+import { DecisionPapers, papersOfChange } from './DecisionPapers';
 import type { EmploymentChange, EmploymentChangeStatus, EmploymentField } from './jobApi';
 
 const LOOK: Record<EmploymentChangeStatus, { tone: 'info' | 'success' | 'muted' | 'danger'; icon: LucideIcon }> = {
@@ -44,12 +45,15 @@ export function ChangeCard({
   name,
   heading,
   onCancel,
+  papers,
 }: {
   change: EmploymentChange;
   name: (field: EmploymentField, id: string | null) => string;
   /** The employee, where the list is not about one person. */
   heading?: ReactNode;
   onCancel?: () => void;
+  /** The paper of the decision (T-0208): may this reader change it, and what to read again afterwards. */
+  papers: { mayChange: boolean; onClosed: () => void };
 }) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
@@ -92,6 +96,7 @@ export function ChangeCard({
           {dates.instant(change.created_at)}
         </p>
       ) : null}
+      <DecisionPapers papers={papersOfChange(change)} mayChange={papers.mayChange} of={t('job.from', { date })} onClosed={papers.onClosed} />
     </li>
   );
 }

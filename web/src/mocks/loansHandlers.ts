@@ -4,6 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
+import { type FilesDb, fileCounts } from './filesHandlers';
 import { Refusal, actOnLoan, isFree, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
@@ -18,6 +19,8 @@ export const loanUuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000
 
 export interface LoansDb {
   people: PeopleDb;
+  /** The file store, for the signed papers (T-0208): {@link linkLoanPapers}. */
+  files?: FilesDb;
   loans: Loan[];
   /** The employees' change requests, newest first. */
   changes: Schemas['LoanChangeRequest'][];
@@ -115,6 +118,18 @@ export function createLoansDb({
   deductPast(db, build(db, third.id, { kind: 'LOAN', principal: 300_000, installment_count: 3, first_month: shiftMonth(current, -8) }, true));
   if (fourth) build(db, fourth.id, { kind: 'LOAN', principal: 500_000, installment_count: 5, first_month: shiftMonth(current, 1) }, true, false);
   return db;
+}
+
+/** Who adds and removes signed papers: nobody removes one of his own loan, a closed loan takes no change. */
+export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
+  db.files = files;
+  files.modules.loan_paper = (id, action) => {
+    const loan = db.loans.find((candidate) => candidate.id === id);
+    if (!loan) return { status: 404 };
+    if (action === 'open' || action === 'check') return null;
+    if (action === 'remove' && loan.employee_id === db.meEmployeeId) return { status: 403 };
+    return loan.status === 'PENDING' || loan.status === 'ACTIVE' ? null : { status: 409, field: 'loan_id', code: 'LOAN_CLOSED' };
+  };
 }
 
 /** The approvals decision (approved): the loan waits for its payment. */
@@ -215,7 +230,9 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         if (!loan) return error(404, 'NOT_FOUND');
         const text = method === 'post' ? await request.text() : '';
         try {
-          return HttpResponse.json(actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? '')), { status });
+          const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? ''));
+          const counts = 'principal' in answer && 'installments' in answer ? fileCounts(db.files, 'loan_paper', loan.id) : {};
+          return HttpResponse.json({ ...answer, ...counts }, { status });
         } catch (refused) {
           if (!(refused instanceof Refusal)) throw refused;
           return error(refused.status, CODES[refused.status]!, refused.details);

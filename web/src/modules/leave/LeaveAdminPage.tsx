@@ -114,6 +114,7 @@ function TypesPanel() {
                 type.once_per_employment ? t('types.once') : null,
                 type.min_service_days ? t('types.service', { n: type.min_service_days }) : null,
                 type.gender ? t(`types.gender.${type.gender}`) : null,
+                typeof type.paper_after_days !== 'number' ? null : type.paper_after_days === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: type.paper_after_days }),
               ].filter(Boolean);
               const name = pick(type.name_ar, type.name_en);
               return (
@@ -197,9 +198,10 @@ function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType; onClos
       'min_service_days',
       'gender',
     ];
+    const paper = serverFieldErrors(outcome.failure.details, ['paper_after_days'] as const);
     const server = serverFieldErrors(outcome.failure.details, fields);
     const pay = serverFieldErrors(outcome.failure.details, ['pay_bp'] as const);
-    const all = { ...server, ...(pay.pay_bp ? { pay_percent: pay.pay_bp } : {}) };
+    const all = { ...server, ...(pay.pay_bp ? { pay_percent: pay.pay_bp } : {}), ...(paper.paper_after_days ? { paper_days: paper.paper_after_days } : {}) };
     setErrors(all);
     setFailure(outcome.failure);
     return Object.keys(all).length > 0;
@@ -298,6 +300,25 @@ function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType; onClos
             </Select>
           )}
         </Field>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={t('types.field.paper_rule')} hint={t('types.hint.paper')}>
+          {(control) => (
+            <Select
+              {...control}
+              name="paper_rule"
+              value={values.paper_rule}
+              onChange={(event) => set('paper_rule', event.target.value as TypeVersionValues['paper_rule'])}
+            >
+              {(['NEVER', 'AFTER', 'ALWAYS'] as const).map((rule) => (
+                <option key={rule} value={rule}>
+                  {t(`types.paperRule.${rule}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {values.paper_rule === 'AFTER' ? text('paper_days', t('types.field.paper_days'), { required: true, numeric: true }) : null}
       </div>
       {values.balance_rule === 'SICK_TIERS' ? <p className="text-xs text-muted-foreground">{t('types.tiersKept')}</p> : null}
       <CheckboxField name="once_per_employment" label={t('types.field.once')} checked={values.once_per_employment} onChange={(v) => set('once_per_employment', v)} />

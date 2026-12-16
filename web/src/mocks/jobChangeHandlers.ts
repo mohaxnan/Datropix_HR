@@ -3,6 +3,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { EmploymentChange, EmploymentChangeInput, EmploymentField, WorkLocation, WorkLocationInput } from '@/modules/people/job/jobApi';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { errorBody } from './employeeFileHandlers';
+import { fileCounts } from './filesHandlers';
 import type { PeopleDb } from './peopleData';
 
 /**
@@ -90,6 +91,7 @@ const newId = (group: string) => `${group}-0000-4000-8000-${String(++sequence).p
 export function createJobHandlers(people: PeopleDb): RequestHandler[] {
   const db = people.job;
   const find = (id: unknown) => people.employees.find((e) => e.id === id);
+  const counted = (change: EmploymentChange): EmploymentChange => ({ ...change, ...fileCounts(people.files, 'employment_change_paper', change.id) });
   const notFound = () => errorBody(404, 'NOT_FOUND');
   const conflict = (field: string, code: string) => errorBody(409, 'CONFLICT', [{ field, code }]);
   const valueOf = (employee: Employee, field: EmploymentField) =>
@@ -121,6 +123,7 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
           changes: change.changes.filter((c) => c.field === field).map((c) => ({ field: KEY[field], before: c.before, after: c.after })),
           created_at: change.created_at,
           reason: change.reason,
+          employment_change_id: change.id,
         },
         ...(people.events.get(employee.id) ?? []),
       ]);
@@ -165,7 +168,7 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
       const from = Number(url.searchParams.get('cursor') ?? 0);
       const has_more = from + limit < items.length;
       return HttpResponse.json({
-        items: items.slice(from, from + limit),
+        items: items.slice(from, from + limit).map(counted),
         page: { has_more, next_cursor: has_more ? String(from + limit) : null },
       });
     }),
@@ -179,7 +182,7 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
           manager_id: employee.manager_id,
           work_location_id: valueOf(employee, 'WORK_LOCATION'),
         },
-        items: db.changes.filter((c) => c.employee.id === employee.id).sort((a, b) => b.effective_date.localeCompare(a.effective_date)),
+        items: db.changes.filter((c) => c.employee.id === employee.id).sort((a, b) => b.effective_date.localeCompare(a.effective_date)).map(counted),
       });
     }),
     http.post('*/v1/people/employees/:id/employment-changes', async ({ params, request }) => {
