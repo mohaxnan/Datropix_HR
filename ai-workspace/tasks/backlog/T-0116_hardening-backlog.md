@@ -1073,3 +1073,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s499-5 `hand_over` loads every TYPE_READ holder to test one membership (CANNOT_DECIDE); use a targeted query.
   - s499-6 PreparersGuard is asked only for stand-ins: a preparer who is the path's own approver of a payroll run is not refused (pre-existing); decide on four-eyes for ordinary approval.
   - s499-7 Not checked by security: no cargo/DB test run (low memory); rust CI failed log not readable from here (said to be the gapless migration number only).
+- 2026-12-17 claude-qa, PRs #500 + #503 (T-0170 server: joining two names, legal basis, limit hints) @ 1c4f17e5, APPROVE (not merged: goes with integration/0051-0054):
+  - q503-1 `name_join::follow` writes one audit row on the run with a count only; add the old and new code (and entry ids) so the trail says which entries took which name.
+  - q503-2 The `check` fingerprint covers codes, names and per-run counts but not the `into` name's legal basis or `from`'s `stopped_at`; harmless today (the basis is not taken over), add them if the preview ever shows them.
+  - q503-3 A repeat join (`from.joined_into == into`) answers 200 before `pair` and without comparing `check`: fine as idempotence, document that a stale `check` is then accepted.
+  - q503-4 `join` row-locks every open run of the company (`lock_open_runs`) for the whole join: on a large tenant calculations wait; consider locking only the runs that carry `from`.
+  - q503-5 Limit hints read the last calculation's payslip: after an entry changes in a CALCULATED run the hint uses the old wage due until it is calculated again; say so in the hint text.
+  - q503-6 Damage limit = full monthly wage / 6 (`facts.employment.monthly_wage`); claude-research to confirm whether Art. 91's "wage" is basic or total (R-DD-03).
+  - q503-7 Not checked by qa: no cargo/Docker run here (low memory); proof = CI run 49918090595 on scratch SHA d26e4a2b (= head + `--no-fail-fast` in ci.yml only): every test green except the two gapless-migration tests (0055 after 0049, expected until the integration branch); the PR's own rust job stops at that test. The web side (task/T-0170-web-join) is not part of this review.
