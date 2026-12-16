@@ -346,7 +346,7 @@ describe('the same guard on the run page', () => {
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     const send = await screen.findByRole('button', { name: 'Reviewed — send for approval' });
-    expect(screen.queryByText(/changed after it was calculated/)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull();
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
     await user.click(send);
@@ -363,7 +363,7 @@ describe('the same guard on the run page', () => {
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(screen.getByText('The run was not sent for approval.').closest('[role="alert"]')).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: 'Recalculate the run now' }));
+    await user.click(screen.getByRole('button', { name: 'Recalculate' }));
     await waitFor(() => expect(screen.queryByText(/changed after it was calculated/)).toBeNull());
     expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
@@ -380,7 +380,7 @@ describe('the same guard on the run page', () => {
     await user.click(await screen.findByRole('button', { name: /^Delete/ }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Phone bill” from the ${en(THIS)} salary?` });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText(/changed after it was calculated/)).toBeInTheDocument();
+    expect(await screen.findByText('Not calculated yet: 1 deleted item')).toBeInTheDocument();
     expect(api.db.entries).toHaveLength(0);
   });
 });

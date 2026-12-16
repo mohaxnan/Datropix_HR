@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #444 T-0197 PR 1 of 3 (run table: + إضافة / + ساعات / + حسم, uncalculated marks, bar) fast lane **APPROVE @
+  953fc3e5 + MERGED** (local --no-ff, noreply, fresh worktree qa-merge-444, clean merge; main had only #440 api-client types).
+  Card stays in review (PR 2, 3). Backlog q444-1..8. Review `reports/reviews/2026-12-16_claude-qa_PR-444_T-0197.md`. Reading + CI only,
+  no browser. Lesson: first-time-user check = find / see / next / undo; undo from the table is the gap to watch in PR 2.
 - 2026-12-16 (newest): #446 gap cards T-0201..T-0215 + roadmap 1.2 + QUALITY A.8/A.9 (documents only) fast lane **APPROVE @
   86a5da4c + MERGED** (local --no-ff, noreply). Both private guards OK (tree + PR history), order = orch decision, ids unique,
   links resolve. Backlog q446-1..2. Review `reports/reviews/2026-12-16_claude-qa_pr446-gap-cards.md`.
