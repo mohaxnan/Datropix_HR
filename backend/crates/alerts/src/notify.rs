@@ -7,8 +7,9 @@
 //! that are not ACTIVE members of the tenant are skipped. A notification never fails its producer
 //! for its own sake: a param that is not a code is logged (field name only) and the notice dropped.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
+use chrono::{DateTime, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
@@ -127,6 +128,29 @@ pub async fn notify(
     .map_err(query_failed("insert notifications"))?
     .rows_affected();
     Ok(inserted)
+}
+
+/// When the last notification of `kind` about each of `entity_ids` was written, to anyone; an entity
+/// without one is left out. No permission check: whether somebody was told, never who (T-0206).
+pub async fn last_sent(
+    tx: &mut TenantTx,
+    kind: NotificationKind,
+    entity_ids: &[Uuid],
+) -> Result<HashMap<Uuid, DateTime<Utc>>, AppError> {
+    if entity_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT entity_id, max(created_at) FROM notifications \
+         WHERE tenant_id = $1 AND kind = $2 AND entity_id = ANY($3) GROUP BY entity_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(entity_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read last notifications"))?;
+    Ok(rows.into_iter().collect())
 }
 
 #[cfg(test)]
