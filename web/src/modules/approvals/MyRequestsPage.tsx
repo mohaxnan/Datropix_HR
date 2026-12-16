@@ -15,6 +15,7 @@ import { FilterTabs, LoadMore, Ltr, StatusBadge, TableRegion, tdClasses, thClass
 import { APPROVALS_PATHS } from './paths';
 import { usePaged } from './usePaged';
 import { isSentFromRecord } from './requestFacts';
+import { hasSomethingToEdit } from './resubmitFacts';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'open' | 'closed';
@@ -32,8 +33,9 @@ export function MyRequestsPage() {
 
   const typeList = types.state.status === 'ready' ? types.state.data.items : [];
   const canSubmit = permissions.can(PERMISSION.approvalsSubmit) || permissions.can(PERMISSION.approvalsSubmitOnBehalf);
+  const typeOf = (request: ApprovalRequest) => typeList.find((candidate) => candidate.id === request.request_type_id);
   const typeName = (request: ApprovalRequest) => {
-    const type = typeList.find((candidate) => candidate.id === request.request_type_id);
+    const type = typeOf(request);
     return type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
   };
   const shown = list.items.filter((request) => OPEN_STATUSES.includes(request.status) === (tab === 'open'));
@@ -95,6 +97,7 @@ export function MyRequestsPage() {
                 <tbody>
                   {shown.map((request) => {
                     const number = shortRef(request.id);
+                    const canEdit = hasSomethingToEdit(request, typeOf(request));
                     return (
                       <tr key={request.id} className="border-t border-border">
                         <th scope="row" className={thClasses}>
@@ -118,10 +121,10 @@ export function MyRequestsPage() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              aria-label={t('requests.resubmitRow', { number })}
+                              aria-label={t(canEdit ? 'requests.resubmitRow' : 'resubmit.actionRow', { number })}
                               onClick={() => navigate(APPROVALS_PATHS.request(request.id))}
                             >
-                              {t('requests.resubmit')}
+                              {t(canEdit ? 'requests.resubmit' : 'resubmit.action')}
                             </Button>
                           ) : request.status === 'IN_APPROVAL' && request.current_step ? (
                             t('detail.stepLabel', { n: request.current_step })

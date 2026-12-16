@@ -613,3 +613,12 @@
 - Inbox: `useNarrow()` (below 640 px) shows cards, else the table; `about` / `due` / `buttons` are shared by both.
 - Look with mock data: `npx vite --mode mock --port <free>`, Playwright from a worktree that has `tests/e2e/node_modules`, `channel: 'msedge'`.
   In Git Bash do not start node through `timeout`: the output was lost.
+
+## 34. 2026-12-16 — T-0186 web: request facts come from the record on resubmit (IN REVIEW, branch `task/T-0186-web`)
+- `approvals/resubmitFacts.tsx`: `factsSource(type, hasForm, loading)` decides what the resubmit dialog offers; built-in = `type.module !== null`.
+  A new built-in type needs a line in `AFTER_CANCEL` + `resubmit.after.*`, after checking what its decision job does on `request.cancelled`.
+- There is no web screen for a loan change request (`/v1/loans/{id}/change-requests`), nor for postpone or reschedule by HR.
+- T-0188 (same branch): `approvals/ownScreen.ts` says which screen starts a built-in type. A new one needs its module in `MODULE_SCREENS`, or a
+  line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
+- Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
+- Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.
