@@ -190,7 +190,36 @@ Built with the recommended option, so that nothing blocks; each can be changed l
   `backend/bins/worker/src/main.rs` + `Cargo.toml` (one job)
 - Tests: `backend/bins/api/tests/permission_matrix.rs`, `backend/crates/db/tests/common/mod.rs`, `tests/isolation/**`
 - `packages/i18n/locales/{ar,en}/roles.json` (names of the two rights)
+- `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (rows for the new tables), `backend/Cargo.lock` (people uses jobs)
 - Web part: `web/src/modules/people/**`, its mocks, `packages/i18n/locales/{ar,en}/people.json`, `web/src/lib/permissions.tsx`
+
+## What claude-web builds (part W, after part B is on main)
+All calls are in the generated client. Arabic first, phone width, both languages; screens are our own design.
+
+| Where in the file | Calls (`/v1/people/…`) | What to build |
+|-------------------|------------------------|---------------|
+| Head of the file | `employees/{id}/contact` GET, PUT | Work e-mail (tap to write), phone + extension, work location name. Edit dialog. 409 DUPLICATE on `work_email` = another active person has it |
+| Personal tab: address | `employees/{id}/home` GET, PUT | Personal e-mail, national address, address in the home country. PUT replaces everything: send all three parts |
+| Personal tab: emergency | `employees/{id}/emergency-contacts` + `/{contact_id}` | List in calling order, tap to call, add / edit / delete, at most 5 (409 LIMIT_REACHED) |
+| Personal tab: family | `employees/{id}/dependants` + `/{dependant_id}` | Name, relation, birth date with Hijri, number; **why we keep it** is required (1 to 3 boxes) with one line of explanation |
+| New tab: qualifications | `employees/{id}/qualifications` + `/{qualification_id}` | List, add / edit / delete; show a licence that ended or ends within 60 days |
+| New tab: job | `employees/{id}/employment-changes` GET, POST, `/{change_id}/cancel` | `current` = today's place; beside it the coming change; one dialog: which fields, new values, from which day, reason. List with state; a failed one shows its cause in words |
+| People: job changes | `employment-changes?status=SCHEDULED` or `FAILED`, paged | One list for the whole company: what is coming, what could not be done |
+| Settings or people: work locations | `work-locations` GET, POST, PUT `/{work_location_id}` | Names, code, city, how many people; archive and reopen. No delete |
+| History tab | `employees/{id}/events` (as today) | Show `reason`; label for the new field `work_location_id` |
+
+Rules for the screens:
+1. Address, emergency and family: **do not call and do not show** them without `people.personal.read`; buttons need
+   `people.personal.write`. Each call is written to the audit log, so load them only when the part is opened, not with the file.
+2. Dialog texts: "nobody is told automatically" and "pay and attendance already calculated do not move".
+3. The old edit form: remove unit, position and manager from its fields and send them back unchanged (its PUT replaces all).
+4. Refusals to put in words: `LATER_CHANGE`, `ALREADY_WAITING`, `NO_CHANGE`, `BEFORE_HIRE_DATE`, `TOO_FAR_AHEAD`, `INACTIVE`,
+   `OWN_RECORD`, `MANAGER_INACTIVE`, `MANAGER_CYCLE`, `WORK_LOCATION_ARCHIVED`, `EMPLOYEE_INACTIVE`, `NOT_SCHEDULED`. They come in
+   `details[].code` with `details[].field` (`changes[0].value`).
+5. `changes[].before` / `after` and `current` are ids: take the names from the lists already loaded (units, positions,
+   locations) and people from the employee list.
+6. Permission names for the role editor are already in `roles.json`; add the two codes to `web/src/lib/permissions.tsx`.
+7. Not in this slice: files, photo, alerts, completeness hints (T-0151).
 
 ## How an HR person tries it (invented data only)
 1. Open a person, add work e-mail, national address, one emergency contact, one child "for medical insurance", one degree.
@@ -211,4 +240,5 @@ Built with the recommended option, so that nothing blocks; each can be changed l
 - Part B: see the PR; CI is the only place it was compiled or run.
 
 ## Log
+- 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.
 - 2026-12-16 claude-db: card written (part A) from our code, T-0151 / T-0159 / T-0172, the privacy checklist and the private study. Own design; nothing copied.
