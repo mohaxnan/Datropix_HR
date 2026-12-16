@@ -36,6 +36,31 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
   it shows "البيانات غير متاحة مؤقتاً / Data temporarily unavailable". Each state also has its own icon shape
   (check / triangle / X / spinner), so colour is never the only signal (WCAG 1.4.1). Polling pauses while the tab is hidden and re-checks when it is shown again.
 
+## Attachments (T-0111 F2)
+The one way to attach files to a record. Import only `@/components/attachments`; the control and its strings load lazily.
+
+```tsx
+import { Attachments } from '@/components/attachments';
+
+<Attachments
+  ownerType="…"            // code the owning module registered in the backend (`api::file_owners()`)
+  ownerId={entry?.id ?? null} // null until the record is saved: chosen files wait, then go by themselves
+  readOnly={monthIsLocked}  // open only
+  onSummaryChange={setFiles} // { pending, notUploaded, attached }
+/>
+```
+
+- Save the record first, set `ownerId`, and keep the control on the screen until `pending` is 0. Leaving earlier stops
+  the upload; the file then shows as "upload not finished" next time.
+- Never block the save on files: with the storage off (503) the record is saved without them.
+- It holds no form field and submits nothing, so it may sit inside a `<form>` or a dialog.
+- A file that is being checked cannot be opened. "Open" asks for the 60-second link at the click and downloads the file.
+- Tests and `--mode mock`: `createFilesHandlers(createFilesDb({ storageOff, closed, hidden, checks }))` and `seedFile` in
+  `src/mocks/filesHandlers.ts`. A name with `harmful` is refused by the mock check, one with `unclear` cannot be checked.
+
+Inside: `fileRules` (checks before sending, reason codes), `attachmentQueue` (all behaviour, no React), `filesApi`,
+`uploadTransport` (XMLHttpRequest for the progress, under the generated client), `AttachmentControl` (the view).
+
 ## Layout
 | Path | What |
 |------|------|

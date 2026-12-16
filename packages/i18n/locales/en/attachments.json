@@ -1,0 +1,93 @@
+{
+  "title": "Attachments",
+  "hint": "PDF, JPEG or PNG, up to 10 MB each and 10 files at most.",
+  "after_save": "Files are uploaded after you save.",
+  "limit_reached": "You have reached the limit of 10 files. Remove one to add another.",
+  "choose": "Choose files",
+  "photo": "Take a photo",
+  "empty": "No files attached.",
+  "loading": "Loading attachments…",
+  "off": "Attaching files is not available right now. Finish and save without the file, then attach it later.",
+  "off_readonly": "Files cannot be shown right now. Try again shortly.",
+  "failed": "The attachments could not be shown. What you typed on this page is unchanged.",
+  "denied": "You do not have permission to see the attachments of this record.",
+  "retry": "Try again",
+  "open": "Open",
+  "opening": "Opening…",
+  "opened": "The file was downloaded. Find it in your downloads.",
+  "remove": "Remove",
+  "removing": "Removing…",
+  "cancel": "Cancel upload",
+  "clear": "Dismiss",
+  "choose_again": "Choose the file again",
+  "check_now": "Check now",
+  "progress": "Upload progress of {{name}}",
+  "size": {
+    "mb": "{{n}} MB",
+    "kb": "{{n}} KB"
+  },
+  "confirm": {
+    "question": "Remove {{name}}?",
+    "keep": "Keep the file",
+    "remove": "Yes, remove it"
+  },
+  "state": {
+    "preparing": "Preparing",
+    "waiting": "Waiting to upload",
+    "waiting_save": "Uploads after saving",
+    "uploading": "Uploading",
+    "uploading_percent": "Uploading: {{n}}%",
+    "not_uploaded": "Not uploaded",
+    "refused": "Not added",
+    "incomplete": "Upload not finished",
+    "checking": "Being checked",
+    "ready": "Ready",
+    "harmful": "Harmful file",
+    "check_failed": "Could not be checked"
+  },
+  "help": {
+    "checking": "We are making sure the file is safe. You can open it when the check is done.",
+    "check_paused": "The check is taking longer than usual. Carry on and come back to it later.",
+    "harmful": "The check found that this file is harmful. It will not be opened.",
+    "check_failed": "We could not make sure the file is safe, so it cannot be opened."
+  },
+  "advice": {
+    "harmful": "Remove it and attach a clean copy.",
+    "check_failed": "Remove it and attach it again, or attach another copy.",
+    "incomplete": "Choose the same file again to finish the upload, or remove it."
+  },
+  "problem": {
+    "EMPTY_FILE": "The file is empty. Choose another one.",
+    "FILE_TOO_LARGE": "The file is larger than 10 MB. Choose a smaller one.",
+    "TYPE_NOT_ALLOWED": "This type is not accepted. Attach the file as PDF, JPEG or PNG.",
+    "INVALID_NAME": "The file name is not accepted. Give it a short name without symbols, then choose it again.",
+    "EXTENSION_MISMATCH": "The file name's extension does not match its type. Save it with the right extension, then choose it again.",
+    "CONTENT_TYPE_MISMATCH": "The file is damaged, or is not really a PDF, JPEG or PNG. Choose another copy.",
+    "TOO_MANY_FILES": "A record holds 10 files at most. Remove one, then add this.",
+    "UNREADABLE": "The file could not be read from your device. Choose it again.",
+    "INSECURE": "Files cannot be uploaded from this address. Open the system from an address that starts with https.",
+    "DAMAGED": "The file did not arrive intact. Try again.",
+    "NETWORK": "The connection was lost. Check your internet, then try again.",
+    "SERVICE_UNAVAILABLE": "The file service is busy or not responding right now. Try again shortly.",
+    "SESSION": "Your session has ended. Sign in, then try again.",
+    "FORBIDDEN": "You do not have permission to attach a file here.",
+    "RECORD_CLOSED": "The record is locked, so its files cannot be changed.",
+    "LEGAL_HOLD": "The file is kept for a legal reason and cannot be removed.",
+    "NOT_REMOVED": "The file was not removed. Try removing it again.",
+    "NOT_OPENED": "The file did not open. Press “Open” again.",
+    "OTHER": "Something unexpected went wrong. Try again."
+  },
+  "say": {
+    "started": "Started uploading {{name}}.",
+    "half": "{{name}} is half uploaded.",
+    "received": "{{name}} is uploaded and being checked.",
+    "ready": "{{name}} is ready to open.",
+    "harmful": "{{name}} is harmful and will not be opened.",
+    "check_failed": "{{name}} could not be checked and cannot be opened.",
+    "check_paused": "{{name}} is still being checked.",
+    "cancelled": "Cancelled the upload of {{name}}.",
+    "removed": "Removed {{name}}.",
+    "opened": "{{name}} was downloaded to your device.",
+    "problem": "{{name}}: {{problem}}"
+  }
+}

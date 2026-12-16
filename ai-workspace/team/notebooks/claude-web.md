@@ -557,6 +557,19 @@
   gives it back; other dialogs still lose it (t168w-1). Low memory: one vitest file takes 30–60 s, `tsc` 200 s → run in the
   background, one after the other. JS `String.replace` with a text replacement expands `` $` `` → use a function.
 
+## 31. 2026-12-16 — T-0111 F2 shared attachment control (IN REVIEW, branch `task/T-0111-f2-attachment`)
+- `components/attachments`: `attachmentQueue.ts` holds ALL behaviour without React (subscribe/getSnapshot); the view only
+  draws. Screens import `Attachments` from the index. Use: `web/README.md` "Attachments". Mock: `mocks/filesHandlers.ts`.
+- Next (F3): payroll entry. Save first, then give `ownerId`; keep the dialog open until `pending` is 0.
+- Upload progress: openapi-fetch takes a `fetch` per call, so XMLHttpRequest stays under the client's middleware. Only
+  clients from `createWebApiClient` use it (`reportsUploadProgress`); stubs and mocks answer through their own fetch.
+- `React.lazy` throws when a chunk cannot load → the page with the form is replaced. For a part of a form: `import()` in
+  an effect with its own retry.
+- DELETE / PUT 404 on a file may mean "not allowed" → read the list before telling the user it is gone.
+- Focus after a button disappears: one layout effect in the parent; state that swaps buttons must live in the parent too.
+- Trap: `timeout … node x.cjs` prints nothing and does not run here; call node directly. Very long Bash commands
+  are refused: create files with Write.
+
 ## 30. 2026-12-16 — T-0149 part 4a monthly attendance sheet (branch `task/T-0149-sheet-web`, joins PR #410)
 - `modules/time/sheet/`: `sheetModel.ts` = the rules (actions per row, missing time, reasons); `SheetPage` loads the sheet and holds the
   contexts; `ItemsSection` = a group with filters and bulk; `EmployeesSection`, `EmployeePanel`; `useItemActions` runs one action and

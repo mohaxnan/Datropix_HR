@@ -7,7 +7,17 @@ import { createContext, type ReactNode, useContext } from 'react';
  * serves both. Same origin = no CORS and no API address baked into the bundle.
  */
 export function createWebApiClient(baseUrl: string = window.location.origin): ApiClient {
-  return createApiClient({ baseUrl });
+  const client = createApiClient({ baseUrl });
+  browserClients.add(client);
+  return client;
+}
+
+/** Clients on the browser's own network; stubs and mocks answer through their own `fetch`. */
+const browserClients = new WeakSet<ApiClient>();
+
+/** May an upload of this client go through XMLHttpRequest to report its progress (T-0111 F2)? */
+export function reportsUploadProgress(client: ApiClient): boolean {
+  return browserClients.has(client);
 }
 
 const ApiClientContext = createContext<ApiClient | null>(null);
