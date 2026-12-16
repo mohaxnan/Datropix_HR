@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a) |
+| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -55,6 +55,7 @@ Order: 1 → 2a → 2b → 3. 4a may start on the contract of 2a with mocks. The
 - Part 3: backend/crates/payroll/**
 - web/src/modules/time/**, web/src/modules/payroll/** (4b, after part 3), web/src/app/{App.tsx,routePermissions.ts,layout/NavLinks.tsx}, their mocks and i18n files
 - Part 4a also: web/src/modules/settings/**, web/src/modules/leave/RequestLeaveDialog.tsx (start date), web/src/lib/permissions.tsx, web/src/test/adminFixtures.ts
+- Confirming in the web also: web/src/modules/notifications/** (three kinds of notice; T-0148, in review, names the same folder), web/src/app/router.tsx (a new page starts at its top)
 
 ## How an HR person tries it
 Twelve steps with invented data and expected amounts: spec §19.
@@ -110,6 +111,10 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   at 1280 px, the sheet at 375 px: no sideways scroll, no console error. **Not done:** no run against the real server, no e2e, no full web
   suite, no screen reader, no dark theme, English only in unit tests; largest list tried is 90 people in jsdom, no speed measured.
 
+- Confirming in the web (claude-web, branch `task/T-0149-confirm-web`, draft PR #422): CI at 33f3aa4f: node, e2e, contract, isolation green; `rust` red, as on #415, at the gapless-number test of the migrations until #412 is merged. be23984f: vitest, one worker: sheet and notifications 118 passed, other time pages and app shell 70 passed, i18n 32 passed; typecheck, lint and build with the bundle budget clean. Each action and each 403 or 409 of confirm, reopen and decide has a test, against the mock (the 400s for length and format are stopped by the form and not tested as server answers). Looked at once in headless Edge, mock mode, Arabic, 1280 and 375 px, before 1a2c2a44 was merged: no sideways scroll. Not tried: the real server, real PDF and Excel.
+  After the review of 84996114 (q422-1 to 6), with #415 at 37f980df and main at 8c4727da merged: vitest time, notifications and reports 224 passed, i18n 32 passed; typecheck, build with the bundle budget, and lint of the changed folders clean.
+  With main at 3c374910 (#415 in it): the sheet's calls are the same as at 37f980df. vitest, one file at a time: sheet, schedule, time, notifications and app shell 185 passed, i18n 32 passed; typecheck clean. First-time look in headless Edge, mock mode, Arabic, 1280 and 375 px, on main a6f9d81c: found W17 and W18, both fixed.
+
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-15 claude-ux: part 0, spec 15; steps, scope, locks and acceptance matched to it. Changes to the first card, spec D2, D6, D9. Faults in the code: `reports/issues/2026-12-15_2350_attendance-payroll-gaps.md`.
@@ -137,7 +142,7 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-web: part 4a built on `task/T-0149-sheet-web`. Decisions:
   - W1 Confirm, reopen, history, differences, print and Excel are not on the page. It says that confirming is not available yet and that
     nothing here changes pay. They come after 2b.
-  - W2 Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
+  - W2 (replaced by W15) Nobody decides his own record on the page, the account owner included. The server allows the owner (B4).
   - W3 Bulk needs one exception type chosen first; at most 200 rows a call; refused rows stay ticked with their reason.
   - W4 Left out, no call for it: «اعتبارهم حاضرين» on a day when the device may have been down, and the reminder to managers.
   - W5 The side panel lists the days at every width instead of the calendar grid.
@@ -180,6 +185,25 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
     transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
   - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
     one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
+- 2026-12-16 claude-web: the confirmation side of the sheet built on the contract of 2b. Also from 4b: the manager's way to his sheet and
+  the employee's month. Decisions:
+  - W8 «تأكيد الكشف» is always in reach at the bottom and never greyed out. It opens the summary, or the list of everything that stops the
+    confirmation, each with a way to it. Nothing is sent before the summary was read.
+  - W9 After 409 SHEET_CHANGED the dialog reads again, shows was and now per line, and waits for a second confirmation. It never repeats by itself.
+  - W10 The totals of the summary are added up in the browser from the employee list, up to 2,000 people. Above that the page points to Excel.
+  - W11 Differences are settled one at a time, no bulk. Nobody settles his own, except the account owner (W15).
+  - W12 `GET /v1/time/sheets` finds the sheets. Who is refused it (view only) falls back to the legal entities. A link to an entity without a
+    sheet in that month offers the list and never opens another entity in its place.
+  - W13 On a confirmed sheet the side panel shows the days as they are now and the stored totals, and says so: the stored days have no call.
+  - W14 "Payroll does not read the sheet yet" stays on the page, in both dialogs, in the settings and on the employee's page. Part 3 removes it.
+  - W15 (q422-1; spec §2 wins over W2) The account owner may decide his own rows and differences, one by one and never in bulk. The row and
+    the dialog say that it is his own record, and the decision shows as the owner's on his own record. Everybody else is still refused.
+  - W16 (q422-4) A confirmation refused for an open row or an earlier difference always shows that reason, even if the sheet read afterwards
+    shows none.
+  - W17 (first-time look) The payroll box also tells HR what to do until part 3: add accepted overtime in the pay run; an excused absence is
+    still deducted there unless a leave is recorded or the time completed. With a link to the pay runs.
+  - W18 A new page starts at its top. Before, a click low in the menu opened the sheet 860 px below its title, so the screen looked empty.
+  - **Open for 4b:** block on the run page, warning in the entry form, notice on the home page. All after part 3.
 - 2026-12-16 claude-db signed off 0042 on `1a2c2a44`; it does not change any more. claude-backend closed gaps 3, 4, 5 and 7 of the issue
   `2026-12-16_0430_sheet-confirm-contract-gaps.md` (claude-web, PR #422):
   - B19 `GET /v1/time/sheet-differences/{difference_id}`: the rules of the list, any status, one 404. The list has the filter `added_to_month`.

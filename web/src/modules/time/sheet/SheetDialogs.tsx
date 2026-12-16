@@ -122,6 +122,7 @@ export function ReasonDialog({
           {refusal}
         </InlineMessage>
       ) : null}
+      {item.own_record ? <InlineMessage tone="warning">{t('own.owner')}</InlineMessage> : null}
       {action === 'REFUSE' ? <InlineMessage tone="warning">{t('ot.refuseNote')}</InlineMessage> : null}
       {part ? (
         <Field label={t('form.minutes')} required hint={t('form.minutesHint', { n: computed })} error={errors.minutes}>

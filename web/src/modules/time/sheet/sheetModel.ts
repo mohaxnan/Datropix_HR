@@ -67,11 +67,13 @@ export interface ActionRights {
   readonly punch: boolean;
   readonly leave: boolean;
   readonly roster: boolean;
+  /** The account owner may decide his own record (spec §2); nobody else may. */
+  readonly own: boolean;
 }
 
-/** The actions of a row, the main one first (spec §5). Empty for the caller's own record. */
+/** The actions of a row, the main one first (spec §5). None on the caller's own record, unless he is the account owner. */
 export function actionsOf(item: SheetItem, rights: ActionRights): ActionCode[] {
-  if (item.own_record) return [];
+  if (item.own_record && !rights.own) return [];
   if (item.state === 'DECIDED') return ['UNDO'];
   const request = item.correction?.approval_request_id ?? item.leave?.approval_request_id;
   const when = (allowed: boolean, code: ActionCode): ActionCode[] => (allowed ? [code] : []);
@@ -125,7 +127,7 @@ export const BULK_ACTIONS: Partial<Record<SheetItemType, readonly ActionCode[]>>
   POLICY: ['WAIVE'],
 };
 
-/** May this row be ticked? */
+/** May this row be ticked? Never the caller's own: the account owner decides those one by one, in full view. */
 export function isBulkRow(item: SheetItem): boolean {
   return !item.own_record && item.state !== 'DECIDED' && BULK_ACTIONS[item.type] !== undefined;
 }
