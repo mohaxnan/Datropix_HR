@@ -10181,6 +10181,9 @@ export interface components {
             employee_code: string;
             /** Format: uuid */
             employee_id: string;
+            /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */
+            full_name_ar?: string;
+            full_name_en?: string;
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;

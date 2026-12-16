@@ -105,6 +105,7 @@ macro_rules! name_columns {
          e.family_name_ar, e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en"
     };
 }
+pub(crate) use name_columns;
 
 /// The employees covered by `grants` (of the caller's permission): LEGAL_ENTITY → its employees,
 /// ORG_UNIT → the unit and every unit below it, TEAM → the employees under the caller's own
@@ -529,7 +530,7 @@ fn days_between(today: NaiveDate, day: NaiveDate) -> i32 {
     i32::try_from((day - today).num_days()).unwrap_or(i32::MAX)
 }
 
-fn to_ref(row: &sqlx::postgres::PgRow) -> Result<EmployeeRef, sqlx::Error> {
+pub(crate) fn to_ref(row: &sqlx::postgres::PgRow) -> Result<EmployeeRef, sqlx::Error> {
     let names = |columns: [&str; 4]| -> Result<String, sqlx::Error> {
         let mut parts: Vec<Option<String>> = Vec::with_capacity(4);
         for column in columns {

@@ -4334,6 +4334,8 @@ async fn the_payslip_list_says_who_the_people_are() {
     };
     let saudi = of(w.saudi);
     assert_eq!(saudi.employee_code, "SAU01");
+    assert_eq!(saudi.full_name_ar, "موظف تجريبي");
+    assert_eq!(saudi.full_name_en, "Synthetic Employee");
     assert_eq!(saudi.org_unit_name_ar.as_deref(), Some("المالية"));
     assert_eq!(saudi.org_unit_name_en.as_deref(), Some("Finance"));
     assert_eq!(saudi.job_title_ar.as_deref(), Some("محاسب"));

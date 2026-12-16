@@ -231,6 +231,11 @@ pub struct PayslipEmployee {
     pub employee_id: Uuid,
     /// The employee number today.
     pub employee_code: String,
+    /// His name: the list of employees is read in pages, so a larger run must not depend on it.
+    #[serde(default)]
+    pub full_name_ar: String,
+    #[serde(default)]
+    pub full_name_en: String,
     /// The department (org unit); null when none is set.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_name_ar: Option<String>,
@@ -254,6 +259,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
+            full_name_ar: facts.full_name_ar,
+            full_name_en: facts.full_name_en,
             org_unit_name_ar,
             org_unit_name_en,
             job_title_ar,

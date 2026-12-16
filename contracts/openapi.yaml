@@ -22236,6 +22236,11 @@ components:
         employee_code:
           type: string
           description: The employee number today.
+        full_name_ar:
+          type: string
+          description: "His name: the list of employees is read in pages, so a larger run must not depend on it."
+        full_name_en:
+          type: string
         employee_id:
           type: string
           format: uuid

@@ -131,3 +131,5 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
     lists close d509-3 (a payment recorded while the file is made).
   - Slice 5 (hold, return): the date of the return is written while closing.
   - A correction paid at once is not only widening: the open index, the amount check and the event numbering are replaced.
+- 2026-12-17 claude-backend: `PayslipEmployee` carries the full names (asked by the web part, #518). It stands in the payments list and in `employees[]`
+  of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
