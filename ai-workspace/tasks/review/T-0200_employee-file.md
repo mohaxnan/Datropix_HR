@@ -231,7 +231,7 @@ Rules for the screens:
 ## Acceptance criteria (part B)
 - [x] Every new table has RLS (forced), a row in both isolation suites, a probe per foreign key; another company's ids give 404.
 - [x] Without P-read the private endpoints answer 403, with file rights alone too (test).
-- [x] Private values are not readable in the database, the audit log or the logs (test on the stored bytes).
+- [ ] Private values are not readable in the database or the audit log (tested on the stored bytes); **the server log has no test**, only read in the code.
 - [x] A change ahead is done on its day, once, also when the job runs twice; a change that cannot be done says why (test).
 - [x] Existing employee endpoints answer as before; old rows need no value.
 - [x] Contract first, client regenerated, permission matrix covers every new operation.
