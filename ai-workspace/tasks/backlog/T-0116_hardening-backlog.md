@@ -1026,3 +1026,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q490-1 The daily scan does not lock the request and writes key `limit.<activation>` while a press writes the Saudi date; a press and the scan in the same moment can both send on one day. Lock the row in `before_limit` (or one key per day).
   - q490-2 `deciders` takes one delegate (`active_delegate` LIMIT 1) while `authority` accepts any covering delegation; with two delegations at once only one delegate is reminded (never a wrong person). Read all of them.
   - q490-3 Not checked by qa: no cargo/DB run (low memory); PR CI ci-gate green at 131cbc29 is the proof; merge onto origin/main 446d40a5 had no conflicts, main CI tests it. Two presses at once checked by reading only (FOR UPDATE, notices re-read after the lock); no test drives it.
+- 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
+  - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
+  - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
+  - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
+  - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.
