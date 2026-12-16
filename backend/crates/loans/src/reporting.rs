@@ -21,8 +21,10 @@ pub struct LoanPosition {
     pub installment_count: i32,
     /// Installments deducted by payroll or settled (halalas).
     pub repaid: i64,
-    /// Installments still SCHEDULED (halalas).
+    /// Installments still SCHEDULED (halalas); 0 while the loan is not paid out.
     pub outstanding: i64,
+    /// Not paid out yet: the amount to pay out (halalas), not owed yet.
+    pub awaiting_payout: Option<i64>,
     pub open_installments: i32,
     /// The first day of the month of the next SCHEDULED installment.
     pub next_due_month: Option<NaiveDate>,
@@ -43,13 +45,15 @@ pub async fn active_loans(
         i64,
         i64,
         Option<NaiveDate>,
+        bool,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT l.id, l.employee_id, l.kind, l.principal, l.installment_count, \
            COALESCE(sum(i.amount) FILTER (WHERE i.status IN ('DEDUCTED', 'SETTLED')), 0)::bigint, \
            COALESCE(sum(i.amount) FILTER (WHERE i.status = 'SCHEDULED'), 0)::bigint, \
            count(i.id) FILTER (WHERE i.status = 'SCHEDULED'), \
-           min(i.due_month) FILTER (WHERE i.status = 'SCHEDULED') \
+           min(i.due_month) FILTER (WHERE i.status = 'SCHEDULED'), \
+           l.payout_required AND l.disbursed_on IS NULL \
          FROM loans l LEFT JOIN loan_installments i ON i.tenant_id = l.tenant_id AND i.loan_id = l.id \
          WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status = 'ACTIVE' \
          GROUP BY l.id ORDER BY l.employee_id, l.first_month, l.id",
@@ -61,7 +65,18 @@ pub async fn active_loans(
     .map_err(query_failed("list active loans"))?;
     rows.into_iter()
         .map(
-            |(loan_id, employee_id, kind, principal, count, repaid, outstanding, open, next)| {
+            |(
+                loan_id,
+                employee_id,
+                kind,
+                principal,
+                count,
+                repaid,
+                scheduled,
+                open,
+                next,
+                unpaid,
+            )| {
                 Ok(LoanPosition {
                     loan_id,
                     employee_id,
@@ -69,7 +84,8 @@ pub async fn active_loans(
                     principal,
                     installment_count: count,
                     repaid,
-                    outstanding,
+                    outstanding: if unpaid { 0 } else { scheduled },
+                    awaiting_payout: unpaid.then_some(scheduled),
                     open_installments: i32::try_from(open).unwrap_or(i32::MAX),
                     next_due_month: next,
                 })

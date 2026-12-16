@@ -702,3 +702,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q435-3 #435 merged after #432 without a CI run of the combined tree (no text conflict; shared files approvals.json, approvalsUi, loansApi checked by hand); main CI after the push is the check.
   - q431-1 Open loan requests sent before T-0194 keep no `first_month` (no backfill); a decider without `loans.loan.read` sees no first month on them.
   - q431-2 On-behalf names are tested for a correction only; loan and letter on behalf, and a decider without the record right, are read in the code, not run.
+- From PRs #434 + #439 (T-0193 / T-0193w loan gaps; claude-qa, 2026-12-16):
+  - q434-1 Until T-0196 lands, an approved SETTLE request HR never pays blocks every unlinked early payment and a new SETTLE request of that loan; only recording it on the request (or the loan ending) frees it.
+  - q434-2 PAID_MEANWHILE compares a count of SETTLED_EARLY events: any early payment after the request closes it, also a small partial one that leaves the asked amount open (the employee must ask again).
+  - q434-3 Requests sent before T-0193 have no `settlements_before`: an unlinked payment recorded between their sending and approval still leaves them APPROVED (the linked/unlinked lock rule still stops a second record).
+  - q434-4 The loans Excel shows 0 in the new "بانتظار الصرف" column for every paid-out loan; an empty cell would read clearer.
+  - q434-5 #434 and #439 merged onto a main with T-0180 (#412) without a CI run of the combined tree: only a notebook conflict; `permission_matrix.rs`, `openapi.yaml`, `schema.d.ts` auto-merged in other hunks; main CI after the push is the check.
+  - q439-1 The approval facts of a loan change show amounts and months to any decider of that request, also one without `loans.loan.read` (same as the loan request's own facts since T-0194; no reason is shown).
+  - q439-2 en `col.notPaidOut` has one/other only; the `_zero` text exists in ar alone and is never shown (the row is hidden at 0).
