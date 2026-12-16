@@ -474,7 +474,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
         ),
     },
-    // T-0207 (0053): hours away inside a work day.
+    // T-0207 (0051): hours away inside a work day.
     TenantTable {
         name: "public.time_short_absences",
         insert: with_params!(
@@ -1325,7 +1325,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
-    // T-0207 (0053): hours away inside a work day. Only an APPROVED one is taken back (the fixture has one).
+    // T-0207 (0051): hours away inside a work day. Only an APPROVED one is taken back (the fixture has one).
     FkProbe {
         constraint: "public.time_short_absences.time_short_absences_approval_fk",
         target: FkTarget::ApprovalRequest,

@@ -12,7 +12,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-16 IN REVIEW T-0207 slice 1, server (branch task/T-0207-short-absence-server, worktree `.claude/worktrees/T-0207`, migration 0053):
+- 2026-12-16 IN REVIEW T-0207 slice 1, server (branch task/T-0207-short-absence-server, worktree `.claude/worktrees/T-0207`, migration 0051):
   short absences, `attendance/src/short_absence.rs`. Approved hours live in `ComputedDay::with_absence`; only the sheet reads them. `result` is what
   payroll reads: do not mix them before T-0149 part 3. The decision comes through the job of the corrections.
   LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,

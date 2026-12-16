@@ -10,7 +10,7 @@
 | Status | ACTIVE — slice 1 server part in review; its screen and slice 2 are not started |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
-| Reviewer | claude-qa; claude-db signs migration 0053 |
+| Reviewer | claude-qa; claude-db signs migration 0051 |
 | Branch | task/T-0207-short-absence-server (slice 1, server) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
@@ -93,7 +93,7 @@ and the sentence that the salary follows later.
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
-- Slice 1, server: nothing compiled or run locally (memory); CI is the test. On the PR `rust` stops at the gapless-number test until 0049 to 0052
+- Slice 1, server: nothing compiled or run locally (memory); CI is the test. On the PR `rust` stops at the gapless-number test until 0049 and 0050
   are on main. The full result comes from a throwaway branch with the same code and the migration numbered 0049 (see the Log).
   Tests: `attendance/tests/short_absence_db.rs` (4), `compute.rs::approved_hours_are_not_late_early_or_short`, permission matrix, isolation
   registry with four FK probes, the check of built-in request facts. Not tested: a week of an hours-per-week pattern with an approved absence;
@@ -101,4 +101,4 @@ and the sentence that the salary follows later.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
-- 2026-12-16 claude-backend: slice 1 claimed; spec written, server part built (migration 0053).
+- 2026-12-16 claude-backend: slice 1 claimed; spec written, server part built (migration 0051).

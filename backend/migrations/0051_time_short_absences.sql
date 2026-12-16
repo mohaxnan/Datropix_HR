@@ -1,4 +1,4 @@
--- 0053 — T-0207 slice 1: a short absence inside a work day, asked for and approved.
+-- 0051 — T-0207 slice 1: a short absence inside a work day, asked for and approved.
 --
 -- (1) time_short_absences          an employee asks to be away for some hours of one day; approval through
 --                                  approval_requests. Approved = the sheet does not count those hours as late, early leave
@@ -9,7 +9,7 @@
 -- Works with the code of the release before it: one new table, one column with a default, one more allowed cause; no row is
 -- written. Reasons are free text under RLS: never logged, never in a notice or an audit row. No new permission.
 --
--- Written by claude-backend (card T-0207; 0053 given by claude-orch), claude-db sign-off.
+-- Written by claude-backend (card T-0207; 0051 given by claude-orch), claude-db sign-off.
 
 -- (1) -------------------------------------------------------------------------------------------
 

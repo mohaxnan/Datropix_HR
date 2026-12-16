@@ -22,7 +22,7 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
   his and on such a pattern. A week with a missing punch is not judged.
 - `time.late_rounding_minutes` rounds the late minutes of a day down; `ComputedDay::exact_late_minutes` keeps the exact ones.
 
-## Short absences (`short_absence`, T-0207, migration 0053)
+## Short absences (`short_absence`, T-0207, migration 0051)
 - A request of hours on ONE work day (type `short_absence`, default path: the direct manager). Rights: the two of corrections; taking an
   approved one back: `time.sheet.manage`, or the employee himself before it begins.
 - `compute::Away` takes approved hours out before lateness, early leave and missing hours are judged, with the grace of the pattern for the

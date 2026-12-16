@@ -254,7 +254,7 @@ SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 14:05Z', 'OUT', 'IMPORT' FROM empl
 INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, status, decided_at)
 SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
 FROM employees WHERE tenant_id = :'tenant'::uuid;
--- T-0207 (migration 0053): hours away inside a work day, approved.
+-- T-0207 (migration 0051): hours away inside a work day, approved.
 INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason)
 SELECT tenant_id, id, DATE '2026-03-05', TIMESTAMPTZ '2026-03-05 05:00Z', TIMESTAMPTZ '2026-03-05 06:00Z', 60, 60,
        'Synthetic absence'
