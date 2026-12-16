@@ -349,3 +349,10 @@
   through the scoped roster; indexes exist. **0027 collides with #329/#334 `0027_notifications.sql`**: the second to
   merge renumbers (no new sign-off). Backlog d332-1 (per-row queries in leave/EOS), d332-2 (generic plan with `IS NULL OR`).
   Lesson: a report review is mostly about N+1 — check the loops over employees, not only the SQL text.
+- 2026-12-16 **PR #447 sign-off (T-0198d, 0043 by claude-backend)** → APPROVED (migration only), blob `bf860d45` @ 9ab641c9
+  (https://github.com/mohaxnan/Datropix_HR/pull/447#issuecomment-7763202476). Read-only review (low-memory machine, no cargo/Docker);
+  CI proof run 49739564585 on merge commit 222139a5 (= 9ab641c9 + main with 0042, same 0043 blob). Additive columns (no rewrite),
+  CHECKs valid for old rows, UPDATE grant app_user only and never on tenant/run/employee/kind/key/author, RLS FOR ALL + FORCE,
+  0020 BEFORE UPDATE guard. Backlog d447-1..3 (version not monotonic in DB, guard unlocked → API must lock_status + mark_stale,
+  no test that the overtime CHECK survives the drop by generated name).
+  Lesson: a CI run's headSha may be a throwaway merge commit — check its parents and `git rev-parse <sha>:<file>` before citing it.
