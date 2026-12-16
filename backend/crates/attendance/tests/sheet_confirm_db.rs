@@ -431,6 +431,122 @@ async fn a_late_punch_becomes_one_difference_that_is_paid_once() {
     w.db.drop_database().await;
 }
 
+/// One difference by id follows the list: the same people reach it, with the same values, in every
+/// status. The list finds it by the sheet it was added to.
+#[tokio::test]
+async fn one_difference_is_read_by_whoever_lists_it() {
+    let w = confirmed().await;
+    manual_punch(&w, w.staff_employee, PunchDirection::In, instant(1, 8, 0)).await;
+    let difference = waiting(&w).await.remove(0);
+    let read =
+        async |who: &Principal, id: Uuid| sheet::difference(&w.module, &caller(who), id).await;
+    let officer = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("hr_officer", DataScope::OrgUnit(w.unit))],
+    )
+    .await;
+    for who in [&w.owner, &w.hr, &w.manager, &officer] {
+        match differences(&w, who, SheetDifferenceStatus::Pending)
+            .await
+            .pop()
+        {
+            Some(listed) => assert_eq!(read(who, difference.id).await.unwrap(), listed),
+            None => assert_eq!(
+                read(who, difference.id).await.unwrap_err().code,
+                ErrorCode::NotFound
+            ),
+        }
+        let unknown = read(who, Uuid::now_v7()).await.unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::NotFound);
+        assert!(unknown.details.is_empty());
+    }
+    assert_eq!(read(&w.owner, difference.id).await.unwrap(), difference);
+    let outside = read(&officer, difference.id).await.unwrap_err();
+    assert_eq!(outside.code, ErrorCode::NotFound);
+    assert!(outside.details.is_empty());
+    // Only his own record: the list is closed to him, so this is too.
+    for id in [difference.id, Uuid::now_v7()] {
+        assert_eq!(
+            read(&w.staff, id).await.unwrap_err().code,
+            ErrorCode::Forbidden
+        );
+    }
+
+    let add = action(&difference, SheetDifferenceAction::Add);
+    let settled = settle_difference(&w, &w.hr, difference.id, &add)
+        .await
+        .unwrap();
+    assert_eq!(read(&w.owner, difference.id).await.unwrap(), settled);
+    let added_to = async |month: &str| {
+        let filter = sheet::DifferenceFilter {
+            legal_entity_id: w.entity,
+            status: ADDED,
+            month: None,
+            added_to_month: Some(month.into()),
+        };
+        sheet::differences(&w.module, &caller(&w.owner), &filter, &page(50, None)).await
+    };
+    assert_eq!(added_to("2026-12").await.unwrap().items, [settled]);
+    assert_eq!(added_to(MONTH).await.unwrap().total, 0);
+    assert_eq!(
+        detail(&added_to("2026-13").await.unwrap_err()),
+        (
+            ErrorCode::ValidationFailed,
+            "added_to_month",
+            "INVALID_FORMAT"
+        )
+    );
+    w.db.drop_database().await;
+}
+
+/// d415c-4: who may not settle a difference is refused at once, also while the legal entity is held.
+#[tokio::test]
+async fn settling_checks_the_right_before_it_waits() {
+    let w = confirmed().await;
+    manual_punch(&w, w.staff_employee, PunchDirection::In, instant(1, 8, 0)).await;
+    let difference = waiting(&w).await.remove(0);
+    let add = action(&difference, SheetDifferenceAction::Add);
+    let officer = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("hr_officer", DataScope::OrgUnit(w.unit))],
+    )
+    .await;
+    // A fact of another person that is not committed yet holds the legal entity.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let at = instant(2, 8, 0);
+    sheet::fact_changed(
+        w.calendar.as_ref(),
+        &mut tx,
+        &[FactDays::of_punch(w.hr_employee, at)],
+        SheetDifferenceCause::Punch,
+    )
+    .await
+    .unwrap();
+    for (who, code) in [
+        (&w.manager, ErrorCode::Forbidden),
+        (&w.staff, ErrorCode::Forbidden),
+        (&officer, ErrorCode::NotFound),
+    ] {
+        let answer = tokio::time::timeout(
+            Duration::from_secs(5),
+            settle_difference(&w, who, difference.id, &add),
+        )
+        .await
+        .expect("refused without waiting");
+        assert_eq!(answer.unwrap_err().code, code);
+    }
+    let mut settling = Box::pin(settle_difference(&w, &w.hr, difference.id, &add));
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut settling).await;
+    assert!(early.is_err(), "the one who may settle it waits");
+    tx.commit().await.unwrap();
+    assert_eq!(settling.await.unwrap().status, ADDED);
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn nobody_settles_a_difference_about_himself() {
     let w = confirmed().await;
@@ -856,6 +972,7 @@ async fn waiting_days(w: &World, entity: Uuid) -> Vec<NaiveDate> {
         legal_entity_id: entity,
         status: SheetDifferenceStatus::Pending,
         month: None,
+        added_to_month: None,
     };
     sheet::differences(&w.module, &caller(&w.owner), &filter, &page(50, None))
         .await
@@ -932,6 +1049,26 @@ async fn a_move_inside_the_month_splits_its_days_between_two_sheets() {
         assert_eq!(waiting_days(&w, w.entity).await, [nov(17)]);
         w.db.drop_database().await;
     }
+}
+
+/// d415c-6: the two legal entities of somebody who moved confirm at the same moment; neither fails and
+/// each sheet holds its own days.
+#[tokio::test]
+async fn two_legal_entities_confirm_the_same_month_at_once() {
+    let w = world().await;
+    let mover = hire(&w, "MOVER", w.other_entity, &[]).await;
+    moved(&w, mover, w.entity, nov(15)).await;
+    settle(&w).await;
+    let here = with_key(sheet_of(&w, w.entity, MONTH).await.facts_key.unwrap());
+    let there = with_key(sheet_of(&w, w.other_entity, MONTH).await.facts_key.unwrap());
+    let (one, two) = tokio::join!(
+        confirm_input(&w, &w.hr, w.entity, MONTH, &here),
+        confirm_input(&w, &w.owner, w.other_entity, MONTH, &there)
+    );
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(mover_days(&w).await, (16, 14));
+    w.db.drop_database().await;
 }
 
 /// q415-1, q415-2: a move after the month, between the two confirmations, changes nothing about the
@@ -1371,7 +1508,7 @@ async fn everybody_reads_his_own_month() {
         "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
     )
     .await;
-    assert_eq!(told, 1);
+    assert_eq!(told, 0, "not before payroll reads the sheet");
 
     let unlinked = member_with_role(
         w.db.migrator(),
@@ -1492,6 +1629,9 @@ async fn another_company_reaches_no_confirmed_sheet() {
             .await
             .unwrap_err(),
         settle_difference(&w, &stranger, difference.id, &add)
+            .await
+            .unwrap_err(),
+        sheet::difference(&w.module, &caller(&stranger), difference.id)
             .await
             .unwrap_err(),
     ] {

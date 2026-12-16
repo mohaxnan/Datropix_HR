@@ -246,6 +246,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(time::download_time_sheet_pdf))
         .routes(routes!(time::download_time_sheet_xlsx))
         .routes(routes!(time::list_time_sheet_differences))
+        .routes(routes!(time::get_time_sheet_difference))
         .routes(routes!(time::decide_time_sheet_difference))
         .routes(routes!(
             time::list_attendance_corrections,

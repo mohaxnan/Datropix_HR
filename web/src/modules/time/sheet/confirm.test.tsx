@@ -1,6 +1,6 @@
 import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { monthOf } from '@/modules/leave/leaveModel';
@@ -367,8 +367,8 @@ describe('a confirmed sheet', () => {
 
 describe('differences after the confirmation', () => {
   /** Employee 1 is found to have been absent on a confirmed day (against him). */
-  async function changedDay(employee = 1, owner = false) {
-    const setup = setUp({ owner });
+  async function changedDay(employee = 1, owner = false, extra: RequestHandler[] = []) {
+    const setup = setUp({ owner, extra });
     await confirmNow(setup);
     setup.drop(employee, DAYS[2]!);
     return setup;
@@ -387,7 +387,7 @@ describe('differences after the confirmation', () => {
     expect(within(list).getByText('Now: Absent')).toBeInTheDocument();
     expect(within(list).getByText('Against the employee')).toBeInTheDocument();
     const dialog = await choose(user, new RegExp(`^Record for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}`));
-    expect(within(dialog).getByText(/so no pay changes now\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/so no pay changes now and the employee gets no notice\./)).toBeInTheDocument();
     expect(within(dialog).getByText(/Check its legal basis/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /^Record for the / }));
     expect(await screen.findByText(new RegExp(`^The difference is recorded for the ${inWords(THIS_MONTH)} salary: ${setup.name(1)}.*No pay changes now\\.$`))).toBeInTheDocument();
@@ -514,6 +514,36 @@ describe('differences after the confirmation', () => {
     expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Agreed');
     await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
     expect(await screen.findByText(/^The difference is not counted: /)).toBeInTheDocument();
+  });
+
+  it('reads the one difference after the day changed, however many wait', async () => {
+    const setup = await changedDay();
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Do not count: /);
+    const { id } = setup.sheet.differences[0]!;
+    setup.punch(1, DAYS[2]!, '09:00', 'IN');
+    setup.punch(1, DAYS[2]!, '17:00', 'OUT');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed');
+    const lists = setup.seen.filter((call) => call.path === '/v1/time/sheet-differences').length;
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    await within(dialog).findByText(/^This day changed after you opened it/);
+    expect(setup.seen.filter((call) => call.method === 'GET' && call.path === `/v1/time/sheet-differences/${id}`)).toHaveLength(1);
+    expect(setup.seen.filter((call) => call.path === '/v1/time/sheet-differences')).toHaveLength(lists);
+  });
+
+  it('says that it is gone when it can no longer be read after the day changed', async () => {
+    const setup = await changedDay(1, false, [
+      http.get('*/v1/time/sheet-differences/:id', () =>
+        HttpResponse.json({ error: { code: 'NOT_FOUND', message: '', request_id: null, details: [] } }, { status: 404 }),
+      ),
+    ]);
+    const { user } = await open(setup);
+    const dialog = await choose(user, /^Do not count: /);
+    setup.punch(1, DAYS[2]!, '09:00', 'IN');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Agreed');
+    await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
+    expect(await screen.findByText('This difference no longer waits for a decision. The list is updated.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('closes the dialog when a colleague was faster, and when the day went back', async () => {

@@ -23,8 +23,8 @@ use super::write::{own_record, record};
 use super::{
     Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction, SheetDifferenceCause,
     SheetDifferenceCounts, SheetDifferenceInput, SheetDifferencePage, SheetDifferenceStatus,
-    covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, people_from,
-    read_grants, reconcile, refusal,
+    covers, ensure_sheet, is_owner, last_day, month_of, month_text, names_of, parse_month,
+    people_from, read_grants, reconcile, refusal,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid, query_failed};
 
@@ -37,6 +37,8 @@ pub struct DifferenceFilter {
     pub status: SheetDifferenceStatus,
     /// `YYYY-MM`, the month of the confirmed sheet.
     pub month: Option<String>,
+    /// `YYYY-MM`, the month of the sheet they were added to; only ADDED ones have it.
+    pub added_to_month: Option<String>,
 }
 
 /// One stored difference.
@@ -191,6 +193,11 @@ pub async fn differences(
     page: &PageRequest,
 ) -> Result<SheetDifferencePage, AppError> {
     let month = filter.month.as_deref().map(month_of).transpose()?;
+    let added_to = filter
+        .added_to_month
+        .as_deref()
+        .map(|text| parse_month(text).ok_or_else(|| invalid("added_to_month", "INVALID_FORMAT")))
+        .transpose()?;
     let after = page.cursor.as_deref().map(parse_cursor).transpose()?;
     let mut tx = module
         .database
@@ -205,12 +212,13 @@ pub async fn differences(
     let rows = sqlx::query(concat!(
         select_differences!(),
         "WHERE d.tenant_id = $1 AND s.legal_entity_id = $2 AND d.status = $3 \
-           AND ($4::date IS NULL OR s.month = $4) ORDER BY d.work_date, d.id"
+           AND ($4::date IS NULL OR s.month = $4) AND ($5::date IS NULL OR t.month = $5) ORDER BY d.work_date, d.id"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)
     .bind(filter.status.db_value())
     .bind(month.map(|(first, _)| first))
+    .bind(added_to.map(|(first, _)| first))
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list attendance differences"))?;
@@ -237,6 +245,44 @@ pub async fn differences(
     let items = wires(module, &mut tx, &rows, &people).await?;
     tx.commit().await?;
     Ok(SheetDifferencePage { items, total, page })
+}
+
+/// One difference in any status, for whoever finds it in [`differences`]. 404 for an unknown id and
+/// for a person outside the caller's reach.
+pub async fn difference(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<SheetDifference, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = read_grants(&mut tx, caller).await?;
+    let (row, person) = in_reach(&mut tx, caller, &grants, id).await?;
+    let people = HashMap::from([(row.employee, person)]);
+    let item = wires(module, &mut tx, &[row], &people).await?.pop();
+    tx.commit().await?;
+    item.ok_or_else(AppError::internal)
+}
+
+/// The difference and its person, when `grants` cover him; otherwise 404, as for an unknown id.
+async fn in_reach(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    grants: &Grants,
+    id: Uuid,
+) -> Result<(Stored, Person), AppError> {
+    let row = load(tx, id).await?.ok_or_else(AppError::not_found)?;
+    let person = persons(tx, caller, row.entity, vec![row.employee])
+        .await?
+        .remove(&row.employee)
+        .ok_or_else(AppError::internal)?;
+    if covers(grants, caller, &person) {
+        Ok((row, person))
+    } else {
+        Err(AppError::not_found())
+    }
 }
 
 fn parse_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
@@ -425,20 +471,12 @@ pub async fn decide_difference(
         .await?;
     let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let found = load(&mut tx, difference).await?;
-    let entity = found.ok_or_else(AppError::not_found)?.entity;
+    // Whoever may not settle it is refused before he holds up the legal entity (d415c-4).
+    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let entity = found.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: it may have been settled or closed while this call waited.
-    let mut row = load(&mut tx, difference)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    let mut people = persons(&mut tx, caller, entity, vec![row.employee]).await?;
-    let person = people
-        .remove(&row.employee)
-        .ok_or_else(AppError::internal)?;
-    if !covers(&grants, caller, &person) {
-        return Err(AppError::not_found());
-    }
+    let (mut row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
     }
@@ -514,22 +552,8 @@ pub async fn decide_difference(
         ),
     )
     .await?;
-    if row.status == SheetDifferenceStatus::Added
-        && let Some(member) = person.facts.membership_id
-    {
-        let notice = alerts::Notice::new(
-            alerts::NotificationKind::AttendanceDifferenceAdded,
-            alerts::EntityType::AttendanceSheet,
-            row.sheet,
-        )
-        .about(Some(row.employee))
-        .with(alerts::NotificationParams {
-            period: Some(month_text(row.month)),
-            ..Default::default()
-        })
-        .once_per(difference.simple().to_string());
-        alerts::notify(&mut tx, &notice, &[member]).await?;
-    }
+    // Nobody is told: payroll does not read the sheet yet, so a notice would promise a pay effect. Part 3
+    // sends `AttendanceDifferenceAdded` (T-0149, issue 2026-12-16_0430 point 7).
     let names = names_of(&mut tx, &[by]).await?;
     tx.commit().await?;
     Ok(wire(&row, &person, &names, None))

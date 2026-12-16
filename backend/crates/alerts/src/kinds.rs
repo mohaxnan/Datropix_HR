@@ -87,7 +87,7 @@ pub enum NotificationKind {
     /// Your attendance month was confirmed (`period`, T-0149).
     AttendanceConfirmed,
     /// A day of yours that changed after the confirmation was added to a later salary (`period` =
-    /// the attendance month, T-0149).
+    /// the attendance month). Not sent before payroll reads the sheet (T-0149 part 3).
     AttendanceDifferenceAdded,
 }
 

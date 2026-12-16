@@ -104,6 +104,9 @@ export const sheetApi = {
     client.GET('/v1/time/sheet-differences', {
       params: { query: { legal_entity_id: entity, ...compact({ limit: SHEET_PAGE_SIZE, ...query }) } },
     }),
+  /** One of them in any status; 404 when unknown or out of reach. */
+  difference: (client: ApiClient, id: string) =>
+    client.GET('/v1/time/sheet-differences/{difference_id}', { params: { path: { difference_id: id } } }),
   decideDifference: (client: ApiClient, id: string, body: SheetDifferenceInput) =>
     client.POST('/v1/time/sheet-differences/{difference_id}/decide', { params: { path: { difference_id: id } }, body }),
   /** The caller's own month: the person comes from the session. */

@@ -56,7 +56,7 @@ use uuid::Uuid;
 pub use closed_shapes::*;
 pub use confirm::{confirm, history, reopen};
 pub use dates::SheetDates;
-pub use differences::{DifferenceFilter, decide_difference, differences};
+pub use differences::{DifferenceFilter, decide_difference, difference, differences};
 pub use export::{SheetExport, export_data, record_export};
 pub use list::sheets;
 pub use me::my_month;

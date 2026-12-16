@@ -1474,6 +1474,9 @@ pub struct SheetDifferenceQuery {
     /// Days of this month only (`YYYY-MM`).
     #[param(pattern = r"^\d{4}-\d{2}$")]
     pub month: Option<String>,
+    /// Only those added to the sheet of this month (`YYYY-MM`); use it with `status=ADDED`.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub added_to_month: Option<String>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -1687,9 +1690,32 @@ pub async fn list_time_sheet_differences(
         legal_entity_id: query.legal_entity_id,
         status: query.status.unwrap_or_default(),
         month: query.month,
+        added_to_month: query.added_to_month,
     };
     Ok(ApiJson(
         sheet::differences(&time_module(&state), &caller, &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/sheet-differences/{difference_id}",
+    tag = "time",
+    operation_id = "getTimeSheetDifference",
+    params(SheetDifferencePath),
+    responses(
+        (status = 200, description = "The difference as it is now, settled or not.", body = SheetDifference),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_time_sheet_difference(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SheetDifferencePath>,
+) -> Result<ApiJson<SheetDifference>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        sheet::difference(&time_module(&state), &caller, path.difference_id).await?,
     ))
 }
 

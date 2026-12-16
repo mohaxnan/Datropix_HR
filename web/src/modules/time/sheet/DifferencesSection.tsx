@@ -10,7 +10,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { Badge, FormDialog, LoadMore, Ltr } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '../timeUi';
 import { acceptedMinutes } from './confirmModel';
-import { SHEET_MAX, sheetApi } from './sheetApi';
+import { sheetApi } from './sheetApi';
 import { REASON_MAX, reasonProblem } from './sheetModel';
 import type { SheetDifference, SheetDifferenceAction, SheetDifferenceStatus } from './sheetTypes';
 import { useFollowChanges, useSheet, useSheetAccess, useSheetList, useSheetText } from './sheetUi';
@@ -289,15 +289,15 @@ function DifferenceDialog({
       return false;
     }
     if (code === 'DAY_CHANGED') {
-      const fresh = await callApi(() => sheetApi.differences(client, item.legal_entity_id, { status: 'PENDING', month: item.month, limit: SHEET_MAX }));
+      const fresh = await callApi(() => sheetApi.difference(client, item.id));
       setSaving(false);
-      const now = fresh.ok ? fresh.data.items.find((row) => row.id === item.id) : undefined;
-      if (fresh.ok && !now) onGone(code);
-      else if (now) {
-        setItem(now);
+      if (fresh.ok && fresh.data.status === 'PENDING') {
+        setItem(fresh.data);
         setMinutes('');
         setChangedMeanwhile(true);
-      } else setFailure(outcome.failure);
+      } else if (fresh.ok) onGone(fresh.data.status === 'VOID' ? code : 'ALREADY_DECIDED');
+      else if (fresh.failure.code === 'NOT_FOUND') onGone('NOT_FOUND');
+      else setFailure(outcome.failure);
       return false;
     }
     setSaving(false);

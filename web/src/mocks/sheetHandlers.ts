@@ -1004,12 +1004,21 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         const entity = url.searchParams.get('legal_entity_id') ?? '';
         const status = url.searchParams.get('status') ?? 'PENDING';
         const month = url.searchParams.get('month');
+        const addedTo = url.searchParams.get('added_to_month');
         reconcile(db, entity);
         const rows = db.differences
-          .filter((row) => row.legal_entity_id === entity && row.status === status && (!month || row.month === month))
+          .filter((row) => row.legal_entity_id === entity && row.status === status && (!month || row.month === month) && (!addedTo || row.added_to_month === addedTo))
           .sort((a, b) => a.work_date.localeCompare(b.work_date))
           .map((row) => differenceOf(db, row));
         return HttpResponse.json({ ...paged(rows, url), total: rows.length });
+      }),
+    ),
+    http.get('*/v1/time/sheet-differences/:difference', ({ params }) =>
+      guard(() => {
+        const row = db.differences.find((item) => item.id === params.difference);
+        if (!row) throw new Refused(404, 'NOT_FOUND');
+        reconcile(db, row.legal_entity_id);
+        return HttpResponse.json(differenceOf(db, row));
       }),
     ),
     http.post('*/v1/time/sheet-differences/:difference/decide', ({ params, request }) =>

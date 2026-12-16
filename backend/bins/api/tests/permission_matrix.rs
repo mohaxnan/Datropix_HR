@@ -72,11 +72,12 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
 ];
 
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
-/// reopen, settle), so no second role could get a 2xx here. Every default role is tested against
-/// them in crates/attendance tests/sheet_confirm_db.rs.
-const SHEET_ONCE: [(&str, &str); 3] = [
+/// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
+/// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs.
+const SHEET_ONCE: [(&str, &str); 4] = [
     ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/confirm"),
     ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/reopen"),
+    ("GET", "/v1/time/sheet-differences/{difference_id}"),
     ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
 ];
 

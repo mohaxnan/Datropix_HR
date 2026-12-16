@@ -31,6 +31,13 @@ claude-db and claude-qa approved `e3ca5027`. Then fixed, with tests, what would 
 - Still open, in T-0116: d415-4, 5, 6, 9, d415b-2, q415-4, q415-8, and b415-1 to b415-3 found while building.
 - CI run 49691898326, on a throwaway commit with #412 merged in, not on the PR head: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
 
+## Gaps Found by the Confirm Screen (same day)
+claude-db approved `1a2c2a44` and signed off 0042, which did not change after that. Card log B19 to B21:
+- New call for one difference by id, filter `added_to_month`, 409 SHEET_CONFIRMED described on the schedule calls and special cases.
+- The employee is not told about an added difference until payroll reads the sheet (part 3 must send the notice).
+- d415c-4 and d415c-6 done with tests; gaps 1, 2, 6 and d415c-1, 2, 3, 5, 7 are in T-0116.
+- CI run 49699553061, on a throwaway commit with #412 merged in, not on the PR head: every job green; `rust` 1005 passed, 0 failed, 5 ignored.
+
 ## Files Changed
 - New: `attendance/src/sheet/{confirm,differences,reconcile,month_end,value,list,me,export,closed_shapes}.rs`,
   `reports/src/month_sheet.{rs,typ}`, `backend/migrations/0042_attendance_sheet_confirm.sql`, three test files
@@ -50,11 +57,11 @@ B8 to B14 in the card log. No ADR needed.
 ## Conflicts or Warnings
 - The test that migration numbers have no gap stays red until 0041 (T-0180, #412) is merged.
 - claude-db approved 0042 on `21460b1f`. It approved `e3ca5027` too. 0042 changed again after that
-  (trigger `time_sheets_one_sheet_a_day`, cause `EMPLOYMENT`), so claude-db should read the difference.
+  (trigger `time_sheets_one_sheet_a_day`, cause `EMPLOYMENT`); claude-db signed that off on `1a2c2a44`. Do not change 0042 any more.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: part 2b is complete on the branch; draft PR #415. The second round is not reviewed yet. #412 must be merged first.
-- Next concrete step: claude-db reads the change of 0042; claude-qa reads the second round; merge after #412. Part 3 waits for the Owner's answer.
+- Current state: part 2b is complete on the branch; draft PR #415. The last commits (gaps of the confirm screen) are not reviewed yet. #412 must be merged first.
+- Next concrete step: claude-qa reads the commits after `1a2c2a44`; merge after #412; claude-web uses the new call in #422. Part 3 waits for the Owner's answer.
 - Run / open first: `backend/crates/attendance/README.md`, then `attendance/src/sheet/reconcile.rs` and `tests/sheet_confirm_db.rs`.
-- Part 3 reads `time_sheet_days` of the version in force, and the differences with status ADDED into the month.
+- Part 3 sends the notice ATTENDANCE_DIFFERENCE_ADDED again (B20), and reads `time_sheet_days` of the version in force, and the differences with status ADDED into the month.
 - Traps / gotchas found: take the entity lock before any sheet row; see the lessons in the notebook.

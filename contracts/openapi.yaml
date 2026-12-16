@@ -3961,6 +3961,13 @@ paths:
           schema:
             type: string
             pattern: "^\\d{4}-\\d{2}$"
+        - name: added_to_month
+          in: query
+          description: "Only those added to the sheet of this month (`YYYY-MM`); use it with `status=ADDED`."
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -3989,13 +3996,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/sheet-differences/{difference_id}:
+    get:
+      tags: [time]
+      operationId: getTimeSheetDifference
+      description: |-
+        One difference in any status, VOID included, for whoever can see it in the list: `time.attendance.read` beyond one's own
+        record, covering the person. 404 for an unknown id and for a person outside the caller's reach.
+      parameters:
+        - name: difference_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The difference as it is now, settled or not.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SheetDifference"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/sheet-differences/{difference_id}/decide:
     post:
       tags: [time]
       operationId: decideTimeSheetDifference
       description: |-
         Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-        the difference into the salary of `target_month` and tells the employee; IGNORE and SETTLE_OUTSIDE need a reason. It is
+        the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
+        then); IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
         by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
@@ -4511,6 +4546,7 @@ paths:
       tags:
         - "time"
       operationId: "createShiftAssignment"
+      description: "409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149)."
       requestBody:
         content:
           application/json:
@@ -4535,6 +4571,7 @@ paths:
       tags:
         - "time"
       operationId: "deleteShiftAssignment"
+      description: "409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149)."
       parameters:
         - name: "assignment_id"
           in: "path"
@@ -4597,6 +4634,7 @@ paths:
       tags:
         - "time"
       operationId: "updateShift"
+      description: "Turning a shift on again: 409 `from` SHEET_CONFIRMED when people follow it on a day since it was turned off and the attendance sheet of that day is confirmed (T-0149)."
       parameters:
         - name: "shift_id"
           in: "path"
@@ -4760,7 +4798,9 @@ paths:
     post:
       tags: [time]
       operationId: activateWorkPattern
-      description: Needs `time.shift.manage`. Audited.
+      description: Needs `time.shift.manage`. It also counts again on the days since it was turned off. 409 `from`
+        SHEET_CONFIRMED when people follow it on such a day and the attendance sheet of that day is confirmed
+        (T-0149). Audited.
       parameters:
         - name: pattern_id
           in: path
@@ -4926,7 +4966,8 @@ paths:
         temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless
         `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE)
         and a `change_reason`, and is refused inside a locked payroll month (409, detail `from`
-        PAYROLL_LOCKED). Custom times need `time.shift.manage`. Audited.
+        PAYROLL_LOCKED) or on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED,
+        T-0149). Custom times need `time.shift.manage`. Audited.
       requestBody:
         content:
           application/json:
@@ -5025,7 +5066,8 @@ paths:
       description: Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one
         batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the
         company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts
-        before today needs `time.roster.change_past` and is refused inside a locked payroll month.
+        before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a
+        day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149).
       requestBody:
         content:
           application/json:
@@ -5099,7 +5141,8 @@ paths:
     post:
       tags: [time]
       operationId: createEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       requestBody:
         content:
           application/json:
@@ -5123,7 +5166,8 @@ paths:
     put:
       tags: [time]
       operationId: updateEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -5153,7 +5197,8 @@ paths:
     delete:
       tags: [time]
       operationId: deleteEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. Audited.
+      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
+        sheet of a changed day is confirmed (T-0149). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -16770,7 +16815,8 @@ components:
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
         APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
-        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary).
+        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
+        not sent before payroll reads the sheet).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED

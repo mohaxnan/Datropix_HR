@@ -7,7 +7,7 @@
 | Severity | LOW (nothing is blocked; the page says what it cannot show) |
 | Phase | Phase 4 |
 | Related | T-0149 part 2b, PR #415, `contracts/openapi.yaml` |
-| Status | OPEN |
+| Status | Points 3, 4, 5 and 7 DONE in #415 at 37f980df (the web uses point 3). Points 1, 2 and 6 OPEN in T-0116 |
 
 Found by reading the contract while building the page; not tried against a running server.
 
@@ -22,4 +22,4 @@ Found by reading the contract while building the page; not tried against a runni
    salary", not "paid".
 
 ## Proposed Fix
-Point 3 with the next change of these calls; the rest when a user asks for it.
+Points 1, 2 and 6 when a user asks for them.

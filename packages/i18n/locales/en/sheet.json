@@ -509,7 +509,7 @@
     "noTarget": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose one of the other two options.",
     "own": "This is your own day. A colleague with access or the account owner decides it.",
     "help": {
-      "ADD": "The difference is recorded on the {{month}} sheet and the employee gets a notice. Payroll does not read that sheet yet, so no pay changes now.",
+      "ADD": "The difference is recorded on the {{month}} sheet. Payroll does not read that sheet yet, so no pay changes now and the employee gets no notice.",
       "IGNORE": "What was confirmed stays as it is, and the difference is not recorded for any salary.",
       "SETTLE_OUTSIDE": "Choose this when the difference was settled with the employee in another way, for example for someone who left."
     },
