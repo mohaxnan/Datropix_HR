@@ -4989,6 +4989,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/company-entry-names:
+    get:
+      tags:
+        - payroll
+      operationId: listCompanyEntryNames
+      description: |-
+        The company's own addition and deduction names: every name HR typed so far, the stopped ones too. The
+        listed types every company has are in `/v1/payroll/entry-names`. Needs `payroll.run.manage`.
+      responses:
+        "200":
+          description: The names the company made for additions and deductions, with their use. Needs payroll.run.manage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyEntryNameList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/company-entry-names/{code}:
+    patch:
+      tags:
+        - payroll
+      operationId: updateCompanyEntryName
+      description: |-
+        Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+        404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
+        gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
+        as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
+        has this name already (also a stopped one), LISTED_NAME for the name of a listed type.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the name."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyEntryNamePatch"
+        required: true
+      responses:
+        "200":
+          description: The name after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyEntryName"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/employees/{employee_id}/pay:
     get:
       tags:
@@ -16527,6 +16585,77 @@ components:
         monthly_total:
           $ref: "#/components/schemas/Money"
           description: Contract components + recurring components valid today (halalas).
+    CompanyEntryName:
+      type: object
+      description: A name HR typed once and the company remembers.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - stopped_at
+        - entry_count
+        - last_month
+        - created_at
+      properties:
+        code:
+          type: string
+          description: "Its line code: never changes, also when the name does."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        entry_count:
+          type: integer
+          format: int64
+          description: Entries in all runs that carry it.
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        last_month:
+          type:
+            - string
+            - "null"
+          description: "The newest payroll month with such an entry (`YYYY-MM`). Null: none."
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, the Arabic one is shown."
+        stopped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Since when it is no longer used: not offered, and refused for new entries (`NAME_STOPPED`). Null: in use."
+            - type: "null"
+    CompanyEntryNameList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompanyEntryName"
+          description: Additions, then deductions, by Arabic name; the stopped ones too.
+    CompanyEntryNamePatch:
+      type: object
+      description: What changes; a field that is not sent stays as it is.
+      properties:
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: "The new name, with the limits of `name_ar` of a new entry."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "The new English name; an empty text removes it."
+        stopped:
+          type:
+            - boolean
+            - "null"
+          description: "true: stop using it; false: use it again."
+      additionalProperties: false
     EntryFileCheck:
       type: object
       description: What saving this file would do now.
@@ -17522,7 +17651,7 @@ components:
             - "null"
           description: |-
             A listed type (e.g. BONUS, TRAFFIC_FINE) or the code of a remembered name (see
-            `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND). Not together with `name_ar`. Without
+            `/v1/payroll/entry-names`; unknown: `code` NOT_FOUND, no longer used: NAME_STOPPED). Not together with `name_ar`. Without
             both the entry is the "other" type of its kind, which needs a note. A code that the calculation
             writes itself (ABSENCE, LATE, …) is refused: `code` RESERVED_CODE. Ignored for OVERTIME.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
@@ -17551,7 +17680,8 @@ components:
             printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
             (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
             listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-            writes itself (absence, lateness, loan, insurance, …). Not for OVERTIME.
+            writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
+            using. Not for OVERTIME.
         name_en:
           type:
             - string

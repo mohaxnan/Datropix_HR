@@ -9,6 +9,7 @@
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
+//! - [`company_names`] — the company's own entry names: rename, stop, use again (T-0170);
 //! - [`entry_import`] — the entries of an open run from one Excel file: template, check, save, refused
 //!   rows (T-0170);
 //! - [`entry_names`] — what an entry is called: a listed type or a free name the company remembers,
@@ -29,6 +30,7 @@
 
 pub mod calc;
 pub mod columns;
+pub mod company_names;
 pub mod components;
 pub mod decision;
 pub mod demo;

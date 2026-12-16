@@ -15,6 +15,7 @@ use axum::response::Response;
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::columns::RunColumns;
+use payroll::company_names::{CompanyEntryName, CompanyEntryNameList, CompanyEntryNamePatch};
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
 use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
@@ -118,6 +119,13 @@ pub struct PayHistoryQuery {
     /// Calendar year of the payroll months, 2000–2100; default the newest year with data, else this year (Saudi time).
     #[param(minimum = 2000, maximum = 2100)]
     pub year: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct CompanyEntryNamePath {
+    /// `code` of the name.
+    pub code: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -622,6 +630,51 @@ pub async fn suggest_payroll_entry_names(
     Ok(ApiJson(
         payroll::entry_names::suggest(&module(&state), &caller, query.kind, query.q.as_deref())
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/company-entry-names",
+    tag = "payroll",
+    operation_id = "listCompanyEntryNames",
+    responses(
+        (status = 200, description = "The names the company made for additions and deductions, with their use. Needs payroll.run.manage.", body = CompanyEntryNameList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_company_entry_names(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<CompanyEntryNameList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::company_names::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/v1/payroll/company-entry-names/{code}",
+    tag = "payroll",
+    operation_id = "updateCompanyEntryName",
+    params(CompanyEntryNamePath),
+    request_body = CompanyEntryNamePatch,
+    responses(
+        (status = 200, description = "The name after the change.", body = CompanyEntryName),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_company_entry_name(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<CompanyEntryNamePath>,
+    ApiJson(input): ApiJson<CompanyEntryNamePatch>,
+) -> Result<ApiJson<CompanyEntryName>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::company_names::update(&module(&state), &caller, &meta, &path.code, &input).await?,
     ))
 }
 

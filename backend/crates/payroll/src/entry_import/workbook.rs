@@ -594,6 +594,7 @@ pub(super) fn reason(problems: &[FieldError]) -> String {
                 ("name", "REQUIRED") => "اسم البند مطلوب",
                 ("name", "TOO_LONG") => "اسم البند أطول من 60 حرفًا",
                 ("name", "RESERVED_NAME") => "هذا اسم بند يحسبه النظام، اكتب اسمًا آخر",
+                ("name", "NAME_STOPPED") => "أوقفت الشركة استخدام هذا الاسم، اختر اسمًا آخر",
                 ("name", "NOT_ALLOWED") => "الوقت الإضافي بلا اسم بند، اترك الخانة فارغة",
                 ("name", _) => "اسم البند غير مقروء",
                 ("amount", "REQUIRED") => "المبلغ مطلوب",

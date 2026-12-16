@@ -418,6 +418,8 @@ struct PayrollIds {
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
+    /// T-0170: the hex digits of the line code of the entry's free name.
+    entry_name: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1126,6 +1128,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         calculated,
         approved,
         component,
+        entry_name,
     } = fixture.payroll;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -1263,6 +1266,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/company-entry-names",
+            "/v1/payroll/company-entry-names".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/company-entry-names/{code}",
+            format!("/v1/payroll/company-entry-names/NAME_{entry_name:016X}"),
+            Some(json!({"stopped": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/payroll/entry-names",
             "/v1/payroll/entry-names?kind=DEDUCTION&q=till".to_owned(),
             None,
@@ -1343,8 +1360,8 @@ async fn payroll_ids(
         &payroll::runs::RunEntryInput {
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
-            code: Some("BONUS".into()),
-            name_ar: None,
+            code: None,
+            name_ar: Some("اسم تجريبي".into()),
             name_en: None,
             amount: Some(kernel::Money::from_halalas(10_000)),
             overtime_minutes: None,
@@ -1397,6 +1414,7 @@ async fn payroll_ids(
         calculated: runs[0],
         approved,
         component: component.id,
+        entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
     }
 }
 
@@ -3176,6 +3194,7 @@ fn the_matrix_lists_every_documented_operation() {
             calculated: Uuid::nil(),
             approved: Uuid::nil(),
             component: Uuid::nil(),
+            entry_name: 0,
         },
         eos: EosIds {
             loan: Uuid::nil(),

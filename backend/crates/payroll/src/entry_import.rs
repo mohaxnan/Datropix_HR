@@ -432,8 +432,8 @@ impl Staff {
 
 /// The names an entry can have: the listed types and what the company remembers.
 struct Names {
-    /// (kind, key of the Arabic or English name) → (code, Arabic, English).
-    remembered: HashMap<(&'static str, String), entry_names::Remembered>,
+    /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
+    remembered: HashMap<(&'static str, String), (entry_names::Remembered, bool)>,
     /// For the list in the file.
     offered: BTreeSet<String>,
 }
@@ -448,15 +448,22 @@ impl Names {
             .map(|(name_ar, _)| name_ar.to_owned())
             .collect();
         let mut remembered = HashMap::new();
-        for (kind, name) in &all {
-            offered.insert(name.1.clone());
-            if let Some(name_en) = &name.2 {
-                remembered.insert((kind.db_value(), match_key(name_en)), name.clone());
+        for known in &all {
+            let (_, name_ar, name_en) = &known.name;
+            if !known.stopped {
+                offered.insert(name_ar.clone());
+            }
+            if let Some(name_en) = name_en {
+                remembered.insert(
+                    (known.kind.db_value(), match_key(name_en)),
+                    (known.name.clone(), known.stopped),
+                );
             }
         }
         // Second, so that an Arabic name wins over an equal English one.
-        for (kind, name) in all {
-            remembered.insert((kind.db_value(), match_key(&name.1)), name);
+        for known in all {
+            let key = (known.kind.db_value(), match_key(&known.name.1));
+            remembered.insert(key, (known.name, known.stopped));
         }
         Ok(Names {
             remembered,
@@ -552,6 +559,8 @@ struct ReadyEntry {
     minutes: Option<i32>,
     note: Option<String>,
     meaning: Meaning,
+    /// The company stopped using the name: refused, unless the run holds the entry already.
+    stopped: bool,
 }
 
 struct Judged {
@@ -617,6 +626,10 @@ fn judge_rows(staff: &Staff, names: &Names, stored: &Stored, rows: Vec<SheetRow>
                 } else if stored.meanings.contains(&entry.meaning) {
                     shown.status = EntryRowStatus::AlreadySaved;
                     shown.same_name_in_run = false;
+                    ready = None;
+                } else if entry.stopped {
+                    shown.status = EntryRowStatus::Refused;
+                    shown.problems = vec![field_error("name", "NAME_STOPPED")];
                     ready = None;
                 }
             }
@@ -745,6 +758,8 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                     }
                     EntryItem::Code(_) => None,
                 };
+                let stopped = known.is_some_and(|(_, stopped)| *stopped);
+                let known = known.map(|(name, _)| name);
                 let item = known.map_or(item, |name| EntryItem::Code(name.0.clone()));
                 let item_text = match &item {
                     EntryItem::Code(code) => {
@@ -777,6 +792,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                     amount,
                     minutes,
                     note: shown.note.clone(),
+                    stopped,
                 });
             }
         }
@@ -813,23 +829,22 @@ mod tests {
     }
 
     fn names() -> Names {
+        let known = |code: &str, name_ar: &str, name_en: Option<&str>, stopped: bool| {
+            let name = (
+                code.to_owned(),
+                name_ar.to_owned(),
+                name_en.map(str::to_owned),
+            );
+            (name, stopped)
+        };
+        let till = known("NAME_A", "عجز الصندوق", Some("Till shortage"), false);
         Names {
             remembered: HashMap::from([
+                (("DEDUCTION", match_key("عجز الصندوق")), till.clone()),
+                (("DEDUCTION", match_key("Till shortage")), till),
                 (
-                    ("DEDUCTION", match_key("عجز الصندوق")),
-                    (
-                        "NAME_A".to_owned(),
-                        "عجز الصندوق".to_owned(),
-                        Some("Till shortage".to_owned()),
-                    ),
-                ),
-                (
-                    ("DEDUCTION", match_key("Till shortage")),
-                    (
-                        "NAME_A".to_owned(),
-                        "عجز الصندوق".to_owned(),
-                        Some("Till shortage".to_owned()),
-                    ),
+                    ("DEDUCTION", match_key("اسم قديم")),
+                    known("NAME_B", "اسم قديم", None, true),
                 ),
             ]),
             offered: BTreeSet::new(),
@@ -883,6 +898,10 @@ mod tests {
             ),
             (["1001", "حسم", "الغياب", "5", "", ""], "name:RESERVED_NAME"),
             (["1001", "حسم", "حسم آخر", "5", "", ""], "note:REQUIRED"),
+            (
+                ["1001", "حسم", "اسم قديم", "5", "", ""],
+                "name:NAME_STOPPED",
+            ),
             (
                 ["1001", "حسم", "x", "5", "30", ""],
                 "overtime_minutes:NOT_ALLOWED",
