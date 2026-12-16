@@ -29,7 +29,9 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { PAYROLL_PATHS } from './paths';
-import { ReturnNotice, useRunReturn } from './ReturnedRun';
+import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
+import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, UncalculatedMarks } from './RunTableEntries';
+import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import {
   actionsFor,
@@ -48,16 +50,18 @@ import {
   payslipColumns,
 } from './payrollModel';
 import {
+  ENTRY_KINDS,
   type ComparisonItem,
+  type EntryKind,
   type PayrollRun,
   type Payslip,
   type RunComparison,
   type RunEntry,
+  type RunEntryList,
   type WpsFile,
 } from './payrollTypes';
 import {
   PhoneNet,
-  RecalculateNotice,
   RunStatusBadge,
   RunSteps,
   Sar,
@@ -67,50 +71,108 @@ import {
   useLegalEntities,
   useLineLabel,
 } from './payrollUi';
+import { type DeletedEntry, uncalculatedChanges } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Tab = 'employees' | 'entries';
 
 /** `/payroll/runs/<id>` — one run: progress, totals, actions by status, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
-  const { t } = usePayrollTranslation();
   const client = useApiClient();
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  if (run.state.status === 'loading') return <LoadingState lines={8} />;
+  if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
+  return <RunView run={run.state.data} onRun={run.setData} onReload={run.reload} />;
+}
+
+function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: PayrollRun) => void; onReload: () => void }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
   const entities = useLegalEntities();
   const monthLabel = useMonthLabel();
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
-  // Bumped after an action that changes the numbers (calculate): the tables reload.
-  const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
+  const [deleted, setDeleted] = useState<DeletedEntry[]>([]);
+  const [calculating, setCalculating] = useState(false);
+  const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
+  /**
+   * The lock was refused because the inputs changed after the calculation (employee codes):
+   * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
+   */
+  const [refusal, setRefusal] = useState<LockRefusal | null>(null);
+  const returned = useRunReturn(run);
 
-  if (run.state.status === 'loading') return <LoadingState lines={8} />;
-  if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
-  const current = run.state.data;
+  const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  const open = isOpenRun(run);
+  const items = entries.state.status === 'ready' ? entries.state.data.items : [];
+  const changes = uncalculatedChanges(items, deleted, run.calculated_at);
+  const changed = run.needs_recalculation || changes.added + changes.removed > 0;
+  // A run that was never calculated has its own button above until something is entered.
+  const bar = open && !refusal && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
 
-  function changed(next: PayrollRun, message: string | null, reloadTables: boolean) {
-    run.setData(next);
-    setNotice(message);
-    if (reloadTables) setVersion((n) => n + 1);
+  /** Read again without clearing the screen: someone else may have added items. */
+  async function refreshEntries() {
+    const fresh = await callApi(() => payrollApi.listEntries(client, run.id));
+    if (fresh.ok) entries.setData(fresh.data);
   }
 
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
   async function reread(message: string | null) {
     setNotice(message);
-    const fresh = await callApi(() => payrollApi.getRun(client, runId));
-    if (fresh.ok) run.setData(fresh.data);
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onRun(fresh.data);
     // After a change the old recalculation flag must not stay on screen; after a refusal the open form must.
-    else if (message) run.reload();
+    else if (message) onReload();
   }
+
+  async function calculate() {
+    setCalculating(true);
+    setCalculateFailure(null);
+    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    setCalculating(false);
+    if (!outcome.ok) {
+      setCalculateFailure(outcome.failure);
+      if (entryRefusalOf(outcome.failure.details) === 'closed') void reread(null);
+      return;
+    }
+    setRefusal(null);
+    onRun(outcome.data);
+    setNotice(t('run.done.calculated'));
+    void refreshEntries();
+  }
+
+  function saved(entry: RunEntry, now: PayrollRun) {
+    if (entries.state.status === 'ready') entries.setData({ items: [...items, entry] });
+    else entries.reload();
+    void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+  }
+
+  function removed(entry: RunEntry) {
+    entries.setData({ items: items.filter((item) => item.id !== entry.id) });
+    setDeleted((prev) => [...prev, { entry, calculatedAt: run.calculated_at }]);
+    void reread(t('saved.deleted'));
+  }
+
+  const month: RunMonth = {
+    run,
+    entries,
+    items,
+    editable: open && mayManage,
+    onSaved: saved,
+    onDeleted: removed,
+    onStale: () => void reread(null),
+  };
 
   return (
     <>
       <PageHeader
-        title={t('run.title', { month: monthLabel(current.month) })}
+        title={t('run.title', { month: monthLabel(run.month) })}
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-2">
-            {entities.name(current.legal_entity_id)}
-            <RunStatusBadge status={current.status} />
+            {entities.name(run.legal_entity_id)}
+            <RunStatusBadge status={run.status} />
           </span>
         }
       />
@@ -118,9 +180,9 @@ export function PayrollRunPage({ runId }: { runId: string }) {
         <Link href={PAYROLL_PATHS.runs} className="text-primary underline-offset-4 hover:underline">
           {t('run.back')}
         </Link>
-        {current.calculated_at && permissions.can(PERMISSION.payrollReportRead) ? (
+        {run.calculated_at && permissions.can(PERMISSION.payrollReportRead) ? (
           <Link
-            href={`${REPORT_PATHS.report('PAYROLL')}${filtersQuery({ legal_entity_id: current.legal_entity_id, run_id: current.id })}`}
+            href={`${REPORT_PATHS.report('PAYROLL')}${filtersQuery({ legal_entity_id: run.legal_entity_id, run_id: run.id })}`}
             className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
           >
             <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
@@ -128,13 +190,27 @@ export function PayrollRunPage({ runId }: { runId: string }) {
           </Link>
         ) : null}
       </p>
-      <RunSteps run={current} />
+      <RunSteps run={run} />
       <Notice text={notice} />
-      <RunActions run={current} entityName={entities.name(current.legal_entity_id)} onChanged={changed} />
-      <RunTotals run={current} version={version} />
-      {current.warning_count > 0 ? (
+      <RunActions
+        run={run}
+        returned={returned}
+        entityName={entities.name(run.legal_entity_id)}
+        refusal={refusal}
+        onRefusal={setRefusal}
+        calculating={calculating}
+        calculateHere={!bar}
+        calculateFailure={bar ? null : calculateFailure}
+        onCalculate={() => void calculate()}
+        onChanged={(next, message) => {
+          onRun(next);
+          setNotice(message);
+        }}
+      />
+      <RunTotals run={run} />
+      {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
-          {t(actionsFor(current.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: current.warning_count })}
+          {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
         </InlineMessage>
       ) : null}
       <FilterTabs<Tab>
@@ -146,43 +222,72 @@ export function PayrollRunPage({ runId }: { runId: string }) {
           { key: 'entries', label: t('run.tab.entries') },
         ]}
       />
-      {tab === 'employees' ? (
-        <EmployeesTable key={version} run={current} />
-      ) : (
-        <EntriesPanel run={current} onChanged={(message) => void reread(message)} onStale={() => void reread(null)} />
-      )}
+      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
+      {tab === 'employees' ? <EmployeesSection month={month} deleted={deleted} /> : <EntriesPanel month={month} />}
+      {bar ? (
+        <UncalculatedBar
+          run={run}
+          changes={changes}
+          mayManage={mayManage}
+          calculating={calculating}
+          failure={calculateFailure}
+          onCalculate={() => void calculate()}
+        />
+      ) : null}
     </>
   );
+}
+
+/** The run with its one-off entries, as the table and the full list of entries share them. */
+interface RunMonth {
+  run: PayrollRun;
+  entries: ReturnType<typeof useApiLoad<RunEntryList>>;
+  items: RunEntry[];
+  editable: boolean;
+  onSaved: (entry: RunEntry, now: PayrollRun) => void;
+  onDeleted: (entry: RunEntry) => void;
+  /** The run is no longer open: the page reads its status again. */
+  onStale: () => void;
 }
 
 // --- actions ---------------------------------------------------------------------------------------
 
 function RunActions({
   run,
+  returned,
   entityName,
+  refusal,
+  onRefusal,
+  calculating,
+  calculateHere,
+  calculateFailure,
+  onCalculate,
   onChanged,
 }: {
   run: PayrollRun;
+  returned: RunReturn;
   entityName: string;
-  onChanged: (next: PayrollRun, message: string | null, reloadTables: boolean) => void;
+  refusal: LockRefusal | null;
+  onRefusal: (refusal: LockRefusal | null) => void;
+  calculating: boolean;
+  /** False while the bar under the table has the button. */
+  calculateHere: boolean;
+  calculateFailure: ApiFailure | null;
+  onCalculate: () => void;
+  onChanged: (next: PayrollRun, message: string | null) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
-  const returned = useRunReturn(run);
   // Returned, but the run did not open by itself: calculating opens it (T-0185).
   const stuck = run.status === 'REVIEWED' && returned.kind === 'returned';
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [waiting, setBusy] = useState<string | null>(null);
+  const busy = calculating ? 'calculate' : waiting;
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [wps, setWps] = useState<WpsFile | null>(null);
-  /**
-   * The lock was refused because the inputs changed after the calculation (employee codes):
-   * an objection (T-0140, PENALTIES_CHANGED) and/or a loan installment (T-0164, LOANS_CHANGED).
-   */
-  const [refusal, setRefusal] = useState<LockRefusal | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
@@ -193,20 +298,8 @@ function RunActions({
     if (sendRefused > 0) refusedRef.current?.focus();
   }, [sendRefused]);
 
-  function recalculated() {
-    setRefusal(null);
-    setSendRefused(0);
-  }
-
-  async function calculate() {
-    setBusy('calculate');
-    setFailure(null);
-    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
-    setBusy(null);
-    if (!outcome.ok) return setFailure(outcome.failure);
-    recalculated();
-    onChanged(outcome.data, t('run.done.calculated'), true);
-  }
+  // Calculated again: the refusal is about the old numbers.
+  useEffect(() => setSendRefused(0), [run.calculated_at]);
 
   function askSend() {
     setSendFailure(null);
@@ -226,14 +319,14 @@ function RunActions({
         return false;
       }
       setConfirmSend(false);
-      setRefusal(null);
-      onChanged({ ...run, needs_recalculation: true }, null, false);
+      onRefusal(null);
+      onChanged({ ...run, needs_recalculation: true }, null);
       setSendRefused((n) => n + 1);
       return false;
     }
     setConfirmSend(false);
     setSendRefused(0);
-    onChanged(outcome.data, t('run.done.reviewed'), false);
+    onChanged(outcome.data, t('run.done.reviewed'));
     return false;
   }
 
@@ -248,16 +341,16 @@ function RunActions({
         // The server put the run back to CALCULATED: close the dialog, say what to do next and
         // show the run's real status (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        setRefusal(refused);
+        onRefusal(refused);
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
-        if (fresh.ok) onChanged(fresh.data, null, false);
+        if (fresh.ok) onChanged(fresh.data, null);
         return false;
       }
       setLockFailure(outcome.failure);
       return false;
     }
     setConfirmLock(false);
-    onChanged(outcome.data, t('run.done.locked'), false);
+    onChanged(outcome.data, t('run.done.locked'));
     return false;
   }
 
@@ -273,8 +366,8 @@ function RunActions({
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const buttons = [
-    actions.includes('calculate') && mayManage ? (
-      <Button key="calc" type="button" variant={run.status === 'DRAFT' ? 'default' : 'outline'} disabled={!!busy} onClick={() => void calculate()}>
+    actions.includes('calculate') && mayManage && calculateHere ? (
+      <Button key="calc" type="button" variant={run.status === 'DRAFT' ? 'default' : 'outline'} disabled={!!busy} onClick={onCalculate}>
         <CalculatorIcon aria-hidden="true" />
         {busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate')}
       </Button>
@@ -320,33 +413,18 @@ function RunActions({
           ) : null}
         </InlineMessage>
       ) : null}
-      {run.status === 'LOCKED' ? (
-        <InlineMessage tone="info" role="status">
-          {t('run.lockedNote')}
-        </InlineMessage>
-      ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {refusal ? (
         <InlineMessage tone="warning" role="alert">
           {refusal.penalties ? <p>{t('lock.penaltiesChanged', { employees: refusal.penalties.join('، ') || '—' })}</p> : null}
           {refusal.loans ? <p>{t('lock.loansChanged', { employees: refusal.loans.join('، ') || '—' })}</p> : null}
           {mayManage ? (
-            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={() => void calculate()}>
+            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={onCalculate}>
               <CalculatorIcon aria-hidden="true" />
               {busy === 'calculate' ? t('run.calculating') : t('lock.recalculateNow')}
             </Button>
           ) : null}
         </InlineMessage>
-      ) : null}
-      {run.needs_recalculation && !refusal ? (
-        <RecalculateNotice
-          run={run}
-          mayManage={mayManage}
-          onRecalculated={(next) => {
-            recalculated();
-            onChanged(next, t('run.done.calculated'), true);
-          }}
-        />
       ) : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {run.needs_recalculation && sendRefused > 0 ? (
@@ -363,6 +441,7 @@ function RunActions({
           </InlineMessage>
         </div>
       ) : null}
+      <CalculateFailure failure={calculateFailure} />
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       {wps ? <WpsResult file={wps} /> : null}
       {confirmSend ? (
@@ -465,18 +544,18 @@ function WpsResult({ file }: { file: WpsFile }) {
 
 // --- totals ----------------------------------------------------------------------------------------
 
-function useComparison(run: PayrollRun, version: number) {
+function useComparison(run: PayrollRun) {
   const client = useApiClient();
   return useApiLoad<RunComparison>(
     () => payrollApi.comparison(client, run.id),
-    [client, run.id, run.calculated_at, version],
+    [client, run.id, run.calculated_at],
   );
 }
 
-function RunTotals({ run, version }: { run: PayrollRun; version: number }) {
+function RunTotals({ run }: { run: PayrollRun }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const comparison = useComparison(run, version);
+  const comparison = useComparison(run);
   if (!run.calculated_at) {
     return (
       <InlineMessage tone="info" role="status" className="mb-6">
@@ -520,44 +599,181 @@ function RunTotals({ run, version }: { run: PayrollRun; version: number }) {
 
 // --- the table per employee --------------------------------------------------------------------------
 
-/** Every payslip of the run (pages of 200), so filters and totals cover the whole run. */
-function useAllPayslips(runId: string, enabled: boolean) {
+/**
+ * Every payslip of the run (pages of 200), so filters and totals cover the whole run. After a
+ * recalculation the old ones stay until the new ones are read; `calculatedAt` says which they are.
+ */
+function useAllPayslips(runId: string, calculatedAt: string | null) {
   const client = useApiClient();
-  const [state, setState] = useState<LoadState<Payslip[]>>({ status: 'loading' });
+  const [state, setState] = useState<LoadState<{ payslips: Payslip[]; calculatedAt: string }>>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!enabled) return;
+    if (!calculatedAt) return;
     let active = true;
-    setState({ status: 'loading' });
+    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     void (async () => {
-      const items: Payslip[] = [];
+      const payslips: Payslip[] = [];
       let cursor: string | undefined;
       for (;;) {
         const outcome = await callApi(() => payrollApi.listPayslips(client, runId, { cursor, limit: PAYROLL_MAX_PAGE }));
         if (!active) return;
         if (!outcome.ok) return setState({ status: 'failed', failure: outcome.failure });
-        items.push(...outcome.data.items);
+        payslips.push(...outcome.data.items);
         if (!outcome.data.page.has_more || !outcome.data.page.next_cursor) break;
         cursor = outcome.data.page.next_cursor;
       }
-      setState({ status: 'ready', data: items });
+      setState({ status: 'ready', data: { payslips, calculatedAt } });
     })();
     return () => {
       active = false;
     };
-  }, [client, runId, enabled, attempt]);
+  }, [client, runId, calculatedAt, attempt]);
   return { state, reload: () => setAttempt((n) => n + 1) };
+}
+
+/** The employees of the run and, from their rows, the dialog that adds to one of them (T-0197). */
+function EmployeesSection({ month, deleted }: { month: RunMonth; deleted: readonly DeletedEntry[] }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const { run, entries, items, editable } = month;
+  const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
+  return (
+    <>
+      {editable ? <p className="mb-4 text-sm">{t('row.hint')}</p> : null}
+      {entries.state.status === 'failed' ? (
+        <InlineMessage tone="warning" role="status" className="mb-4">
+          <p>{t('row.entriesFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={entries.reload}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {run.calculated_at ? (
+        <EmployeesTable run={run} items={items} deleted={deleted} onAdd={onAdd} />
+      ) : (
+        <DraftTable run={run} items={items} onAdd={onAdd} />
+      )}
+      {adding ? (
+        <EntryDialog
+          run={run}
+          employeeId={adding.employeeId}
+          existing={items}
+          initialKind={adding.kind}
+          fixedKind
+          title={(kind) => t(`row.title.${kind}`, { name: adding.name })}
+          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          submitLabel={(kind) => t(`add.save.${kind}`)}
+          onClose={(unsure) => {
+            setAdding(null);
+            if (unsure) {
+              entries.reload();
+              month.onStale();
+            }
+          }}
+          onRefused={(refusal) => (refusal === 'closed' ? month.onStale() : undefined)}
+          onSaved={(entry, now) => {
+            setAdding(null);
+            month.onSaved(entry, now);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+type AddFor = ((employeeId: string, name: string) => (kind: EntryKind) => void) | null;
+
+/**
+ * Before the first calculation there are no salaries, but the month can be filled in: the active
+ * employees of the legal entity with what was entered for each. Who is paid is decided by the server.
+ */
+function DraftTable({ run, items, onAdd }: { run: PayrollRun; items: readonly RunEntry[]; onAdd: AddFor }) {
+  const { t } = usePayrollTranslation();
+  const directory = useEmployeeDirectory({ activeOnly: true });
+  const pick = usePick();
+  const wide = useIsWide();
+  const [query, setQuery] = useState('');
+  const state = directory.people.state;
+  if (state.status === 'loading') return <LoadingState lines={6} />;
+  const people = directory.list.filter((employee) => employee.legal_entity_id === run.legal_entity_id);
+  if (!onAdd || state.status === 'failed' || people.length === 0) {
+    return <EmptyState icon={CalculatorIcon} title={t('table.notCalculatedTitle')} description={t('table.notCalculated')} />;
+  }
+  const changes = uncalculatedChanges(items, [], null);
+  const needle = query.trim().toLowerCase();
+  const rows = people
+    .map((employee) => ({ employee, name: pick(employee.full_name_ar, employee.full_name_en) }))
+    .filter(({ employee, name }) => name.toLowerCase().includes(needle) || employee.employee_code.toLowerCase().includes(needle));
+  return (
+    <>
+      <Field label={t('table.search')} className="mb-4 max-w-80">
+        {(control) => <Input {...control} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
+      </Field>
+      {directory.truncated ? (
+        <InlineMessage tone="warning" role="status" className="mb-2">
+          {t('row.truncated', { n: directory.list.length })}
+        </InlineMessage>
+      ) : null}
+      {rows.length === 0 ? (
+        <EmptyState icon={UsersIcon} title={t('table.emptyTitle')} description={t('table.emptyDraft')} />
+      ) : (
+        <TableRegion label={t('row.draftCaption')}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t('row.draftCaption')}</caption>
+            <thead className="bg-muted text-muted-foreground">
+              <tr>
+                <th scope="col" className={thClasses}>{t('col.employee')}</th>
+                {wide ? ENTRY_KINDS.map((kind) => <th key={kind} scope="col" className={thClasses}>{t(`row.column.${kind}`)}</th>) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ employee, name }) => (
+                <tr key={employee.id} className="border-t border-border">
+                  <th scope="row" className={thClasses}>
+                    {name}
+                    <bdi dir="ltr" className="block text-start font-mono text-xs font-normal text-muted-foreground">{employee.employee_code}</bdi>
+                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onAdd={onAdd(employee.id, name)} />}
+                  </th>
+                  {wide
+                    ? ENTRY_KINDS.map((kind) => (
+                        <td key={kind} className={tdClasses}>
+                          <div className="flex flex-col items-start gap-1.5">
+                            <UncalculatedMarks changes={changes} employeeId={employee.id} kind={kind} />
+                            <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
+                          </div>
+                        </td>
+                      ))
+                    : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableRegion>
+      )}
+    </>
+  );
 }
 
 /** An item column beside its total: quieter, and marked off by a line. */
 const itemClasses = cn(moneyClasses, 'border-s border-border font-normal text-muted-foreground');
 
-function EmployeesTable({ run }: { run: PayrollRun }) {
+function EmployeesTable({
+  run,
+  items: entered,
+  deleted,
+  onAdd,
+}: {
+  run: PayrollRun;
+  items: readonly RunEntry[];
+  deleted: readonly DeletedEntry[];
+  onAdd: AddFor;
+}) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const directory = useEmployeeDirectory();
-  const payslips = useAllPayslips(run.id, !!run.calculated_at);
-  const comparison = useComparison(run, 0);
+  const payslips = useAllPayslips(run.id, run.calculated_at);
+  const comparison = useComparison(run);
   const client = useApiClient();
   // The order and the printed names of the items; the amounts come from the payslips themselves.
   const named = useApiLoad(() => payrollApi.columns(client, run.id), [client, run.id, run.calculated_at]);
@@ -569,11 +785,12 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [warningsOnly, setWarningsOnly] = useState(false);
 
-  if (!run.calculated_at) {
-    return <EmptyState icon={CalculatorIcon} title={t('table.notCalculatedTitle')} description={t('table.notCalculated')} />;
-  }
   if (payslips.state.status === 'loading') return <LoadingState lines={8} />;
   if (payslips.state.status === 'failed') return <ApiFailureState failure={payslips.state.failure} onRetry={payslips.reload} />;
+
+  const all = payslips.state.data.payslips;
+  // Beside the payslips on screen: after a recalculation both change together.
+  const changes = uncalculatedChanges(entered, deleted, payslips.state.data.calculatedAt);
 
   // Without a run last month the server marks everybody as new: then there is nothing to compare with.
   const compared = comparison.state.status === 'ready' && comparison.state.data.previous_run_id ? comparison.state.data.items : undefined;
@@ -583,7 +800,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
     return found ? pick(found.full_name_ar, found.full_name_en) : t('common.unknownEmployee');
   };
   const needle = query.trim().toLowerCase();
-  const rows = payslips.state.data
+  const rows = all
     .map((payslip) => ({ payslip, columns: payslipColumns(payslip), amounts: itemAmounts(payslip), diff: diffs.get(payslip.employee_id), name: nameOf(payslip.employee_id) }))
     .filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
@@ -593,12 +810,12 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
     });
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
-  const carriedLists = payslips.state.data.map(carriedOf).filter((lines) => lines.length > 0);
+  const carriedLists = all.map(carriedOf).filter((lines) => lines.length > 0);
   const carriedCount = carriedLists.length;
   const carriedSum = carriedLists.reduce((total, lines) => total + carriedTotal(lines), 0);
-  const notPriced = notPricedInRun(payslips.state.data);
-  const noAttendance = payslips.state.data.some((payslip) => payslip.warnings.includes('NO_ATTENDANCE_RECORDED'));
-  const items = itemColumns(payslips.state.data, printed);
+  const notPriced = notPricedInRun(all);
+  const noAttendance = all.some((payslip) => payslip.warnings.includes('NO_ATTENDANCE_RECORDED'));
+  const items = itemColumns(all, printed);
   /** The item columns shown beside a total: none while it is closed, and never on a phone. */
   const shownItems = (group: ItemGroup) => {
     if (!wide || !opened[group]) return [];
@@ -646,7 +863,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
         <CheckboxField name="warnings" label={t('table.warningsOnly')} checked={warningsOnly} onChange={setWarningsOnly} />
       </div>
       <p className="mb-2 text-sm text-muted-foreground" role="status">
-        {t('table.count', { shown: rows.length, total: payslips.state.data.length })}
+        {t('table.count', { shown: rows.length, total: all.length })}
       </p>
       {carriedCount > 0 ? (
         <InlineMessage tone="info" className="mb-2">
@@ -704,8 +921,19 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
                       </td>
                     );
                   });
+                const add = onAdd?.(payslip.employee_id, name) ?? null;
+                /** A cell HR can add to: the calculated amount, what is not in it yet, and the button. */
+                const entryCell = (kind: EntryKind, amount: number) => (
+                  <td className={moneyClasses}>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <Sar halalas={amount} />
+                      {wide ? <UncalculatedMarks changes={changes} employeeId={payslip.employee_id} kind={kind} /> : null}
+                      {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
+                    </div>
+                  </td>
+                );
                 return (
-                  <tr key={payslip.id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
+                  <tr key={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
                     <th scope="row" className={cn(thClasses, pinned, anyOpen && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
                       <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
                         {name}
@@ -721,12 +949,13 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
                       </span>
                       <PhoneNet halalas={columns.net} />
                       <CarriedForwardNote lines={carriedOf(payslip)} />
+                      {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onAdd={add} />}
                     </th>
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
-                    <td className={moneyClasses}><Sar halalas={columns.allowances} /></td>
+                    {entryCell('ADDITION', columns.allowances)}
                     {itemCells('allowances')}
-                    <td className={moneyClasses}><Sar halalas={columns.overtime} /></td>
-                    <td className={moneyClasses}><Sar halalas={columns.deductions} /></td>
+                    {entryCell('OVERTIME', columns.overtime)}
+                    {entryCell('DEDUCTION', columns.deductions)}
                     {itemCells('deductions')}
                     <td className={moneyClasses}><Sar halalas={columns.gosi} /></td>
                     <td className={`${moneyClasses} font-semibold`}><Sar halalas={columns.net} /></td>
@@ -784,31 +1013,19 @@ function DiffCell({ diff, joined }: { diff: ComparisonItem | undefined; /** Hire
 
 // --- one-off entries ------------------------------------------------------------------------------
 
-function EntriesPanel({
-  run,
-  onChanged,
-  onStale,
-}: {
-  run: PayrollRun;
-  onChanged: (message: string) => void;
-  /** The run is no longer open: the page reads its status again. */
-  onStale: () => void;
-}) {
+/** Every entry of the month in one list. */
+function EntriesPanel({ month }: { month: RunMonth }) {
   const { t } = usePayrollTranslation();
-  const client = useApiClient();
   const pick = usePick();
-  const permissions = usePermissions();
+  const { run, entries, items, editable } = month;
   const directory = useEmployeeDirectory({ activeOnly: true });
-  const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
-  const editable = actionsFor(run.status).includes('entries') && permissions.can(PERMISSION.payrollRunManage);
   const lineLabel = useLineLabel();
 
   if (entries.state.status === 'loading') return <LoadingState lines={4} />;
   if (entries.state.status === 'failed') return <ApiFailureState failure={entries.state.failure} onRetry={entries.reload} />;
-  const items = entries.state.data.items;
   const nameOf = (id: string) => {
     const found = directory.byId.get(id);
     return found ? pick(found.full_name_ar, found.full_name_en) : t('common.unknownEmployee');
@@ -818,7 +1035,7 @@ function EntriesPanel({
   return (
     <section ref={sectionRef} tabIndex={-1} aria-label={t('run.tab.entries')} className="outline-none">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{editable ? t('entries.hint') : t('entries.readOnly')}</p>
+        {editable ? <p className="text-sm text-muted-foreground">{t('entries.hint')}</p> : null}
         {editable ? (
           <Button type="button" onClick={() => setAdding(true)}>
             <PlusIcon aria-hidden="true" />
@@ -889,14 +1106,13 @@ function EntriesPanel({
             setAdding(false);
             if (unsure) {
               entries.reload();
-              onStale();
+              month.onStale();
             }
           }}
-          onRefused={(refusal) => (refusal === 'closed' ? onStale() : undefined)}
+          onRefused={(refusal) => (refusal === 'closed' ? month.onStale() : undefined)}
           onSaved={(entry, now) => {
-            entries.setData({ items: [...items, entry] });
             setAdding(false);
-            onChanged(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+            month.onSaved(entry, now);
           }}
         />
       ) : null}
@@ -905,11 +1121,10 @@ function EntriesPanel({
           entry={removing}
           month={run.month}
           onClose={() => setRemoving(null)}
-          onRefused={onStale}
+          onRefused={month.onStale}
           onDeleted={() => {
-            entries.setData({ items: items.filter((item) => item.id !== removing.id) });
             setRemoving(null);
-            onChanged(t('saved.deleted'));
+            month.onDeleted(removing);
             // The row's button is gone: focus stays in this section.
             requestAnimationFrame(() => sectionRef.current?.focus());
           }}
