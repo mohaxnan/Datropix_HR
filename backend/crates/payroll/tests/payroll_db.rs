@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
-use approvals::requests::{Decision, DecisionInput};
+use approvals::requests::{
+    ApprovalRequest, CancelInput, Decision, DecisionInput, HistoryEvent, RequestStatus,
+    ResubmitInput,
+};
 use audit::RequestMeta;
 use chrono::{DateTime, TimeZone, Utc};
 use db::testing::TestDb;
@@ -293,6 +296,7 @@ async fn drain(w: &World) {
         approvals::REQUEST_APPROVED,
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
+        approvals::REQUEST_RETURNED,
     ] {
         registry
             .subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(3))
@@ -775,6 +779,226 @@ async fn a_rejected_run_goes_back_and_other_tenants_see_nothing() {
     .await
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::ValidationFailed);
+
+    w.db.drop_database().await;
+}
+
+// --- T-0185: a run returned for changes --------------------------------------------------------
+
+const RETURN_NOTE: &str = "Add the November bonus";
+
+/// Sends the run for approval; the owner returns it with [`RETURN_NOTE`]. The worker has not run yet.
+async fn sent_and_returned(w: &World, run: Uuid) -> Uuid {
+    let approval = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap()
+        .approval_request_id
+        .unwrap();
+    let returned = owner_decides(w, approval, Decision::Return).await.unwrap();
+    assert_eq!(returned.status, RequestStatus::Returned);
+    approval
+}
+
+async fn owner_decides(
+    w: &World,
+    approval: Uuid,
+    decision: Decision,
+) -> Result<ApprovalRequest, kernel::AppError> {
+    let engine = &w.module.attendance.approvals;
+    let owner = caller(&w.owner);
+    let detail = approvals::requests::get(engine, &owner, approval).await?;
+    let input = DecisionInput {
+        decision,
+        activation: detail.request.activation,
+        comment: Some(RETURN_NOTE.into()),
+    };
+    approvals::requests::decide(engine, &owner, &meta(), approval, &input).await
+}
+
+/// Return → edit → calculate → send again → approve → lock; the old approval is dead throughout.
+#[tokio::test]
+async fn a_returned_run_is_corrected_and_sent_again_as_a_new_request() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let module = &w.module;
+    let engine = &module.attendance.approvals;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    // Even when the company allows one open request of this type at a time.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let limited = sqlx::query(
+        "UPDATE approval_request_types SET submit_limit = '{\"kind\": \"ONE_OPEN\"}' \
+         WHERE tenant_id = $1 AND code = 'payroll_run'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(limited.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    let before = payroll::runs::get(module, &hr, run).await.unwrap();
+    let old = sent_and_returned(&w, run).await;
+    drain(&w).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+
+    // The approver's note reaches HR: the sender and anyone else who may read requests.
+    for reader in [&w.hr, &w.officer] {
+        let detail = approvals::requests::get(engine, &caller(reader), old)
+            .await
+            .unwrap();
+        let last = detail.history.last().unwrap();
+        assert_eq!(last.event, HistoryEvent::Return);
+        assert_eq!(last.comment.as_deref(), Some(RETURN_NOTE));
+        // What the approver read: the entity and the money, in halalas.
+        assert_eq!(
+            detail.request.facts,
+            serde_json::json!({
+                "month": "2026-11",
+                "legal_entity_name_ar": "منشأة",
+                "legal_entity_name_en": "Synthetic Main",
+                "employee_count": before.employee_count,
+                "gross_total": before.gross_total.halalas(),
+                "deduction_total": before.deduction_total.halalas(),
+                "net_total": before.net_total.halalas(),
+            })
+        );
+    }
+
+    // The old request is never sent again (nor with other facts) and never approved.
+    let resubmit = ResubmitInput {
+        facts: Some(serde_json::json!({ "net_total": 1 })),
+        comment: None,
+        answers: None,
+    };
+    let refused = approvals::requests::resubmit(engine, &hr, &meta(), old, &resubmit)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(refused.details[0].code, "SENT_FROM_RECORD");
+    assert_eq!(
+        owner_decides(&w, old, Decision::Approve)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+
+    // A corrected entry needs a fresh calculation before it can be sent.
+    add_bonus(&w, run, w.saudi, 50_000).await;
+    assert_review_refused(&w, run).await;
+    calculate(&w, run).await;
+    let sent = payroll::runs::review(module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(
+        sent.gross_total.halalas(),
+        before.gross_total.halalas() + 50_000
+    );
+    let new = sent.approval_request_id.unwrap();
+    assert_ne!(new, old);
+
+    // The old request still approves nothing, and closing it leaves the new round alone.
+    assert_eq!(
+        owner_decides(&w, old, Decision::Approve)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+    let close = CancelInput { comment: None };
+    approvals::requests::cancel(engine, &hr, &meta(), old, &close)
+        .await
+        .unwrap();
+    drain(&w).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Reviewed, false));
+    let error = payroll::runs::lock(module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+
+    let detail = approvals::requests::get(engine, &caller(&w.owner), new)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.facts["gross_total"],
+        sent.gross_total.halalas()
+    );
+    owner_approves(&w, new).await;
+    drain(&w).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Approved, false));
+    lock(&w, run).await;
+    assert_eq!(bonus_paid(&w, run, w.saudi).await, Some(50_000));
+    let locked = payroll::runs::get(module, &hr, run).await.unwrap();
+    assert_eq!(locked.net_total, sent.net_total);
+    assert_eq!(locked.approval_request_id, Some(new));
+
+    w.db.drop_database().await;
+}
+
+/// A run returned before `request.returned` existed is still REVIEWED: calculating it reopens it,
+/// and an event that arrives late changes nothing. Only for a returned request, only in the company.
+#[tokio::test]
+async fn a_run_stuck_after_a_return_is_reopened_by_calculating_it() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let module = &w.module;
+    let engine = &module.attendance.approvals;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let old = sent_and_returned(&w, run).await;
+    // No worker yet: exactly the stuck state.
+    assert_eq!(state(&w, run).await, (RunStatus::Reviewed, false));
+
+    // Another company reaches neither the run nor its approval.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let stranger = caller(&stranger);
+    let error = payroll::runs::calculate_run(module, &stranger, &meta(), run)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = approvals::requests::get(engine, &stranger, old)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    // Nor does someone who may only read payroll reopen it.
+    let error = payroll::runs::calculate_run(module, &caller(&w.officer), &meta(), run)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(state(&w, run).await, (RunStatus::Reviewed, false));
+
+    calculate(&w, run).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let reopened: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.reopen'",
+    )
+    .bind(run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(reopened, 1);
+
+    // Sent again before the old event is handled: the event belongs to the old request.
+    add_bonus(&w, run, w.saudi, 50_000).await;
+    calculate(&w, run).await;
+    let new = payroll::runs::review(module, &hr, &meta(), run)
+        .await
+        .unwrap()
+        .approval_request_id
+        .unwrap();
+    drain(&w).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Reviewed, false));
+    // Waiting for a decision, the run stays frozen.
+    let error = payroll::runs::calculate_run(module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "RUN_NOT_OPEN");
+    owner_approves(&w, new).await;
+    drain(&w).await;
+    assert_eq!(state(&w, run).await, (RunStatus::Approved, false));
 
     w.db.drop_database().await;
 }

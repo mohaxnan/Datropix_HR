@@ -416,7 +416,7 @@ pub async fn delete_payroll_entry(
     operation_id = "calculatePayrollRun",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The run, CALCULATED, with fresh payslips and totals.", body = PayrollRun),
+        (status = 200, description = "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

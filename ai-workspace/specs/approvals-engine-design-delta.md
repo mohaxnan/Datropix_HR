@@ -186,8 +186,9 @@ RETURNED ──(requester / HR cancel)──▶ CANCELLED
 ## D10. Outbox events
 
 Published with `jobs::publish` in the transaction that makes the request terminal:
-`request.approved`, `request.rejected`, `request.cancelled` (and `request.returned` for the requester's
-notification later). Payload: `{request_id, request_type_code, module, entity_ref, round}`. Owning modules
+`request.approved`, `request.rejected`, `request.cancelled`, and `request.returned` on a return (T-0185; only
+payroll subscribes: it reopens the run, and the returned `payroll_run` request is never resubmitted).
+Payload: `{request_id, request_type_code, module, entity_ref, round}`. Owning modules
 subscribe (`Registry::subscribe`) and filter by `module`. The effect (e.g. deduct leave balance) runs in the
 module's job handler, idempotent on `request_id`.
 

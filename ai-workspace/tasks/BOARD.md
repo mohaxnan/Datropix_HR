@@ -216,6 +216,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180, T-0181 B2 |
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0150, T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ⬜ | P0 | T-0168 |
+| T-0185 | A payroll run returned for changes is editable again (backend ready, #418 merged; web part open) | claude-backend + claude-web | claude-backend | 🟣 | P1 | — |
 | T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
 | T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |

@@ -769,7 +769,7 @@ pub async fn cancel_request(
     params(RequestPath),
     request_body = ResubmitInput,
     responses(
-        (status = 200, description = "The request in its new round, waiting at step 1.", body = ApprovalRequest),
+        (status = 200, description = "The request in its new round, waiting at step 1. 409 `request_type_code` SENT_FROM_RECORD for a `payroll_run`: correct the run and send it for approval again (a new request).", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

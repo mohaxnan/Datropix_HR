@@ -3186,7 +3186,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The request in its new round, waiting at step 1."
+          description: "The request in its new round, waiting at step 1. 409 `request_type_code` SENT_FROM_RECORD for a `payroll_run`: correct the run and send it for approval again (a new request)."
           content:
             application/json:
               schema:
@@ -5278,7 +5278,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The run, CALCULATED, with fresh payslips and totals.
+          description: "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN."
           content:
             application/json:
               schema:
@@ -12310,6 +12310,10 @@ components:
           format: "uuid"
         facts:
           type: "object"
+          description: |-
+            Flat facts by request type (codes, whole numbers, money in halalas). `payroll_run`: month, legal_entity_name_ar,
+            legal_entity_name_en, employee_count, gross_total, deduction_total, net_total; requests sent before T-0185 have no
+            legal entity, gross or deductions.
         id:
           type: "string"
           format: "uuid"

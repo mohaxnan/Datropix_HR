@@ -1,7 +1,8 @@
 //! The post-approval action (card T-0121): the approvals engine publishes `request.approved` /
-//! `request.rejected` / `request.cancelled` in the deciding transaction; the worker fans each one
-//! out to the job [`DECISION_JOB`]. APPROVED moves a REVIEWED run to APPROVED (it still needs the
-//! manual lock); REJECTED and CANCELLED bring it back to CALCULATED so HR can fix and re-send it.
+//! `request.rejected` / `request.cancelled` / `request.returned` in the deciding transaction; the
+//! worker fans each one out to the job [`DECISION_JOB`]. APPROVED moves a REVIEWED run to APPROVED
+//! (it still needs the manual lock); REJECTED, CANCELLED and RETURNED (T-0185) bring it back to
+//! CALCULATED so HR can fix and re-send it (as a new request).
 //!
 //! Idempotent: a run that is no longer REVIEWED with that request is left alone (the row is locked
 //! while the job decides). Events of other modules are ignored.
@@ -52,7 +53,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let next = match payload.event_type.as_str() {
         "request.approved" => RunStatus::Approved,
-        "request.rejected" | "request.cancelled" => RunStatus::Calculated,
+        "request.rejected" | "request.cancelled" | "request.returned" => RunStatus::Calculated,
         _ => return Ok(Applied::Ignored),
     };
     let (Some(MODULE), Some(run_id)) = (payload.event.module.as_deref(), payload.event.entity_ref)
