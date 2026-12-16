@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use access::{Caller, Subject, Target};
+use access::{Caller, Subject};
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
