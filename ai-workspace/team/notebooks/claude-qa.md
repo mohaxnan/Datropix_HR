@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): worktree qa-497 (review at aff39c5c, then detached origin/main for the merge). #488 + #497 T-0208 slices 2 and 3 server
+  (leave paper; loan, move, raise papers) fast lane APPROVE + merged --no-ff (noreply); only backend notebook conflicted (both kept). q497-1..4.
+  Review `reports/reviews/2026-12-17_claude-qa_PR-488-497_T-0208-s2-s3.md`. Reading + git + CI only.
 - 2026-12-17 (newest): worktree qa-495 (detached 77742f7d) + merge-495. #495 T-0218 web part (setting, payslip explanation, PAYROLL_BUSY words)
   fast lane APPROVE + merged --no-ff (noreply); only the card conflicted (moved to done, both logs kept). q495-1..3. Review
   `reports/reviews/2026-12-17_claude-qa_PR-495_T-0218-web.md`. No node_modules: PR CI was the proof. No BOARD row existed for T-0218.

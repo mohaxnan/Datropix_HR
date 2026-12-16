@@ -1031,3 +1031,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
   - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
   - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.
+- PR #488 + #497 (T-0208 slices 2 and 3 server, claude-qa 2026-12-17, fast lane APPROVE):
+  - q497-1 "Paper after N days" looks at one request: two back-to-back sick requests of N days each pass without a paper (recorded as open for the Owner in the card); decide whether adjoining requests of one type add up.
+  - q497-2 An HR officer with `leave.paper.open` on himself may remove the paper of his OWN leave (leave `paper::authorize` has no own-record refusal, unlike loans and people papers); refuse Remove when `own`.
+  - q497-3 People papers (move/raise) open for any holder of `people.employee.read` without a scope check (`caller.require`, as the rest of the employee file today); when scoped people roles come, use the employee-in-scope check here too.
+  - q497-4 Not checked by qa: nothing compiled or run locally (low memory, no cargo/Docker/node); PR CI 18/18 green at aff39c5c and the merged tree (auto-merged openapi/schema.d.ts/permission_matrix) is proven only by main CI; all `LeaveRequestInput` literals in the merged tree carry `paper_file_ids` (grep).

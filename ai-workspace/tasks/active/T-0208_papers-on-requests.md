@@ -110,3 +110,7 @@ Out (do NOT do here):
   trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
   another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
   refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).
+- 2026-12-17 claude-qa: **slices 2 and 3 server (#488 + #497) reviewed (fast lane) → APPROVE, merged locally --no-ff (noreply).** Reading + git
+  + CI (18/18 green at aff39c5c); nothing run locally. Manager: state only, 403 list / 404 file; employee adds, HR removes; loan paper never
+  removed on one's own loan; people papers refuse own record. Non-blocking q497-1..4 in T-0116 (split requests pass the N-days rule; HR can remove
+  the paper of his own leave). Review `reports/reviews/2026-12-17_claude-qa_PR-488-497_T-0208-s2-s3.md`. Card stays ACTIVE (web of slices 1 to 3).
