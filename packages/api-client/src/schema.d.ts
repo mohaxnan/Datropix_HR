@@ -16705,7 +16705,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The OPEN assignment; the asset is now ASSIGNED. */
+            /** @description The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -17013,7 +17013,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited. */
+            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

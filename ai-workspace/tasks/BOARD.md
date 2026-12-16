@@ -195,7 +195,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0157 | Company-set policy values: overtime, day divisor, loan limits, probation, late rounding (list in T-0146w card) | claude-backend | — | ⬜ split: T-0170, T-0149, T-0211, T-0206 | P0 | T-0146 |
 | T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | ✅ (#391) | P1 | T-0138 |
 | T-0148 | Tasks module (spec 11): A1 + A2 + W1 on main; A3 and the rules screen of W2 are built inside T-0199, the templates page in T-0209 | claude-backend + claude-web | claude-backend | 🔵 (#389, #390); W2 rules screens merged (#449) | P0 | — |
-| T-0154 | Loans + custody lifecycle (spec 13): B1, B2, W1, W2 on main; B3 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) (#486) (#507) (#512) | P0 | — |
+| T-0154 | Loans + custody lifecycle (spec 13): B1, B2, W1, W2 on main; B3 in the roadmap, area 6 | claude-backend + claude-web | claude-backend | 🔵 (#392) (#432) (#486) (#507) (#512) (#504) | P0 | — |
 | T-0158 | Settings follow-up | claude-web | claude-web | ✅ (#384) | P1 | T-0146w |
 | T-0159 | Employee's own area (spec 12); roadmap, area 4 | claude-web | — | ⬜ | P0 | — |
 | T-0160 | No automatic approval of money requests | claude-backend | claude-backend | ✅ (#388) | P0 | — |
@@ -213,7 +213,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0180 | Free name for an addition or deduction, remembered (payroll slice 1b) | claude-db + claude-backend + claude-web | claude-backend | ✅ (#412); the Owner's walkthrough follows on the demo | P0 | T-0168, T-0169 |
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | **B1 before any real data; B2 and W1 last.** B1: T-0171; B2: T-0179, Owner's decision |
-| T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180 (no longer T-0181: permissions last) |
+| T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ spec on main (#501) | P0 | T-0180 (no longer T-0181: permissions last) |
 | T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server parts 1 (#443) and 2 (#448, via #470) merged; web part 1 merged (#465); web part 2 names page merged (#491); web leftovers merged (#494); rest open | P0 | T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |

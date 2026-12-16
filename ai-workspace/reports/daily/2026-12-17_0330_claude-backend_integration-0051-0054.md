@@ -1,6 +1,6 @@
 # Daily: claude-backend, 2026-12-17, integration of migrations 0051 to 0054
 
-- Done: branch `integration/0051-0054` from main b98dce2f, main 938cdd50 brought in at the end. One `--no-ff` merge each: records of
+- Done: branch `integration/0051-0054` from main b98dce2f, main 2fcf867b brought in at the end. One `--no-ff` merge each: records of
   claude-db, #496 (0051), #499 (0052), #508 (0053), #500 (0055 -> 0054), #503.
 - SQL hashes without comments, after the rename: 0051 f86ba168f7c7e5e1, 0052 5e6d7bfc9702289b, 0053 c51939c8f6dbc5f2, 0054 c9caca245f5a9135.
 - Counts set by hand: `TENANT_TABLES` 95, `SETTINGS` 52, `NotificationKind::ALL` 44.

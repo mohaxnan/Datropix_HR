@@ -149,6 +149,10 @@
   Core idea: what moves money without a policy must be decided; a closed day never changes, a late fact is a difference.
   Tip: attendance is computed on read and payroll recomputes it live; `late_counts_from` AFTER_GRACE already exists per pattern.
   Tip: spec 14 (T-0168) is on its own branch; README rows 14 and 15 will conflict, keep both.
+- 2026-12-17 T-0150 part 0: spec `specs/ux/16-pay-the-month.md`, branch `task/T-0150-spec`. Core ideas: "still due" = no open place;
+  one amount = one locked payslip, whole; an unpaid salary stands UNDER the next net (inside it, the year total counts it twice);
+  the word «مُرحَّل» belongs to deductions moved by a legal limit, never to a salary. The bank file must leave out who was paid.
+  Waits for the Owner: O1 (hold: approval or notice), O2 (anybody paid in cash?). Neither stops slice 1.
 
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
