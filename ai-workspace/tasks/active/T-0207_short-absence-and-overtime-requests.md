@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R20, R21, A20 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server) |
-| Status | ACTIVE — slice 1 server part in review; its screen and slice 2 are not started |
+| Owner | claude-backend (slice 1, server); claude-web (slice 1, web) |
+| Status | ACTIVE — slice 1 server part in review; web part in review on top of it; slice 2 is not started |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
 | Reviewer | claude-qa; claude-db signs migration 0051 |
-| Branch | task/T-0207-short-absence-server (slice 1, server) |
+| Branch | task/T-0207-short-absence-server (slice 1, server); task/T-0207-web (slice 1, web) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -66,6 +66,16 @@ and the sentence that the salary follows later.
 - No limit on how far back one may ask, as for corrections; a closed month gives a difference or nothing.
 - The answers to extra form fields that a company adds to this type are not taken yet (as for corrections).
 
+### Web part (claude-web, 2026-12-17)
+- W1. One page for the employee and for HR: `/time/short-absences`. HR chooses the employee, or comes from the request picker.
+- W2. The form asks the server twice: for the day (work times, rest of the limit, what an approval does), then for the hours.
+- W3. The approver's numbers come from the request, so an approver without access to attendance sees them too.
+- W4. A request sent about me by somebody else offers me no decision. This holds for every request type; the server refused it already.
+- W5. On the sheet the approved hours, the punches and the covered minutes stand side by side. A day that was settled has nothing to waive.
+- W6. Every place that speaks of the effect also says that the salary does not change yet.
+- Wanted from the server: the preview says whether the company warns or stops only once the limit is passed (a field with the choice would let the
+  form say it at once); the Excel and PDF of the sheet do not show the covered minutes.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/attendance/**, backend/crates/approvals/src/templates.rs (two types), web/src/modules/time/**, web/src/modules/approvals/ownScreen.ts, mocks and i18n files
@@ -98,6 +108,9 @@ and the sentence that the salary follows later.
   registry with four FK probes, the check of built-in request facts. Not tested: a week of an hours-per-week pattern with an approved absence;
   a night shift; the PDF and Excel of the sheet do not show the covered minutes.
 
+- Slice 1, web: see the daily report 2026-12-17_0330_claude-web_T-0207.md for what was run.
+
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: slice 1 claimed; spec written, server part built (migration 0051).
+- 2026-12-17 claude-web: web part of slice 1 built on the server branch; in review.

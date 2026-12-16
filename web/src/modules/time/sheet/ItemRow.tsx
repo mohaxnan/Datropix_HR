@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { Ltr } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { ClockRange } from '../timeUi';
-import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, itemKey, opinionsFor } from './sheetModel';
+import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, isBulkRow, itemKey, opinionsFor } from './sheetModel';
 import type { SheetEmployee, SheetItem, SheetOpinionCode } from './sheetTypes';
 import { useSheetAccess, useSheetText } from './sheetUi';
 import type { RowNote } from './useItemActions';
@@ -255,7 +255,7 @@ export const ItemRow = memo(function ItemRow({ item, note, selected, onSelect, o
               type="checkbox"
               className="size-4 accent-primary"
               checked={selected ?? false}
-              disabled={item.own_record}
+              disabled={!isBulkRow(item)}
               aria-label={t('bulk.pick', { subject })}
               onChange={(event) => onSelect(item, event.target.checked)}
             />

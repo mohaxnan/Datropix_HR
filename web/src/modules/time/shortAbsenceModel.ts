@@ -109,9 +109,9 @@ export interface MonthUse {
   /** Null = the company has no limit. */
   limit: number | null;
   /** What is left before this request, never below zero. */
-  left: number;
+  rest: number;
   /** What is left after it; null without hours. */
-  leftAfter: number | null;
+  restAfter: number | null;
   /** How far above the limit the month is with it. */
   over: number;
 }
@@ -122,8 +122,8 @@ export function monthUse(preview: Pick<ShortAbsencePreview, 'month_minutes' | 'l
   return {
     used,
     limit,
-    left: Math.max(0, (limit ?? 0) - used),
-    leftAfter: limit === null || minutes === null ? null : Math.max(0, limit - after),
+    rest: Math.max(0, (limit ?? 0) - used),
+    restAfter: limit === null || minutes === null ? null : Math.max(0, limit - after),
     over: limit === null ? 0 : Math.max(0, after - limit),
   };
 }

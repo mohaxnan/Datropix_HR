@@ -189,12 +189,12 @@ function MonthCard({ employeeId, today }: { employeeId?: string; today: string }
       ? []
       : ([
           [t('short.limit.limit'), duration(use.limit)],
-          [t('short.limit.left'), duration(use.left)],
+          [t('short.limit.left'), duration(use.rest)],
         ] as Array<[string, string]>)),
   ];
   return (
     <section aria-label={t('short.limit.title')} className="mb-6 rounded-card border border-border bg-card p-4">
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {cells.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs text-muted-foreground">{label}</dt>

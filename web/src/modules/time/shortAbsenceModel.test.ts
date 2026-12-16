@@ -82,11 +82,11 @@ describe('the form and the answers of the server', () => {
   });
 
   it('counts the month: the limit itself is allowed', () => {
-    expect(monthUse({ month_minutes: 120, limit_minutes: 240, minutes: 120 })).toEqual({ used: 120, limit: 240, left: 120, leftAfter: 0, over: 0 });
-    expect(monthUse({ month_minutes: 180, limit_minutes: 240, minutes: 120 })).toMatchObject({ left: 60, leftAfter: 0, over: 60 });
-    expect(monthUse({ month_minutes: 60, limit_minutes: null, minutes: 30 })).toEqual({ used: 60, limit: null, left: 0, leftAfter: null, over: 0 });
+    expect(monthUse({ month_minutes: 120, limit_minutes: 240, minutes: 120 })).toEqual({ used: 120, limit: 240, rest: 120, restAfter: 0, over: 0 });
+    expect(monthUse({ month_minutes: 180, limit_minutes: 240, minutes: 120 })).toMatchObject({ rest: 60, restAfter: 0, over: 60 });
+    expect(monthUse({ month_minutes: 60, limit_minutes: null, minutes: 30 })).toEqual({ used: 60, limit: null, rest: 0, restAfter: null, over: 0 });
     // The company lowered the limit below what was asked for.
-    expect(monthUse({ month_minutes: 300, limit_minutes: 240, minutes: null })).toMatchObject({ left: 0, over: 60 });
+    expect(monthUse({ month_minutes: 300, limit_minutes: 240, minutes: null })).toMatchObject({ rest: 0, over: 60 });
   });
 
   it('reads only facts that are what the server documents', () => {

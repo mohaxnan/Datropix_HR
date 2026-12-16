@@ -271,8 +271,8 @@ function Outcome({
               <dd>{duration(use.limit)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">{t(use.leftAfter === null ? 'short.limit.left' : 'short.limit.leftAfter')}</dt>
-              <dd className="font-semibold">{duration(use.leftAfter ?? use.left)}</dd>
+              <dt className="text-xs text-muted-foreground">{t(use.restAfter === null ? 'short.limit.left' : 'short.limit.leftAfter')}</dt>
+              <dd className="font-semibold">{duration(use.restAfter ?? use.rest)}</dd>
             </div>
           </>
         )}
