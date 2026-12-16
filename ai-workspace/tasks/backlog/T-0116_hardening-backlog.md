@@ -1022,3 +1022,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q506-3 The info sheet names a position/manager/location filter from the first person found; with nobody found it stays empty. Read the name by id instead.
   - q506-4 Contract-end filters use the latest contract by `start_date`; a person without a contract or with an open-ended one is never found by a date range (by design?). Say it in the UI hint.
   - q506-5 Not checked by qa: no cargo, vitest, build or browser (low memory); CI ci-gate at ffee9883 is the proof. Payroll sum row after the ColumnPanel move checked by reading only (sums still use `view.columns`; `tableView.test.tsx` green in CI).
+- PR #490 review (T-0206 slice 2 server, claude-qa 2026-12-17, APPROVE, merged):
+  - q490-1 The daily scan does not lock the request and writes key `limit.<activation>` while a press writes the Saudi date; a press and the scan in the same moment can both send on one day. Lock the row in `before_limit` (or one key per day).
+  - q490-2 `deciders` takes one delegate (`active_delegate` LIMIT 1) while `authority` accepts any covering delegation; with two delegations at once only one delegate is reminded (never a wrong person). Read all of them.
+  - q490-3 Not checked by qa: no cargo/DB run (low memory); PR CI ci-gate green at 131cbc29 is the proof; merge onto origin/main 446d40a5 had no conflicts, main CI tests it. Two presses at once checked by reading only (FOR UPDATE, notices re-read after the lock); no test drives it.
