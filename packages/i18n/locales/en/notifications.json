@@ -43,7 +43,8 @@
     "discipline_penalty": "The penalty decision",
     "payroll_run": "The payroll run",
     "eos_settlement": "The end-of-service settlement",
-    "loan_change": "The loan change request"
+    "loan_change": "The loan change request",
+    "custody_request": "custody request"
   },
   "payrollRun": {
     "name": {
@@ -106,7 +107,11 @@
     "LOAN_COMPLETED": "Your loan is fully repaid.",
     "LOAN_CHANGE_DECIDED_NOT_APPLIED": "Your loan change request was not carried out. Open the loan to see why.",
     "LOAN_CHANGE_DECIDED": "Your loan change request was decided.",
-    "LEAVE_CANCELLED": "HR cancelled your approved leave that starts on {{date}}. The reason is on your leave page."
+    "LEAVE_CANCELLED": "HR cancelled your approved leave that starts on {{date}}. The reason is on your leave page.",
+    "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
+    "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
+    "CUSTODY_RETURN_DUE": "An item in your custody is expected back on {{date}}.",
+    "CUSTODY_RETURN_OVERDUE": "{{name}} has not returned an item that was expected back on {{date}}."
   },
   "settings": {
     "title": "Alert settings",

@@ -100,6 +100,8 @@ export const PERMISSION = {
   custodyAssetManage: 'custody.asset.manage',
   custodyAssignmentRead: 'custody.assignment.read',
   custodyAssignmentManage: 'custody.assignment.manage',
+  /** Ask for an item, or to give one back, for oneself (T-0154). */
+  custodyRequestSubmit: 'custody.request.submit',
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',

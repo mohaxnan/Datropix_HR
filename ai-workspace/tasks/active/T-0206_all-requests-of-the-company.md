@@ -120,3 +120,10 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   than `get`); a row carries no facts; amounts withheld in `get` only for a reader who is no party; xlsx cells are text, never
   formulas; above 5,000 the file is refused before rows are read. Merged locally with --no-ff; 4 lines in T-0116 (q483-1..4).
   Review: `reports/reviews/PR-483_T-0206-all-requests-s1_review.md`. Card stays ACTIVE: slice 2 and web are open.
+- 2026-12-17 claude-qa: PR #490 (server of slice 2) reviewed: APPROVE (fast lane). Remind: request locked FOR UPDATE, read
+  right checked before anything is told (404 out of reach = unknown), one a Saudi day from the notices themselves, recipients
+  = the rule of `authority` (person + today delegate, or active role holders whose scope covers the subject; never requester/
+  subject); scan 0 = off, company value read. Print = `requests::get` laid out (same withholding, answers only when seen),
+  audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
+  with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
+  ACTIVE: web is open.

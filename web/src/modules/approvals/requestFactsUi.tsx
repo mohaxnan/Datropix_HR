@@ -7,6 +7,8 @@ import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { disciplineApi } from '@/modules/discipline/disciplineApi';
+import { custodyApi } from '@/modules/custody/custodyApi';
+import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { EOS_PATHS } from '@/modules/eos/paths';
 import { lettersApi } from '@/modules/letters/lettersApi';
@@ -87,6 +89,8 @@ function useRecordLink(request: ApprovalRequest): { href: string; label: string 
       return id && can(PERMISSION.eosRead) ? { href: EOS_PATHS.settlement(id), label: t('fact.open.EOS') } : null;
     case 'discipline_penalty':
       return id && can(PERMISSION.disciplineRead) ? { href: DISCIPLINE_PATHS.violation(id), label: t('fact.open.VIOLATION') } : null;
+    case 'custody_request':
+      return can(PERMISSION.custodyAssignmentManage) ? { href: CUSTODY_PATHS.requests, label: t('fact.open.CUSTODY') } : null;
     default:
       return null;
   }
@@ -95,12 +99,18 @@ function useRecordLink(request: ApprovalRequest): { href: string; label: string 
 /** What the approver needs from the record itself: the facts hold no free text, everyone who reads a request reads them. */
 interface RecordDetails {
   first_month?: string;
+  /** A custody request (T-0154): the company's own type, and when it is needed. */
+  custody_type?: { name_ar: string; name_en: string } | null;
+  wanted_on?: string;
+  expected_return_on?: string | null;
+  reason?: string | null;
   note?: string | null;
   purpose?: string | null;
   addressee?: string | null;
 }
 
-const RECORD_TEXTS = ['note', 'purpose', 'addressee'] as const;
+const RECORD_TEXTS = ['note', 'purpose', 'addressee', 'reason'] as const;
+const RECORD_DATES = ['wanted_on', 'expected_return_on'] as const;
 
 /**
  * Details of the loan or letter behind the request (T-0194), for who holds the right to read such records. The
@@ -110,10 +120,14 @@ function useRecordDetails(request: ApprovalRequest) {
   const client = useApiClient();
   const { can } = usePermissions();
   const type = request.request_type_code;
-  const mayRead = (type === 'loan' && can(PERMISSION.loansRead)) || (type === 'letter' && can(PERMISSION.lettersRead));
+  const mayRead =
+    (type === 'loan' && can(PERMISSION.loansRead)) ||
+    (type === 'letter' && can(PERMISSION.lettersRead)) ||
+    (type === 'custody_request' && can(PERMISSION.custodyAssignmentRead));
   const id = mayRead ? request.entity_ref : null;
   const { state, reload } = useApiLoad<RecordDetails | null>((): Promise<ClientResult<RecordDetails | null>> => {
     if (!id) return Promise.resolve({ data: null, response: new Response() });
+    if (type === 'custody_request') return custodyApi.getRequest(client, id);
     return type === 'loan' ? loansApi.get(client, id) : lettersApi.get(client, id);
   }, [client, type, id]);
   const refused = state.status === 'failed' && (state.failure.kind === 'denied' || state.failure.code === 'NOT_FOUND');
@@ -135,18 +149,24 @@ export function RequestFactsList({ request, withheld = false }: { request: Appro
   const monthLabel = useMonthLabel();
   const { details, loading, failed, retry } = useRecordDetails(request);
   const { rows, texts, hidden } = readFacts(request.request_type_code, request.facts);
+  const dates = useDateFormatters();
+  const pick = usePick();
+  const asked = [
+    ...(details?.custody_type ? [{ key: 'custody_type' as const, text: pick(details.custody_type.name_ar, details.custody_type.name_en) }] : []),
+    ...RECORD_DATES.flatMap((key) => (details?.[key] ? [{ key, text: dates.civil(details[key]) }] : [])),
+  ];
   const month = rows.some((row) => row.key === 'first_month') ? null : details?.first_month;
   const written = RECORD_TEXTS.flatMap((key) => {
     const text = details?.[key]?.trim();
     return text ? [{ key, text }] : [];
   });
-  if (rows.length + texts.length + written.length + hidden === 0 && !month && !loading && !failed) {
+  if (rows.length + texts.length + written.length + asked.length + hidden === 0 && !month && !loading && !failed) {
     // Amounts left out of the answer are not "no details": the reader is told so (T-0206).
     return <p className="text-sm text-muted-foreground">{t(withheld ? 'detail.withheld' : 'detail.noFacts')}</p>;
   }
   return (
     <div className="flex flex-col gap-3">
-      {rows.length + texts.length + written.length > 0 || month ? (
+      {rows.length + texts.length + written.length + asked.length > 0 || month ? (
         <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
           {rows.map((row) => (
             <div key={row.key} className="flex flex-col gap-0.5">
@@ -162,6 +182,12 @@ export function RequestFactsList({ request, withheld = false }: { request: Appro
               <dd className="text-sm">{monthLabel(month)}</dd>
             </div>
           ) : null}
+          {asked.map(({ key, text }) => (
+            <div key={key} className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{t(`fact.label.${key}`)}</dt>
+              <dd className="text-sm">{text}</dd>
+            </div>
+          ))}
           {written.map(({ key, text }) => (
             <div key={key} className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">{t(`fact.record.${key}`)}</dt>
