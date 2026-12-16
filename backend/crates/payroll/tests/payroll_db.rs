@@ -3100,7 +3100,7 @@ async fn file_audits(w: &World, run: Uuid) -> Vec<(i64, bool, Vec<Uuid>)> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows: Vec<serde_json::Value> = sqlx::query_scalar(
         "SELECT after_data FROM audit_events WHERE action = 'payroll.payslip.download_many' AND entity_id = $1 \
-         ORDER BY created_at, id",
+         ORDER BY occurred_at, id",
     )
     .bind(run)
     .fetch_all(&mut *tx)
