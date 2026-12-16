@@ -2094,6 +2094,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/overview:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeOverview
+      description: |-
+        The first page of a person's file: where he is today, his job, what is missing, what ends within 90
+        days, and the requests and tasks that wait. Needs `people.employee.read` for the whole company.
+        Every other part needs the right of its own screen on this person (`time.attendance.read`,
+        `leave.request.read`, `approvals.request.read`, `tasks.task.read`, `people.personal.read`): without it
+        its `state` is CLOSED and the part is empty, whether or not something is there. FAILED = it could not
+        be loaded; the rest of the page is still right.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The first page of the employee's file. A part you may not read is CLOSED and empty.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeOverview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/events:
     get:
       tags:
@@ -14218,6 +14250,425 @@ components:
             - string
             - "null"
           format: uuid
+    OverviewPartState:
+      type: string
+      description: "Whether a part of the page could be read. `CLOSED`: The reader has no right to it. The part is empty and tells nothing. `FAILED`: It could not be loaded. The part is empty."
+      enum: [OPEN, CLOSED, FAILED]
+    PresenceStatus:
+      type: string
+      description: "Where an employee is today. `AT_WORK`: Checked in and not out again, also on a day off. `CHECKED_OUT`: Was at work today and checked out. `NOT_CHECKED_IN`: A work day without a check-in, and the working hours are not over. `ABSENT`: The working hours are over without a check-in. `ON_LEAVE`: Approved leave. `HOLIDAY`: A public holiday. `DAY_OFF`: Not a work day of his pattern. `NOT_SCHEDULED`: No work pattern applies, or it names no days. `EXEMPT`: Does not have to check in. `NOT_EMPLOYED`: Before the first or after the last day of employment."
+      enum: [AT_WORK, CHECKED_OUT, NOT_CHECKED_IN, ABSENT, ON_LEAVE, HOLIDAY, DAY_OFF, NOT_SCHEDULED, EXEMPT, NOT_EMPLOYED]
+    OverviewName:
+      type: object
+      description: "A unit, position, work location or legal entity with its present name."
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    OverviewContract:
+      type: object
+      description: "The latest contract, without pay."
+      required:
+        - id
+        - contract_type
+        - start_date
+        - end_date
+        - probation_end_date
+      properties:
+        id:
+          type: string
+          format: uuid
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        probation_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+    OverviewNextChange:
+      type: object
+      description: The next job change that waits for its date.
+      required:
+        - id
+        - effective_date
+        - fields
+      properties:
+        id:
+          type: string
+          format: uuid
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentField"
+    OverviewJob:
+      type: object
+      description: The job and who he reports to.
+      required:
+        - legal_entity
+        - org_unit
+        - position
+        - work_location
+        - manager
+        - contract
+        - next_change
+      properties:
+        legal_entity:
+          $ref: "#/components/schemas/OverviewName"
+        org_unit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        position:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        work_location:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        contract:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewContract"
+              description: "The latest contract, without pay."
+        next_change:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewNextChange"
+              description: The next job change that waits for its date.
+    OverviewAttendance:
+      type: object
+      description: "Today's check-in and check-out (`time.attendance.read`)."
+      required:
+        - state
+        - check_in
+        - check_out
+        - shift_start
+        - shift_end
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        check_in:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        check_out:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        shift_start:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Start and end of today's fixed working hours."
+        shift_end:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+    OverviewLeaveItem:
+      type: object
+      description: One approved leave.
+      required:
+        - leave_request_id
+        - leave_type_code
+        - start_date
+        - end_date
+      properties:
+        leave_request_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+    OverviewLeave:
+      type: object
+      description: "Approved leave (`leave.request.read`)."
+      required:
+        - state
+        - current
+        - next
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        current:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewLeaveItem"
+              description: The leave that covers today.
+        next:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewLeaveItem"
+              description: The first one that begins within the next 90 days.
+    OverviewToday:
+      type: object
+      description: Where the person is today.
+      required:
+        - status
+        - attendance
+        - leave
+      properties:
+        status:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PresenceStatus"
+              description: Null when the open parts do not tell.
+        attendance:
+          $ref: "#/components/schemas/OverviewAttendance"
+        leave:
+          $ref: "#/components/schemas/OverviewLeave"
+    FileGap:
+      type: string
+      description: "Something the file should have and does not. `NATIONAL_ID`: The national ID of a Saudi. `IQAMA_NUMBER`: The iqama number of a resident (citizens of the other Gulf states need none). `IDENTITY_DOCUMENT`: The identity card or iqama with its expiry date, so nobody is warned before it ends. `CONTRACT`: No contract that is valid today or starts later (ACTIVE employees only). `MANAGER_INACTIVE`: The manager has left. `WORK_LOCATION`: Only in a company that has work locations. `EMERGENCY_CONTACT`: Only for a reader with `people.personal.read`. `NATIONAL_ADDRESS`: Only for a reader with `people.personal.read`."
+      enum: [NATIONAL_ID, IQAMA_NUMBER, IDENTITY_DOCUMENT, CONTRACT, IBAN, MOBILE, BIRTH_DATE, ORG_UNIT, POSITION, MANAGER, MANAGER_INACTIVE, WORK_LOCATION, EMERGENCY_CONTACT, NATIONAL_ADDRESS]
+    OverviewMissing:
+      type: object
+      description: "What the file lacks, most important first."
+      required:
+        - state
+        - items
+        - personal
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileGap"
+        personal:
+          $ref: "#/components/schemas/OverviewPartState"
+          description: "Whether emergency contact and national address were looked at (`people.personal.read`)."
+    EndingKind:
+      type: string
+      description: What ends.
+      enum: [IDENTITY_DOCUMENT, QUALIFICATION, CONTRACT_END, PROBATION_END]
+    EndingItem:
+      type: object
+      description: One thing that ends soon or has ended.
+      required:
+        - kind
+        - record_id
+        - document_type
+        - qualification_subject
+        - date
+        - days_left
+      properties:
+        kind:
+          $ref: "#/components/schemas/EndingKind"
+        record_id:
+          type: string
+          format: uuid
+          description: "The document, qualification or contract."
+        document_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DocumentType"
+              description: Of an IDENTITY_DOCUMENT.
+        qualification_subject:
+          type: [string, "null"]
+          description: "The subject of a QUALIFICATION, as entered."
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh); negative = already ended.
+    OverviewEnding:
+      type: object
+      description: "What ends soon or has ended, soonest first."
+      required:
+        - state
+        - within_days
+        - items
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        within_days:
+          type: integer
+          format: int32
+          description: Days ahead that are looked at.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EndingItem"
+    OverviewRequest:
+      type: object
+      description: "A request about the person that waits, without its content."
+      required:
+        - id
+        - request_type_code
+        - type_name_ar
+        - type_name_en
+        - returned
+        - submitted_at
+        - overdue
+        - waits_for
+        - waits_for_role_code
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_type_code:
+          type: string
+        type_name_ar:
+          type: string
+        type_name_en:
+          type: string
+        returned:
+          type: boolean
+          description: "Sent back: the requester must correct it and send it again."
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+        overdue:
+          type: boolean
+          description: The step that waits is past its due time.
+        waits_for:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Who must act now; null when a role decides or he has no employee record.
+        waits_for_role_code:
+          type: [string, "null"]
+    OverviewRequests:
+      type: object
+      description: "Open requests about the person, oldest first (`approvals.request.read`)."
+      required:
+        - state
+        - items
+        - more
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          description: At most 20.
+          items:
+            $ref: "#/components/schemas/OverviewRequest"
+        more:
+          type: boolean
+          description: There are more than the ones shown.
+    OverviewTaskState:
+      type: string
+      description: OverviewTaskState
+      enum: [OPEN, IN_PROGRESS, WAITING]
+    OverviewTask:
+      type: object
+      description: An open task about the person.
+      required:
+        - id
+        - number
+        - title
+        - title_key
+        - state
+        - due_on
+        - overdue_days
+        - assignee
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        title_key:
+          type: [string, "null"]
+          description: "The text key of an automatic task, as in the task list."
+        state:
+          $ref: "#/components/schemas/OverviewTaskState"
+        due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        overdue_days:
+          type: [integer, "null"]
+          format: int32
+        assignee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null while nobody took it or when he has no employee record.
+    OverviewTasks:
+      type: object
+      description: "Open tasks about the person, newest first (`tasks.task.read`)."
+      required:
+        - state
+        - items
+        - more
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          description: At most 20.
+          items:
+            $ref: "#/components/schemas/OverviewTask"
+        more:
+          type: boolean
+          description: There are more than the ones shown.
+    EmployeeOverview:
+      type: object
+      description: "The first page of a person's file."
+      required:
+        - as_of
+        - employee
+        - status
+        - hire_date
+        - end_date
+        - job
+        - today
+        - missing
+        - ending
+        - requests
+        - tasks
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: Today (Asia/Riyadh).
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        status:
+          $ref: "#/components/schemas/EmployeeStatus"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        job:
+          $ref: "#/components/schemas/OverviewJob"
+        today:
+          $ref: "#/components/schemas/OverviewToday"
+        missing:
+          $ref: "#/components/schemas/OverviewMissing"
+        ending:
+          $ref: "#/components/schemas/OverviewEnding"
+        requests:
+          $ref: "#/components/schemas/OverviewRequests"
+        tasks:
+          $ref: "#/components/schemas/OverviewTasks"
     EmploymentFieldChange:
       type: object
       description: |-

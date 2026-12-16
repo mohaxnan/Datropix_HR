@@ -71,6 +71,8 @@ export interface RunEntry {
   note: string | null;
   /** Files that can be opened or are still being checked; one that failed the check is not counted (T-0111 F3). */
   file_count: number;
+  /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
+  unusable_file_count?: number;
   created_at: string;
 }
 

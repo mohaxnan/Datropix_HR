@@ -17,6 +17,13 @@
   waits for. A new warning of the calculation is in the check by itself; T-0150 calls `check`, it builds no second one. Not compiled locally.
   `approvals::requests::waiting_for(ids)` tells whom requests wait for. Merges cleanly with #480 (T-0223).
   LESSON: a check that must agree with a calculation runs it and rolls back; its price is the time and the row locks of a calculation.
+
+- 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
+  `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
+  `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
+  state (OPEN / CLOSED / FAILED). Not compiled locally, no migration.
+  LESSONS: a filtered list answers "empty" to a reader without reach; a summary that must say "closed" needs a function that refuses;
+  a list of schemas can be generated from the Rust structs with a small node script instead of typed by hand.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

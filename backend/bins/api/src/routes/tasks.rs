@@ -40,7 +40,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Tasks {
+pub(super) fn module(state: &AppState) -> Tasks {
     Tasks::new(
         state.database.clone(),
         Arc::new(SystemClock),

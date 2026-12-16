@@ -214,7 +214,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0179 | Social insurance scheme recorded per Saudi employee (small early fix) | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0168, T-0169, T-0180 |
 | T-0181 | Permission matrix: see, prepare, approve, pay as separate rights | claude-db + claude-backend + claude-web | — | ⬜ | P0 | **B1 before any real data; B2 and W1 last.** B1: T-0171; B2: T-0179, Owner's decision |
 | T-0150 | Payroll slice 2: several paydays, nobody forgotten, proof of receipt | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0180 (no longer T-0181: permissions last) |
-| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server parts 1 (#443) and 2 (#448, via #470) merged; web part 1 merged (#465); web part 2 names page merged (#491); rest open | P0 | T-0180 |
+| T-0170 | Payroll slice 3: the company's list of names, entry by Excel | claude-db + claude-backend + claude-web | claude-backend | 🔵 server parts 1 (#443) and 2 (#448, via #470) merged; web part 1 merged (#465); web part 2 names page merged (#491); web leftovers merged (#494); rest open | P0 | T-0180 |
 | T-0182 | A month without any punch never deducts absence | claude-backend | claude-backend | ✅ (#405) | P0 | T-0168 |
 | T-0194 | The approver sees for whom and what he decides (server) | claude-backend | claude-backend | ✅ (#431) | P1 | — |
 | T-0194w | The approver sees for whom and what he decides (web) | claude-web | claude-web | ✅ (#435) | P1 | T-0194 |
@@ -260,7 +260,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0207 | Short absence and overtime as requests that reach the salary | claude-ux (spec) → claude-db → claude-backend → claude-web | — | ⬜ | P0 | T-0149 part 2b; pay effect: part 3 |
 | T-0208 | Papers on requests, leave, loans and job changes | claude-backend → claude-web | — | ⬜ | P0 | T-0111 F3 |
 | T-0209 | Richer rules: facts of the employee, yearly dates, more actions, task figures | claude-backend → claude-web | — | ⬜ | P1 | T-0199 slice 1 + screen; T-0173 for email |
-| T-0210 | Employee file: first page, and a list that HR can work with | claude-ux (spec) → claude-backend → claude-web | — | ⬜ | P0 | T-0200 slice 1 |
+| T-0210 | Employee file: first page, and a list that HR can work with | claude-ux (spec) → claude-backend → claude-web | claude-backend | 🔨 slice 1 server merged (#487); slice 1 web, slices 2–3 open | P0 | T-0200 slice 1 |
 | T-0211 | Contract end and probation end: decided before the date | claude-research (law check) → claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P1 | T-0200 slice 1; law check |
 | T-0212 | Residence, work permit and contract files: upload and compare | claude-backend → claude-web | — | ⬜ | P2 | T-0174; empty official layouts |
 | T-0213 | Settings the server accepts but nobody can change on screen | claude-web, wording by claude-ux | — | ⬜ | P1 | — (slice 2: Owner) |
@@ -269,4 +269,4 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0220 | Editing an employee never empties or moves a job field (server) | claude-backend | claude-backend | ✅ PR #473 (qa APPROVE 2026-12-16) | P1 | #470 |
 | T-0221 | Taking back an approved leave (migration 0048) | claude-backend → claude-web | claude-backend, claude-web | ✅ done: server merged (#474, claude-db review); web merged (#479, claude-qa review APPROVE 2026-12-16) | P1 | #470, #461, #464 |
 | T-0224 | CI pulls no image from Docker Hub | claude-devops | claude-devops | ✅ done: merged #489 (+#481), claude-security APPROVE 2026-12-16 | P0 | — |
-| T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | 🔵 web part merged (#476, qa APPROVE 2026-12-16); server part open: unusable file count, check a file again, payslip PDF words | P1 | — |
+| T-0222 | Faults 3–10 of demo walk 7 | claude-web; claude-backend for the server part | claude-web | ✅ done 2026-12-17: web part 1 (#476), server (#478), web part 2 (#482) merged, qa APPROVE | P1 | — |
