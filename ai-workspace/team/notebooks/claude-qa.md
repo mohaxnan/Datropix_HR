@@ -1274,3 +1274,5 @@
 - 2026-12-17: fast lane #491 (T-0170 web part 2, the page of the company's names) @ aa3cda84 → APPROVE, merged locally (noreply); q491-1..5.
   Lesson: a route's permission in ROUTE_PERMISSIONS only hides the menu item; every OTHER link to the page (settings sections, links inside
   dialogs) must be checked on its own.
+- 2026-12-17: fast lane #494 (T-0170 web leftovers) @ b4b7c065 → APPROVE, merged locally (noreply); q494-1. Lesson: a merge worktree outside
+  the session's allowed folder cannot be written; merge in the own worktree after `git checkout --detach origin/main` instead.
