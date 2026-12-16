@@ -403,8 +403,8 @@ async fn the_same_rows_are_saved_once() {
     assert_eq!((saved.saved, saved.already_saved, saved.refused), (1, 1, 1));
     assert_eq!(entries(&w).await.len(), 4);
 
-    // An entry that was deleted is not in the run any more: its row can be saved again.
-    let deleted = entries(&w).await[0].id;
+    // An entry that was deleted (E001, 150) is not in the run any more: its row can be saved again.
+    let deleted = entries(&w).await[1].id;
     payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), w.run, deleted)
         .await
         .unwrap();
