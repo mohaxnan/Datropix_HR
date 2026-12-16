@@ -85,6 +85,9 @@ pub fn file_owners(database: &Database) -> files::Owners {
             approvals,
         )))
         .with(std::sync::Arc::new(leave::paper::LeavePapers))
+        .with(std::sync::Arc::new(loans::paper::LoanPapers))
+        .with(std::sync::Arc::new(people::papers::ChangePapers))
+        .with(std::sync::Arc::new(people::papers::EventPapers))
         .with_unsent(&[
             approvals::REQUEST_SUBMIT,
             approvals::REQUEST_SUBMIT_ON_BEHALF,

@@ -263,6 +263,9 @@ async fn the_modules_are_registered_as_owners_of_files() {
         ("payroll_run_entry", StatusCode::NOT_FOUND),
         ("approval_request", StatusCode::NOT_FOUND),
         ("leave_request_paper", StatusCode::NOT_FOUND),
+        ("loan_paper", StatusCode::NOT_FOUND),
+        ("employment_change_paper", StatusCode::NOT_FOUND),
+        ("employment_event_paper", StatusCode::NOT_FOUND),
         ("unsent", StatusCode::OK),
         (RECORD, StatusCode::FORBIDDEN),
     ] {
