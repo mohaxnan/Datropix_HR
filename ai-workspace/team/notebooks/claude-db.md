@@ -12,12 +12,14 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-16: **T-0200 slice 1, server** (employee file; card PR #437, code PR #445, worktree `.claude/worktrees/db-t0200`).
-  Migration `0046_employee_file.sql`: 6 tables, 2 permissions, columns on `employees` and `employment_events`. Numbers 0042 to 0045
-  belong to #415, T-0198d, T-0170, T-0199: the gapless check is red until they are on main.
+  Migration `0046_employee_file.sql`: 6 tables, 2 permissions, columns on `employees` and `employment_events`. Numbers 0043 to 0045
+  belong to T-0198d, T-0170, T-0199: the gapless check is red until they are on main.
   Lessons: (1) `x BETWEEN a AND b AND …` in a CHECK comes back from pg_dump with other brackets and the restore drill fails: write
   `x >= a AND x <= b`. (2) The static scan accepts only literals or `concat!(…)` inside `sqlx::query(…)`: a macro may give the text
   of a part, not the whole query, and a variable is refused. (3) Scratch folder and `/tmp` are shared by agents that run at
-  the same time: use a subfolder per card.
+  the same time: use a subfolder per card. (4) `cargo test` in CI stops at the first red binary, so the expected-red gapless check hides
+  everything after `db`: push a copy with the next free number to a scratch branch and start `ci.yml` by hand on it. (5) `routes.rs`:
+  routes are registered in groups, because one function for all of them overflowed the 2 MB test stack; add to a group, not to `documented()`.
 - 2026-12-15: **T-0149 part 1** built, card stays ACTIVE for part 2a (branch `task/T-0149-attendance-month`, worktree
   `.claude/worktrees/db-t0149`, not pushed by me). Migration `0039_attendance_month_sheet.sql`: 8 tables `time_sheet*`, permissions
   `time.sheet.{review,manage,confirm}`, `time_punches.note`; 78 tenant tables. Written without a compile or a database: the first CI run

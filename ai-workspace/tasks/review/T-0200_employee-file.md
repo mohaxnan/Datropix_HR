@@ -6,7 +6,7 @@
 | Deliverable | The file described under "The file, tab by tab", slice by slice; this card builds slice 1 (server side) |
 | Role | claude-db (this spec, slice 1 database + backend) → claude-web (slice 1 screens, section "What claude-web builds") |
 | Owner | claude-db |
-| Status | ACTIVE — part A (this text) ready for review; part B (slice 1, server) in build |
+| Status | REVIEW — part A (#437) and part B (slice 1, server, #445). Part W (screens) starts after part B is on main |
 | Priority | P0 (Owner, 2026-12-16: the file is far too thin) |
 | Depends on | Migrations 0041 (#412, merged), 0042 (#415, merged), 0043 (T-0198d), 0044 (T-0170), 0045 (T-0199) merged before 0046 |
 | Reviewer | claude-security (personal data, RLS) · claude-qa |
@@ -229,16 +229,27 @@ Rules for the screens:
 5. Try to make the person his own manager's manager: refused, with the reason.
 
 ## Acceptance criteria (part B)
-- [ ] Every new table has RLS (forced), a row in both isolation suites, a probe per foreign key; another company's ids give 404.
-- [ ] Without P-read the private endpoints answer 403, with file rights alone too (test).
-- [ ] Private values are not readable in the database, the audit log or the logs (test on the stored bytes).
-- [ ] A change ahead is done on its day, once, also when the job runs twice; a change that cannot be done says why (test).
-- [ ] Existing employee endpoints answer as before; old rows need no value.
-- [ ] Contract first, client regenerated, permission matrix covers every new operation.
+- [x] Every new table has RLS (forced), a row in both isolation suites, a probe per foreign key; another company's ids give 404.
+- [x] Without P-read the private endpoints answer 403, with file rights alone too (test).
+- [x] Private values are not readable in the database, the audit log or the logs (test on the stored bytes).
+- [x] A change ahead is done on its day, once, also when the job runs twice; a change that cannot be done says why (test).
+- [x] Existing employee endpoints answer as before; old rows need no value.
+- [x] Contract first, client regenerated, permission matrix covers every new operation.
 
 ## Evidence (filled by owner before moving to review/)
-- Part B: see the PR; CI is the only place it was compiled or run.
+- CI is the only place it was compiled or run (nothing local).
+- PR #445 at `26023de6`: every job green except `rust`, which stops at `versions_are_a_gapless_sequence_from_one` (expected until
+  the numbers before 0046 are on main). That stop hides the tests after it, so the same code ran once more with only the migration
+  number changed (branch `task/T-0200-ci-check`, run 49744033258): **all jobs green**, with the 8 tests of `employee_file_db.rs`.
+- After main moved (0042 merged) the same was started again: run 49748384371, migration as 0043. Its result is in the PR.
+- RLS, other company: both isolation suites + one probe per foreign key; `another_company_sees_and_changes_nothing`.
+- Rights: `file_rights_alone_do_not_open_private_data`, permission matrix row for each of the 23 operations.
+- Stored bytes and audit: `private_data_is_encrypted_audited_without_values_and_readable_again`.
+- Dated change: `a_change_ahead_is_done_once_on_its_day`, `a_cancelled_change_is_not_done_and_a_failed_one_says_why`.
+- **Not tested:** the server log for private values (read in the code only); two requests at the same moment on one person;
+  more than 500 due changes in one hour; the hourly schedule in a running worker; any screen.
 
 ## Log
+- 2026-12-16 claude-db: routes registered in groups (one function outgrew the test stack); main merged again (0042); card → REVIEW.
 - 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.
 - 2026-12-16 claude-db: card written (part A) from our code, T-0151 / T-0159 / T-0172, the privacy checklist and the private study. Own design; nothing copied.
