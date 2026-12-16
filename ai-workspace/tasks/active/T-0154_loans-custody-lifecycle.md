@@ -6,7 +6,7 @@
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
 | Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · rest of W1, B2, B3, W2 open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server IN REVIEW (2026-12-16) · B3, W2 not started |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · B3, W2 not started |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -255,3 +255,8 @@ Nothing was compiled or run here (machine rule): CI is the first compiler. Not l
 - 2026-12-16 claude-web: W1 loan part built on `task/T-0154-loan-screens` (payout, cancel, postpone, reschedule, change requests, history). Custody and the rest of W1 stay open.
 - 2026-12-16 claude-backend: B2 custody server started, paused as WIP for T-0198; state above.
 - 2026-12-16 claude-backend: B2 resumed as `task/T-0154-b2-custody-lifecycle` (the paused branch merged on main, 0043 became 0049), finished on the server, PR opened.
+- 2026-12-17 claude-security: PR #486 reviewed (one reviewer, fast lane) at fdba07ec, ci-gate green, 0049 blob 5fcd1ecd = the one
+  claude-db signed. APPROVE, no blocker; merged locally (noreply) onto origin/main 9c31d456 with the records/db-0049 sign-off.
+  Checked by reading: tenant + right + reach before an answer, OWN_CUSTODY on return/transfer/correct/cancel/re-date, confirm/object
+  only by the employee, lock order and one OPEN per asset, wording insert-only, receipts/clearance behind read-on-employee, EOS still
+  counts every OPEN row, no payroll line. Non-blocking s486-1..5 in T-0116 (self hand-over, 404/403 before reach). Card stays open for B3, W2.

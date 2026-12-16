@@ -69,6 +69,12 @@ function server() {
       records.splice(index, 1);
       return { ok: true, data: true };
     }),
+    checkAgain: vi.fn<FilesApi['checkAgain']>(async (id) => {
+      const record = records.find((r) => r.id === id);
+      if (!record) return no(failure('NOT_FOUND'));
+      record.status = 'QUARANTINED';
+      return { ok: true, data: { ...record } };
+    }),
     open: vi.fn<FilesApi['open']>(async () => ({ ok: true, data: new Blob([PDF]) })),
   } satisfies FilesApi;
   return { api, records, register, receive };
@@ -86,6 +92,55 @@ function queueOn(setup: ReturnType<typeof server>, ownerId: string | null = OWNE
   const item = (index = 0) => queue.getSnapshot().items[index];
   return { ...setup, queue, item };
 }
+
+describe('attachment queue: checking again', () => {
+  async function withFile(status: FileRecord['status']) {
+    const setup = server();
+    setup.register(declared()).status = status;
+    const view = queueOn(setup);
+    await vi.waitFor(() => expect(view.item()).toBeDefined());
+    return { ...view, key: view.item()!.key };
+  }
+
+  it('two presses send it once; it is being checked, and it does not open', async () => {
+    const { queue, api, item, key } = await withFile('SCAN_FAILED');
+    const first = queue.checkAgain(key);
+    expect(item()?.busy).toBe('checking_again');
+    await Promise.all([first, queue.checkAgain(key)]);
+    expect(api.checkAgain).toHaveBeenCalledTimes(1);
+    expect(item()).toMatchObject({ state: 'checking', busy: null, problem: null });
+    await queue.checkAgain(key);
+    await queue.open(key);
+    expect(api.checkAgain).toHaveBeenCalledTimes(1);
+    expect(api.open).not.toHaveBeenCalled();
+  });
+
+  it.each(['INFECTED', 'CLEAN', 'QUARANTINED', 'AWAITING_UPLOAD'] as const)('a file in state %s is never sent', async (status) => {
+    const { queue, api, key } = await withFile(status);
+    await queue.checkAgain(key);
+    expect(api.checkAgain).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['HARMFUL', failure('CONFLICT', 'HARMFUL'), { state: 'harmful', problem: null }],
+    ['NOT_UPLOADED', failure('CONFLICT', 'NOT_UPLOADED'), { state: 'incomplete', problem: 'NOT_UPLOADED' }],
+    ['RUN_NOT_OPEN', failure('CONFLICT', 'RUN_NOT_OPEN'), { state: 'check_failed', problem: 'RUN_CLOSED' }],
+    ['no right', failure('FORBIDDEN'), { state: 'check_failed', problem: 'FORBIDDEN' }],
+    ['a lost answer', NETWORK_FAILURE, { state: 'check_failed', problem: 'NETWORK' }],
+  ])('refused: %s', async (_, refusal, expected) => {
+    const { queue, api, item, key } = await withFile('SCAN_FAILED');
+    api.checkAgain.mockResolvedValueOnce(no(refusal));
+    await queue.checkAgain(key);
+    expect(item()).toMatchObject({ ...expected, busy: null });
+  });
+
+  it('removed by somebody else meanwhile: it leaves the list', async () => {
+    const { queue, records, key } = await withFile('SCAN_FAILED');
+    records.length = 0;
+    await queue.checkAgain(key);
+    await vi.waitFor(() => expect(queue.getSnapshot().items).toHaveLength(0));
+  });
+});
 
 describe('attachment queue: sending', () => {
   it('declares name, type, size and SHA-256, then sends the bytes', async () => {
@@ -315,7 +370,7 @@ describe('attachment queue: opening', () => {
 describe('attachment queue: removing', () => {
   it.each([
     ['a legal hold', failure('CONFLICT', 'LEGAL_HOLD'), 'LEGAL_HOLD'],
-    ['a locked record', failure('CONFLICT', 'RUN_NOT_OPEN'), 'RECORD_CLOSED'],
+    ['a locked record', failure('CONFLICT', 'RUN_NOT_OPEN'), 'RUN_CLOSED'],
     ['a conflict without a known reason', failure('CONFLICT'), 'CONFLICT'],
     ['a lost connection', NETWORK_FAILURE, 'NOT_REMOVED'],
     ['no right to remove (404, but the file is still listed)', failure('NOT_FOUND'), 'NOT_REMOVED'],

@@ -1295,6 +1295,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
             ADMINS,
         ),
+        // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
+        case(
+            "GET",
+            "/v1/payroll/months/check",
+            format!("/v1/payroll/months/check?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/months/state",
+            format!("/v1/payroll/months/state?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}",
@@ -2496,6 +2511,14 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}",
             format!("/v1/people/employees/{employee}"),
             Some(employee_body("SEED-1")),
+        ),
+        // T-0210: the page opens with the right to the file; its parts follow their own rights
+        // (crates/today tests/person_db.rs).
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/overview",
+            format!("/v1/people/employees/{employee}/overview"),
+            None,
         ),
         case(
             "GET",

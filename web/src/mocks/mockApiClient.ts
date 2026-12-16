@@ -1,6 +1,7 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsDb, createApprovalsHandlers, seedOnBehalf } from './approvalsHandlers';
+import { seedCompanyNames } from './companyNameHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
@@ -53,6 +54,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const files = createFilesDb();
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
+  seedCompanyNames(payroll);
   const loans = createLoansDb({ people });
   const custody = createCustodyDb({ people, withRequests: true });
   const discipline = createDisciplineDb({ people });

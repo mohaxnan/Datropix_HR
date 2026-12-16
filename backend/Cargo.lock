@@ -5664,6 +5664,8 @@ dependencies = [
  "access",
  "alerts",
  "approvals",
+ "attendance",
+ "audit",
  "chrono",
  "custody",
  "db",

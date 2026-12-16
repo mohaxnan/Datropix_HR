@@ -405,6 +405,13 @@ function AttachmentRow({ item, queue, readOnly, saved, checkPaused, confirming, 
               {of}
             </Button>
           ) : null}
+          {!readOnly && state === 'check_failed' ? (
+            <Button type="button" variant="outline" size="sm" aria-disabled={busy !== null} onClick={() => void queue.checkAgain(key)}>
+              <RefreshCwIcon aria-hidden="true" />
+              {t(busy === 'checking_again' ? 'checking_again' : 'check_again')}
+              {of}
+            </Button>
+          ) : null}
           {!readOnly && state === 'not_uploaded' ? (
             <Button type="button" variant="outline" size="sm" aria-disabled={busy !== null} onClick={() => queue.retry(key)}>
               <RefreshCwIcon aria-hidden="true" />
