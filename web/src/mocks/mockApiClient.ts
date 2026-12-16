@@ -56,7 +56,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
   const loans = createLoansDb({ people });
-  const custody = createCustodyDb({ people });
+  const custody = createCustodyDb({ people, withRequests: true });
   const discipline = createDisciplineDb({ people });
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });

@@ -9,7 +9,7 @@
 
 use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Days, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, PageInfo, PageRequest, Timestamp};
 use serde::Serialize;
@@ -18,9 +18,11 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::engine::{self, request_columns};
+use crate::remind::may_remind;
 use crate::requests::{ApprovalRequest, RequestStatus, to_api};
 use crate::{
-    Approvals, REQUEST_READ, SAUDI_OFFSET, cursor, field_error, query_failed, require_module_access,
+    Approvals, REQUEST_READ, cursor, day_start, field_error, query_failed, require_module_access,
+    saudi_date,
 };
 
 /// The list taken away as a file, in the audit log.
@@ -102,6 +104,12 @@ pub struct RequestOverviewItem {
     pub step_due_at: Option<Timestamp>,
     /// It still waits and the time limit has passed.
     pub overdue: bool,
+    /// When the approver was last reminded; null = never (T-0206).
+    #[serde(default)]
+    pub last_reminded_at: Option<Timestamp>,
+    /// You may remind him now: it waits for somebody else and no reminder went out today.
+    #[serde(default)]
+    pub can_remind: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -136,7 +144,7 @@ pub async fn list(
     let has_more = found.len() > limit;
     found.truncate(limit);
     let last = found.last().map(|row| (row.created_at, row.request.id));
-    let items = finish(engine, &mut tx, found).await?;
+    let items = finish(engine, &mut tx, caller, found).await?;
     tx.commit().await?;
     Ok(RequestOverviewPage {
         items,
@@ -164,7 +172,7 @@ pub async fn export_rows(
         )]));
     }
     let found = search.rows(engine, &mut tx, None, max).await?;
-    let items = finish(engine, &mut tx, found).await?;
+    let items = finish(engine, &mut tx, caller, found).await?;
     tx.commit().await?;
     Ok(items)
 }
@@ -236,11 +244,6 @@ fn search_text(filter: &OverviewFilter) -> Result<Option<&str>, AppError> {
         return Err(AppError::validation(vec![field_error("q", "TOO_LONG")]));
     }
     Ok(text)
-}
-
-/// The instant a Saudi civil day begins.
-fn day_start(day: NaiveDate) -> DateTime<Utc> {
-    day.and_time(NaiveTime::MIN).and_utc() - SAUDI_OFFSET
 }
 
 async fn open(
@@ -379,6 +382,7 @@ impl Search {
 async fn finish(
     engine: &Approvals,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     found: Vec<Found>,
 ) -> Result<Vec<RequestOverviewItem>, AppError> {
     let now = engine.now();
@@ -390,11 +394,15 @@ async fn finish(
     } else {
         Vec::new()
     };
+    let ids: Vec<Uuid> = found.iter().map(|row| row.request.id).collect();
+    let reminded = crate::remind::last_sent(tx, &ids).await?;
+    let (me, today) = (caller.principal.membership_id, saudi_date(now));
     Ok(found
         .into_iter()
         .map(|row| {
             let request = row.request;
             let waits = request.status == RequestStatus::InApproval;
+            let last = reminded.get(&request.id).copied();
             let role = roles
                 .iter()
                 .find(|role| Some(&role.code) == request.assignee_role_code.as_ref());
@@ -427,18 +435,9 @@ async fn finish(
                         .step_due_at
                         .is_some_and(|due| due.as_datetime() < now),
                 step_due_at: request.step_due_at,
+                last_reminded_at: last.map(Timestamp::from),
+                can_remind: may_remind(waits, request.assignee_membership_id, last, me, today),
             }
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_day_begins_at_saudi_midnight() {
-        let day = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
-        assert_eq!(day_start(day).to_rfc3339(), "2026-12-15T21:00:00+00:00");
-    }
 }

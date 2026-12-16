@@ -32,6 +32,7 @@ const TYPES = [
 ] as const;
 const STAFF_ONLY = [
   ['loan_change', 'loans'],
+  ['custody_request', 'custody'],
   ['payroll_run', 'payroll'],
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
@@ -112,6 +113,12 @@ describe('a request on behalf of an employee opens the staff screen of that empl
     const api = setup();
     open(api, `/requests/new/loan_change?for=${api.chosen.id}`, <RequestFormPage code="loan_change" />, BASE);
     expect(await screen.findByText(/^Only the employee can send a change request for their own loan/)).toBeInTheDocument();
+  });
+
+  it('a custody request on behalf: says that only the employee can ask for it, and what HR can do', async () => {
+    const api = setup();
+    open(api, `/requests/new/custody_request?for=${api.chosen.id}`, <RequestFormPage code="custody_request" />, BASE);
+    expect(await screen.findByText(/^Only the employee can send a custody request/)).toBeInTheDocument();
   });
 
   it('for myself nothing changes: the own page, with or without the on-behalf permission', async () => {
