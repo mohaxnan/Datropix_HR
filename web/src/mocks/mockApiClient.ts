@@ -1,6 +1,6 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
-import { createApprovalsDb, createApprovalsHandlers, seedOnBehalf } from './approvalsHandlers';
+import { MOCK_COLLEAGUE, createApprovalsDb, createApprovalsHandlers, seedOnBehalf, submitMockRequest } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
@@ -51,6 +51,9 @@ export function createMockApiClient(
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
+  approvals.actsFor = true;
+  // It waits for somebody else: to remind him, or to act while he is away.
+  submitMockRequest(approvals, MOCK_COLLEAGUE, { request_type_code: 'leave.annual' }, '2026-12-07T08:00:00Z');
   const files = createFilesDb();
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
