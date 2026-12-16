@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | P14, P15, P16, P17, P35, P41 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
-| Owner | claude-web (slice 1) |
-| Status | ACTIVE: slice 1 merged (PR #493, 2026-12-17), slices 2 and 3 not started |
+| Owner | claude-web (slices 1 and 2) |
+| Status | ACTIVE: slice 1 merged (PR #493, 2026-12-17), slice 2 in review, slice 3 not started |
 | Priority | P0 |
 | Depends on | T-0197 and T-0198 merged (same files) |
 | Reviewer | claude-qa |
-| Branch | task/T-0201-columns-filters (slice 1) |
+| Branch | task/T-0201-columns-filters (slice 1), task/T-0201-s2 (slice 2) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -46,6 +46,18 @@ Where: the employees table of a calculated run. Above it two buttons, "Filter" a
 
 Server: `employees[]` of the payslip list also has `nationality` (ISO alpha-3), under the same right as before (`payroll.run.read`). No migration, no new call.
 Not in slice 1: filters before the first calculation (that table comes from the employee list, which has no names of departments and no way of payment); several values in one filter; a view saved on the server.
+
+### Slice 2: spec (claude-web, 2026-12-17; role exception of claude-orch for the Excel read)
+| Function | What it does | Decision |
+|----------|--------------|----------|
+| Press an amount | a panel beside the table: the payslip lines that make this amount, each with days or hours, rate, source and note, and their sum; overtime with the steps of T-0218 | Lines as the server stored them, nothing calculated in the browser but their integer sum. Net: earnings less deductions. Change from last month: both nets and the items that changed. Basic: also the days paid. Deductions: also what a legal limit carried over |
+| Press a total | the items of those shown, with how many people have each | A zero is no button: nothing is in it |
+| From there | "Open the whole pay" opens the employee's panel; closing leads back to the amount | |
+| Download | one Excel file with the people shown, the chosen columns (opened items too) and their total | The browser sends ids and column names, never an amount; the server refuses anybody outside the run, an item the run does not have, and a table older than the last calculation (409 STALE: the page reads the run again and says so) |
+| In the file | amounts are numbers to the halala, names are text; above the head: month, entity, how many of how many, and that the amounts may change while the run is not approved | Language of the screen. Days paid is a number; the change column has a word for somebody who was not in last month's run, as on screen. Audited with the people and columns, no amounts |
+| Print | "print all of the run (n)" and, while a filter is on, "print those shown (n)" (q493-1) | Payslips stay in the order of employee numbers |
+
+Not in slice 2: the parts of an amount before the first calculation; files of more than 2,000 people.
 
 Out (do NOT do here):
 - People missing from the run, hold and payment status (T-0150).
@@ -88,6 +100,10 @@ Out (do NOT do here):
   `editEntry`: 11 of 12; the one that fails ("the way back from the payslip") fails on main too and is repaired by `fix/editentry-after-panel`.
 - Seen in a browser with invented data: Arabic at 1280 px (beside a side menu, the standard table needs no sideways scrolling) and at 375 px, English at 1280 px (there "Columns" wraps to a second line).
 - Not tested: the Rust test (no cargo here, CI runs it), the real server, several hundred people, a screen reader, the steps on the demo by a first-time user.
+- Slice 2, 2026-12-17, run locally one file at a time after main with #506 was merged in: `amountPanel` (new) 10, `tableView` 10, `runSelection` 17, `runTable` 13,
+  `freeNames` 15, `payroll` 20, `editEntry` 14, `employeePanel` 5, `cellEntries` 6, `returnedRun` 19, the two model files 72, i18n 32: all pass; types and lint clean.
+- Seen in a browser with invented data: table, both kinds of panel and the overtime steps in Arabic at 1280 px and 375 px, the table in English at 1280 px.
+- Not tested: the Rust code and its tests (no cargo here: CI compiles and runs them), the file opened in Excel, the real server, several hundred people, a screen reader.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.

@@ -895,3 +895,14 @@
 - `componentCode(name)` makes the code of an allowance; its result is stored, so the function must never change (a test fixes one value).
 - `paidDaysText` replaced `paidDays`: sums like "31 + 1" read wrongly from the right, write them in words.
 - Waits for the server: English name optional, delete a run, overtime in hours in Excel, words of the PDF (card).
+
+## 58. 2026-12-17 — T-0201 slice 2: the parts of an amount, the table as Excel (MERGED via PR #514, branch `task/T-0201-s2`)
+- `amountParts.ts` = which payslip lines an amount is made of (`linesOf`, the same rule as `payslipColumns` and the server's `counts_in`) and the
+  columns for the file. `AmountPanel.tsx` = the panel of one amount and of a total. `RunTableActions.tsx` = count, download, the two prints.
+- Every amount in the table goes through `amountOf(...)` in `PayrollRunPage`; tests that list the buttons of a row leave out `[data-amount]`.
+- The file: `payroll/src/run_table.rs`. The browser sends ids, columns and `calculated_at` of the table on screen; 409 STALE reads the run again.
+- The table is remembered only for a signed-in membership: a test of it mocks `useOptionalSession`.
+- The country names of the server are generated from the web's list (`people/src/countries.rs`).
+- A panel that opens another one: call the next from `onCloseAutoFocus` (`Frame` in `AmountPanel`), so that the focus has a way back.
+- Run the `*.test.ts` model files too before a push: #505 failed on one that I had not run.
+- `timeout ... node script.mjs` prints nothing and returns 0 in this shell: start node directly.

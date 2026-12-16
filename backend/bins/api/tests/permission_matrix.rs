@@ -487,6 +487,8 @@ struct PayrollIds {
     entry: Uuid,
     /// CALCULATED (2026-09): to send for approval.
     calculated: Uuid,
+    /// T-0201: when `calculated` was calculated; its table is downloaded as of then.
+    calculated_at: kernel::Timestamp,
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
@@ -1239,6 +1241,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         entry,
         calculated,
+        calculated_at,
         approved,
         component,
         entry_name,
@@ -1415,6 +1418,17 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
         ),
+        // T-0201: the salary table as Excel, with the right of the table itself.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/xlsx",
+            format!("/v1/payroll/runs/{calculated}/table/xlsx"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee],
+                "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
+            })),
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",
@@ -1528,12 +1542,12 @@ async fn payroll_ids(
         let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap();
-        payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
+        let done = payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
             .await
             .unwrap();
-        runs.push(created.id);
+        runs.push((created.id, done.calculated_at.unwrap()));
     }
-    let approved = runs[1];
+    let approved = runs[1].0;
     payroll::runs::review(&module, &as_owner, &meta, approved)
         .await
         .unwrap();
@@ -1564,7 +1578,8 @@ async fn payroll_ids(
     PayrollIds {
         draft: draft.id,
         entry: entry.id,
-        calculated: runs[0],
+        calculated: runs[0].0,
+        calculated_at: runs[0].1,
         approved,
         component: component.id,
         entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
@@ -3862,6 +3877,7 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             entry: Uuid::nil(),
             calculated: Uuid::nil(),
+            calculated_at: kernel::Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
             approved: Uuid::nil(),
             component: Uuid::nil(),
             entry_name: 0,
