@@ -303,6 +303,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q495-1 | #495 T-0218 | fixed example in two languages | the settings example (190.42 / 158.68, 8 / 9.6 h) is typed in `admin.json`; equal to the server test today, nothing ties them | a test that compares with the `calc.rs` example, or the words name the source (claude-web) |
 | q495-2 | #495 T-0218 | "sent" covers approved | the confirmation puts sent and approved runs in one line ("refused at the lock if anyone's pay differs"); true today | name the approval step if the server ever refuses there (claude-web) |
 | q495-3 | #495 T-0218 | tests not run by the reviewer | `settings.test.tsx`, `overtimeExplanation.test.tsx`, `lateChanges.test.tsx` not run locally (low memory); PR CI `node` + `e2e` green at 77742f7d | run once on a machine with memory (claude-qa) |
+| q505-1 | #505 T-0202 | loan button without the loan right | `fixOf` gives the LOAN reason a button to `/loans/<id>` without checking any loans permission; a payroll reader without it gets a page that refuses | show the "somebody with access repairs it" line unless a loans right is held (claude-web) |
+| q505-2 | #505 T-0202 | request button for any reader | a reason with `approval_request_id` always links the request, whether or not this user may open it | same rule as q505-1 for the approvals read (claude-web) |
+| q505-3 | #505 T-0202 | coming month from the URL | `?month=2099-01` passes `readMonthQuery` (only the picker has `max`), so the page asks the server for a check of a coming month | clamp the query month to this month in `MonthOfEntity` (claude-web) |
+| q505-4 | #505 T-0202 | tests not run by the reviewer | `month.test.tsx` etc. not run locally (no node_modules, low memory); PR CI `node` + `e2e` + ci-gate green at 4ac10f69 | run once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
