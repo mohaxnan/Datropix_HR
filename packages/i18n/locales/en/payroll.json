@@ -277,10 +277,10 @@
     "HOUSING": "Housing allowance",
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
-    "ABSENCE": "Absence deduction",
+    "ABSENCE": "Absence",
     "UNPAID_LEAVE": "Unpaid leave",
     "SICK_LEAVE_REDUCED": "Sick leave deduction",
-    "LATE": "Late deduction",
+    "LATE": "Late arrival",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -581,7 +581,7 @@
     "refusedHint": "These rows won't be saved. Download them in their own file with the reason for each (in Arabic), correct them in Excel, then choose the corrected file here.",
     "refusedDownload": "Download the refused rows",
     "refusedDone": "The file with the refused rows was downloaded.",
-    "savedHint": "They are in the run already and won't be added again.",
+    "savedHint": "They are in the run already and won't be added again. If one of them is a second item on purpose, give it a different note in the file.",
     "row": "Row {{n}}",
     "noCode": "No employee number",
     "unknownCode": "Employee number {{code}}",
@@ -593,6 +593,7 @@
     "closeUnsaved": "Close without saving",
     "close": "Close",
     "changed": "The run changed after the file was checked, so this try saved nothing. This is the result now: review it, then save.",
+    "changedUnsure": "The first try to save got no answer and may have saved items. The last try saved nothing, because the run changed. What was saved is below, among the rows saved before: review the rows that are ready, then save.",
     "unsure": "The connection was lost before the answer came, so we don't know if the items were saved. Press save again: no item will be saved twice.",
     "runClosed": "The run is no longer open, so it takes no items now. Nothing from the file was saved.",
     "runClosedUnsure": "The run is no longer open, so it takes no items now. We don't know if the earlier save arrived: close this window and check the items of the run.",
@@ -640,10 +641,10 @@
       },
       "amount": {
         "REQUIRED": "Enter the amount.",
-        "OUT_OF_RANGE": "The amount is zero, negative or larger than allowed.",
+        "OUT_OF_RANGE": "The amount is zero, negative or larger than allowed. Write a deduction as a positive amount with the type “deduction”.",
         "TOO_MANY_DECIMALS": "The amount has more than two decimals. Enter it like 333.33.",
         "NOT_ALLOWED": "Overtime is entered in minutes. Leave the amount empty.",
-        "other": "The amount can't be read. Enter a number only, like 1500.50."
+        "other": "The amount can't be read. Enter a number only, like 1500.50. The cell may hold a date or a formula with an error."
       },
       "overtime_minutes": {
         "REQUIRED": "Enter the overtime minutes.",

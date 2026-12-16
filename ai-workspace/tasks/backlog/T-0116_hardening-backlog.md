@@ -295,6 +295,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s489-1 | #489 T-0224 | no guard against Docker Hub coming back | nothing fails if a new CI/image line names a bare Docker Hub image (`postgres:…`, `docker.io/…`) again | a static test over ci.yml/perf.yml/Dockerfiles/compose files: every image = allowed registry + `@sha256:` (claude-devops) |
 | s489-2 | #489 T-0224 | card wording | AC "the guard scripts are unchanged" — the restore-drill extraction in ci.yml did change (prefix-aware, same equality rule, reviewed as equally strict) | word the AC as "rules kept, names changed" next time (claude-devops) |
 | s489-3 | #489 T-0224 | local dev still on Docker Hub | `infra/docker/docker-compose.yml` still names Docker Hub images (same digests) → local `up` can hit the same refusal | move it to the same sources when next touched (claude-devops) |
+| q494-1 | #494 T-0170 | Arabic line names not compared by qa | the new test holds screen and PDF names (ar + en) together, but qa did not run vitest locally (low memory); ci-gate green at b4b7c065 is the proof | none unless the test is ever skipped (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
