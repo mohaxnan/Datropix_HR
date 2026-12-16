@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
+import { componentCode } from './payrollModel';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -65,7 +66,13 @@ describe('Payroll runs list', () => {
     const { user } = renderScreen(<PayrollRunsPage />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'New run' }));
     const dialog = await screen.findByRole('dialog', { name: 'New payroll run' });
-    await waitFor(() => expect(within(dialog).getByLabelText(/Legal entity/)).toHaveValue(db.runs[0]!.legal_entity_id));
+    // Two entities: none is chosen for HR (walk 8).
+    const entity = within(dialog).getByLabelText(/Legal entity/);
+    await waitFor(() => expect(within(entity).getAllByRole('option').length).toBeGreaterThan(2));
+    expect(entity).toHaveValue('');
+    await user.click(within(dialog).getByRole('button', { name: 'Create run' }));
+    expect(entity).toBeInvalid();
+    await user.selectOptions(entity, db.runs[0]!.legal_entity_id);
     await user.click(within(dialog).getByRole('button', { name: 'Create run' }));
     expect(await within(dialog).findByText(/already has a run for this month/)).toBeInTheDocument();
 
@@ -491,17 +498,17 @@ describe('Pay tab', () => {
     expect(within(dialog).getAllByText('This field is required.').length).toBeGreaterThanOrEqual(3);
     await user.type(within(dialog).getByLabelText(/Name in Arabic/), 'بدل الاتصال');
     await user.type(within(dialog).getByLabelText(/Name in English/), 'Phone');
-    await user.type(within(dialog).getByLabelText(/^Code/), 'phone');
+    expect(within(dialog).queryByLabelText(/Code/)).toBeNull();
     await user.type(within(dialog).getByLabelText(/Monthly amount in SAR/), '300');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The allowance was added.')).toBeInTheDocument();
-    expect(db.components.find((component) => component.employee_id === employee.id && component.code === 'PHONE')).toMatchObject({ amount: 30000 });
+    expect(db.components.find((component) => component.employee_id === employee.id && component.name_en === 'Phone')).toMatchObject({ amount: 30000, code: componentCode('بدل الاتصال') });
 
     expect(await screen.findByRole('rowheader', { name: 'Phone' }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /Delete Phone/ }));
     const confirm = await screen.findByRole('dialog', { name: 'Delete “Phone”?' });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('The allowance was deleted.')).toBeInTheDocument();
-    expect(db.components.some((component) => component.code === 'PHONE' && component.employee_id === employee.id)).toBe(false);
+    expect(db.components.some((component) => component.name_en === 'Phone' && component.employee_id === employee.id)).toBe(false);
   });
 });

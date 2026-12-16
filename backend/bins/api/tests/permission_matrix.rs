@@ -8,7 +8,7 @@ mod common;
 use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
 use access::{DataScope, DefaultRole, Principal};
 use api::routes::PERMISSION_REGISTRY;
-use common::matrix::{Case, assert_covers_every_operation, check};
+use common::matrix::{Case, assert_covers_every_operation, check, check_hidden};
 use db::testing::TestDb;
 use kernel::TenantContext;
 use serde_json::json;
@@ -89,6 +89,20 @@ const SHEET_ONCE: [(&str, &str); 4] = [
     ("POST", "/v1/time/sheets/{legal_entity_id}/{month}/reopen"),
     ("GET", "/v1/time/sheet-differences/{difference_id}"),
     ("POST", "/v1/time/sheet-differences/{difference_id}/decide"),
+];
+
+/// T-0154 (s486-1): operations on ONE custody assignment or request that a manager and an employee may
+/// use for the people in their reach. The fixture employee is nobody's own and in no team, so to them
+/// the record does not exist: 404, not the 403 of a missing right.
+const CUSTODY_HIDDEN: [(&str, &str); 5] = [
+    ("GET", "/v1/custody/assignments/{assignment_id}"),
+    (
+        "POST",
+        "/v1/custody/assignments/{assignment_id}/acknowledge",
+    ),
+    ("GET", "/v1/custody/assignments/{assignment_id}/receipt/pdf"),
+    ("GET", "/v1/custody/requests/{request_id}"),
+    ("POST", "/v1/custody/requests/{request_id}/cancel"),
 ];
 
 /// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
@@ -473,6 +487,8 @@ struct PayrollIds {
     entry: Uuid,
     /// CALCULATED (2026-09): to send for approval.
     calculated: Uuid,
+    /// T-0201: when `calculated` was calculated; its table is downloaded as of then.
+    calculated_at: kernel::Timestamp,
     /// APPROVED (2026-08): to export and lock.
     approved: Uuid,
     component: Uuid,
@@ -1225,6 +1241,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         entry,
         calculated,
+        calculated_at,
         approved,
         component,
         entry_name,
@@ -1401,6 +1418,17 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_ids": [employee], "language": "EN"})),
             HR,
         ),
+        // T-0201: the salary table as Excel, with the right of the table itself.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/xlsx",
+            format!("/v1/payroll/runs/{calculated}/table/xlsx"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee],
+                "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
+            })),
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",
@@ -1514,12 +1542,12 @@ async fn payroll_ids(
         let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap();
-        payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
+        let done = payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
             .await
             .unwrap();
-        runs.push(created.id);
+        runs.push((created.id, done.calculated_at.unwrap()));
     }
-    let approved = runs[1];
+    let approved = runs[1].0;
     payroll::runs::review(&module, &as_owner, &meta, approved)
         .await
         .unwrap();
@@ -1550,7 +1578,8 @@ async fn payroll_ids(
     PayrollIds {
         draft: draft.id,
         entry: entry.id,
-        calculated: runs[0],
+        calculated: runs[0].0,
+        calculated_at: runs[0].1,
         approved,
         component: component.id,
         entry_name: u64::from_str_radix(entry.code.trim_start_matches("NAME_"), 16).unwrap(),
@@ -3659,6 +3688,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
             start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
             note: None,
+            paper_file_ids: Vec::new(),
         },
     )
     .await
@@ -3847,6 +3877,7 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             entry: Uuid::nil(),
             calculated: Uuid::nil(),
+            calculated_at: kernel::Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
             approved: Uuid::nil(),
             component: Uuid::nil(),
             entry_name: 0,
@@ -3989,7 +4020,11 @@ async fn every_default_role_against_every_endpoint() {
         let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
         for case in cases(&fixture) {
             let allowed = case.allowed.contains(&role.code());
-            check(db.app_user(), role.code(), principal, &case, allowed).await;
+            if !allowed && CUSTODY_HIDDEN.contains(&(case.method, case.template)) {
+                check_hidden(db.app_user(), role.code(), principal, &case).await;
+            } else {
+                check(db.app_user(), role.code(), principal, &case, allowed).await;
+            }
         }
     }
     db.drop_database().await;

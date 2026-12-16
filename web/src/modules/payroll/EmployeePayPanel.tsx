@@ -131,7 +131,7 @@ export function EmployeePayPanel({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
@@ -142,7 +142,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The items of the payslip, each with its source and the note it was entered with. */
-function Lines({
+export function Lines({
   title,
   lines,
   total,
