@@ -166,6 +166,13 @@ fn tasks_cases() -> Vec<Case> {
         ),
         case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
         case(
+            "GET",
+            "/v1/task-rule-runs",
+            "/v1/task-rule-runs?limit=10",
+            None,
+            ADMINS,
+        ),
+        case(
             "POST",
             "/v1/task-rules",
             "/v1/task-rules",
