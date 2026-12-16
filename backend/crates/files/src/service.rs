@@ -480,6 +480,83 @@ impl Files {
         })
     }
 
+    /// Has a file checked again whose check could not be done, for example while the scanner was down
+    /// (T-0222). The right is that of attaching. The file stays closed: it goes back to quarantine and
+    /// only the scanner opens it. Pressed again while it is checked, or after it passed: the file as it
+    /// is. A harmful file is never checked again.
+    pub async fn check_again(
+        &self,
+        caller: &Caller<'_>,
+        meta: &RequestMeta,
+        file_id: Uuid,
+    ) -> Result<FileRecord, AppError> {
+        self.backend()?;
+        let mut tx = self.begin(caller).await?;
+        let found = store::find(&mut tx, file_id).await?;
+        // As in `remove`: who may not see it learns nothing, who may see it gets the module's answer.
+        self.authorize_row(&mut tx, caller, &found, FileAction::Open)
+            .await?;
+        self.owners
+            .authorize(
+                &mut tx,
+                caller,
+                &found.owner_type,
+                found.owner_id,
+                FileAction::Attach,
+            )
+            .await?;
+        let row = store::lock(&mut tx, file_id)
+            .await?
+            .ok_or_else(AppError::not_found)?;
+        let viewer = caller.principal.membership_id;
+        let closed = match row.status() {
+            FileStatus::ScanFailed => None,
+            FileStatus::Quarantined | FileStatus::Clean => {
+                tx.commit().await?;
+                return Ok(row.record(viewer));
+            }
+            FileStatus::AwaitingUpload => Some("NOT_UPLOADED"),
+            FileStatus::Infected => Some("HARMFUL"),
+            FileStatus::Removed => return Err(AppError::not_found()),
+        };
+        if let Some(reason) = closed {
+            return Err(refused(
+                ErrorCode::Conflict,
+                "The file cannot be checked again in its present state.",
+                "status",
+                reason,
+            ));
+        }
+        // By name: `status()` also answers ScanFailed for a value this version does not know.
+        let tenant = store::tenant_of(&tx);
+        let moved = sqlx::query(
+            "UPDATE files SET status = 'QUARANTINED' WHERE tenant_id = $1 AND id = $2 AND status = 'SCAN_FAILED'",
+        )
+        .bind(tenant)
+        .bind(file_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("check file again"))?;
+        if moved.rows_affected() != 1 {
+            return Err(AppError::internal());
+        }
+        store::enqueue_scan(&mut tx, file_id).await?;
+        store::record_event(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            store::CHECK_AGAIN,
+            file_id,
+            Some(row.facts(FileStatus::ScanFailed)),
+            Some(row.facts(FileStatus::Quarantined)),
+        )
+        .await?;
+        let waiting = store::find(&mut tx, file_id).await?;
+        tx.commit().await?;
+        tracing::info!(file_id = %file_id, "file is checked again");
+        Ok(waiting.record(viewer))
+    }
+
     /// Removes a file: gone from every answer at once; the bytes follow when nothing holds them.
     pub async fn remove(
         &self,

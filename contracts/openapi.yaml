@@ -11203,6 +11203,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/files/{file_id}/check:
+    post:
+      tags: [files]
+      operationId: checkFileAgain
+      description: >-
+        Has a file checked again whose check could not be done (SCAN_FAILED), for example while the scanner was down.
+        Needs the right to attach files to the record, and a record that still takes changes (409 of its module, for
+        example RUN_NOT_OPEN). The file stays closed until it is CLEAN. Pressed again while it is being checked or after
+        it passed: the file as it is. 409 `status` HARMFUL (never checked again) / NOT_UPLOADED.
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The file, QUARANTINED until it is checked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRecord"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/files/{file_id}/links:
     post:
       tags: [files]
@@ -20472,6 +20501,12 @@ components:
         run_id:
           type: string
           format: uuid
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: |-
+            Files of this entry that nobody can open: refused as harmful, or the check could not be done
+            (T-0222). They are not in `file_count`; the list of the files says which is which.
         version:
           type: integer
           format: int32
@@ -25956,8 +25991,8 @@ components:
       type: string
       description: >-
         AWAITING_UPLOAD: registered, the bytes have not arrived. QUARANTINED: being checked. CLEAN: can be opened.
-        INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, remove it and send another. REMOVED: never
-        returned.
+        INFECTED: harmful, never opens. SCAN_FAILED: could not be checked, have it checked again or remove
+        it and send another. REMOVED: never returned.
       enum: [AWAITING_UPLOAD, QUARANTINED, CLEAN, INFECTED, SCAN_FAILED, REMOVED]
     NewFileInput:
       type: object

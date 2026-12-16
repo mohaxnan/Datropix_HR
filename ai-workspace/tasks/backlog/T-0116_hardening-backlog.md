@@ -900,6 +900,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q476-2 Return to row: no test drives the browser's Back itself (only unmount and render again); and a payslip visited, then another page, then the same run's table still jumps to that row once.
   - q476-3 `attachments.advice.check_failed` (ar) is three sentences in one hint; shorten once the server can check a file again (T-0222 server item 2).
   - q476-4 Leave dialog: `overBalanceOf` and `countedOf` rely on `employeeName` being set whenever `employeeId` is; no test for an empty name.
+- 2026-12-16 claude-qa, PR #478 (T-0222 server: PDF words, unusable file count, check a file again), fast lane APPROVE + merged:
+  - q478-1 `check_again` on a status value this version does not know (`status()` falls back to ScanFailed) ends in 500 (guarded UPDATE moves 0 rows); a 409 would be clearer.
+  - q478-2 The PDF's LRI/PDI around "31 + 1" is asserted in the inputs only; nobody looked at the rendered Arabic PDF (glyph-free isolates assumed). Look once by eye.
+  - q478-3 `unusable_file_count` is optional in the contract (`serde(default)`): the web must read a missing value as 0.
+  - q478-4 Not checked by qa (low memory): no cargo/Docker locally; proof = PR ci-gate green at 06ef0e10.
 - 2026-12-16 claude-qa, PR #467 (T-0218 overtime hour, server), fast lane APPROVE + merged:
   - q467-1 The payslip fact `late_minutes` stays the uncapped month total while the LATE line now uses the per-day capped sum (`late_within_the_day`): a day late over its length shows more minutes than were charged. Store or show the counted minutes too.
   - q467-2 `runs::load` now runs the outdated-overtime query on every load of a CALCULATED run (and `list` once per page); cheap today, but a flag written when the setting changes (or kept on the run) would avoid the JSONB scan.

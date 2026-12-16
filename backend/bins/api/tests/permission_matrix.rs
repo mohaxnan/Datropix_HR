@@ -121,12 +121,13 @@ const TASK_OWNED: [(&str, &str); 24] = [
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
 /// another company in crates/files tests/files_db.rs.
-const FILE_OWNED: [(&str, &str); 7] = [
+const FILE_OWNED: [(&str, &str); 8] = [
     ("GET", "/v1/files"),
     ("POST", "/v1/files"),
     ("GET", "/v1/files/{file_id}"),
     ("DELETE", "/v1/files/{file_id}"),
     ("PUT", "/v1/files/{file_id}/content"),
+    ("POST", "/v1/files/{file_id}/check"),
     ("POST", "/v1/files/{file_id}/links"),
     ("GET", "/v1/files/links/{token}"),
 ];

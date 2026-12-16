@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::calc::{LineKind, LineUnit, PayLine};
 use crate::payslips::{CarryReason, Payslip};
 use crate::runs::{PayrollRun, RunStatus};
+use crate::work_days::WorkDays;
 
 /// The payslip layout (Typst source, part of the code).
 pub const LAYOUT: &str = include_str!("payslip.typ");
@@ -369,8 +370,22 @@ pub fn layout_inputs(
         json!([pick("الشهر", "Month"), month_name(&run.month, language)]),
         json!([pick("الفترة", "Period"), period]),
         json!([
-            pick("أيام الاستحقاق", "Days paid"),
-            format!("{} / {}", payslip.employed_days, payslip.days_in_period)
+            pick("أيام الخدمة في الشهر", "Days employed in the month"),
+            if ar {
+                format!(
+                    "{} من {} يوم",
+                    payslip.employed_days, payslip.days_in_period
+                )
+            } else {
+                format!(
+                    "{} of {} days",
+                    payslip.employed_days, payslip.days_in_period
+                )
+            }
+        ]),
+        json!([
+            pick("الأيام المدفوعة", "Days paid"),
+            days_paid(&payslip.work_days, ar)
         ]),
     ];
     json!({
@@ -389,6 +404,23 @@ pub fn layout_inputs(
             format!("Generated {} · Ref. {}", documents::format_date(generated_on), reference(payslip.id))
         },
     })
+}
+
+/// The same words as on the screen (T-0222): days added by hand stand apart, "31 + 1 of 31", because
+/// "32 of 31" reads like a mistake. The sum is a left-to-right isolate: inside Arabic text its two
+/// numbers would change places.
+fn days_paid(days: &WorkDays, ar: bool) -> String {
+    let paid = if days.days_added > 0 {
+        format!(
+            "\u{2066}{} + {}\u{2069}",
+            days.days_paid - days.days_added,
+            days.days_added
+        )
+    } else {
+        days.days_paid.to_string()
+    };
+    let of = if ar { "من" } else { "of" };
+    format!("{paid} {of} {}", days.days_in_month)
 }
 
 /// Payslips one file holds. A dense payslip takes about 8 KB without accessibility tags and the file
@@ -835,6 +867,48 @@ mod tests {
         // T-0168: one word for deductions in Arabic, «حسم».
         assert_eq!(draft["sections"][1]["title"], "الحسميات");
         assert_eq!(draft["sections"][1]["total_label"], "إجمالي الحسميات");
+    }
+
+    /// T-0222: the words of the screen; a day added by hand stands apart, and no amount moves.
+    #[test]
+    fn the_days_read_as_on_the_screen() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let inputs = |slip: &Payslip, language| {
+            layout_inputs(slip, &run(RunStatus::Locked), &header(), language, day)
+        };
+        let mut slip = payslip();
+        slip.days_in_period = 31;
+        slip.employed_days = 31;
+        slip.work_days = crate::work_days::work_days(31, 31, true, &slip.lines, None);
+        let plain = inputs(&slip, PayslipLanguage::Ar);
+        assert_eq!(
+            plain["facts"][5],
+            json!(["أيام الخدمة في الشهر", "31 من 31 يوم"])
+        );
+        assert_eq!(plain["facts"][6], json!(["الأيام المدفوعة", "31 من 31"]));
+
+        slip.work_days.days_added = 1;
+        slip.work_days.days_paid = 32;
+        let added = inputs(&slip, PayslipLanguage::Ar);
+        assert_eq!(added["facts"][5], plain["facts"][5]);
+        assert_eq!(added["facts"][6][1], "\u{2066}31 + 1\u{2069} من 31");
+        assert_eq!(
+            (&added["net"], &added["sections"]),
+            (&plain["net"], &plain["sections"])
+        );
+        let english = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            english["facts"][5],
+            json!(["Days employed in the month", "31 of 31 days"])
+        );
+        assert_eq!(
+            english["facts"][6],
+            json!(["Days paid", "\u{2066}31 + 1\u{2069} of 31"])
+        );
+        for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+            let pdf = render_file(&file(1, &slip, RunStatus::Locked, language, day), true);
+            assert!(pdf.unwrap().starts_with(b"%PDF-"));
+        }
     }
 
     /// T-0180: two free names are two rows with their own names; without an English name the Arabic

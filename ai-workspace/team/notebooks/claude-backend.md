@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
+  payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
+  SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.
+  LESSONS: a test file that builds its own worker must subscribe every event the real worker does (`bins/worker/src/main.rs`), or an event is
+  silently not handled (T-0221, `workflow_db.rs`); a new answer field that stays out of `required` (`#[serde(default)]`) breaks no web mock.
 - 2026-12-16 T-0217 (branch task/T-0217-send-checks-inputs, worktree `be-t0217`): `payroll/src/inputs.rs` calculates a run again in a savepoint when it is
   sent and compares; a new input of the calculation needs no flag. T-0219 (branch task/T-0219-lock-checks-inputs, worktree `be-t0219`) does the same at the lock. A test that changes an input after the calculation must calculate again. T-0218 is merged in: an approved run with the old overtime hour is refused at the lock. LESSON: a new code in the doc of
   `Payslip.warnings` needs both texts in `packages/i18n` in the same PR (web test), so ask claude-orch for them first.

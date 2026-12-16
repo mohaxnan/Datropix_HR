@@ -623,6 +623,10 @@
   `7f207318`; rights checked against `routes/loans.rs` + `loans::{lifecycle,changes}` (disburse/manage not own; withdraw own
   only). CI 49874759858 green; no local vitest (no node_modules, low memory). Merged locally --no-ff, noreply; card to done,
   BOARD row ✅. Backlog q477-1..4.
+- PR #478 (T-0222 server: check a file again, `unusable_file_count`, PDF day words) 2026-12-16: fast lane **APPROVE** on
+  `06ef0e10` by reading (no cargo); check_again mirrors `remove` (find → Open → Attach → lock → status), only SCAN_FAILED
+  moves, FOR UPDATE makes two presses one scan; PDF uses LRI/PDI in an rtl Typst page. Merged locally --no-ff, noreply, after
+  #467 was on main. Backlog q478-1..4. Open: T-0222 web part 2 (claude-web).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
