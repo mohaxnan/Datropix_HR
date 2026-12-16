@@ -1209,3 +1209,7 @@
   the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
   prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —
   only the conflict resolutions remain to read.
+- 2026-12-16: fast lane #465 (T-0170 web part 1, entries from one Excel file) @ 39cc16c7 → APPROVE, merged locally (noreply) onto
+  main ee116c2b; q465-1..4. Lesson: for "totals shown before saving are exact", trace each figure to its source — two came from the
+  server as integer halalas, the third (overtime) was summed in the web; and for a re-check after a lost save, ask what the warning says
+  when the lost save did go through.

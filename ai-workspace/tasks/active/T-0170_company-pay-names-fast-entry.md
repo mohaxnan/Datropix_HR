@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (server part 1 and 2) |
-| Status | ACTIVE (server part 1 merged: PR #443; web part 1 in review: PR #465) |
+| Status | ACTIVE (server parts 1 and 2 merged: PR #443, #448 via #470; web part 1 merged: PR #465) |
 | Priority | P0 |
 | Depends on | T-0150 (tried by the Owner) · T-0180 (free names) · T-0111 last part for the file (not blocking) |
 | Reviewer | claude-qa |
@@ -162,3 +162,11 @@ Server part 2 (PR #448, migration 0044):
 - 2026-12-16 claude-qa: part 2 (#448 @659ff3d3, migration 0044 blob c0449dd2 = claude-db sign-off) reached main with the integration
   branch #470 (fast lane APPROVE of the joining; local --no-ff, noreply). The fix daccb892 (a corrected entry keeps its stopped name) is in.
   Server part done; card stays active for the web part (#465).
+- 2026-12-16 claude-qa: PR #465 (web part 1) fast lane APPROVE @ 39cc16c7 (ci-gate green: node, e2e, contract, isolation); merged
+  locally --no-ff (noreply) onto main ee116c2b (after #470 with #448), auto-merged files read (main's hunks elsewhere, one `excel` key
+  per locale, entry-file contract unchanged by #448).
+  Checked by reading against contracts/openapi.yaml: sums are the server's `ready_additions`/`ready_deductions` (integer halalas,
+  `formatSar` integer only) and overtime minutes summed as integers; save sends the shown `check` (all READY or none, 409 CHANGED →
+  checked again, nothing saved); the save button is off while busy and the server answers a repeat with `saved` 0; RUN_NOT_OPEN →
+  "run closed" with what was saved kept; box only for an open run and `mayManage` (server enforces the right). Not run locally: vitest,
+  build, browser (low memory; no node_modules). Backlog q465-1..4. Card stays active (rest of the web part).

@@ -874,3 +874,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q462-1 A company seeded before the fix keeps the old Arabic/English name of `absence_day` ("…يحسم أجر يوم الغياب أيضاً"); only the penalties of `absence_11_14_days` are corrected on use.
   - q462-2 `correct_absence_11_14` runs one UPDATE on every `seed_defaults` call (every list/record) for ever; harmless, but a one-off migration or a done-flag would stop it.
   - q462-3 Row 14's 2nd step stores "defer promotion" only; the dismissal warning under Art. 80 is HR's own letter (comment says so); no reminder in the product to write it.
+- 2026-12-16 claude-qa, fast lane PR #465 (T-0170 web part 1, entries from one Excel file) @ 39cc16c7, APPROVE + merged:
+  - q465-1 The Arabic overtime sum says «عمل إضافي» while the rest of the dialog and the run say «وقت إضافي»; use one word.
+  - q465-2 The overtime total before saving is summed in the web from the READY rows; the contract has `ready_additions`/`ready_deductions` but no `ready_overtime_minutes` — add it so every total shown comes from the server.
+  - q465-3 No web test covers a save without an answer followed by 409 CHANGED on the second press (the lost save went through, so the READY rows differ): the code re-checks, but the "changed" warning then hides that the first press did save.
+  - q465-4 Not checked by qa (low memory: no node_modules, vitest, build or browser): CI ci-gate at 39cc16c7 (node, e2e) is the proof; the merge with main ee116c2b (#466/#459/#470 incl. #448, same PayrollRunPage, locale and contract files) was read, not built; the entry-file contract is unchanged there (main CI after the push is the proof).
