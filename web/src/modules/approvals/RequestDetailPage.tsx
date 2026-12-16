@@ -27,6 +27,7 @@ import {
   useRoleNamesFor,
   useStepActorLabel,
 } from './approvalsUi';
+import { roleOfStep } from './historyPeople';
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
@@ -118,7 +119,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         />
         <PathSection detail={state.data} />
       </div>
-      <HistorySection history={state.data.history} className="mt-6" />
+      <HistorySection detail={state.data} className="mt-6" />
       <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
@@ -247,11 +248,19 @@ function PathSection({ detail }: { detail: RequestDetail }) {
   );
 }
 
-function HistorySection({ history, className }: { history: readonly HistoryEntry[]; className?: string }) {
+function HistorySection({ detail, className }: { detail: RequestDetail; className?: string }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
-  const roleName = useRoleName(useRoleNamesFor(history.map((entry) => entry.to_role_code)));
+  const { history, request } = detail;
+  const roleName = useRoleName(useRoleNamesFor(history.flatMap((entry) => [entry.to_role_code, roleOfStep(detail, entry)])));
+  // Who acted, when the server has no name for him (an account without an employee record): never his id (T-0189).
+  const unnamed = (entry: HistoryEntry): string => {
+    if (entry.actor_membership_id === request.requester_membership_id) return t('history.unnamed.requester');
+    if (entry.event !== 'APPROVE' && entry.event !== 'REJECT' && entry.event !== 'RETURN') return t('history.unnamed.user');
+    const role = roleOfStep(detail, entry);
+    return role ? t('history.unnamed.approverRole', { role: roleName(role) }) : t('history.unnamed.approver');
+  };
   const eventLabel = (entry: HistoryEntry) => {
     const reason = NO_APPROVER_REASONS.find((known) => known === entry.reason);
     return reason && (entry.event === 'SKIP' || entry.event === 'ESCALATE') ? t(`history.noApprover.${entry.event}.${reason}`) : t(`history.${entry.event}`);
@@ -270,13 +279,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
               <p>
                 <span className="font-medium">{eventLabel(entry)}</span>
                 {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
-                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor) })}</>
+                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor, unnamed(entry)) })}</>
                 ) : null}
                 {entry.on_behalf_of_membership_id ? (
-                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of) })})</>
+                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : roleName(entry.to_role_code) })}</>
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to, t('history.unnamed.approver')) : roleName(entry.to_role_code) })}</>
                 ) : null}
               </p>
               <p className="text-xs text-muted-foreground">
