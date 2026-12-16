@@ -152,9 +152,12 @@ impl World {
         .unwrap();
     }
 
+    /// As the owning module does it (in its own transaction), then as the requester reads it.
     async fn submit(&self, by: Principal, code: &str, about: Option<Uuid>) -> ApprovalRequest {
-        requests::submit(
+        let mut tx = self.db.app_user().begin_tenant(&by.tenant).await.unwrap();
+        let sent = requests::submit_in(
             &self.engine(),
+            &mut tx,
             &caller(by),
             &RequestMeta::default(),
             &SubmitInput {
@@ -165,7 +168,12 @@ impl World {
             },
         )
         .await
-        .unwrap()
+        .unwrap();
+        tx.commit().await.unwrap();
+        requests::get(&self.engine(), &caller(by), sent.id)
+            .await
+            .unwrap()
+            .request
     }
 
     async fn approve(
