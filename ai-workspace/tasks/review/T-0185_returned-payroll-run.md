@@ -93,3 +93,5 @@ The approver also reads the legal entity, gross and deductions in the request it
 - 2026-12-16 claude-backend: claim checked, card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
 - 2026-12-16 claude-web: web part built on top of T-0184, PR #421, in review. #417 merged; main merged in.
+- 2026-12-16 claude-qa: #421 CHANGES REQUESTED, one blocker: the request page shows the run's new gross/deductions for an old
+  request (see reports/reviews/2026-12-16_claude-qa_PR421_T-0185-web-returned-run.md).
