@@ -15,14 +15,17 @@ import type {
   PayrollRun,
   PayrollRunInput,
   Payslip,
+  PayslipEmployee,
   RunColumn,
   RunEntry,
+  RunEntriesInput,
   RunEntryInput,
   WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
+import type { FilesDb } from './filesHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -39,12 +42,16 @@ const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`
 const GOSI_CAP = 4_500_000;
 
 export interface PayrollDb {
+  /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
+  files: FilesDb | null;
   people: PeopleDb;
   components: PayComponent[];
   runs: PayrollRun[];
   entries: RunEntry[];
   /** The entry saved with each `idempotency_key`, and what was sent (q406-1). */
   entryKeys: Map<string, { entry: RunEntry; sent: string }>;
+  /** The same for an entry of several employees (T-0198 item 2). */
+  bulkKeys: Map<string, { entries: RunEntry[]; sent: string }>;
   /** The names of additions and deductions this company remembers (T-0180), newest last. */
   entryNames: EntryName[];
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
@@ -84,13 +91,19 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
   };
 }
 
+/** The files of an entry that can be opened or are still being checked. */
+const filesOf = (db: PayrollDb, entry: RunEntry) =>
+  (db.files?.files ?? []).filter(({ record }) => record.owner_id === entry.id && ['QUARANTINED', 'CLEAN'].includes(record.status));
+const shown = (db: PayrollDb, entry: RunEntry): RunEntry => ({ ...entry, file_count: filesOf(db, entry).length });
+
 /** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
 export function createPayrollDb({
   people = createPeopleDb(),
   today = todayCivilDate(),
   withRuns = true,
-}: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
-  const db: PayrollDb = { people, components: [], runs: [], entries: [], entryKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
+  files = null,
+}: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -162,7 +175,7 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
     .map((run) => ({
       run,
       slip: db.payslips.get(run.id)?.find((slip) => slip.employee_id === employeeId) ?? null,
-      entries: db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employeeId),
+      entries: db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employeeId).map((entry) => shown(db, entry)),
     }))
     .filter(({ slip, entries }) => slip || entries.length > 0)
     .sort((a, b) => b.run.month.localeCompare(a.run.month));
@@ -419,6 +432,79 @@ function paged<T>(items: T[], url: URL, key: (item: T) => string) {
   return { items: slice, page: { has_more: hasMore, next_cursor: hasMore ? key(slice[slice.length - 1]!) : null } };
 }
 
+/** Stores one entry, or says what is wrong with it. One call and a call for many go through here. */
+function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput): { entry: RunEntry } | { problems: Array<{ field: string; code: string }> } {
+  // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
+  // both); without either the "other" type, which needs a note. A listed type's name is that type.
+  const problems: Array<{ field: string; code: string }> = [];
+  const given = input.code?.trim() || null;
+  const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
+  const name = clean(input.name_ar);
+  const english = clean(input.name_en) || null;
+  const typed = !!name || !!english;
+  let code = '';
+  if (input.kind === 'OVERTIME') {
+    if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
+    code = 'OVERTIME';
+  } else if (given) {
+    if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
+    else problems.push(...nameRefusal.code(input.kind, given));
+    code = given;
+  } else if (name === undefined && !english) code = OTHER_ENTRY_CODE[input.kind];
+  else {
+    code = listedName(input.kind, name ?? '')?.code ?? '';
+    if (!code) problems.push(...nameRefusal.name('name_ar', name ?? ''), ...(english ? nameRefusal.name('name_en', english) : []));
+  }
+  if (isOtherEntryCode(code) && !input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
+  if (problems.length > 0) return { problems };
+  if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
+    return { problems: [{ field: 'employee_id', code: 'NOT_IN_RUN' }] };
+  }
+  let free: EntryName | undefined;
+  if (!code) free = remember(db, input.kind, name!, english);
+  else if (code.startsWith('NAME_')) {
+    free = db.entryNames.find((item) => item.kind === input.kind && item.code === code);
+    if (!free) return { problems: [{ field: 'code', code: 'NOT_FOUND' }] };
+  }
+  const entry: RunEntry = {
+    id: uuid('94000000', ++db.seq),
+    run_id: run.id,
+    employee_id: input.employee_id,
+    kind: input.kind,
+    code: free?.code ?? code,
+    ...(free ? freeName(free) : {}),
+    amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
+    overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
+    note: input.note ?? null,
+    file_count: 0,
+    created_at: new Date().toISOString(),
+  };
+  db.entries.push(entry);
+  entriesChanged(run);
+  return { entry };
+}
+
+/** `employee_ids[n]` NOT_IN_RUN for every person outside `allowed`. */
+function notAmong(ids: readonly string[], allowed: readonly string[]) {
+  return ids.flatMap((id, n) => (allowed.includes(id) ? [] : [{ field: `employee_ids[${n}]`, code: 'NOT_IN_RUN' }]));
+}
+
+/** `employees[]` of the payslip list: what is recorded today (T-0198 item 5). */
+function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
+  const employee = db.people.employees.find((candidate) => candidate.id === slip.employee_id);
+  const unit = db.people.orgUnits.find((candidate) => candidate.id === employee?.org_unit_id);
+  const position = db.people.positions.find((candidate) => candidate.id === employee?.position_id);
+  return {
+    employee_id: slip.employee_id,
+    employee_code: slip.employee_code,
+    org_unit_name_ar: unit?.name_ar ?? null,
+    org_unit_name_en: unit?.name_en ?? null,
+    job_title_ar: position?.title_ar ?? null,
+    job_title_en: position?.title_en ?? null,
+    payment_method: employee?.iban ? 'BANK_TRANSFER' : 'NO_BANK_ACCOUNT',
+  };
+}
+
 export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
   const findRun = (id: string) => db.runs.find((run) => run.id === id);
   const editable = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
@@ -494,7 +580,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     }),
     http.get('*/v1/payroll/runs/:runId/entries', ({ params }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
-      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId) });
+      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId).map((entry) => shown(db, entry)) });
     }),
     http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
       const run = findRun(String(params.runId));
@@ -510,54 +596,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         return HttpResponse.json(stored.entry, { status: 201 });
       }
       if (!editable(run)) return notOpen();
-      // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
-      // both); without either the "other" type, which needs a note. A listed type's name is that type.
-      const problems: Array<{ field: string; code: string }> = [];
-      const given = input.code?.trim() || null;
-      const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
-      const name = clean(input.name_ar);
-      const english = clean(input.name_en) || null;
-      const typed = !!name || !!english;
-      let code = '';
-      if (input.kind === 'OVERTIME') {
-        if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
-        code = 'OVERTIME';
-      } else if (given) {
-        if (typed) problems.push({ field: 'name_ar', code: 'NOT_ALLOWED' });
-        else problems.push(...nameRefusal.code(input.kind, given));
-        code = given;
-      } else if (name === undefined && !english) code = OTHER_ENTRY_CODE[input.kind];
-      else {
-        code = listedName(input.kind, name ?? '')?.code ?? '';
-        if (!code) problems.push(...nameRefusal.name('name_ar', name ?? ''), ...(english ? nameRefusal.name('name_en', english) : []));
-      }
-      if (isOtherEntryCode(code) && !input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
-      if (problems.length > 0) return error(400, 'VALIDATION_FAILED', problems);
-      if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
-        return error(400, 'VALIDATION_FAILED', [{ field: 'employee_id', code: 'NOT_IN_RUN' }]);
-      }
-      let free: EntryName | undefined;
-      if (!code) free = remember(db, input.kind, name!, english);
-      else if (code.startsWith('NAME_')) {
-        free = db.entryNames.find((item) => item.kind === input.kind && item.code === code);
-        if (!free) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'NOT_FOUND' }]);
-      }
-      const entry: RunEntry = {
-        id: uuid('94000000', ++db.seq),
-        run_id: run.id,
-        employee_id: input.employee_id,
-        kind: input.kind,
-        code: free?.code ?? code,
-        ...(free ? freeName(free) : {}),
-        amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
-        overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
-        note: input.note ?? null,
-        created_at: new Date().toISOString(),
-      };
-      db.entries.push(entry);
-      if (key) db.entryKeys.set(key, { entry, sent });
-      entriesChanged(run);
-      return HttpResponse.json(entry, { status: 201 });
+      const result = addEntry(db, run, input);
+      if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+      if (key) db.entryKeys.set(key, { entry: result.entry, sent });
+      return HttpResponse.json(result.entry, { status: 201 });
     }),
     http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
       const run = findRun(String(params.runId));
@@ -565,6 +607,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!editable(run)) return notOpen();
       const index = db.entries.findIndex((entry) => entry.id === params.entryId);
       if (index < 0) return error(404, 'NOT_FOUND');
+      for (const { record } of db.files?.files ?? []) if (record.owner_id === params.entryId) record.status = 'REMOVED';
       db.entries.splice(index, 1);
       entriesChanged(run);
       return new HttpResponse(null, { status: 204 });
@@ -608,7 +651,48 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
-      return HttpResponse.json(paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code));
+      const page = paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code);
+      return HttpResponse.json({ ...page, employees: page.items.map((slip) => rowFacts(db, slip)) });
+    }),
+    http.post('*/v1/payroll/runs/:runId/payslips/pdf', async ({ params, request }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const slips = db.payslips.get(run.id);
+      if (!slips) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
+      const ids = ((await request.json()) as { employee_ids?: string[] | null }).employee_ids ?? null;
+      if (ids?.length === 0) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'REQUIRED' }]);
+      if ((ids ?? slips).length > 200) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'TOO_MANY' }]);
+      const refused = notAmong(ids ?? [], slips.map((slip) => slip.employee_id));
+      if (refused.length > 0) return error(400, 'VALIDATION_FAILED', refused);
+      return new HttpResponse(new Blob(['%PDF-mock'], { type: 'application/pdf' }), { headers: { 'Content-Type': 'application/pdf' } });
+    }),
+    http.post('*/v1/payroll/runs/:runId/entries/bulk', async ({ params, request }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const { employee_ids, idempotency_key, ...item } = (await request.json()) as RunEntriesInput;
+      if (employee_ids.length === 0) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'REQUIRED' }]);
+      if (employee_ids.length > 500) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'TOO_MANY' }]);
+      const ids = [...new Set(employee_ids)].sort();
+      const sent = JSON.stringify([run.id, ids, { ...item, name_en: null }]);
+      const stored = idempotency_key ? db.bulkKeys.get(idempotency_key) : undefined;
+      if (stored) {
+        if (stored.sent !== sent || !stored.entries.every((entry) => db.entries.includes(entry))) {
+          return error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+        }
+        return HttpResponse.json({ items: stored.entries }, { status: 201 });
+      }
+      if (!editable(run)) return notOpen();
+      const refused = notAmong(employee_ids, paidIn(db, run).map((employee) => employee.id));
+      if (refused.length > 0) return error(400, 'VALIDATION_FAILED', refused);
+      const added: RunEntry[] = [];
+      for (const employee_id of ids) {
+        const result = addEntry(db, run, { ...item, employee_id });
+        // The item is the same for everybody, so the first refusal is everybody's.
+        if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+        added.push(result.entry);
+      }
+      if (idempotency_key) db.bulkKeys.set(idempotency_key, { entries: added, sent });
+      return HttpResponse.json({ items: added }, { status: 201 });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId', ({ params }) => {
       const slip = (db.payslips.get(String(params.runId)) ?? []).find((candidate) => candidate.employee_id === params.employeeId);

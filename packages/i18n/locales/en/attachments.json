@@ -72,6 +72,7 @@
     "SESSION": "Your session has ended. Sign in, then try again.",
     "FORBIDDEN": "You do not have permission to attach a file here.",
     "RECORD_CLOSED": "The record is locked, so its files cannot be changed.",
+    "CONFLICT": "The system did not accept this change. Check the record's current state, then try again.",
     "LEGAL_HOLD": "The file is kept for a legal reason and cannot be removed.",
     "NOT_REMOVED": "The file was not removed. Try removing it again.",
     "NOT_OPENED": "The file did not open. Press “Open” again.",

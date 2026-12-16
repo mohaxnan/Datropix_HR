@@ -26,6 +26,8 @@ csv = { workspace = true }
 db = { workspace = true }
 # The payslip PDF (Typst, bundled OFL fonts) — T-0126.
 documents = { workspace = true }
+# A file beside an addition or a deduction (T-0111 F3).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Unpaid leave days (payroll depends on leave).

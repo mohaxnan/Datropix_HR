@@ -423,7 +423,7 @@ pub async fn create_payroll_entries(
     operation_id = "deletePayrollEntry",
     params(PayrollEntryPath),
     responses(
-        (status = 204, description = "Deleted."),
+        (status = 204, description = "Deleted, with its files."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

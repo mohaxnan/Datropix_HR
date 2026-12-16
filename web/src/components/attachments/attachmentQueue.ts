@@ -101,6 +101,7 @@ const RETRYABLE: ReadonlySet<Problem> = new Set([
   'SERVICE_UNAVAILABLE',
   'DAMAGED',
   'SESSION',
+  'CONFLICT',
   'OTHER',
 ] satisfies Problem[]);
 
@@ -213,7 +214,8 @@ export class AttachmentQueue {
         this.giveUp(item, check.problem);
       } else {
         item.contentType = check.contentType;
-        this.takePlace(item);
+        await this.takePlace(item);
+        if (this.isGone(item)) continue;
       }
       this.emit();
     }
@@ -221,8 +223,14 @@ export class AttachmentQueue {
   }
 
   /** Continues an upload that was interrupted earlier, or takes a new place. */
-  private takePlace(item: Item): void {
-    const open = this.items.find((other) => other.state === 'incomplete' && !other.busy && isSameFile(other, item));
+  private async takePlace(item: Item): Promise<void> {
+    const continues = (other: Item) => other.state === 'incomplete' && !other.busy && isSameFile(other, item);
+    // Hashed here only when a name and a size fit; otherwise when it is the file's turn.
+    if (item.file && this.items.some((other) => other.state === 'incomplete' && other.name === item.name && other.size === item.size)) {
+      item.sha256 = await sha256Hex(item.file).catch(() => null);
+      if (this.isGone(item)) return;
+    }
+    const open = this.items.find(continues);
     if (open) {
       item.serverId = open.serverId;
       this.items = this.items.filter((other) => other !== open);
@@ -301,7 +309,7 @@ export class AttachmentQueue {
     } else {
       item.cancelled = false;
       const reason = outcome.ok ? 'OTHER' : problemOf(outcome.failure);
-      item.problem = reason === 'LEGAL_HOLD' || reason === 'RECORD_CLOSED' ? reason : 'NOT_REMOVED';
+      item.problem = reason === 'LEGAL_HOLD' || reason === 'RECORD_CLOSED' || reason === 'CONFLICT' ? reason : 'NOT_REMOVED';
       if (moving) {
         item.state = 'not_uploaded';
         item.maybeSent = true;
@@ -532,7 +540,9 @@ export class AttachmentQueue {
         record.status === 'AWAITING_UPLOAD' &&
         !taken.has(record.id) &&
         record.file_name === item.name &&
-        record.size_bytes === item.size,
+        record.size_bytes === item.size &&
+        item.sha256 !== null &&
+        record.sha256 === item.sha256,
     );
     if (lost) item.serverId = lost.id;
   }
@@ -553,6 +563,7 @@ export class AttachmentQueue {
       if (record.status === 'AWAITING_UPLOAD' && this.running && !this.running.serverId) continue;
       const added = this.newItem(record.file_name, record.size_bytes, STATE_OF_STATUS[record.status], null);
       added.serverId = record.id;
+      added.sha256 = record.sha256 ?? null;
       added.counted = true;
       this.items.push(added);
     }
@@ -666,4 +677,5 @@ export class AttachmentQueue {
   }
 }
 
-const isSameFile = (a: Item, b: Item) => a.name === b.name && a.size === b.size;
+/** The server names the hash only to the person who registered the file, so another person's is never taken over. */
+const isSameFile = (a: Item, b: Item) => a.name === b.name && a.size === b.size && a.sha256 !== null && a.sha256 === b.sha256;

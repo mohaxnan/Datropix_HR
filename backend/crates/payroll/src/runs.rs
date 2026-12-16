@@ -28,6 +28,7 @@ use crate::calc::{
     EmployeeMonth, LateRule, PayLine, SickReduction, calculate, deduction_budget,
     monthly_penalty_cap,
 };
+use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
@@ -215,6 +216,9 @@ pub struct RunEntry {
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// Files of this entry that can be opened or are still being checked (`/v1/files`, owner type
+    /// `payroll_run_entry`).
+    pub file_count: i64,
     pub created_at: Timestamp,
 }
 
@@ -519,7 +523,8 @@ pub async fn add_entry(
     caller.require(&mut tx, RUN_MANAGE).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
-        if let Some(stored) = entry_with_key(&mut tx, key).await? {
+        if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
+            count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
             return if is_same(&stored, run_id, input, &item) {
                 Ok(stored)
             } else {
@@ -946,12 +951,14 @@ pub async fn list_entries(
     load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let items = entries_of(&mut tx, run_id).await?;
+    let mut items = entries_of(&mut tx, run_id).await?;
+    count_files(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(RunEntryList { items })
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. Audited.
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. The entry's files go with it,
+/// in the same transaction. Audited.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -998,6 +1005,15 @@ pub async fn delete_entry(
         .map_err(query_failed("keep deleted entry key"))?;
     }
     mark_stale(&mut tx, &run).await?;
+    files::lifecycle::remove_of_record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        Some(caller.principal.membership_id),
+        meta,
+        ENTRY_OWNER_TYPE,
+        entry_id,
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1075,6 +1091,8 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         amount: amount.map(Money::from_halalas),
         overtime_minutes: row.try_get("overtime_minutes")?,
         note: row.try_get("note")?,
+        // Not a column: filled by `count_files` where an entry is shown.
+        file_count: 0,
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -2013,6 +2031,7 @@ mod tests {
             amount: Some(Money::from_halalas(100)),
             overtime_minutes: None,
             note: None,
+            file_count: 0,
             created_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
         };
         let entries = [
