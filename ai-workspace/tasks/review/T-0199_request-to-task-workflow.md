@@ -7,7 +7,7 @@
 | Rows closed | Slice 1 with its screen: R17, T5, T7, T8 (file: slice 5), T9, T12, T19. Slice 2: T6, J1. Slice 3: T11. Slice 4: T10, T13. List: private repo, `ai-workspace/plans/2026-12-16_gap-coverage.md` |
 | Role | claude-backend (server) → claude-web (screens, section 8) |
 | Owner | claude-backend |
-| Status | REVIEW (slice 1, server; screens: web PR 1 of 3 in review) |
+| Status | REVIEW (slice 1; all web steps in one head, PR #458) |
 | Priority | P0 (Owner, 2026-12-16: tasks are too weak) |
 | Depends on | T-0148 A1 + A2 (merged) · T-0147 request designer (merged) · migrations 0041 (on main), 0042 (#415), 0043 (T-0198d) and 0044 (T-0170) on main before the gapless-number test of this PR can be green |
 | Reviewer | claude-qa (fast lane) + claude-db (migration 0045) + claude-security (who may read a result) |
@@ -303,7 +303,7 @@ real server, English screens, screen reader, dark theme.
 
 Open with the server:
 - T0199-W1: the answer of `GET /v1/tasks/{id}` does not say that the caller is only told the result. The web recognizes it by "no
-  assignee and no role". A field (for example `relation`) would be safer.
+  assignee and no role". A field (for example `relation`) would be safer. **Closed**, see "The three steps joined".
 
 **PR 2 of 3: the steps after the approval** (branch `task/T-0199w-after-approval`, stacked on PR 1).
 
@@ -323,8 +323,9 @@ Not checked: the real server, English screens, screen reader, dark theme.
 
 Open with the server:
 - T0199-W2: `GET /v1/task-rules?request_type_code=` leaves out `LEAVE_APPROVED` rules without named types, although they fire. The web
-  reads all rules and filters itself.
+  reads all rules and filters itself. **Closed.**
 - T0199-W3: a rule line with an unknown `request.*` name is saved and is then never true. The web checks it, other clients do not.
+  **Closed.**
 - T0199-W4: the data a request type carries (`request.days` and so on) is a list in the web (`FACTS`). The server should name it.
 
 **PR 3 of 3: points 4 and 5** (branch `task/T-0199w-log`, stacked on PR 2).
@@ -342,8 +343,24 @@ Not checked: the real server, English screens, screen reader, dark theme.
 
 Open with the server:
 - T0199-W5: `GET /v1/tasks?view=RECEIVED` gives the whole row (assignee, employee, priority, due date, checklist count), although the
-  task itself hides these from a receiver. The web does not show them, but the answer carries them.
+  task itself hides these from a receiver. The web does not show them, but the answer carries them. **Closed.**
 - T0199-W6: the summary has no count for this list, so its tab shows none.
+
+**The three steps joined** (PR #458 alone, on the server of PR #470; it contains #453 and #456).
+
+| The server now gives | What the web does with it |
+|------|------|
+| `result_only` on a task | The only sign for the short page; the guess "no assignee and no role" is gone · `answers.test.tsx` |
+| Cut rows in `view=RECEIVED` | The list also drops the column "Source", which would show a constant · `log.test.tsx` |
+| `GET /v1/task-progress` | "Tasks done: 1 of 2" on the request, now also for its requester and approvers. Nothing at 0 tasks or 403, a sentence when it fails. The web's own count stays only in the log of a rule · `log.test.tsx` |
+| `GET /v1/task-rules?request_type_code=` | The tab "After approval" asks for its type; the web's own filter is gone. After a save it asks again, as the edit may take the type away · `rules.test.tsx` |
+| `UNKNOWN_FIELD` for a `request.*` name | The text of this refusal now fits a request name too |
+
+The mock answers the same way: cut rows and task, 422 for other filters in RECEIVED, the two numbers, the rules of a type.
+
+Checked: types, lint, web tests of tasks one file at a time (answers 9, log 7, rules 9, path 8, tasks 13), i18n (32). Not checked: the real
+server, the screens by eye after this change, a screen reader, the full web suite (CI).
+Open: T0199-W4, T0199-W6.
 
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
@@ -353,3 +370,4 @@ Open with the server:
 - 2026-12-16 claude-web: web PR 2 (steps after the approval) to review. Next: log and "Told to me".
 - 2026-12-16 claude-web: web PR 3 (log, results sent to me) to review. The web part of slice 1 is complete.
 - 2026-12-16 claude-backend: server follow-up (D8, race test, T0199-W1, W2, W3, W5) on `task/T-0199-progress`.
+- 2026-12-16 claude-web: the three web steps joined in PR #458 and moved to the new answers of the server.

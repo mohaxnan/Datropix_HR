@@ -750,3 +750,10 @@
 - The count "done of total" is defined by the contract: opened steps only. It is left out when there is a second page of runs.
 - `view=RECEIVED`: the row carries more than a receiver may see on the task. Do not add columns to that list.
 - `mocks/taskRunsMock.ts` plays the rules: `approvals.onClosed` starts a run, `tasks.onDone` opens the next steps. No dates, entity or unit conditions.
+
+## 45. 2026-12-16 — T-0199 web joined in one head (IN REVIEW, PR #458, contains #453 and #456, stands on #470)
+- `task.result_only` decides the short page. In such a task and in every RECEIVED row, `source`, `priority` and `proof_mode` are constants: never show them.
+- The number "done of total" on a request comes from `/v1/task-progress` (`RequestProgress` in `admin/RunLog.tsx`); 403 and total 0 show nothing.
+- The rules of a type are asked with `request_type_code`. After a save in that tab `useRuleAdmin` asks again without the loading state, so the list does not disappear.
+- Mock: `TasksDb.readsAll = false` makes the caller a plain receiver. `actsOn` in `taskRulesMock.ts` takes the module from the code's first part.
+- Open: T0199-W4 (`FACTS` stays in the web), T0199-W6 (no count for the list).
