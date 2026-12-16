@@ -92,3 +92,7 @@ Item 1
   both change `add_entry` / `check_entry`: the second to merge adds `days` to `RunEntriesInput`, `is_same` and `insert_entry`.
 - 2026-12-16 claude-qa: item 1 (#440 @ af3d6c6e) reviewed → APPROVE, merged to main (noreply); review in
   reports/reviews/PR-440_T-0198-payslips-pdf_review.md; q440-1..5 in T-0116. Card stays active for items 2, 3, 5.
+- 2026-12-16 claude-qa: item 2 + q440-1..4 (#441 @ f8b91b43, ci-gate green) reviewed → APPROVE; main (#415) merged into the
+  branch as eef8d4a2 (CI green), then merged to main (noreply, merge 5faa0e43); review in reports/reviews/PR-441_T-0198-bulk-entry_review.md; q441-1..6 in T-0116. Card stays active for items 3, 5.
+- 2026-12-16 claude-qa: item 5 (#442 @ c9602f98, ci-gate green) reviewed → APPROVE, merged to main (noreply, one push with #451/#452);
+  review in reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md; q442-1..4 in T-0116. Card stays active for item 3.

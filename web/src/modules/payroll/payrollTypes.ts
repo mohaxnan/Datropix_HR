@@ -87,6 +87,11 @@ export interface RunEntryInput {
   idempotency_key?: string | null;
 }
 
+/** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2, PR #441). */
+export interface RunEntriesInput extends Omit<RunEntryInput, 'employee_id'> {
+  employee_ids: string[];
+}
+
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
 export type EntryName = Schemas['EntryName'];
 export type EntryNameList = Schemas['EntryNameList'];
@@ -144,8 +149,21 @@ export interface Payslip {
 export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
+/** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
+export interface PayslipEmployee {
+  employee_id: string;
+  employee_code: string;
+  org_unit_name_ar: string | null;
+  org_unit_name_en: string | null;
+  job_title_ar: string | null;
+  job_title_en: string | null;
+  payment_method: 'BANK_TRANSFER' | 'NO_BANK_ACCOUNT';
+}
+
 export interface PayslipPage {
   items: Payslip[];
+  /** The people of `items`; missing from a server before #442. */
+  employees?: PayslipEmployee[];
   page: PageInfo;
 }
 
