@@ -1286,6 +1286,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            Some(json!({"expected_version": 1, "note": "Corrected"})),
+            ADMINS,
+        ),
+        case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
             format!("/v1/payroll/runs/{draft}/entries/{entry}"),
@@ -1409,6 +1416,7 @@ async fn payroll_ids(
         &meta,
         draft.id,
         &payroll::runs::RunEntryInput {
+            days: None,
             employee_id,
             kind: payroll::runs::EntryKind::Addition,
             code: Some("BONUS".into()),

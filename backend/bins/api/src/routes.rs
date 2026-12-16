@@ -291,7 +291,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             payroll::create_payroll_entry
         ))
         .routes(routes!(payroll::create_payroll_entries))
-        .routes(routes!(payroll::delete_payroll_entry))
+        .routes(routes!(
+            payroll::delete_payroll_entry,
+            payroll::update_payroll_entry
+        ))
         .routes(routes!(payroll::download_payroll_entry_template))
         .routes(routes!(payroll::check_payroll_entry_file))
         .routes(routes!(payroll::save_payroll_entry_file))

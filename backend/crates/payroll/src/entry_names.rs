@@ -14,6 +14,7 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
 use crate::{Payroll, RUN_MANAGE, field_error, invalid, is_code, query_failed};
@@ -244,6 +245,34 @@ pub(crate) fn item_of(
     }
     if problems.is_empty() {
         Ok(EntryItem::Name { name_ar, name_en })
+    } else {
+        Err(problems)
+    }
+}
+
+/// The item of an entry in days (T-0198d): its kind says it all, so no other code and no name. The
+/// fixed code may be sent back.
+pub(crate) fn days_item(
+    kind: EntryKind,
+    code: Option<&str>,
+    name_ar: Option<&str>,
+    name_en: Option<&str>,
+) -> Result<EntryItem, Vec<FieldError>> {
+    let fixed = match kind {
+        EntryKind::Addition => WORK_DAYS_ADDED,
+        EntryKind::Deduction => WORK_DAYS_DEDUCTED,
+        EntryKind::Overtime => return Err(vec![field_error("days", "NOT_ALLOWED")]),
+    };
+    let sent = |text: Option<&str>| text.is_some_and(|t| !t.trim().is_empty());
+    let mut problems = Vec::new();
+    if code.is_some_and(|c| !["", fixed].contains(&c.trim())) {
+        problems.push(field_error("code", "NOT_ALLOWED"));
+    }
+    if sent(name_ar) || sent(name_en) {
+        problems.push(field_error("name_ar", "NOT_ALLOWED"));
+    }
+    if problems.is_empty() {
+        Ok(EntryItem::Code(fixed.to_owned()))
     } else {
         Err(problems)
     }

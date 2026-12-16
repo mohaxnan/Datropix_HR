@@ -708,6 +708,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             name_en: None,
             amount: (!overtime).then(|| Money::from_halalas(value)),
             overtime_minutes: overtime.then(|| i32::try_from(value).unwrap_or(i32::MAX)),
+            days: None,
             note: Some(note),
             idempotency_key: None,
         };

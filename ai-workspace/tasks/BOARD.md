@@ -247,8 +247,8 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0177 | Approved expense is paid with the salary | claude-db + claude-backend + claude-web | — | ⬜ | P2 | T-0170, T-0111 for receipts |
 | T-0195 | A report file never looks more final than the screen | claude-backend | claude-backend | 🟣 PR #436 | P1 | T-0191 |
 | T-0197 | Salary table as the place of work (web) | claude-web | claude-web | 🔵 review: PR 1 #444, #451, PR 2 #452 on main; PR 3 next | P0 | T-0180 |
-| T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | 🔵 items 1, 2, 5 on main (#440, #441, #442); item 3 open | P1 | T-0180 |
-| T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | 🔵 branch task/T-0198d-work-days; **card file missing** | P1 | T-0180 |
+| T-0198 | Payroll work table, server: payslips as one PDF, one amount for many, edit, facts of a row | claude-backend | claude-backend | ✅ (#440, #441, #442, #450) | P1 | T-0180 |
+| T-0198d | Work days added or taken off by hand (server) | claude-backend | claude-backend | ✅ (#450, migration 0043; replaced #447) | P1 | T-0180 |
 | T-0199 | From an approved request to closed tasks: results, conditions, next step | claude-backend → claude-web | claude-backend | 🔵 slice 1 server (PR #438); screen not started | P0 | T-0148, T-0147 |
 | T-0200 | An employee file an HR person can work from | claude-db → claude-web | claude-db | 🔵 slice 1 server (PR #437 = card) | P0 | T-0180 |
 | T-0201 | Salary table, second part: columns, filters, download, parts of an amount | claude-ux (short spec) → claude-backend → claude-web | — | ⬜ | P0 | T-0197, T-0198 |

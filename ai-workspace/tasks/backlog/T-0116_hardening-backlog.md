@@ -754,6 +754,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
   - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
   - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.
+<<<<<<< HEAD
 - From PR #441 (T-0198 item 2, one entry for several employees + q440-1..4; claude-qa, 2026-12-16):
   - q441-1 No test of two bulk calls with one key at the same moment; safe by reading (key check after the run's `FOR UPDATE` lock; other run → per-tenant unique index → KEY_REUSED). Add a two-task test.
   - q441-2 A single-entry call that reuses a bulk call's key for its first (smallest-id) employee with the same content answers 201 with that entry (replay), not KEY_REUSED; nothing is stored twice.
@@ -784,3 +785,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q419r-2 Not checked: whether holders of `payroll.run.read` limited to one legal entity can open files of another entity's run entry.
   - q419r-3 The bulk save of #441 answers a replay with `file_count: 0` (no `count_files` there); a bulk entry gets no files at creation, so only a later replay could show 0 for an entry that has files.
   - q419r-4 A group entry (#452) shows no file field: decided in the merge (a file belongs to one entry); add files per entry afterwards from the cell list.
+- From PR #447 (T-0198d migration 0043, blob bf860d45; claude-db sign-off, 2026-12-16):
+  - d447-1 `payroll_run_entries.version` is only `>= 1`; the DB does not refuse a version that goes back or stays the same (same as roles/0031). Trigger `NEW.version = OLD.version + 1` would make a lost update visible.
+  - d447-2 `payroll_run_children_check_open` reads the run status without a lock; the coming entry-UPDATE API (T-0198 item 3) must take `lock_status` (FOR UPDATE) and `mark_stale` like insert/delete, else a correction racing `review` leaves a run approved with old payslips.
+  - d447-3 0043 drops the 0020 amount CHECK by its generated name `payroll_run_entries_check1`; no catalog test asserts the OVERTIME↔overtime_minutes CHECK of 0020 is still there.
+- From PR #450 (T-0198 item 3 change an entry + T-0198d work days, 0043; claude-qa, 2026-12-16):
+  - q450-1 Days taken off by hand carry no dates, so nothing stops HR from taking off a day that is already an ABSENCE / UNPAID_LEAVE line (same day deducted twice); both lines show on the payslip. Add a warning when absent + unpaid + whole sick days + days_deducted > employed_days, or dates on the entry.
+  - q450-2 No limit on the sum of day entries per employee (each 1–31): `days_paid` can go above the month or below 0; only MANUAL_DEDUCTIONS_OVER_HALF_WAGE / NET_NEGATIVE warn.
+  - q450-3 Days added to a part-month employee are paid at the full monthly wage / 30 while the part month uses calendar days (card question 2, legal: UNVERIFIED).
+  - q450-4 `update_entry` is right-checked with tenant-wide `payroll.run.manage`, like add/delete: no legal-entity scope of the right (as q419r-2).
+  - q450-5 The same change sent again answers 200 without checking `expected_version` and also on a closed run (by design, documented); a client cannot tell a repeat from a no-op change.
+  - q450-6 d447-2 is met: `update_entry` takes `lock_status` (FOR UPDATE) and `mark_stale`. q419r-3 is fixed by #450 (`count_files` on the bulk replay). d447-1 still open (no DB check that version only grows).
+  - q450-7 Not checked by qa (low-memory session, no local cargo/Docker): tests were not run locally; CI ci-gate green on e5cea22f (rust, isolation, contract, e2e) is the proof. Printed payslip PDF with day lines not looked at.

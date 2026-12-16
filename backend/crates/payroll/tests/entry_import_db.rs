@@ -212,6 +212,7 @@ async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) 
         name_en: None,
         amount: Some(Money::from_halalas(amount)),
         overtime_minutes: None,
+        days: None,
         note: Some(note.to_owned()),
         idempotency_key: None,
     };

@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): #450 T-0198 item 3 (PATCH an entry, version check) + T-0198d (work days, migration 0043, blob bf860d45 =
+  claude-db sign-off) fast lane **APPROVE @ e5cea22f + MERGED** (local --no-ff, noreply) with records/claude-db-pr447-signoff;
+  q450-1..7; T-0198 and T-0198d done; #447 closed as replaced. Low-memory session: review by reading, CI is the proof.
 - 2026-12-16 (newest): merge train on main 4c76450c in worktree qa-train-1216: #451 (redone), #442 (T-0198 item 5, row facts,
   server) and #452 (T-0197 part 2, web) fast lane APPROVE + merged, ONE push of main. Then #419 (T-0111 F3) as a second push after
   main's release run: merged bf8fa96c (main merged into branch 21cfaf93, ci-gate green). Main CI on joined 63b3bb4b green. Backlog q442-1..4, q452-1..6, q419r-1..4. Review `reports/reviews/2026-12-16_claude-qa_PR-442-452_T-0198-T-0197.md`.
@@ -1169,6 +1172,8 @@
 - 2026-12-16: review #440 (T-0198 item 1, payslips in one PDF) @ af3d6c6e → APPROVE, merged locally (noreply); q440-1..5. Lesson: for a
   "many in one file" endpoint, check that the single path now runs through the same code (so "equals the single one" holds by
   construction) and where the count limit sits relative to the DB read and the render; a render pool without a semaphore is a load point.
+- 2026-12-16: review #450 (T-0198 item 3 + T-0198d) → APPROVE, merged (noreply). Lesson: an entry "in days" has no dates, so "the
+  same day is never deducted twice" cannot be checked in code; look for a sum-vs-employed-days warning instead (q450-1).
 - 2026-12-16: delta #415 (T-0149 part 2b, migration 0042) after main with 0041 → APPROVE; merged current main (#434/#439/#440) into
   the branch (a5dca8b7) because routes.rs/permission_matrix.rs overlap, waited for ci-gate, then merged locally (noreply). Lesson: to
   prove "nothing lost" in a merge commit, re-run `git merge-tree --write-tree` on its two parents and diff that tree with the commit —

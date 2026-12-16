@@ -23,7 +23,7 @@ use payroll::history::PayHistory;
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
-    RunEntryInput, RunEntryList, RunFilter, RunStatus,
+    RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::wps::WpsFile;
 use serde::Deserialize;
@@ -437,6 +437,38 @@ pub async fn delete_payroll_entry(
     payroll::runs::delete_entry(&module(&state), &caller, &meta, path.run_id, path.entry_id)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+    tag = "payroll",
+    operation_id = "updatePayrollEntry",
+    params(PayrollEntryPath),
+    request_body = RunEntryUpdate,
+    responses(
+        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited.", body = RunEntry),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_payroll_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollEntryPath>,
+    ApiJson(input): ApiJson<RunEntryUpdate>,
+) -> Result<ApiJson<RunEntry>, ApiError> {
+    let caller = caller(&state, principal);
+    let entry = payroll::runs::update_entry(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        path.entry_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(entry))
 }
 
 #[utoipa::path(
