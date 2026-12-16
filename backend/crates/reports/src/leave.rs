@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
 use crate::{
-    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, range, roster,
+    Figures, Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, range,
+    roster,
 };
 
 pub const MAX_DAYS: i64 = 366;
@@ -85,9 +86,13 @@ pub async fn export(
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Leave).await?;
     let report = build(&mut opened, filter).await?;
-    let sheets = sheets(&report);
+    let figures = Figures {
+        used: filter.used(Some((report.from, report.to)), Some(report.as_of)),
+        notes: vec![],
+        sheets: sheets(&report),
+    };
     reports
-        .export(opened, caller, meta, ReportCode::Leave, filter, sheets)
+        .export(opened, caller, meta, ReportCode::Leave, filter, figures)
         .await
 }
 
@@ -200,7 +205,7 @@ fn sheets(report: &LeaveReport) -> Vec<Sheet> {
             columns: vec![
                 column("الرقم الوظيفي", 12.0),
                 column("الاسم", 30.0),
-                column("القسم", 20.0),
+                column("الإدارة", 20.0),
                 column("نوع الإجازة", 18.0),
                 column("المستحق", 10.0),
                 column("التعديلات", 10.0),

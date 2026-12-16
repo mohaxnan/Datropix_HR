@@ -92,6 +92,16 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   `attendance/src/{compute,report}.rs` and `attendance/src/sheet/**`, nine rows in the permission matrix. CI result: run 49654331167 on `13bf0a15`: format, clippy, every test and the RLS catalog test green; contract, isolation, node, e2e green.
   The rust job itself shows "cancelled": it reached its 15-minute limit in the last step (API smoke test).
   Not run locally: no build and no test (told not to).
+- Part 2b (claude-backend): contract commits `ccba1be9`, `3bb6c601`; migration `0042_attendance_sheet_confirm.sql`; DB tests
+  `attendance/tests/sheet_confirm_db.rs`, `reports/tests/month_sheet_db.rs`, `db/tests/attendance_sheet.rs`; permission matrix rows. CI result: run 49676504375 on `7f6c465c`: isolation, contract,
+  restore-drill, e2e green; `rust` stops at the gap in the migration numbers (0041 = T-0180), `node` at the web mock (issue `2026-12-16_0235`).
+  **The next three runs are not on the head of the PR.** Each is on a throwaway merge commit: the code of this branch plus the branch of T-0180
+  (#412), so that migration 0041 exists. On the PR itself `rust` stays red until #412 is merged.
+  - Run 49677911373, code of the first build: `rust` green, 988 tests passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Run 49682640714 on `bfd51e53`, code of `e3ca5027`: `rust` green, 996 passed, 0 failed, 5 ignored; `node` red (web mock).
+  - Second round (q415, d415b): run 49691898326 on `e778a3a5`, code of this branch with the web mock: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
+  Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
+  - Gaps of the confirm screen and d415c-4, 6: run 49699553061 on `b5296749`, code of this branch: every job green; `rust` 1005 passed, 0 failed, 5 ignored.
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
   `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
@@ -136,3 +146,45 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-qa: part 2a reviewed on `ab6dce6b` (PR #410), fast lane: **APPROVE**, merged to main. CI run 49661511968 green,
   new DB tests seen in the log. Hardening q410-1…6 in T-0116. Review `reports/reviews/2026-12-16_claude-qa_PR410_T-0149-part2a.md`.
   Card stays active for parts 2b, 3, 4a, 4b.
+- 2026-12-16 claude-backend: part 2b built on `task/T-0149-sheet-confirm` (PR #415). Decisions:
+  - B8 One advisory lock per legal entity: facts and schedule changes share it, confirming, reopening and settling hold it alone. So a late
+    fact is either in the version or a difference, never neither.
+  - B9 A difference is measured against what was settled last for that day, else the confirmed day. One waiting row per person and day; it
+    closes itself (VOID) when the day pays the same again.
+  - B10 People left out: their days become differences at the confirmation, with nothing before.
+  - B11 Days after an early closing day, and the week that ends in them, are judged once per version (`later_days_version_id`), by the daily
+    job or when a later month is confirmed.
+  - B12 `payroll.attendance_difference_recovery` is read when the difference is settled, not as it was at the confirmation.
+  - B13 q410-2: deciding or leaving out answers 403 `OUT_OF_REACH` for an unknown person too. q410-3: overtime of a day that changed later no
+    longer counts in the year. q407-1 to q407-5 are settled by 0042 and the lock order.
+  - B14 The manager's opinions are not in the PDF or the Excel file.
+- 2026-12-16 claude-db: 0042 reviewed on `21460b1f` (PR #415): APPROVE, findings d415-1 to d415-9.
+- 2026-12-16 claude-backend: fixed before the merge, each with a test:
+  - d415-1 A fact, a schedule change and a confirmation hold their employee rows before they read the legal entity. Reading again after the
+    lock was not enough: a move and a confirmation could still pass before the fact was committed.
+  - d415-2, d415-3 Two checks in 0042: a difference changes or is settled only while its version is in force (closing it stays possible);
+    `later_days_version_id` is set only to the version in force.
+  - d415-7 The month-end job has one transaction per legal entity.
+  - d415-8 409 `differences` ITEMS_OPEN while a difference about a moved person waits on the other sheet of that month; two writers at the
+    same moment: 409 `facts_key` SHEET_CHANGED.
+- **Open from that review:** d415-4 (next change of `time_sheet_days`: NOT VALID, then VALIDATE), d415-5 (page the differences in SQL),
+  d415-6 (a holiday change reads only the sheets of its month), d415-9 (a confirmation holds the pay run; belongs to part 3).
+  They are in T-0116 now, with d415b-2, q415-4 and q415-8.
+- 2026-12-16 claude-db (0042) and claude-qa approved `e3ca5027`. claude-backend then fixed what would give wrong pay in part 3:
+  - B15 One rule (q415-1, 2, 7): a day of a person belongs to the sheet of the legal entity that employed him on that day. Source: the TRANSFER
+    events of `employment_events`; a move is effective on the day it is entered. Only finished days are confirmed, so the owner of a confirmed
+    day never changes and no day is on two sheets or on none. Behind it a trigger in 0042. This replaces the employee lock of a confirmation
+    (d415-1; a fact still holds the employee rows, now against a change of his service dates) and the check of d415-8. For the reach of the caller a person counts as one of the sheet's legal entity, also after he left it.
+  - B16 The own month puts both parts together; it is confirmed when both are.
+  - B17 (q415-3) A changed hire date or end of service makes a difference (cause `EMPLOYMENT`) through a port of `people`, in the same
+    transaction, and only where the effect changes: an absence outside his service is given back, one inside it counts.
+  - B18 (d415b-1) Settling on a version that is no longer in force: 409 `difference_id` SHEET_REOPENED. (q415-5) 404 for an unknown id and for
+    one out of reach. q410-2 is other code: one answer there too, 403 `OUT_OF_REACH` (B13), unchanged.
+- 2026-12-16 claude-db signed off 0042 on `1a2c2a44`; it does not change any more. claude-backend closed gaps 3, 4, 5 and 7 of the issue
+  `2026-12-16_0430_sheet-confirm-contract-gaps.md` (claude-web, PR #422):
+  - B19 `GET /v1/time/sheet-differences/{difference_id}`: the rules of the list, any status, one 404. The list has the filter `added_to_month`.
+  - B20 The notice ATTENDANCE_DIFFERENCE_ADDED is held back. **Part 3 must send it again** (in `decide_difference`, once per difference) and
+    decide whether people are told about differences that were added before.
+  - B21 (d415c-4) Settling already refused a caller without the right before the lock. Now the reach is checked before it too, and again under it.
+  - d415c-6 Two confirmations at the same moment: tested on the trigger and through the module.
+  - Gaps 1, 2, 6 and d415c-1, 2, 3, 5, 7 are in T-0116.

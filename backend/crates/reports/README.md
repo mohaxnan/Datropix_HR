@@ -21,6 +21,11 @@ JSON. Same permissions and people as the payroll summary; amounts come from the 
   (they would pass the 2 MB limit). After a layout or limit change run by hand:
   `cargo test -p reports --release the_longest_files -- --ignored`.
 
+The files of the monthly attendance sheet (`month_sheet.rs` + `month_sheet.typ`, T-0149): PDF (A4 landscape, Arabic)
+and Excel. Permission, reach, filters and audit event are the sheet's (`time.sheet.manage`, `time.sheet.export`, in
+`attendance::sheet`); this crate only lays the numbers out. An open sheet says «مسودة غير مؤكدة» on every page. Limit
+1,000 people; the same note about tags.
+
 Rules that must stay true:
 - The employees shown are those covered by ALL the permissions a report checks (intersection of scopes).
 - No identity number, IBAN, birth date or mobile is read by any report.
@@ -28,6 +33,10 @@ Rules that must stay true:
   cells, text ALWAYS as a string cell (never a formula); money stays integer halalas until the cell.
 - The information sheet names the legal entity and the department, never an id. Unknown, another company's or out of
   the reader's reach: the same empty cell (T-0191).
+- A file never looks more final than the screen (T-0195): a warning on a report's screen also stands above the figures of every
+  sheet (`Figures::notes`) and on the information sheet. New warning on a screen = new note here. No raw codes; the words of
+  `packages/i18n/locales/ar/reports.json`.
+- The information sheet names the dates really used (`ReportFilter::used`); the audit event keeps the filter as chosen.
 - Every export writes one audit event `reports.report.export` (report, filters as ids/dates, row count).
 - Nothing else is written; reports never query another module's tables directly — new data goes through a
   `reporting` function of the owning crate.

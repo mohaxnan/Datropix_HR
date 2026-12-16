@@ -66,7 +66,10 @@ fn xlsx(file: ReportFile) -> Result<Response, ApiError> {
 }
 
 /// A generated file as an attachment, never cached.
-fn attachment(file: ReportFile, content_type: &'static str) -> Result<Response, ApiError> {
+pub(crate) fn attachment(
+    file: ReportFile,
+    content_type: &'static str,
+) -> Result<Response, ApiError> {
     let disposition =
         HeaderValue::from_str(&format!("attachment; filename=\"{}\"", file.file_name))
             .map_err(|_| ApiError(kernel::AppError::internal()))?;

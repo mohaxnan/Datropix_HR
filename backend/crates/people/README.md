@@ -12,6 +12,10 @@ contract block in `contracts/openapi.yaml`).
   first and the sealed columns next, in the same transaction. Audit values and history never contain
   them (only `identity_fields_changed` / `number_changed`).
 - Search by a 10-digit number matches national ID / iqama exactly (blind index); names and codes by ILIKE.
+- `entities::entity_histories` tells which legal entity employed somebody on a day, from the TRANSFER events. A move is effective on the day
+  it is entered; there is no way to give another date, and a row changed without its event is not seen (T-0149).
+- `employees::update` and `deactivate` call the port `service_dates::ServiceDates` in their transaction when a hire date or an end of service
+  changes; the api passes the implementation of `attendance`.
 - Employees and contracts are never deleted (deactivate = `INACTIVE` + `end_date` + TERMINATION event).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).
 - **Org units, their heads and positions** belong to the whole company: reading needs `people.employee.read` and

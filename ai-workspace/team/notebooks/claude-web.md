@@ -680,3 +680,10 @@
   before T-0193: remove them once that is deployed.
 - Facts of a loan change are in `requestFacts.ts`; a new kind of value `months` reads `2027-03,2027-04`.
 - Mock: `APPROVED_REQUEST_OPEN` and `PAID_MEANWHILE` follow the server; the last row of the loans report is not paid out.
+
+## 40. 2026-12-16 — T-0197 PR 1: add from the run table (IN REVIEW, branch `task/T-0197-run-table`)
+- `RunView` in `PayrollRunPage.tsx` owns the entries, the deletions of this screen and `calculate()`; both tabs get them as `RunMonth`.
+- `uncalculatedChanges()` in `payroll/runEntries.ts` is the only place that decides what is not calculated. Use it for new columns too.
+- Rows are keyed by `employee_id`: a recalculation gives every payslip a new id, and a remount loses focus and place.
+- `fixedKind` on `EntryDialog` hides the kind. A refusal "not in this run" without an employee or month field is said at the top of the form.
+- A new worktree needs `npm run tokens` in `web` before `vite`; otherwise the page stays empty (missing `tokens.css`).

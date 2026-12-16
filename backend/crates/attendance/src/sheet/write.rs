@@ -19,8 +19,8 @@ use super::{
     MAX_DECISIONS, Person, Records, Scope, SheetDecisionCode, SheetDecisionInput,
     SheetDecisionOutcome, SheetDecisionResult, SheetDecisionsInput, SheetDecisionsResult,
     SheetExclusion, SheetExclusionInput, SheetOpinion, SheetOpinionInput, SheetRefusalCode,
-    SheetTeamReviewResult, StoredExclusion, covers, is_owner, month_of, names_of, open_for_write,
-    people_of, records_of, refusal,
+    SheetTeamReviewResult, StoredExclusion, covers, ensure_sheet, is_owner, month_of, names_of,
+    open_for_write, people_of, records_of, refusal, unknown,
 };
 use crate::{Attendance, SHEET_MANAGE, SHEET_REVIEW, employee_target, invalid, query_failed};
 
@@ -36,28 +36,18 @@ pub const SHEET_TEAM_REVIEW: Action = Action::new("time.sheet.team_review");
 /// The sheet row, created when it is the first answer of the month, locked until the transaction
 /// ends. 409 on a confirmed sheet.
 async fn lock_sheet(tx: &mut TenantTx, scope: &Scope) -> Result<Uuid, AppError> {
-    let tenant = *tx.tenant().tenant_id.as_uuid();
-    sqlx::query(
-        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, $3) \
-         ON CONFLICT (tenant_id, legal_entity_id, month) DO NOTHING",
+    let id = ensure_sheet(tx, scope.entity, scope.from).await?;
+    let version: Option<Uuid> = sqlx::query_scalar(
+        "SELECT current_version_id FROM time_sheets WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE",
     )
-    .bind(tenant)
-    .bind(scope.entity)
-    .bind(scope.from)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("create attendance sheet"))?;
-    let (id, version): (Uuid, Option<Uuid>) = sqlx::query_as(
-        "SELECT id, current_version_id FROM time_sheets \
-         WHERE tenant_id = $1 AND legal_entity_id = $2 AND month = $3 FOR NO KEY UPDATE",
-    )
-    .bind(tenant)
-    .bind(scope.entity)
-    .bind(scope.from)
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("lock attendance sheet"))?;
-    if version.is_some() {
+    // The second test: it was confirmed when the call began and was reopened meanwhile, so the scope
+    // still holds the confirmed people and policy.
+    if version.is_some() || scope.version().is_some() {
         return Err(refusal(
             ErrorCode::Conflict,
             "month",
@@ -69,13 +59,14 @@ async fn lock_sheet(tx: &mut TenantTx, scope: &Scope) -> Result<Uuid, AppError> 
 }
 
 /// The sheet as it is under the lock: an answer stored while this call waited is seen.
-async fn lock_scope(tx: &mut TenantTx, scope: &mut Scope) -> Result<Uuid, AppError> {
+pub(super) async fn lock_scope(tx: &mut TenantTx, scope: &mut Scope) -> Result<Uuid, AppError> {
     let id = lock_sheet(tx, scope).await?;
     scope.stored = super::stored_sheet(tx, scope.entity, scope.from).await?;
     Ok(id)
 }
 
-/// One person of the sheet this caller may act on: 404 when he is not on it, 403 out of reach, 403
+/// One person of the sheet this caller may act on: 404 when he is not on it (403 for a caller with a
+/// limited reach, who is not told more), 403 out of reach, 403
 /// for the caller's own record (the account owner may).
 async fn person_of(
     tx: &mut TenantTx,
@@ -87,7 +78,7 @@ async fn person_of(
     let person = people_of(tx, caller, scope, Some(&HashSet::from([employee])))
         .await?
         .pop()
-        .ok_or_else(AppError::not_found)?;
+        .ok_or_else(|| unknown(grants))?;
     if !covers(grants, caller, &person) {
         return Err(AccessDenied.into());
     }
@@ -97,7 +88,7 @@ async fn person_of(
     Ok(person)
 }
 
-fn own_record(field: &str) -> AppError {
+pub(super) fn own_record(field: &str) -> AppError {
     refusal(
         ErrorCode::Forbidden,
         field,
@@ -106,7 +97,7 @@ fn own_record(field: &str) -> AppError {
     )
 }
 
-async fn record(
+pub(super) async fn record(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -254,7 +245,8 @@ pub async fn decide(
         let item = input.decision.item();
         let person = people.iter().find(|p| p.facts.id == input.employee_id);
         let checked = match person {
-            None => Err(SheetRefusalCode::NotFound),
+            None if grants.has_all() => Err(SheetRefusalCode::NotFound),
+            None => Err(SheetRefusalCode::OutOfReach),
             Some(person) if !covers(&grants, caller, person) => Err(SheetRefusalCode::OutOfReach),
             Some(person) if person.own && own_refused => Err(SheetRefusalCode::OwnRecord),
             Some(_) if !seen.insert((input.employee_id, input.work_date.as_naive(), item)) => {
@@ -414,7 +406,7 @@ pub async fn undo(
     let (grants, scope) =
         open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
     // No sheet row: nothing was ever decided, and none is created for a wrong id.
-    let sheet = scope.stored.ok_or_else(AppError::not_found)?.id;
+    let sheet = scope.stored.ok_or_else(|| unknown(&grants))?.id;
     let row = sqlx::query(
         "SELECT employee_id, work_date, item, decision FROM time_sheet_decisions \
          WHERE tenant_id = $1 AND sheet_id = $2 AND id = $3",
@@ -425,7 +417,7 @@ pub async fn undo(
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("find sheet decision"))?
-    .ok_or_else(AppError::not_found)?;
+    .ok_or_else(|| unknown(&grants))?;
     let decode = || query_failed("decode sheet decision");
     let employee: Uuid = row.try_get("employee_id").map_err(decode())?;
     let date: NaiveDate = row.try_get("work_date").map_err(decode())?;
