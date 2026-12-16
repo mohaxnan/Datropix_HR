@@ -1077,3 +1077,7 @@
   main; q413-1..6. Lessons: the sheet's single-decision POST returns an error (not a 200 with REFUSED), so check both
   paths in the page; when node_modules is absent and disk is tight, prove tests via the CI job log of the same head SHA
   and check main's later changes are additive (`git diff HEAD...origin/main -- schema.d.ts | grep ^-`).
+- 2026-12-16: fast lane #417 (T-0184 web demo-walk faults) → APPROVE, merged locally (b3493c73); q417-1..7. Lessons: for
+  "facts" screens grep every `submit_in(` call with -A22 to compare keys/types; when main moved during review, read its
+  schema/contract diff — #418 had added facts the new web code does not read yet (follow-up, not a blocker); a role's Arabic
+  name can collide with an actor label («المدير المباشر»).
