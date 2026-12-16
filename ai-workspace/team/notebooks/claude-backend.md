@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 PR #423: T-0188 built-in requests start from their module (branch task/T-0188-builtin-create, worktree
+  `.claude/worktrees/be-t0188`). No migration. `approvals::requests::submit` (the API) refuses a type with a module or a built-in code
+  (STARTS_IN_MODULE); modules use `submit_in`, or `submit_in_with_answers` to pass on extra form fields (no module does yet,
+  b147-1). Engine tests of a module's type submit through `submit_in` + commit. Operator query `bins/api/ops/builtin_request_facts.sql`:
+  a new built-in type must be added to its `record` list, `the_builtin_request_fact_check_lists_only_what_differs` fails without it.
+  LESSON: Git Bash rewrites an argument that starts with `/v1/…` into a Windows path, so a search for it finds nothing: search `v1/…`.
 - 2026-12-16 PR #420: T-0186 request facts come from the record on resubmit (branch task/T-0186-resubmit-facts, worktree
   `.claude/worktrees/be-t0186`). No migration. One rule in `approvals::requests::resubmit` (`facts_come_from_record`); only a
   company-defined type takes new facts. A new built-in type must be added to `builtin_facts` in `approvals_db.rs`, else that

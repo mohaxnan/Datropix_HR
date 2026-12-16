@@ -12007,7 +12007,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The submitted request, waiting at step 1. */
+            /** @description The submitted request, waiting at step 1. Company-defined types only: 400 `request_type_code` STARTS_IN_MODULE for a built-in type (one with a `module`), which starts from its own module. */
             201: {
                 headers: {
                     [name: string]: unknown;
