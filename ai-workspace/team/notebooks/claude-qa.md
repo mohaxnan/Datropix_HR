@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-16 (newest): worktree rev-3srv, review only (no merge): #448 @659ff3d3, #463 @8ed65ec1, #445 @e791a06e, #469 @d0995d76
+  all APPROVE (fast lane). #448 conflicts with main (no CI); #469 CI red but inherited (migration gap from stacked base #438 +
+  flaky runTable test fixed by #457) → green integration CI is the condition for main. q448-1..3, q463-1..2, q445-1..3, q469-1..3.
+  Review `reports/reviews/2026-12-16_claude-qa_PR-448-463-445-469.md`, records branch records/claude-qa-rev-3srv-1216.
+  Lesson: a red CI on a stacked PR — compare with the base PR's CI and grep the failing test name before calling it a blocker.
 - 2026-12-16 (newest): train 3 in worktree qa-train3-1216 (branch qa/train3-merge): #457 (T-0197 bar test: real cause = same
   millisecond in the mock, reproduced with a frozen Date, not a timeout), #455 (T-0197 PR 3) and #422 (T-0149 confirm web) fast lane
   APPROVE + merged (local --no-ff, noreply), one push after main's release run. T-0197 → done; T-0149 stays active. q457-1..2,

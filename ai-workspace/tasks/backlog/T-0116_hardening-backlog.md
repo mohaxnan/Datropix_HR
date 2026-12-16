@@ -826,3 +826,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q422-2 `navigate()` scrolls to top when the path differs; a `Link` to `/same#anchor` counts as another page (pathname has no hash) and jumps to the top. No such Link today (anchors are plain `<a>`).
   - q422-3 No focus move on a route change (pre-existing): a screen reader stays on the clicked menu link after a new page; focus the new `h1` (or announce the title).
   - q422-4 Not checked by qa (low memory: no vitest, no build, no browser): CI ci-gate per PR head is the proof; the three merged together were not built as one tree before the push (main CI after the push is the proof).
+- 2026-12-16 claude-qa, fast lane review only (no merge) #448 (T-0170 p2) + #463 (T-0196) + #445 (T-0200 s1) + #469 (T-0199 follow-up), all APPROVE:
+  - q448-1 A rename may give `name_ar` the same key as another name's `name_en` of the same kind (only `match_key` is unique); the file import then picks the Arabic one silently. Refuse it (NAME_TAKEN) or check both keys.
+  - q448-2 Entries of a sent/locked run show the name saved with the entry, its payslips the name current at calculation: after a rename before calculation the two screens differ for the same line.
+  - q448-3 #448 conflicts with main → no CI ran at 659ff3d3; the integration branch must be green before main.
+  - q463-1 `correct_disbursement` has no loan status gate (also CANCELLED/COMPLETED loans); confirm intended.
+  - q463-2 `withdraw` notifies nobody: HR waiting to pay the approved early payment is not told it was withdrawn.
+  - q445-1 `people.personal.*` are checked with scope ALL only (fail closed): a unit HR officer cannot be given private access for his unit; decide if `require_for(Target::Employee)` is wanted.
+  - q445-2 Dependant `birth_date` (+ Hijri) is plaintext while name/ID are sealed; record the decision (claude-db/security).
+  - q445-3 `apply_due` stops at MAX_DUE per run; the rest waits an hour with no alert if the backlog persists.
+  - q469-1 RECEIVED rows are cut also for a caller who is assignee/reader of the same task (full view only via MINE/ALL); UX note.
+  - q469-2 A receiver still sees the task title, which a rule template may fill with the employee's name; keep employee names out of rule titles or cut the title too.
+  - q469-3 CI red at d0995d76 is inherited (migration gap 0045 without 0042–0044 as on base #438; flaky runTable bar test fixed by #457); integration branch CI is the proof.
