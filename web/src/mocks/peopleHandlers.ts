@@ -330,7 +330,17 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     http.get('*/v1/people/employees/:id/events', ({ params }) =>
       find(params.id) ? HttpResponse.json({ items: db.events.get(String(params.id)) ?? [] }) : notFound(),
     ),
-    http.get('*/v1/people/org-units', () => HttpResponse.json({ items: db.orgUnits.map((unit) => withHead(db, unit)) })),
+    http.get('*/v1/people/org-units', ({ request }) => {
+      // T-0191: the departments the entity's employees are (or were) in, and the ones above them.
+      const entity = new URL(request.url).searchParams.get('legal_entity_id');
+      const own = new Set(db.employees.filter((e) => e.legal_entity_id === entity).map((e) => e.org_unit_id));
+      for (let size = -1; size !== own.size; ) {
+        size = own.size;
+        for (const unit of db.orgUnits) if (unit.parent_id && own.has(unit.id)) own.add(unit.parent_id);
+      }
+      const items = db.orgUnits.filter((unit) => !entity || own.has(unit.id)).map((unit) => withHead(db, unit));
+      return HttpResponse.json({ items });
+    }),
     http.get('*/v1/people/org-units/without-head', () => HttpResponse.json({ items: unitsWithoutHead(db) })),
     http.put('*/v1/people/org-units/:unitId/head', async ({ params, request }) => {
       const unit = db.orgUnits.find((u) => u.id === params.unitId);
