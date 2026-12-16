@@ -106,6 +106,9 @@ export const tasksApi = {
   createRule: (client: ApiClient, body: Schemas['TaskRuleInput']) => client.POST('/v1/task-rules', { body }),
   updateRule: (client: ApiClient, ruleId: string, body: Schemas['TaskRuleInput']) =>
     client.PUT('/v1/task-rules/{rule_id}', { params: { path: { rule_id: ruleId } }, body }),
+  /** What the rules did and why; needs `tasks.rule.manage`. */
+  ruleRuns: (client: ApiClient, query: { rule_id?: string; source_ref?: string; limit?: number; cursor?: string }) =>
+    client.GET('/v1/task-rule-runs', { params: { query } }),
   templates: (client: ApiClient) => client.GET('/v1/task-templates'),
   /** Whom the caller may give a task to (D6) — people by name and, when allowed, role pools (G1). */
   assignees: (client: ApiClient, q?: string) => client.GET('/v1/tasks/assignees', { params: { query: { q } } }),

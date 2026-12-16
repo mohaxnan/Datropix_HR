@@ -1,7 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { ApprovalsDb } from './approvalsHandlers';
-import { FINANCE_ROLE_ID, type TasksDb, addOpenedTask } from './tasksHandlers';
+import { type MockRun, createTaskRunsHandler } from './taskRunsMock';
+import { FINANCE_ROLE_ID } from './tasksHandlers';
 
 type TaskRule = Schemas['TaskRule'];
 type TaskRuleInput = Schemas['TaskRuleInput'];
@@ -11,6 +11,8 @@ type TaskTemplate = Schemas['TaskTemplate'];
 export interface TaskRulesDb {
   rules: TaskRule[];
   templates: TaskTemplate[];
+  /** Newest first. */
+  runs: MockRun[];
 }
 
 export const DESK_TEMPLATE_ID = '7e000000-0000-4000-8000-000000000001';
@@ -85,6 +87,7 @@ export function createTaskRulesDb(rules?: TaskRule[]): TaskRulesDb {
         seeded: true,
       }),
     ],
+    runs: [],
     templates: [
       {
         id: DESK_TEMPLATE_ID,
@@ -123,6 +126,7 @@ function stored(input: TaskRuleInput): Partial<TaskRule> {
 
 export function createTaskRulesHandlers(db: TaskRulesDb): RequestHandler[] {
   return [
+    createTaskRunsHandler(db),
     http.get('*/v1/task-templates', () => HttpResponse.json({ items: db.templates } satisfies Schemas['TaskTemplateList'])),
     http.get('*/v1/task-rules', () => HttpResponse.json({ items: db.rules, events: MOCK_EVENTS } satisfies Schemas['TaskRuleList'])),
     http.post('*/v1/task-rules', async ({ request }) => {
@@ -141,31 +145,4 @@ export function createTaskRulesHandlers(db: TaskRulesDb): RequestHandler[] {
       return HttpResponse.json(rule);
     }),
   ];
-}
-
-/** Demo only: an approval opens the tasks of the rules that match it, as the server's job would. */
-export function linkTaskRules(rules: TaskRulesDb, tasks: TasksDb, approvals: ApprovalsDb): void {
-  const before = approvals.onClosed;
-  approvals.onClosed = (request) => {
-    before?.(request);
-    if (request.status !== 'APPROVED') return;
-    for (const rule of rules.rules) {
-      const codes = rule.condition?.request_type_codes ?? [];
-      if (!rule.enabled || rule.event_code !== 'REQUEST_APPROVED' || (codes.length > 0 && !codes.includes(request.request_type_code))) continue;
-      for (const line of rule.lines) {
-        // Opens when the task before it is done, not now.
-        if (line.after) continue;
-        const template = rules.templates.find((item) => item.id === line.template_id);
-        addOpenedTask(tasks, {
-          title: (line.title ?? template?.title_pattern ?? '').replaceAll('{employee}', request.subject?.full_name_ar ?? '').trim(),
-          requestId: request.id,
-          subject: request.subject ?? null,
-          byRole: line.assignee.kind === 'ROLE',
-          dueDays: line.due.days,
-          asks: line.result_fields?.length ? line.result_fields : template?.result_fields,
-          rule: { id: rule.id, name_ar: rule.name_ar, name_en: rule.name_en },
-        });
-      }
-    }
-  };
 }

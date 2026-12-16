@@ -77,7 +77,7 @@ export const DEFAULT_FILTERS: TaskFilters = {
   subject: null,
 };
 
-const TAB_PARAM: Record<TaskView, string> = { MINE: 'mine', GIVEN: 'given', ALL: 'all' };
+const TAB_PARAM: Record<TaskView, string> = { MINE: 'mine', GIVEN: 'given', RECEIVED: 'told', ALL: 'all' };
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | null {
   return value && (allowed as readonly string[]).includes(value) ? (value as T) : null;
@@ -139,6 +139,8 @@ export function clearFilters(filters: TaskFilters): TaskFilters {
 /** The API query of the list (the board asks for open tasks and for recent DONE ones separately). */
 export function toListQuery(filters: TaskFilters): TaskListQuery {
   const q = filters.q.trim();
+  // Only done tasks are in this list, and a receiver is shown little of them: nothing to filter by.
+  if (filters.tab === 'RECEIVED') return { view: 'RECEIVED', include_closed: true, q: q ? q : undefined, limit: 50 };
   return {
     view: filters.tab,
     state: filters.state ?? undefined,

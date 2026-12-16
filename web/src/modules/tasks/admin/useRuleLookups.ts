@@ -34,11 +34,23 @@ export function useRuleLookups() {
 
 export type RuleLookups = ReturnType<typeof useRuleLookups>;
 
+/** «{employee}» as words: the list shows what the assignee will read. */
+export function useTitleText() {
+  const { t } = useTasksTranslation();
+  return (pattern: string): string =>
+    pattern
+      .replaceAll('{employee}', t('rule.placeholder.employee'))
+      .replace(/\{(record_number|date)\}/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+}
+
 /** The words of a rule: its condition, and each step's title and person. Never an id. */
 export function useRuleText(lookups: RuleLookups) {
   const { t } = useTasksTranslation();
   const pick = usePick();
   const person = usePersonLabel();
+  const titleText = useTitleText();
 
   function names<T>(ids: readonly string[], list: readonly T[] | null | undefined, id: (item: T) => string, name: (item: T) => string): string {
     const known = (list ?? []).filter((item) => ids.includes(id(item))).map(name);
@@ -89,15 +101,6 @@ export function useRuleText(lookups: RuleLookups) {
   function title(line: TaskRuleLine): string {
     const text = line.title ?? templateOf(line)?.title_pattern;
     return text ? titleText(text) : t('rule.step_template');
-  }
-
-  /** «{employee}» as words: the list shows what the assignee will read. */
-  function titleText(pattern: string): string {
-    return pattern
-      .replaceAll('{employee}', t('rule.placeholder.employee'))
-      .replace(/\{(record_number|date)\}/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
   }
 
   return { conditions, assignee, person: whoText, title, titleText, roleName };

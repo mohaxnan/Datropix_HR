@@ -21,6 +21,10 @@ export interface TasksDb {
   /** What the mock "server" says about record access (D3): ids the caller may NOT read. */
   hiddenRecords: Set<string>;
   seq: number;
+  /** Tasks whose result goes to the mock caller (`view=RECEIVED`, once they are done). */
+  toldMe: Set<string>;
+  /** Runs after a task is done: the rules open what comes after it. */
+  onDone?: (task: Task) => void;
   /** `GET /v1/tasks/assignees` (D6 list of the mock caller). */
   assignees: Schemas['TaskAssigneeOptions'];
 }
@@ -151,6 +155,7 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
     comments: new Map(),
     events: new Map(),
     today: day,
+    toldMe: new Set(),
     hiddenRecords: new Set(),
     seq: 100,
     assignees: { people: [], roles: [] },
@@ -258,6 +263,7 @@ export function seedAnswerTasks(db: TasksDb): void {
       { task_id: first.id, number: first.number, title: first.title, closed_by: first.closed_by, closed_at: first.closed_at, result_fields: cover, result: first.result! },
     ],
   });
+  db.toldMe.add(first.id);
   for (const task of [first, second]) {
     db.tasks.push(task);
     db.events.set(task.id, []);
@@ -331,6 +337,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
   const visible = (view: string, task: Task) => {
     if (view === 'GIVEN') return task.source === 'MANUAL' && task.creator?.membership_id === MOCK_ME;
     if (view === 'ALL') return true;
+    if (view === 'RECEIVED') return task.state === 'DONE' && db.toldMe.has(task.id);
     return task.assignee?.membership_id === MOCK_ME || (task.in_pool && task.pool_role?.id === FINANCE_ROLE_ID);
   };
 
@@ -372,7 +379,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       const state = q.get('state');
       const text = (q.get('q') ?? '').toLowerCase();
       let rows = db.tasks.map((t) => refresh(db, t)).filter((t) => visible(view, t));
-      rows = state ? rows.filter((t) => t.state === state) : q.get('include_closed') === 'true' ? rows : rows.filter((t) => OPEN.includes(t.state));
+      rows = state ? rows.filter((t) => t.state === state) : q.get('include_closed') === 'true' || view === 'RECEIVED' ? rows : rows.filter((t) => OPEN.includes(t.state));
       for (const key of ['source', 'priority', 'proof_mode'] as const) {
         const value = q.get(key);
         if (value) rows = rows.filter((t) => t[key] === value);
@@ -565,6 +572,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
             task.closed_at = new Date().toISOString();
             task.closed_by = member(MOCK_ME);
             event(db, task, 'DONE');
+            db.onDone?.(task);
             return;
           case 'reopen':
             if (task.closed_as === 'PROVEN') return conflict('NOT_REOPENABLE');

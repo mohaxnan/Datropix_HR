@@ -1,9 +1,10 @@
-import { CircleCheckIcon, CircleMinusIcon, ClockIcon, PencilIcon } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { CircleCheckIcon, CircleMinusIcon, ClockIcon, HistoryIcon, PencilIcon } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useTasksTranslation } from '../useTasksTranslation';
 import { RulePath } from './RulePath';
+import { RuleLogDrawer } from './RunLog';
 import { scopeOf, useRequestSources, wantedBy } from './conditionSources';
 import { type TaskEventDef, type TaskRule, isAvailable } from './ruleModel';
 import { type RuleLookups, useRuleText } from './useRuleLookups';
@@ -84,6 +85,7 @@ function RuleCard({
   const pick = usePick();
   const text = useRuleText(lookups);
   const headingId = useId();
+  const [log, setLog] = useState(false);
   const Heading = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
   const name = pick(rule.name_ar, rule.name_en);
   const codes = rule.condition?.request_type_codes ?? [];
@@ -119,6 +121,10 @@ function RuleCard({
             <PencilIcon aria-hidden="true" />
             {t('rule.edit')}
           </Button>
+          <Button type="button" size="sm" variant="outline" aria-label={t('log.open_named', { name })} onClick={() => setLog(true)}>
+            <HistoryIcon aria-hidden="true" />
+            {t('log.open')}
+          </Button>
           {available || rule.enabled ? (
             <Button
               type="button"
@@ -151,6 +157,7 @@ function RuleCard({
           <RulePath lines={rule.lines} lookups={lookups} request={request} />
         </Row>
       </dl>
+      {log ? <RuleLogDrawer rule={rule} onClose={() => setLog(false)} /> : null}
     </article>
   );
 }

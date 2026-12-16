@@ -18,7 +18,8 @@
     "MINE": "My tasks",
     "GIVEN": "Assigned by me",
     "ALL": "All",
-    "count": "({{n}})"
+    "count": "({{n}})",
+    "RECEIVED": "Results sent to me"
   },
   "layout": {
     "label": "Layout",
@@ -447,7 +448,8 @@
     "MINE": "Nothing on your list right now.",
     "GIVEN": "You haven't assigned any tasks yet.",
     "ALL": "No tasks in your reach.",
-    "filtered": "No tasks match the filters."
+    "filtered": "No tasks match the filters.",
+    "RECEIVED": "No task result has been sent to you yet."
   },
   "denied": {
     "all": "You don't have access to all tasks in your reach.",
@@ -830,5 +832,38 @@
     "told": "You see this task because its result is sent to you.",
     "told_open": "The result of this task is sent to you. It was reopened; the result appears here once it is done.",
     "take_first": "This task belongs to a role and nobody has taken it yet. Open it and take it, then mark it done."
+  },
+  "log": {
+    "open": "Log",
+    "open_named": "Log of \"{{name}}\"",
+    "loading": "Loading the log",
+    "rule_title": "Log of \"{{name}}\"",
+    "rule_text": "What the rule did with each request, newest first.",
+    "rule_empty": "Nothing in the log yet",
+    "rule_empty_text": "Every approved request the rule looked at is written here, with what opened and why.",
+    "open_request": "Open the request",
+    "request_title": "What the rules did with this request",
+    "request_empty": "There is no rule log for this request.",
+    "progress": "Tasks done: {{done}} of {{total}}",
+    "more": "Only the latest {{n}} entries are shown here.",
+    "opened": "Opened",
+    "no_steps": "The rule applied and has no tasks.",
+    "fallback": "The person named in the rule was not found, so the task went to the HR administrator role.",
+    "step": {
+      "CONDITION_FALSE": "Not opened: its condition was not true.",
+      "NO_ASSIGNEE": "Not opened: there is nobody to give it to.",
+      "NO_RECORD": "Not opened: the record that completes it does not exist.",
+      "NOT_SUPPORTED": "Not opened: its condition does not work yet.",
+      "SOURCE_CANCELLED": "Not opened: the request was no longer approved when its turn came.",
+      "WAITING": "Waiting for task {{n}} to be done.",
+      "NOT_REACHED": "Will not open: task {{n}} before it never opened or was cancelled.",
+      "other": "Not opened."
+    },
+    "mismatch": {
+      "ENTITY": "Did not apply: the employee's legal entity is not in the rule.",
+      "ORG_UNIT": "Did not apply: the employee's org unit is not in the rule.",
+      "AMOUNT": "Did not apply: the amount is not greater than the one in the rule.",
+      "other": "The rule did not apply to this request."
+    }
   }
 }

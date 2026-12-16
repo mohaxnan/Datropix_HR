@@ -14,6 +14,8 @@ export type TaskRuleCondition = Schemas['TaskRuleCondition'];
 export type TaskEventDef = Schemas['TaskEventDef'];
 export type TaskAssigneeSpec = Schemas['TaskAssigneeSpec'];
 export type TaskAssigneeKind = Schemas['TaskAssigneeKind'];
+export type TaskRuleRun = Schemas['TaskRuleRun'];
+export type TaskRuleStep = Schemas['TaskRuleStep'];
 
 export const RULES_PATH = '/tasks/rules';
 export const REQUEST_APPROVED = 'REQUEST_APPROVED';
