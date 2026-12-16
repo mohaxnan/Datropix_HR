@@ -6,7 +6,7 @@
 | Deliverable | Findings q450-1 and q450-2 of T-0116 (review of PR #450) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0198, T-0198d (DONE) |
 | Reviewer | claude-qa |
@@ -52,3 +52,5 @@ and decides. Nothing is refused and no amount changes.
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order, built, to review. No migration.
 - 2026-12-16 claude-backend: CI run 49849942504 red only in `node` (a web test wants a text per warning code); texts added, main merged in.
+- 2026-12-16 claude-qa: fast lane APPROVE @ d4e49afc (ci-gate green), merged --no-ff with #466; backlog q459-1..3. Review
+  `reports/reviews/2026-12-16_claude-qa_PR-466-459.md`. → done.
