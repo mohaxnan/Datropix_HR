@@ -40,7 +40,10 @@ contract block in `contracts/openapi.yaml`).
   waits for the hourly job `people.employment_changes.apply` (worker). The same checks run on entry and on the day.
   Lock order: the company's reporting-line lock (manager changes only), the employee row, the change row.
   Calculated pay and attendance do not move; nobody is notified.
-- `PUT /employees/{id}` never touches these columns; its history lines have no reason.
+- `PUT /employees/{id}` never writes unit, position, manager or work location: left out or the same = kept, another value (null too) =
+  409 `USE_EMPLOYMENT_CHANGE` (T-0220). Its only history line is another legal entity, without a reason.
+- A change answers with the names of the old and new values; whoever enters one without `people.employee.read` gets null. Names are
+  neither stored in `applied_changes` nor audited.
 
 ## Tests
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,

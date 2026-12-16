@@ -164,6 +164,15 @@ where
     serde::Deserialize::deserialize(deserializer)
 }
 
+/// With `default`, tells a missing key (`None`) from a present one (`Some`, its value or null).
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
+}
+
 /// 409 CONFLICT on one field.
 pub(crate) fn conflict(field: &str, code: &str, message: &str) -> AppError {
     AppError {

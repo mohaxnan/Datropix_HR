@@ -19,6 +19,10 @@
   Work days in a week = `attendance::book::work_days_per_week` (own pattern, unit, company default), no longer the company weekend.
   LESSONS: app_user cannot UPDATE payroll_payslips (tests use the migrator with app.tenant_id); changing a seeded legal default needs a
   correction for companies that already have the table (`seed_defaults` updates an untouched row only).
+- 2026-12-16 IN REVIEW T-0220 (branch task/T-0220-safe-employee-edit, worktree `.claude/worktrees/be-t0220`, on top of #470). `employees::update` never
+  writes the placement; `refuse_moves` gives 409 `USE_EMPLOYMENT_CHANGE`. Only `employment_changes` moves people. Names of a change are read
+  for the answer (`value_names`), `FieldIds` is what is stored and audited.
+  LESSON: `Option<Option<T>>` with `common::present` tells a left-out field from null; a full replace needs it for every field another screen owns.
 - 2026-12-16 Branch `integration/0044-0047` (worktree `.claude/worktrees/int-0044`): #448, #438 + #469, #445 and #463 joined in number order.
   LESSONS: compare the joined `openapi.yaml` by operation and schema against both parents, then run `generate`; `TENANT_TABLES` conflicts
   only in its length, count the rows; two PRs can clash without a conflict (an edit looked a name up that the other PR had begun to refuse):

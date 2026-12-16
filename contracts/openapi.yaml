@@ -13201,6 +13201,11 @@ components:
       description: |-
         The writable fields of an employee (create and full replace). Status changes only through
         deactivate. Optional fields may be omitted or null; an empty string is invalid.
+
+        Unit, position, manager and work location are set on creation (the work location only
+        afterwards) and then move with an employment change only. When an employee is replaced, a field
+        left out or sent with its present value stays; another value, null included, is 409
+        `USE_EMPLOYMENT_CHANGE` on that field and nothing is saved.
       required:
         - employee_code
         - first_name_ar
@@ -13304,6 +13309,12 @@ components:
           type:
             - string
             - "null"
+        work_location_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Not on creation: a value there is 409 `USE_EMPLOYMENT_CHANGE`."
       additionalProperties: false
     EmployeePage:
       type: object
@@ -13952,11 +13963,16 @@ components:
           format: uuid
     EmploymentFieldChange:
       type: object
-      description: One field of a change. `before` = the value it replaced (APPLIED) or today's value.
+      description: |-
+        One field of a change. `before` = the value it replaced (APPLIED) or today's value. A name is
+        null when there is no value, when the record was deleted since, or when the caller may not view
+        employees (`people.employee.read`).
       required:
         - field
         - before
+        - before_name
         - after
+        - after_name
       properties:
         field:
           $ref: "#/components/schemas/EmploymentField"
@@ -13965,11 +13981,30 @@ components:
             - string
             - "null"
           format: uuid
+        before_name:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentValueName"
         after:
           type:
             - string
             - "null"
           format: uuid
+        after_name:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentValueName"
+    EmploymentValueName:
+      type: object
+      description: The present name of a unit, position, manager or work location.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
     EmploymentChange:
       type: object
       description: A change of an employee's placement with its date, reason and state.

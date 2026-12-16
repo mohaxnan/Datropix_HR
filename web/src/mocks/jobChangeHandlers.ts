@@ -24,6 +24,8 @@ const KEY = {
 } as const satisfies Record<EmploymentField, string>;
 const EVENT = { ORG_UNIT: 'TRANSFER', POSITION: 'POSITION_CHANGE', MANAGER: 'MANAGER_CHANGE', WORK_LOCATION: 'TRANSFER' } as const;
 
+type ValueName = EmploymentChange['changes'][number]['after_name'];
+const placeName = (place: WorkLocation | undefined): ValueName => (place ? { name_ar: place.name_ar, name_en: place.name_en } : null);
 const ref = ({ id, employee_code, full_name_ar, full_name_en }: Employee) => ({ id, employee_code, full_name_ar, full_name_en });
 const location = (n: number, name_ar: string, name_en: string, city: string, status: WorkLocation['status'] = 'ACTIVE'): WorkLocation => ({
   id: `0e300000-0000-4000-8000-00000000000${n}`,
@@ -55,7 +57,15 @@ export function createJobDb(employees: readonly Employee[], today: string): JobD
       reason: 'افتتاح فرع جديد',
       requested_by: ref(first),
       status: 'SCHEDULED',
-      changes: [{ field: 'WORK_LOCATION', before: places.get(second.id) ?? null, after: locations[0]!.id }],
+      changes: [
+        {
+          field: 'WORK_LOCATION',
+          before: places.get(second.id) ?? null,
+          before_name: placeName(locations.find((l) => l.id === places.get(second.id))),
+          after: locations[0]!.id,
+          after_name: placeName(locations[0]),
+        },
+      ],
     });
   }
   if (first && third) {
@@ -68,7 +78,7 @@ export function createJobDb(employees: readonly Employee[], today: string): JobD
       requested_by: ref(first),
       status: 'FAILED',
       failure_code: 'WORK_LOCATION_ARCHIVED',
-      changes: [{ field: 'WORK_LOCATION', before: null, after: locations[2]!.id }],
+      changes: [{ field: 'WORK_LOCATION', before: null, before_name: null, after: locations[2]!.id, after_name: placeName(locations[2]) }],
     });
   }
   return { locations, places, changes };
@@ -84,6 +94,19 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
   const conflict = (field: string, code: string) => errorBody(409, 'CONFLICT', [{ field, code }]);
   const valueOf = (employee: Employee, field: EmploymentField) =>
     field === 'WORK_LOCATION' ? (db.places.get(employee.id) ?? null) : employee[KEY[field] as 'org_unit_id' | 'position_id' | 'manager_id'];
+  function nameOf(field: EmploymentField, id: string | null): ValueName {
+    if (field === 'WORK_LOCATION') return placeName(db.locations.find((l) => l.id === id));
+    if (field === 'ORG_UNIT') {
+      const unit = people.orgUnits.find((u) => u.id === id);
+      return unit ? { name_ar: unit.name_ar, name_en: unit.name_en } : null;
+    }
+    if (field === 'POSITION') {
+      const position = people.positions.find((p) => p.id === id);
+      return position ? { name_ar: position.title_ar, name_en: position.title_en } : null;
+    }
+    const manager = find(id);
+    return manager ? { name_ar: manager.full_name_ar, name_en: manager.full_name_en } : null;
+  }
 
   function apply(employee: Employee, change: EmploymentChange) {
     for (const { field, after } of change.changes) {
@@ -178,7 +201,10 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
         cancelled_at: null,
         failure_code: null,
         status: atOnce ? 'APPLIED' : 'SCHEDULED',
-        changes: input.changes.map(({ field, value }) => ({ field, before: valueOf(employee, field), after: value })),
+        changes: input.changes.map(({ field, value }) => {
+          const before = valueOf(employee, field);
+          return { field, before, before_name: nameOf(field, before), after: value, after_name: nameOf(field, value) };
+        }),
       };
       db.changes.push(change);
       if (atOnce) apply(employee, change);

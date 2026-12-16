@@ -15,11 +15,12 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{
-    Check, compact_upper, date_parts, decode_cursor, encode_cursor, is_code, is_country, is_iqama,
-    is_mobile, is_national_id, is_passport, is_saudi_iban, like_pattern, page_of, query_failed,
-    recorded, today, trimmed, write_failed,
+    Check, compact_upper, date_parts, decode_cursor, encode_cursor, field_error, is_code,
+    is_country, is_iqama, is_mobile, is_national_id, is_passport, is_saudi_iban, like_pattern,
+    page_of, present, query_failed, recorded, today, trimmed, write_failed,
 };
 use crate::crypto::{self, IBAN, IQAMA, NATIONAL_ID, PASSPORT, Sealed};
+use crate::employment_changes::{EmploymentPlacement, placement_of};
 use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::service_dates::{self, ServiceDates, ServiceDaysChanged};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
@@ -91,6 +92,11 @@ impl Gender {
 
 /// The writable fields of an employee (create and full replace). Status changes only through
 /// deactivate. Optional fields may be omitted or null; an empty string is invalid.
+///
+/// Unit, position, manager and work location are set on creation (the work location only
+/// afterwards) and then move with an employment change only. When an employee is replaced, a field
+/// left out or sent with its present value stays; another value, null included, is 409
+/// `USE_EMPLOYMENT_CHANGE` on that field and nothing is saved.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -131,10 +137,20 @@ pub struct EmployeeInput {
     pub hire_date: CivilDate,
     /// The ONE legal entity that employs the person.
     pub legal_entity_id: Uuid,
-    pub org_unit_id: Option<Uuid>,
-    pub position_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub org_unit_id: Option<Option<Uuid>>,
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub position_id: Option<Option<Uuid>>,
     /// The direct manager (another employee of the company).
-    pub manager_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub manager_id: Option<Option<Uuid>>,
+    /// Not on creation: a value there is 409 `USE_EMPLOYMENT_CHANGE`.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub work_location_id: Option<Option<Uuid>>,
 }
 
 /// An employee with every field (identity numbers and IBAN decrypted for the reader).
@@ -349,7 +365,8 @@ pub async fn create(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
-    let input = validate(input, None)?;
+    refuse_moves(input, &at_creation(input))?;
+    let input = validate(input)?;
     let employee = insert(&mut tx, ctx.keyring, &input).await?;
     events::append(
         &mut tx,
@@ -417,9 +434,11 @@ pub(crate) async fn insert(
         .ok_or_else(AppError::internal)
 }
 
-/// Replaces every writable field. Needs `people.employee.write`. Writes TRANSFER /
-/// POSITION_CHANGE / MANAGER_CHANGE events (effective today) for those changes. Audited. `follows`
-/// hears of a changed hire date in the same transaction.
+/// Replaces every writable field but the placement. Needs `people.employee.write`. Unit,
+/// position, manager and work location are never written here: they move with
+/// [`crate::employment_changes`] only, and another value is 409 `USE_EMPLOYMENT_CHANGE` (T-0220).
+/// Writes a TRANSFER event (effective today) for another legal entity. Audited. `follows` hears of
+/// a changed hire date in the same transaction.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -432,12 +451,15 @@ pub async fn update(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
-    let input = validate(input, Some(id))?;
+    let wanted = input;
+    let input = validate(input)?;
     follows.before_change(&mut tx).await?;
     let before_indexes = sealed_indexes(&mut tx, id).await?;
     let before = find(&mut tx, ctx.keyring, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
+    // Read under the row lock: a job change made since the caller read the employee is seen.
+    refuse_moves(wanted, &placement_of(&mut tx, id).await?)?;
     if let Some(end_date) = before.end_date
         && end_date.as_naive() < input.hire_date
     {
@@ -449,8 +471,7 @@ pub async fn update(
         "UPDATE employees SET employee_code = $3, first_name_ar = $4, second_name_ar = $5, third_name_ar = $6, \
            family_name_ar = $7, first_name_en = $8, second_name_en = $9, third_name_en = $10, \
            family_name_en = $11, nationality = $12, gender = $13, birth_date = $14, birth_date_hijri = $15, \
-           mobile = $16, hire_date = $17, legal_entity_id = $18, org_unit_id = $19, position_id = $20, \
-           manager_id = $21 \
+           mobile = $16, hire_date = $17, legal_entity_id = $18 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -471,9 +492,6 @@ pub async fn update(
     .bind(&input.mobile)
     .bind(input.hire_date)
     .bind(input.legal_entity_id)
-    .bind(input.org_unit_id)
-    .bind(input.position_id)
-    .bind(input.manager_id)
     .execute(&mut *tx)
     .await
     .map_err(write_failed("update employee", FIELDS))?;
@@ -493,58 +511,18 @@ pub async fn update(
             .await?;
     }
 
-    let effective = today(&mut tx).await?;
-    let id_text = |value: Option<Uuid>| value.map(|id| id.to_string());
-    let transfer: Vec<FieldChange> = [
-        change(
-            "legal_entity_id",
-            Some(before.legal_entity_id.to_string()),
-            Some(after.legal_entity_id.to_string()),
-        ),
-        change(
-            "org_unit_id",
-            id_text(before.org_unit_id),
-            id_text(after.org_unit_id),
-        ),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !transfer.is_empty() {
+    if let Some(entity) = change(
+        "legal_entity_id",
+        Some(before.legal_entity_id.to_string()),
+        Some(after.legal_entity_id.to_string()),
+    ) {
+        let effective = today(&mut tx).await?;
         events::append(
             &mut tx,
             id,
             EmploymentEventType::Transfer,
             effective,
-            &transfer,
-        )
-        .await?;
-    }
-    if let Some(position) = change(
-        "position_id",
-        id_text(before.position_id),
-        id_text(after.position_id),
-    ) {
-        events::append(
-            &mut tx,
-            id,
-            EmploymentEventType::PositionChange,
-            effective,
-            &[position],
-        )
-        .await?;
-    }
-    if let Some(manager) = change(
-        "manager_id",
-        id_text(before.manager_id),
-        id_text(after.manager_id),
-    ) {
-        events::append(
-            &mut tx,
-            id,
-            EmploymentEventType::ManagerChange,
-            effective,
-            &[manager],
+            &[entity],
         )
         .await?;
     }
@@ -597,7 +575,7 @@ pub async fn deactivate(
         return Err(AppError {
             code: kernel::ErrorCode::Conflict,
             message: "The employee is already inactive.".to_owned(),
-            details: vec![crate::common::field_error("status", "ALREADY_INACTIVE")],
+            details: vec![field_error("status", "ALREADY_INACTIVE")],
         });
     }
     if input.end_date < before.hire_date {
@@ -705,15 +683,49 @@ pub(crate) struct Validated {
     pub manager_id: Option<Uuid>,
 }
 
-pub(crate) fn validate(input: &EmployeeInput, id: Option<Uuid>) -> Result<Validated, AppError> {
+/// Where a new employee starts: what the input says, without a work location.
+fn at_creation(input: &EmployeeInput) -> EmploymentPlacement {
+    EmploymentPlacement {
+        org_unit_id: input.org_unit_id.flatten(),
+        position_id: input.position_id.flatten(),
+        manager_id: input.manager_id.flatten(),
+        work_location_id: None,
+    }
+}
+
+/// 409 `USE_EMPLOYMENT_CHANGE` for every placement field sent with another value than `now`.
+fn refuse_moves(input: &EmployeeInput, now: &EmploymentPlacement) -> Result<(), AppError> {
+    let details: Vec<_> = [
+        ("org_unit_id", input.org_unit_id, now.org_unit_id),
+        ("position_id", input.position_id, now.position_id),
+        ("manager_id", input.manager_id, now.manager_id),
+        (
+            "work_location_id",
+            input.work_location_id,
+            now.work_location_id,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, sent, now)| sent.is_some_and(|value| value != *now))
+    .map(|(field, ..)| field_error(field, "USE_EMPLOYMENT_CHANGE"))
+    .collect();
+    if details.is_empty() {
+        return Ok(());
+    }
+    Err(AppError {
+        code: kernel::ErrorCode::Conflict,
+        message: "Unit, position, manager and work location move with an employment change."
+            .to_owned(),
+        details,
+    })
+}
+
+fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
     let mut check = Check::default();
     let (birth_date, birth_date_hijri) = date_parts(input.birth_date.as_ref());
     let hire_date = input.hire_date.as_naive();
     if birth_date.is_some_and(|birth| birth >= hire_date) {
         check.fail("birth_date", "AFTER_HIRE_DATE");
-    }
-    if id.is_some() && input.manager_id == id {
-        check.fail("manager_id", "SELF");
     }
     let digits = |value: &str| value.trim().to_owned();
     let validated = Validated {
@@ -742,9 +754,9 @@ pub(crate) fn validate(input: &EmployeeInput, id: Option<Uuid>) -> Result<Valida
         mobile: check.opt_format("mobile", &input.mobile, compact_upper, is_mobile),
         hire_date,
         legal_entity_id: input.legal_entity_id,
-        org_unit_id: input.org_unit_id,
-        position_id: input.position_id,
-        manager_id: input.manager_id,
+        org_unit_id: input.org_unit_id.flatten(),
+        position_id: input.position_id.flatten(),
+        manager_id: input.manager_id.flatten(),
     };
     check.finish()?;
     Ok(validated)
@@ -1044,4 +1056,37 @@ async fn record(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A left-out placement field is not the same as null (T-0220).
+    #[test]
+    fn a_field_left_out_differs_from_null() {
+        let parse = |placement: &str| -> EmployeeInput {
+            serde_json::from_str(&format!(
+                r#"{{"employee_code":"E-1","first_name_ar":"م","family_name_ar":"ت","first_name_en":"S",
+                "family_name_en":"E","nationality":"SAU","gender":"MALE","hire_date":"2025-01-01",
+                "legal_entity_id":"00000000-0000-0000-0000-000000000001"{placement}}}"#
+            ))
+            .unwrap()
+        };
+        let unit = Uuid::from_u128(2);
+        let now = EmploymentPlacement {
+            org_unit_id: Some(unit),
+            ..EmploymentPlacement::default()
+        };
+        let left_out = parse("");
+        assert_eq!(left_out.org_unit_id, None);
+        assert!(refuse_moves(&left_out, &now).is_ok());
+        let null = parse(r#","org_unit_id":null,"manager_id":null"#);
+        assert_eq!(null.org_unit_id, Some(None));
+        let error = refuse_moves(&null, &now).unwrap_err();
+        assert_eq!(error.details.len(), 1, "the manager was empty already");
+        assert_eq!(error.details[0].field, "org_unit_id");
+        let same = parse(&format!(r#","org_unit_id":"{unit}""#));
+        assert!(refuse_moves(&same, &now).is_ok());
+    }
 }

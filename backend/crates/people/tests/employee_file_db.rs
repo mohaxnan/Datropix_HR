@@ -19,19 +19,43 @@ use people::Ctx;
 use people::contact::{self, EmployeeContactInput};
 use people::dependants::{self, DependantInput, DependantPurpose, DependantRelationship};
 use people::emergency::{self, EmergencyContactInput, EmergencyRelationship};
+use people::employees::{self, Employee, EmployeeInput};
 use people::employment_changes::{
     self, EmploymentChange, EmploymentChangeFailure, EmploymentChangeInput, EmploymentChangeStatus,
     EmploymentField, EmploymentFieldRequest, Ran,
 };
 use people::events::{self, EmploymentEventType};
 use people::home::{self, EmployeeHomeInput, HomeCountryAddress, NationalAddress};
+use people::positions::{self, PositionInput};
 use people::qualifications::{self, QualificationInput, QualificationLevel};
+use people::service_dates::NothingFollows;
 use people::work_locations::{self, WorkLocationInput, WorkLocationStatus};
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
 const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, people::PERMISSIONS]);
 static ACCESS: RoleAccess = RoleAccess;
+
+/// May change employees, may not view them.
+struct WriteOnly;
+
+impl AccessControl for WriteOnly {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission == people::EMPLOYEE_WRITE;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
 
 /// The ordinary file rights without the right on private data.
 struct FileOnly;
@@ -828,5 +852,251 @@ async fn an_archived_location_takes_nobody_new() {
         ErrorCode::Conflict,
         "WORK_LOCATION_ARCHIVED",
     );
+    db.drop_database().await;
+}
+
+/// The body that replaces `now` with the same values and says nothing about the placement.
+fn same(now: &Employee) -> EmployeeInput {
+    EmployeeInput {
+        employee_code: now.employee_code.clone(),
+        first_name_ar: now.first_name_ar.clone(),
+        second_name_ar: None,
+        third_name_ar: None,
+        family_name_ar: now.family_name_ar.clone(),
+        first_name_en: now.first_name_en.clone(),
+        second_name_en: None,
+        third_name_en: None,
+        family_name_en: now.family_name_en.clone(),
+        national_id: None,
+        iqama_number: None,
+        passport_number: None,
+        iban: None,
+        nationality: now.nationality.clone(),
+        gender: now.gender,
+        birth_date: None,
+        mobile: None,
+        hire_date: now.hire_date,
+        legal_entity_id: now.legal_entity_id,
+        org_unit_id: None,
+        position_id: None,
+        manager_id: None,
+        work_location_id: None,
+    }
+}
+
+/// T-0220: a replace keeps unit, position, manager and work location, and moves none of them.
+#[tokio::test]
+async fn a_replace_keeps_the_placement_and_refuses_to_move_anybody() {
+    let db = TestDb::create().await;
+    let company = Company::new(&db).await;
+    let employee = company.employee(&db, "E-1").await;
+    let boss = company.employee(&db, "E-2").await;
+    let keyring = keyring();
+    let meta = meta();
+    let day = today(&db).await;
+    context!(ctx, db, keyring, company.hr, &ACCESS);
+    let branch = work_locations::create(&ctx, &meta, &location("JED"))
+        .await
+        .unwrap();
+    let post = PositionInput {
+        title_ar: "محاسب".to_owned(),
+        title_en: "Accountant".to_owned(),
+        ssco_code: None,
+    };
+    let post = positions::create(&ctx, &meta, &post).await.unwrap();
+    let placed = [
+        to(EmploymentField::OrgUnit, Some(company.unit)),
+        to(EmploymentField::Position, Some(post.id)),
+        to(EmploymentField::Manager, Some(boss)),
+        to(EmploymentField::WorkLocation, Some(branch.id)),
+    ];
+    // HR read the employee before this change was made.
+    let mut input = same(&employees::get(&ctx, employee).await.unwrap());
+    employment_changes::create(&ctx, &meta, employee, &moving(day, &placed))
+        .await
+        .unwrap();
+    let wanted = employment_changes::list(&ctx, employee)
+        .await
+        .unwrap()
+        .current;
+    let history = events::list(&ctx, employee).await.unwrap().items.len();
+
+    // Left out: kept, and the rest is saved.
+    input.mobile = Some("+966500000001".to_owned());
+    let saved = employees::update(&ctx, &meta, employee, &input, &NothingFollows)
+        .await
+        .unwrap();
+    assert_eq!(saved.mobile.as_deref(), Some("+966500000001"));
+    assert_eq!(saved.manager_id, Some(boss));
+
+    // The present values: accepted.
+    input.org_unit_id = Some(Some(company.unit));
+    input.position_id = Some(Some(post.id));
+    input.manager_id = Some(Some(boss));
+    input.work_location_id = Some(Some(branch.id));
+    employees::update(&ctx, &meta, employee, &input, &NothingFollows)
+        .await
+        .unwrap();
+
+    // What the employee looked like before the change, null: every field refused, nothing saved.
+    let mut stale = input.clone();
+    stale.mobile = Some("+966500000002".to_owned());
+    stale.org_unit_id = Some(None);
+    stale.position_id = Some(None);
+    stale.manager_id = Some(None);
+    stale.work_location_id = Some(None);
+    let error = employees::update(&ctx, &meta, employee, &stale, &NothingFollows)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let details: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        details,
+        [
+            ("org_unit_id", "USE_EMPLOYMENT_CHANGE"),
+            ("position_id", "USE_EMPLOYMENT_CHANGE"),
+            ("manager_id", "USE_EMPLOYMENT_CHANGE"),
+            ("work_location_id", "USE_EMPLOYMENT_CHANGE"),
+        ]
+    );
+    // Another value is refused as well, and only its own field is named.
+    let mut moved = input.clone();
+    moved.manager_id = Some(Some(employee));
+    let error = employees::update(&ctx, &meta, employee, &moved, &NothingFollows)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details.len(), 1);
+    assert_eq!(error.details[0].field, "manager_id");
+
+    let now = employees::get(&ctx, employee).await.unwrap();
+    assert_eq!(now.mobile.as_deref(), Some("+966500000001"));
+    let list = employment_changes::list(&ctx, employee).await.unwrap();
+    assert_eq!(list.current, wanted);
+    assert_eq!(
+        events::list(&ctx, employee).await.unwrap().items.len(),
+        history
+    );
+
+    // A new employee takes unit and manager at once, the work location with a change.
+    let mut hired = same(&now);
+    hired.employee_code = "E-3".to_owned();
+    hired.manager_id = Some(Some(boss));
+    hired.work_location_id = Some(Some(branch.id));
+    let error = employees::create(&ctx, &meta, &hired).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].field, "work_location_id");
+    hired.work_location_id = None;
+    let hired = employees::create(&ctx, &meta, &hired).await.unwrap();
+    assert_eq!(hired.manager_id, Some(boss));
+    db.drop_database().await;
+}
+
+/// T-0220: a change names its old and new values, only for those who may view employees, and the
+/// names stay out of the audit log.
+#[tokio::test]
+async fn a_change_names_its_values_for_those_who_may_see_them() {
+    let db = TestDb::create().await;
+    let company = Company::new(&db).await;
+    let employee = company.employee(&db, "E-1").await;
+    let boss = company.employee(&db, "E-2").await;
+    let keyring = keyring();
+    let meta = meta();
+    let day = today(&db).await;
+    context!(ctx, db, keyring, company.hr, &ACCESS);
+    let branch = work_locations::create(&ctx, &meta, &location("JED"))
+        .await
+        .unwrap();
+    let post = PositionInput {
+        title_ar: "محاسب".to_owned(),
+        title_en: "Accountant".to_owned(),
+        ssco_code: None,
+    };
+    let post = positions::create(&ctx, &meta, &post).await.unwrap();
+    let placed = [
+        to(EmploymentField::OrgUnit, Some(company.unit)),
+        to(EmploymentField::Position, Some(post.id)),
+        to(EmploymentField::Manager, Some(boss)),
+        to(EmploymentField::WorkLocation, Some(branch.id)),
+    ];
+    let names = |change: &EmploymentChange| -> Vec<(Option<String>, Option<String>)> {
+        change
+            .changes
+            .iter()
+            .map(|c| {
+                (
+                    c.before_name.as_ref().map(|n| n.name_en.clone()),
+                    c.after_name.as_ref().map(|n| n.name_en.clone()),
+                )
+            })
+            .collect()
+    };
+    let some = |name: &str| Some(name.to_owned());
+    let done = employment_changes::create(&ctx, &meta, employee, &moving(day, &placed))
+        .await
+        .unwrap();
+    assert_eq!(
+        names(&done),
+        [
+            (None, some("Unit")),
+            (None, some("Accountant")),
+            (None, some("Synthetic Employee")),
+            (None, some("Synthetic branch")),
+        ]
+    );
+    assert_eq!(done.changes[0].after_name.as_ref().unwrap().name_ar, "وحدة");
+
+    // Without the read right: the ids he sent, no names. The same change is named for HR.
+    let leave_unit = moving(after(day, 5), &[to(EmploymentField::OrgUnit, None)]);
+    let leave_boss = moving(after(day, 6), &[to(EmploymentField::Manager, None)]);
+    {
+        context!(blind, db, keyring, company.hr, &WriteOnly);
+        let waiting = employment_changes::create(&blind, &meta, employee, &leave_unit)
+            .await
+            .unwrap();
+        assert_eq!(waiting.changes[0].before, Some(company.unit));
+        assert_eq!(names(&waiting), [(None, None)]);
+        let cancelled = employment_changes::cancel(&blind, &meta, employee, waiting.id)
+            .await
+            .unwrap();
+        assert_eq!(names(&cancelled), [(None, None)]);
+    }
+    employment_changes::create(&ctx, &meta, employee, &leave_boss)
+        .await
+        .unwrap();
+    let list = employment_changes::list(&ctx, employee).await.unwrap();
+    assert_eq!(names(&list.items[0]), [(some("Synthetic Employee"), None)]);
+    assert_eq!(names(&list.items[1]), [(some("Unit"), None)]);
+    assert_eq!(names(&list.items[2]), names(&done));
+    let first = PageRequest::new(None, None).unwrap();
+    let page = employment_changes::page(&ctx, None, &first).await.unwrap();
+    assert_eq!(names(&page.items[0]), names(&done));
+
+    // Neither the audit log nor the stored change keeps a name.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT after_data::text FROM audit_events \
+         WHERE tenant_id = $1 AND action LIKE 'people.employment_change.%'",
+    )
+    .bind(company.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT applied_changes::text FROM employment_changes \
+         WHERE tenant_id = $1 AND applied_changes IS NOT NULL",
+    )
+    .bind(company.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!((audited.len(), stored.len()), (4, 1));
+    for text in audited.iter().chain(&stored) {
+        assert!(text.contains("after") && !text.contains("name"), "{text}");
+    }
     db.drop_database().await;
 }
