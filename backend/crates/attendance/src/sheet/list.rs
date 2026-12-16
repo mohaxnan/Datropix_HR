@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use access::{AccessDenied, Caller, DataScope, Grants, Subject, Target};
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode};
 use people::entities::entity_histories;
@@ -122,6 +123,26 @@ pub async fn sheets(
         })
         .collect();
     Ok(TimeSheetList { items })
+}
+
+/// When the sheet of `entity` for the month starting `month` was confirmed; None while it is open. In the
+/// caller's transaction, no permission check: payroll shows it as a step of the month (T-0202).
+pub async fn confirmed_at(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    month: NaiveDate,
+) -> Result<Option<DateTime<Utc>>, AppError> {
+    sqlx::query_scalar(
+        "SELECT v.confirmed_at FROM time_sheets s \
+         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .bind(month)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the confirmation of a sheet"))
 }
 
 /// Everything the caller reaches with one of the three sheet permissions, beyond his own record; 403

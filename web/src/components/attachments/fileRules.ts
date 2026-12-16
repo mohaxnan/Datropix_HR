@@ -33,7 +33,8 @@ export const PROBLEMS = [
   'SERVICE_UNAVAILABLE',
   'SESSION',
   'FORBIDDEN',
-  'RECORD_CLOSED',
+  'RUN_CLOSED',
+  'NOT_UPLOADED',
   'CONFLICT',
   'LEGAL_HOLD',
   'NOT_REMOVED',
@@ -54,7 +55,9 @@ const DETAIL_PROBLEMS: Readonly<Record<string, Problem>> = {
   CHECKSUM_MISMATCH: 'DAMAGED',
   LEGAL_HOLD: 'LEGAL_HOLD',
   // The owning module's reason why its record takes no change. Payroll: the run was sent for approval or locked.
-  RUN_NOT_OPEN: 'RECORD_CLOSED',
+  RUN_NOT_OPEN: 'RUN_CLOSED',
+  // Checking again a file whose bytes never came.
+  NOT_UPLOADED: 'NOT_UPLOADED',
 };
 
 const CODE_PROBLEMS: Readonly<Record<string, Problem>> = {

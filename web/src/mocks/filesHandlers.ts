@@ -5,7 +5,7 @@ import { MAX_FILES, MAX_FILE_BYTES } from '@/components/attachments/fileRules';
 /**
  * `/v1/files/*` (T-0111 F1: `backend/crates/files`, `routes/files.rs`), with the server's refusals in its order.
  * Where the real safety check looks at the bytes, this one looks at the NAME: a name with `harmful` is refused as
- * harmful, one with `unclear` cannot be checked, anything else becomes ready. Synthetic data only.
+ * harmful, one with `unclear` cannot be checked (while `scannerDown`), anything else becomes ready. Synthetic data only.
  */
 interface MockFile {
   record: FileRecord;
@@ -26,6 +26,8 @@ export interface FilesDb {
   hidden: Set<string>;
   /** Lists a file stays "being checked" for after it arrived; `Infinity` = for ever. */
   checks: number;
+  /** The scanner does not answer: names with `unclear` cannot be checked. Off: checked again, they pass. */
+  scannerDown: boolean;
   seq: number;
 }
 
@@ -37,6 +39,7 @@ export function createFilesDb(overrides: Partial<FilesDb> = {}): FilesDb {
     closed: new Set(),
     hidden: new Set(),
     checks: 1,
+    scannerDown: true,
     seq: 0,
     ...overrides,
   };
@@ -89,7 +92,7 @@ function check(db: FilesDb): void {
     if (file.record.status !== 'QUARANTINED') continue;
     if (file.checksLeft > 0) file.checksLeft -= 1;
     else if (file.record.file_name.includes('harmful')) file.record.status = 'INFECTED';
-    else file.record.status = file.record.file_name.includes('unclear') ? 'SCAN_FAILED' : 'CLEAN';
+    else file.record.status = db.scannerDown && file.record.file_name.includes('unclear') ? 'SCAN_FAILED' : 'CLEAN';
   }
 }
 
@@ -167,6 +170,19 @@ export function createFilesHandlers(db: FilesDb): RequestHandler[] {
       file.bytes = bytes;
       delete file.record.sha256;
       Object.assign(file.record, { status: 'QUARANTINED', uploaded_at: new Date().toISOString() });
+      return HttpResponse.json(file.record);
+    }),
+    http.post('*/v1/files/:id/check', ({ params }) => {
+      if (db.storageOff) return off();
+      const file = find(params.id);
+      if (!file) return refuse(404, 'NOT_FOUND');
+      if (db.closed.has(file.record.owner_id)) return refuse(409, 'CONFLICT', 'status', 'RUN_NOT_OPEN');
+      if (file.record.status === 'INFECTED') return refuse(409, 'CONFLICT', 'status', 'HARMFUL');
+      if (file.record.status === 'AWAITING_UPLOAD') return refuse(409, 'CONFLICT', 'status', 'NOT_UPLOADED');
+      if (file.record.status === 'SCAN_FAILED') {
+        file.record.status = 'QUARANTINED';
+        file.checksLeft = db.checks;
+      }
       return HttpResponse.json(file.record);
     }),
     http.post('*/v1/files/:id/links', ({ params }) => {

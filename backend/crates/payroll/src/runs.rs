@@ -320,18 +320,8 @@ pub async fn create(
         return Err(invalid("legal_entity_id", "NOT_FOUND"));
     }
     ensure_setup(&mut tx).await?;
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.legal_entity_id)
-    .bind(from)
-    .bind(to)
-    .bind(caller.principal.membership_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("insert payroll run"))?;
+    let by = caller.principal.membership_id;
+    let id = insert_run(&mut tx, input.legal_entity_id, (from, to), by).await?;
     let Some(id) = id else {
         return Err(conflict(
             "This legal entity already has a payroll run for that month.",
@@ -355,6 +345,48 @@ pub async fn create(
     let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// A DRAFT run; None when the entity already has one for that month.
+pub(crate) async fn insert_run(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    (from, to): (NaiveDate, NaiveDate),
+    created_by: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(from)
+    .bind(to)
+    .bind(created_by)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert payroll run"))
+}
+
+/// The run of a legal entity for the month starting `month_start` (T-0202).
+pub(crate) async fn run_of_month(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month_start: NaiveDate,
+) -> Result<Option<PayrollRun>, AppError> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the run of a month"))?;
+    match id {
+        Some(id) => load(tx, id).await,
+        None => Ok(None),
+    }
 }
 
 /// Needs `payroll.run.read`. Newest month first.
