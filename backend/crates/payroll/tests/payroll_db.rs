@@ -2318,6 +2318,78 @@ async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
     w.db.drop_database().await;
 }
 
+/// T-0216: a day by hand has no date and may be a day already not paid: a warning, never a refusal.
+#[tokio::test]
+async fn days_by_hand_beside_unpaid_days_warn_and_refuse_nothing() {
+    const REPEAT: &str = "DEDUCTED_DAYS_MAY_REPEAT";
+    const OVER: &str = "UNPAID_DAYS_OVER_EMPLOYMENT";
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let warned = async |run: Uuid, employee: Uuid| -> Vec<String> {
+        payslip_of(&w, run, employee)
+            .await
+            .warnings
+            .into_iter()
+            .filter(|code| code == REPEAT || code == OVER)
+            .collect()
+    };
+    let warning_count = async |run: Uuid| {
+        let run = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        run.warning_count
+    };
+    // The Saudi has one day of absence and two of unpaid leave; the expat joined on the 16th and is
+    // absent on eleven days.
+    let run = calculated(&w, "2026-11").await;
+    assert!(payslip_of(&w, run, w.saudi).await.warnings.is_empty());
+    let count = warning_count(run).await;
+
+    // Days given back are no second deduction.
+    add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
+    recalculate(&w, run).await;
+    assert!(warned(run, w.saudi).await.is_empty());
+
+    let taken = add(&w, run, &in_days(w.saudi, EntryKind::Deduction, 1)).await;
+    recalculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.warnings, [REPEAT]);
+    assert_eq!(slip.work_days.days_deducted, 1);
+    assert_eq!(
+        unpaid_days(&slip),
+        [
+            (UnpaidReason::Absence, 1, Some(43_333)),
+            (UnpaidReason::UnpaidLeave, 2, Some(86_667)),
+        ]
+    );
+    assert_eq!(warning_count(run).await, count + 1);
+    let page = payroll::payslips::list(&w.module, &hr, run, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    let listed = page.items.iter().find(|p| p.id == slip.id).unwrap();
+    assert_eq!(listed.warnings, slip.warnings);
+
+    // 28 + 3 days in a month of 30; for the expat 5 + 11 in an employment of 15.
+    let more = RunEntryUpdate {
+        days: Some(28),
+        ..RunEntryUpdate::default()
+    };
+    change(&w, &taken, more).await.unwrap();
+    add(&w, run, &in_days(w.expat, EntryKind::Deduction, 5)).await;
+    recalculate(&w, run).await;
+    for employee in [w.saudi, w.expat] {
+        assert_eq!(warned(run, employee).await, [REPEAT, OVER]);
+    }
+    // Nothing was cut.
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(slip.work_days.days_deducted, 28);
+
+    payroll::runs::delete_entry(&w.module, &hr, &meta(), run, taken.id)
+        .await
+        .unwrap();
+    recalculate(&w, run).await;
+    assert!(warned(run, w.saudi).await.is_empty());
+    w.db.drop_database().await;
+}
+
 /// The columns T-0198 item 3 may correct, the ones nobody may, and a run that is not open any more.
 #[tokio::test]
 async fn the_database_lets_only_an_open_run_correct_an_entry() {

@@ -18,6 +18,9 @@
   LESSONS: INSERT is granted per column, so a new column in an INSERT (even `created_at`) needs a migration; calamine reserves memory for the
   `uniqueCount` a file announces, measure an uploaded workbook before parsing it; look at the other branches of the same module before extracting a
   helper (T-0198 had cut the same function in another shape).
+- 2026-12-16 T-0216 (branch task/T-0216-days-twice-warning, worktree `be-t0216`): `EmployeeMonth::day_warnings` in payroll `calc.rs` warns when days by hand
+  may repeat unpaid days. Warnings of the calculation belong there; those that need the run (caps, attendance) are in `runs.rs`.
+  #440, #441, #442, #450 are on main.
 - 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
   Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
   rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.
