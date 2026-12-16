@@ -763,15 +763,30 @@ fn request_keys(condition: &Condition) -> Vec<&str> {
     }
 }
 
+/// Every `result.*` leaf of a task-line condition names a condition-usable field the task before
+/// asks for, with an existing option (T-0199).
+pub fn result_condition_fits(condition: &Condition, fields: &[FormField]) -> bool {
+    source_fits(condition, Source::Result, fields, true)
+}
+
 /// Every `request.*` leaf names a condition-usable field of `fields` (and, for a choice, one of its
 /// option codes; for yes/no a boolean). On a built-in type, keys that are not form keys are the
 /// module's own facts and are left alone.
 fn condition_fits(condition: &Condition, fields: &[FormField], custom: bool) -> bool {
+    source_fits(condition, Source::Request, fields, custom)
+}
+
+fn source_fits(
+    condition: &Condition,
+    source: Source,
+    fields: &[FormField],
+    custom: bool,
+) -> bool {
     match condition {
         Condition::All(items) | Condition::Any(items) => items
             .iter()
-            .all(|item| condition_fits(item, fields, custom)),
-        Condition::Leaf(leaf) if leaf.source == Source::Request => {
+            .all(|item| source_fits(item, source, fields, custom)),
+        Condition::Leaf(leaf) if leaf.source == source => {
             if !form::is_field_key(&leaf.key) {
                 return !custom;
             }
