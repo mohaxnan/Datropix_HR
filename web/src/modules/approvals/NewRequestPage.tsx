@@ -12,22 +12,13 @@ import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { approvalsApi } from './approvalsApi';
 import { type AvailableType, CATEGORIES } from './approvalsTypes';
 import { usePersonLabel, usePick } from './approvalsUi';
+import { ownScreen } from './ownScreen';
 import { APPROVALS_PATHS, parseSubject } from './paths';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
-/** Built-in types are filled on their module's own screen (dates, balances, the day's punches…). */
-const MODULE_SCREENS: Readonly<Record<string, string>> = {
-  leave: '/leave/mine',
-  attendance: '/time/attendance',
-  time: '/time/attendance',
-  letters: '/letters/mine',
-  loans: '/loans/mine',
-};
-
-/** Where a type's row leads: its module's screen, else the generated form. */
-export function typeHref(type: Pick<AvailableType, 'module' | 'code'>, subject: string | null): string {
-  const screen = type.module ? MODULE_SCREENS[type.module] : undefined;
-  return screen ?? APPROVALS_PATHS.requestForm(type.code, subject);
+/** Where a type's row leads: a built-in type's own screen, a company-defined type's generated form. */
+function typeHref(type: AvailableType, subject: string | null): string {
+  return ownScreen(type) ?? APPROVALS_PATHS.requestForm(type.code, subject);
 }
 
 /** Search both languages; Arabic letters folded (أ/إ/آ → ا, ى → ي, ة → ه), no diacritics. */
@@ -41,9 +32,14 @@ function normalise(text: string): string {
     .trim();
 }
 
-/** Types offered for the way the user submits (for himself, or on behalf of `subject`). */
-export function offeredTypes(types: readonly AvailableType[], onBehalf: boolean): AvailableType[] {
-  return types.filter((type) => (onBehalf ? type.submit_mode !== 'SELF' : type.submit_mode !== 'ON_BEHALF'));
+/**
+ * Types offered for the way the user submits (for himself, or on behalf of `subject`). A built-in type
+ * without an employee screen (payroll, end of service, discipline…) is not offered: nothing here starts it.
+ */
+function offeredTypes(types: readonly AvailableType[], onBehalf: boolean): AvailableType[] {
+  return types
+    .filter((type) => (onBehalf ? type.submit_mode !== 'SELF' : type.submit_mode !== 'ON_BEHALF'))
+    .filter((type) => !type.module || ownScreen(type) !== null);
 }
 
 /**

@@ -618,4 +618,7 @@
 - `approvals/resubmitFacts.tsx`: `factsSource(type, hasForm, loading)` decides what the resubmit dialog offers; built-in = `type.module !== null`.
   A new built-in type needs a line in `AFTER_CANCEL` + `resubmit.after.*`, after checking what its decision job does on `request.cancelled`.
 - There is no web screen for a loan change request (`/v1/loans/{id}/change-requests`), nor for postpone or reschedule by HR.
+- T-0188 (same branch): `approvals/ownScreen.ts` says which screen starts a built-in type. A new one needs its module in `MODULE_SCREENS`, or a
+  line in `STAFF_STARTS` + `rd.starts_in.*`; without either the picker hides it and a direct link shows a general sentence.
+- Before adding a group to a locale file check that the key is free: `rd.start` was already the "new type" dialog.
 - Looking: port 5199 may belong to another agent's server. Check the vite log; take another port, never stop theirs.

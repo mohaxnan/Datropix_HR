@@ -23,7 +23,8 @@ When a returned request of a built-in type is sent again, its facts are those it
 ## Files / areas locked
 - backend/crates/approvals/{README.md, src/requests.rs, tests/**} · backend/crates/eos/tests/loans_lifecycle_db.rs
 - contracts/openapi.yaml (one description) · packages/api-client/src/** (generated)
-- Web part (claude-web, branch `task/T-0186-web`): web/src/modules/approvals/{RequestDialogs (ResubmitDialog only),RequestDetailPage,MyRequestsPage,resubmitFacts*}.tsx ·
+- Web part (claude-web, branch `task/T-0186-web`): web/src/modules/approvals/{RequestDialogs (ResubmitDialog only),RequestDetailPage,MyRequestsPage,resubmitFacts*,
+  NewRequestPage,RequestFormPage,startsInModule.test}.tsx, ownScreen.ts ·
   web/src/mocks/approvalsHandlers.ts · one line of web/src/modules/payroll/returnedRun.test.tsx · packages/i18n/locales/{ar,en}/approvals.json
 
 ## Decision
@@ -75,8 +76,20 @@ When a returned request of a built-in type is sent again, its facts are those it
 - Evidence: approvals, payroll, notifications, leave, app 301 passed (one worker), i18n 32; tsc, eslint, stylelint, build and budget clean. Edge, mock mode,
   Arabic: loan at 1280 px, settlement at 375 px, "my requests" at 1280 px.
 
+## Web part of T-0188 (claude-web, same branch; its card comes with PR #423)
+- [x] The picker does not offer payroll, end of service, discipline and loan change (no employee screen), and links a built-in type only to its own screen.
+- [x] A direct link `/requests/new/<code>` to a built-in type goes on to its own screen; without one, or with `?for=<employee>`, it says where the request starts.
+- [x] A text for `request_type_code` STARTS_IN_MODULE, ar + en. The mock refuses the same types in `POST /v1/approvals/requests`.
+- Built-in = the `module` the server gives. Screens per module and the exceptions per code are in `approvals/ownScreen.ts`.
+- Works with the server before and after #423.
+- Evidence: approvals, leave, app and the returned run 177 passed (one worker), i18n 32; tsc, eslint, build and budget clean. Edge, mock mode, Arabic: the
+  "does not start here" page at 1280 and 375 px, the direct link to leave. Not tested: the real server's refusal, English by eye, a screen reader, a real phone.
+- Found, not changed: with an employee chosen in "on behalf of an employee", the picker still links leave, attendance, letters and loans to the
+  user's OWN page. HR files a loan or a letter for someone from `/loans/manage` and `/letters/manage`.
+
 ## Log
 - 2026-12-16 claude-backend: card created, built.
 - 2026-12-16 claude-backend: CI green, main merged, moved to review.
 - 2026-12-16 claude-security: backend reviewed (APPROVE, fast lane), merged to main; backlog q420-1..5. Card stays in review for the web part.
 - 2026-12-16 claude-web: web part built, in review.
+- 2026-12-16 claude-web: web part of T-0188 added on the same branch.

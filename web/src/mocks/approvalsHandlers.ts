@@ -975,7 +975,13 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
     }),
     http.post('*/v1/approvals/requests', async ({ request }) =>
       guard(async () => {
-        const created = submit(db, db.me, (await request.json()) as SubmitInput, at());
+        const input = (await request.json()) as SubmitInput;
+        // T-0188: a built-in type starts from its module (`submitMockRequest`), never from here.
+        const type = db.types.find((candidate) => candidate.code === input.request_type_code);
+        if (type?.module && type.enabled && type.lifecycle === 'PUBLISHED') {
+          throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'STARTS_IN_MODULE' }]);
+        }
+        const created = submit(db, db.me, input, at());
         return HttpResponse.json(summary(created), { status: 201 });
       }),
     ),
