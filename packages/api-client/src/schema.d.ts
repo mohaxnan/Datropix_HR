@@ -6320,6 +6320,11 @@ export interface components {
         /**
          * @description The writable fields of an employee (create and full replace). Status changes only through
          *     deactivate. Optional fields may be omitted or null; an empty string is invalid.
+         *
+         *     Unit, position, manager and work location are set on creation (the work location only
+         *     afterwards) and then move with an employment change only. When an employee is replaced, a field
+         *     left out or sent with its present value stays; another value, null included, is 409
+         *     `USE_EMPLOYMENT_CHANGE` on that field and nothing is saved.
          */
         EmployeeInput: {
             birth_date?: components["schemas"]["RecordedDate"] | null;
@@ -6365,6 +6370,11 @@ export interface components {
             second_name_en?: string | null;
             third_name_ar?: string | null;
             third_name_en?: string | null;
+            /**
+             * Format: uuid
+             * @description Not on creation: a value there is 409 `USE_EMPLOYMENT_CHANGE`.
+             */
+            work_location_id?: string | null;
         };
         /** @description A page of employees, by employee code. */
         EmployeePage: {
@@ -6537,12 +6547,18 @@ export interface components {
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         /** @enum {string} */
         EmploymentField: "ORG_UNIT" | "POSITION" | "MANAGER" | "WORK_LOCATION";
-        /** @description One field of a change. `before` = the value it replaced (APPLIED) or today's value. */
+        /**
+         * @description One field of a change. `before` = the value it replaced (APPLIED) or today's value. A name is
+         *     null when there is no value, when the record was deleted since, or when the caller may not view
+         *     employees (`people.employee.read`).
+         */
         EmploymentFieldChange: {
             /** Format: uuid */
             after: string | null;
+            after_name: null | components["schemas"]["EmploymentValueName"];
             /** Format: uuid */
             before: string | null;
+            before_name: null | components["schemas"]["EmploymentValueName"];
             field: components["schemas"]["EmploymentField"];
         };
         /** @description One field to change and its new value. */
@@ -6564,6 +6580,11 @@ export interface components {
             position_id: string | null;
             /** Format: uuid */
             work_location_id: string | null;
+        };
+        /** @description The present name of a unit, position, manager or work location. */
+        EmploymentValueName: {
+            name_ar: string;
+            name_en: string;
         };
         /** @description What saving this file would do now. */
         EntryFileCheck: {
