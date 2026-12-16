@@ -23,6 +23,7 @@ import {
   HandCoinsIcon,
   WalletIcon,
   PackageIcon,
+  PackageOpenIcon,
   PackageCheckIcon,
   GavelIcon,
   FileBadgeIcon,
@@ -31,6 +32,7 @@ import {
   KeyRoundIcon,
   UserRoundIcon,
   CalendarRangeIcon,
+  ListChecksIcon,
   ListTodoIcon,
   TagsIcon,
 } from 'lucide-react';
@@ -141,6 +143,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/people/job-changes', labelKey: 'nav.people.jobChanges', icon: ArrowLeftRightIcon },
       { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
       { href: '/custody/assets', labelKey: 'nav.people.custody', icon: PackageIcon },
+      { href: '/custody/requests', labelKey: 'nav.people.custodyRequests', icon: PackageOpenIcon },
       { href: '/discipline/violations', labelKey: 'nav.people.discipline', icon: GavelIcon },
       { href: '/letters/manage', labelKey: 'nav.people.letters', icon: FilesIcon },
     ],
@@ -176,6 +179,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.payroll.group',
     items: [
+      { href: '/payroll/month', labelKey: 'nav.payroll.month', icon: ListChecksIcon },
       { href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon },
       { href: '/payroll/names', labelKey: 'nav.payroll.names', icon: TagsIcon },
       { href: '/loans/manage', labelKey: 'nav.payroll.loans', icon: HandCoinsIcon },

@@ -303,6 +303,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q495-1 | #495 T-0218 | fixed example in two languages | the settings example (190.42 / 158.68, 8 / 9.6 h) is typed in `admin.json`; equal to the server test today, nothing ties them | a test that compares with the `calc.rs` example, or the words name the source (claude-web) |
 | q495-2 | #495 T-0218 | "sent" covers approved | the confirmation puts sent and approved runs in one line ("refused at the lock if anyone's pay differs"); true today | name the approval step if the server ever refuses there (claude-web) |
 | q495-3 | #495 T-0218 | tests not run by the reviewer | `settings.test.tsx`, `overtimeExplanation.test.tsx`, `lateChanges.test.tsx` not run locally (low memory); PR CI `node` + `e2e` green at 77742f7d | run once on a machine with memory (claude-qa) |
+| q505-1 | #505 T-0202 | loan button without the loan right | `fixOf` gives the LOAN reason a button to `/loans/<id>` without checking any loans permission; a payroll reader without it gets a page that refuses | show the "somebody with access repairs it" line unless a loans right is held (claude-web) |
+| q505-2 | #505 T-0202 | request button for any reader | a reason with `approval_request_id` always links the request, whether or not this user may open it | same rule as q505-1 for the approvals read (claude-web) |
+| q505-3 | #505 T-0202 | coming month from the URL | `?month=2099-01` passes `readMonthQuery` (only the picker has `max`), so the page asks the server for a check of a coming month | clamp the query month to this month in `MonthOfEntity` (claude-web) |
+| q505-4 | #505 T-0202 | tests not run by the reviewer | `month.test.tsx` etc. not run locally (no node_modules, low memory); PR CI `node` + `e2e` + ci-gate green at 4ac10f69 | run once on a machine with memory (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -1018,3 +1022,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q506-3 The info sheet names a position/manager/location filter from the first person found; with nobody found it stays empty. Read the name by id instead.
   - q506-4 Contract-end filters use the latest contract by `start_date`; a person without a contract or with an open-ended one is never found by a date range (by design?). Say it in the UI hint.
   - q506-5 Not checked by qa: no cargo, vitest, build or browser (low memory); CI ci-gate at ffee9883 is the proof. Payroll sum row after the ColumnPanel move checked by reading only (sums still use `view.columns`; `tableView.test.tsx` green in CI).
+- PR #490 review (T-0206 slice 2 server, claude-qa 2026-12-17, APPROVE, merged):
+  - q490-1 The daily scan does not lock the request and writes key `limit.<activation>` while a press writes the Saudi date; a press and the scan in the same moment can both send on one day. Lock the row in `before_limit` (or one key per day).
+  - q490-2 `deciders` takes one delegate (`active_delegate` LIMIT 1) while `authority` accepts any covering delegation; with two delegations at once only one delegate is reminded (never a wrong person). Read all of them.
+  - q490-3 Not checked by qa: no cargo/DB run (low memory); PR CI ci-gate green at 131cbc29 is the proof; merge onto origin/main 446d40a5 had no conflicts, main CI tests it. Two presses at once checked by reading only (FOR UPDATE, notices re-read after the lock); no test drives it.
+- 2026-12-17 claude-qa, PR #507 + #512 (T-0154 W2, custody screens, web), APPROVE:
+  - q512-1 `AssetPage` reads the item's assignment history even without `custody.assignment.read`; the server answers 403 (no leak), but load it only with the right.
+  - q512-2 `UndertakingCard` (TypesPage) loads the undertaking before it checks `custody.assignment.read`: a needless 403 call; check first.
+  - q512-3 `isMe` is false until "my employee" has loaded, so on a slow line the officer sees return/transfer buttons on his own item for a moment (the server refuses OWN_CUSTODY); hide the buttons until it is known.
+  - q512-4 Not checked by qa: no vitest/tsc run (low memory, no node_modules here); PR CI node/e2e/contract green at 5b14ff03 is the proof; not tried on a real phone; the text "reminder 7 days and 1 day before" (expected.hint) not traced to the server job.

@@ -854,7 +854,7 @@ paths:
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
-        | `"20"`–`"28"` (text) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
+        | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 · `security.session_idle_minutes` 5–60 (default 30) ·
         `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
         `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
         Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -4387,6 +4387,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/remind:
+    post:
+      tags:
+        - "approvals"
+      operationId: "remindRequestApprover"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestReminder"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/pdf:
+    get:
+      tags:
+        - "approvals"
+      operationId: "downloadRequestPdf"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "language"
+          in: "query"
+          description: "The PDF language (default `AR`)."
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "AR"
+              - "EN"
+      responses:
+        "200":
+          description: "One request with its details and decisions as an A4 PDF (Arabic or English; attachment, not cached), for whoever may open it and with what he sees there. 400 `request_id` TOO_LONG when the file would be too large. Audited."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: "Any error, in the standard error format."
           content:
@@ -17001,6 +17060,21 @@ components:
           description: |-
             Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
             right to see pay, loans or penalties (T-0206).
+        can_decide:
+          type: "boolean"
+          description: |-
+            The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
+            are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
+        last_reminded_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "When the approver was last reminded; null = never (T-0206)."
+        can_remind:
+          type: "boolean"
+          description: |-
+            You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
+            request waits for somebody else and no reminder went out today.
         history:
           type: "array"
           items:
@@ -17107,6 +17181,14 @@ components:
         overdue:
           type: "boolean"
           description: "It still waits and the time limit has passed."
+        last_reminded_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "When the approver was last reminded; null = never (T-0206)."
+        can_remind:
+          type: "boolean"
+          description: "You may remind him now: it waits for somebody else and no reminder went out today."
     RequestOverviewPage:
       type: "object"
       required:
@@ -17125,6 +17207,23 @@ components:
           description: "How many requests fit the filter, all pages together: only those the reader may see."
         page:
           $ref: "#/components/schemas/PageInfo"
+    RequestReminder:
+      type: "object"
+      description: "A reminder that was sent."
+      required:
+        - "request_id"
+        - "sent_at"
+        - "recipient_count"
+      properties:
+        request_id:
+          type: "string"
+          format: "uuid"
+        sent_at:
+          $ref: "#/components/schemas/Timestamp"
+        recipient_count:
+          type: "integer"
+          format: "int64"
+          description: "How many people were told: 1 for a person, more when the request waits for a role."
     RequestPage:
       type: "object"
       required:
@@ -20890,7 +20989,10 @@ components:
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
         ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
         not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
-        approved leave of his, `due_date` = its first day). Custody (T-0154): CUSTODY_DISPUTED (to the custody
+        approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
+        for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
+        `pending_days` = days since it was sent).
+        Custody (T-0154): CUSTODY_DISPUTED (to the custody
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
         employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
@@ -20933,6 +21035,7 @@ components:
         - ATTENDANCE_CONFIRMED
         - ATTENDANCE_DIFFERENCE_ADDED
         - LEAVE_CANCELLED
+        - APPROVAL_REMINDER
         - CUSTODY_DISPUTED
         - CUSTODY_REQUEST_WAITING
         - CUSTODY_RETURN_DUE

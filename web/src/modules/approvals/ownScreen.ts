@@ -1,4 +1,5 @@
 import { PERMISSION } from '@/lib/permissions';
+import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
@@ -14,6 +15,9 @@ interface ModuleScreens {
   forEmployee: (id: string) => string;
   onBehalf: string;
 }
+
+/** Asked for by the employee himself only: the server takes no request for somebody else. */
+const SELF_ONLY: Readonly<Record<string, string>> = { custody: CUSTODY_PATHS.mine };
 
 const ATTENDANCE: ModuleScreens = {
   mine: TIME_PATHS.attendance,
@@ -47,6 +51,7 @@ function screensOf(type: TypeRef): ModuleScreens | null {
  * the form). With an employee chosen it is the staff screen of that employee, never the user's own page.
  */
 export function startScreen(type: TypeRef, subject: string | null, can: Can): string | null {
+  if (type.module && type.module in SELF_ONLY) return subject ? null : SELF_ONLY[type.module]!;
   const screens = screensOf(type);
   if (!screens) return null;
   if (!subject) return screens.mine;
@@ -61,11 +66,12 @@ const STAFF_STARTS = {
   loan_change: LOANS_PATHS.mine,
 } as const;
 
-export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'not_allowed_for' | 'module';
+export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'custody_request_for' | 'not_allowed_for' | 'module';
 
 /** What to tell someone who opens `/requests/new/<code>` of a type that `startScreen` has no screen for. */
 export function startOf(type: TypeRef, subject: string | null): { text: StartText; href: string | null } {
   if (type.code === 'loan_change' && subject) return { text: 'loan_change_for', href: null };
+  if (type.code === 'custody_request' && subject) return { text: 'custody_request_for', href: null };
   if (type.code in STAFF_STARTS) {
     const code = type.code as keyof typeof STAFF_STARTS;
     return { text: code, href: STAFF_STARTS[code] };

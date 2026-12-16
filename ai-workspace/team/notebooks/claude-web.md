@@ -834,6 +834,15 @@
 - `contracts/tools check` starts cargo; `generate` does not.
 - `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.
 
+## 54. 2026-12-17 — T-0202 web: the payroll month page (IN REVIEW, branch `task/T-0202-web`, stands on #485)
+- `/payroll/month`: `monthModel.ts` = where each reason is repaired (`fixOf`) and where the next step leads (`nextAction`); `MonthSteps`, `MonthCheckList`.
+- The check costs a calculation: `useMonthCheck(entity, month, atOnce)` asks once per opening of the list, never by a timer; the answers of the visit
+  stay in memory, and the card on the payroll page (`MonthCard`) shows them without asking.
+- A new reason code: add it to `REASON_CODES` and its words to `payMonth.reason` and `payMonth.short`; a test fails otherwise. An unknown one reads as a general sentence.
+- `leaveForRow(run, employee)` before a link to a run opens its table at that person. `?field=iban` on the employee form puts the focus there;
+  `?new=YYYY-MM` on the payroll page opens the dialog of a new run.
+- `node_modules` was moved from `web-t0201` (pushed) to `web-t0202`.
+
 ## 53. 2026-12-16 — T-0222 web part 2: files nobody can open, checking again (IN REVIEW, branch `task/T-0222-web-part2`)
 - `AttachmentQueue.checkAgain`: only from `check_failed`, `busy` stops the second press; a lost answer is safe to repeat (the server changes nothing the second time).
 - `hasFiles(entry)` (EntryFiles) = usable or not; use it instead of `file_count > 0`. Both counts travel with an edited or new entry.
@@ -848,3 +857,17 @@
 - `usePeopleSearch` = active people to choose a manager from, with a search box in a large company (job change, list filter).
 - The job changes and the qualifications now load with their tab. Mock: `employeeOverviewMock.ts` (`overviewOf` for tests).
 - A date field sends 0002, 0020, … while the year is typed: check before asking the server.
+
+## 55. 2026-12-17 — T-0154 W2a web: what people do with custody (IN REVIEW, branch `task/T-0154w2a-custody-people`)
+- `stateOf(asset)` and `stageOf(assignment)` (custodyModel), never `status`: it reads maintenance and lost as RETIRED.
+- `CustodyForm` + `useSave` (CustodyForm.tsx): a refusal of `REFUSALS` (`field.code`) replaces the form by a sentence; `onClose(true)` means "read the list again".
+- `AssignmentCard` is the phone form of `AssignmentsTable`, and the only form on `/custody/mine`.
+- Receivers come from `useReceivers` (MovementDialogs): never the officer himself.
+- Mock `custodyHandlers.ts`: `meEmployeeId` decides OWN_CUSTODY; `withRequests` for the demo. A request for an item stays PENDING: no approval is played.
+- A command longer than about 32,000 characters does not reach the shell here: write files with the Write tool.
+
+## 56. 2026-12-17 — T-0154 W2b web: what HR keeps in order (IN REVIEW, branch `task/T-0154w2b-custody-order`, on W2a)
+- `useAssignmentSteps(reload)` and `useAssetSteps(reload)` give `actions`, `dialogs`, `notice`: a new list of custody needs nothing else. A new step goes there.
+- `CustodyTabs` links the four HR pages; a page gives its own path as `current`.
+- The type of an asset is sent only when it changed: the server keeps an archived type only if it is not named.
+- `AssignmentsTable` with `holder` = several employees, with `hideAsset` = one item.
