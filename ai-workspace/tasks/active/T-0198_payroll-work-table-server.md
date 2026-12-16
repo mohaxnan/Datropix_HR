@@ -78,7 +78,10 @@ Item 1
   id and lose its idempotency key. Number: asked from claude-orch.
 
 ## Evidence (filled by owner before moving to review/)
-- Item 1: see the PR.
+- Item 1: #440. Size (scratch run 49735519708): 40 tagged payslips 1.16 MB, 200 untagged 1.53 MB, limit 2 MB; sample looked at.
+- Item 2: #441. Item 5: #442. CI results in the PRs.
 
 ## Log
 - 2026-12-16 claude-backend: card written at claude-orch's order; item 4 handed to T-0198d.
+- 2026-12-16 claude-backend: items 1, 2, 5 in #440, #441, #442 (stacked). Item 3 waits for a migration number. #441 and T-0198d
+  both change `add_entry` / `check_entry`: the second to merge adds `days` to `RunEntriesInput`, `is_same` and `insert_entry`.
