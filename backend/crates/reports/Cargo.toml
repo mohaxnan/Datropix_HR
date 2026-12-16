@@ -23,6 +23,7 @@ openapi = [
 
 [dependencies]
 access = { workspace = true }
+approvals = { workspace = true }
 attendance = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
@@ -49,7 +50,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 access = { workspace = true, features = ["test-util"] }
-approvals = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
