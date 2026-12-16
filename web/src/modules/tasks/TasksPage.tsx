@@ -75,6 +75,8 @@ function tabCount(summary: TaskSummary | null, tab: TaskView): number | null {
   if (!summary) return null;
   if (tab === 'MINE') return summary.mine_open;
   if (tab === 'GIVEN') return summary.given_open;
+  // The summary does not count these.
+  if (tab === 'RECEIVED') return null;
   return summary.all_open ?? null;
 }
 
@@ -98,6 +100,8 @@ export function TasksPage() {
   // No `view` in the URL → the remembered per-viewer layout.
   const filters: TaskFilters = useMemo(() => {
     const hasView = new URLSearchParams(search).has('view');
+    // Done tasks of others: there is nothing to move on a board.
+    if (urlFilters.tab === 'RECEIVED') return { ...clearFilters(urlFilters), q: urlFilters.q, layout: 'list' };
     return hasView ? urlFilters : { ...urlFilters, layout: readStored(LAYOUT_KEY) === 'board' ? 'board' : 'list' };
   }, [search, urlFilters]);
   const prefillRecord = useMemo(() => {
@@ -110,7 +114,9 @@ export function TasksPage() {
   const canReadAll = permissions.can(PERM_READ_ALL);
   const canCreate = permissions.can(PERM_CREATE);
   const canManageRules = permissions.can(PERMISSION.taskRuleManage);
-  const canBulk = filters.tab !== 'MINE' || permissions.can(PERM_MANAGE);
+  /** The results sent to me: a reading list, without the facts a receiver is not shown on the task itself. */
+  const told = filters.tab === 'RECEIVED';
+  const canBulk = !told && (filters.tab !== 'MINE' || permissions.can(PERM_MANAGE));
   const tabs = TASK_VIEWS.filter((tab) => tab !== 'ALL' || canReadAll || filters.tab === 'ALL');
 
   const summary = useApiLoad(() => tasksApi.summary(client), [client]);
@@ -158,7 +164,9 @@ export function TasksPage() {
   }
 
   function updated(task: Task) {
-    list.update((items) => items.map((item) => (item.id === task.id ? task : item)));
+    // A row says only whether the task asks for answers; the task itself carries the fields.
+    const row = { ...task, asks_result: (task.result_fields?.length ?? 0) > 0 };
+    list.update((items) => items.map((item) => (item.id === task.id ? row : item)));
     summary.reload();
     window.dispatchEvent(new Event(TASKS_CHANGED_EVENT));
   }
@@ -188,7 +196,7 @@ export function TasksPage() {
       active: filters.pool,
       apply: () => setFilter('pool', !filters.pool),
     },
-  ].filter((chip) => typeof chip.count === 'number' && (chip.count > 0 || chip.active));
+  ].filter((chip) => !told && typeof chip.count === 'number' && (chip.count > 0 || chip.active));
 
   const nFilters = activeFilterCount(filters);
   const filtered = nFilters > 0 || !!filters.q;
@@ -317,16 +325,18 @@ export function TasksPage() {
               );
             })}
           </div>
-          <div role="group" aria-label={t('layout.label')} className="flex gap-1">
-            <Button type="button" size="sm" variant={filters.layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={filters.layout === 'list'} onClick={() => setLayout('list')}>
-              <ListIcon aria-hidden="true" />
-              {t('layout.list')}
-            </Button>
-            <Button type="button" size="sm" variant={filters.layout === 'board' ? 'secondary' : 'ghost'} aria-pressed={filters.layout === 'board'} onClick={() => setLayout('board')}>
-              <LayoutGridIcon aria-hidden="true" />
-              {t('layout.board')}
-            </Button>
-          </div>
+          {told ? null : (
+            <div role="group" aria-label={t('layout.label')} className="flex gap-1">
+              <Button type="button" size="sm" variant={filters.layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={filters.layout === 'list'} onClick={() => setLayout('list')}>
+                <ListIcon aria-hidden="true" />
+                {t('layout.list')}
+              </Button>
+              <Button type="button" size="sm" variant={filters.layout === 'board' ? 'secondary' : 'ghost'} aria-pressed={filters.layout === 'board'} onClick={() => setLayout('board')}>
+                <LayoutGridIcon aria-hidden="true" />
+                {t('layout.board')}
+              </Button>
+            </div>
+          )}
         </div>
 
         {attention.length ? (
@@ -351,14 +361,14 @@ export function TasksPage() {
               <SearchIcon aria-hidden="true" />
             </Button>
           </form>
-          {!wide ? (
+          {!wide && !told ? (
             <Button type="button" variant="outline" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
               <SlidersHorizontalIcon aria-hidden="true" />
               {nFilters ? t('filter.button_count', { n: nFilters }) : t('filter.button')}
             </Button>
           ) : null}
         </div>
-        {wide || showFilters ? filterPanel : null}
+        {!told && (wide || showFilters) ? filterPanel : null}
 
         <div role="status" aria-live="polite">
           {message ? (
@@ -398,6 +408,10 @@ export function TasksPage() {
             olderHref={`/tasks${filtersToSearch({ ...filters, layout: 'list', state: 'DONE' })}`}
             onUpdated={(task) => {
               updated(task);
+              done.reload();
+            }}
+            onStale={() => {
+              list.reload();
               done.reload();
             }}
             onMessage={setMessage}
@@ -446,10 +460,10 @@ export function TasksPage() {
                     </th>
                   ) : null}
                   <th className={thClasses} scope="col">{t('col.title')}</th>
-                  <th className={thClasses} scope="col">{t('col.subject')}</th>
-                  {filters.tab !== 'MINE' ? <th className={thClasses} scope="col">{t('col.assignee')}</th> : null}
-                  <th className={thClasses} scope="col">{t('col.source')}</th>
-                  <th className={thClasses} scope="col">{t('col.due')}</th>
+                  {told ? null : <th className={thClasses} scope="col">{t('col.subject')}</th>}
+                  {filters.tab !== 'MINE' && !told ? <th className={thClasses} scope="col">{t('col.assignee')}</th> : null}
+                  {told ? null : <th className={thClasses} scope="col">{t('col.source')}</th>}
+                  {told ? null : <th className={thClasses} scope="col">{t('col.due')}</th>}
                   <th className={thClasses} scope="col">{t('col.state')}</th>
                 </tr>
               </thead>
@@ -470,17 +484,19 @@ export function TasksPage() {
                       </td>
                     ) : null}
                     <td className={tdClasses}>
-                      <TitleCell item={item} title={title(item)} onOpen={openTask} />
+                      <TitleCell item={item} title={title(item)} told={told} onOpen={openTask} />
                     </td>
-                    <td className={tdClasses}>{employeeText(item.subject) ?? <span className="text-muted-foreground">{t('people.none')}</span>}</td>
-                    {filters.tab !== 'MINE' ? <td className={tdClasses}>{assigneeText(item)}</td> : null}
-                    <td className={tdClasses}>{t(`source.${item.source}`)}</td>
-                    <td className={tdClasses}>
-                      <div className="flex flex-col gap-1">
-                        <span>{item.due_on ? dates.civil(item.due_on) : t('detail.no_due')}</span>
-                        <TaskFlags task={item} />
-                      </div>
-                    </td>
+                    {told ? null : <td className={tdClasses}>{employeeText(item.subject) ?? <span className="text-muted-foreground">{t('people.none')}</span>}</td>}
+                    {filters.tab !== 'MINE' && !told ? <td className={tdClasses}>{assigneeText(item)}</td> : null}
+                    {told ? null : <td className={tdClasses}>{t(`source.${item.source}`)}</td>}
+                    {told ? null : (
+                      <td className={tdClasses}>
+                        <div className="flex flex-col gap-1">
+                          <span>{item.due_on ? dates.civil(item.due_on) : t('detail.no_due')}</span>
+                          <TaskFlags task={item} />
+                        </div>
+                      </td>
+                    )}
                     <td className={tdClasses}>
                       <div className="flex flex-col items-start gap-1">
                         <StateBadge state={item.state} />
@@ -506,13 +522,13 @@ export function TasksPage() {
                   />
                 ) : null}
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <TitleCell item={item} title={title(item)} onOpen={openTask} />
-                  {item.subject ? <p className="text-xs text-muted-foreground">{employeeText(item.subject)}</p> : null}
-                  <p className="text-xs">{item.due_on ? t('card.due', { date: dates.civil(item.due_on) }) : t('detail.no_due')}</p>
+                  <TitleCell item={item} title={title(item)} told={told} onOpen={openTask} />
+                  {item.subject && !told ? <p className="text-xs text-muted-foreground">{employeeText(item.subject)}</p> : null}
+                  {told ? null : <p className="text-xs">{item.due_on ? t('card.due', { date: dates.civil(item.due_on) }) : t('detail.no_due')}</p>}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StateBadge state={item.state} />
                     {item.closed_as ? <ClosureChip closedAs={item.closed_as} /> : null}
-                    <TaskFlags task={item} />
+                    {told ? null : <TaskFlags task={item} />}
                   </div>
                 </div>
               </li>
@@ -573,10 +589,12 @@ export function TasksPage() {
 function TitleCell({
   item,
   title,
+  told,
   onOpen,
 }: {
   item: TaskListItem;
   title: string;
+  told: boolean;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
 }) {
   const { t } = useTasksTranslation();
@@ -591,8 +609,8 @@ function TitleCell({
       </Link>
       <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Ltr>{item.number}</Ltr>
-        {item.checklist_total > 0 ? <span>{t('checklist.progress', { done: item.checklist_done, total: item.checklist_total })}</span> : null}
-        <PriorityText priority={item.priority} />
+        {item.checklist_total > 0 && !told ? <span>{t('checklist.progress', { done: item.checklist_done, total: item.checklist_total })}</span> : null}
+        {told ? null : <PriorityText priority={item.priority} />}
       </span>
       {item.proof_mode === 'RECORD' && item.state !== 'DONE' && item.state !== 'CANCELLED' ? (
         <span className="text-xs text-muted-foreground">{t('proof.hint_record')}</span>

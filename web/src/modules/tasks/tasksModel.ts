@@ -77,7 +77,7 @@ export const DEFAULT_FILTERS: TaskFilters = {
   subject: null,
 };
 
-const TAB_PARAM: Record<TaskView, string> = { MINE: 'mine', GIVEN: 'given', ALL: 'all' };
+const TAB_PARAM: Record<TaskView, string> = { MINE: 'mine', GIVEN: 'given', RECEIVED: 'told', ALL: 'all' };
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | null {
   return value && (allowed as readonly string[]).includes(value) ? (value as T) : null;
@@ -139,6 +139,8 @@ export function clearFilters(filters: TaskFilters): TaskFilters {
 /** The API query of the list (the board asks for open tasks and for recent DONE ones separately). */
 export function toListQuery(filters: TaskFilters): TaskListQuery {
   const q = filters.q.trim();
+  // Only done tasks are in this list, and a receiver is shown little of them: nothing to filter by.
+  if (filters.tab === 'RECEIVED') return { view: 'RECEIVED', include_closed: true, q: q ? q : undefined, limit: 50 };
   return {
     view: filters.tab,
     state: filters.state ?? undefined,
@@ -241,10 +243,15 @@ export type MoveOutcome =
   | { kind: 'start' }
   | { kind: 'wait' }
   | { kind: 'done'; confirmUnticked: boolean }
-  | { kind: 'refused'; reason: 'needs_proof' | 'needs_checklist' | 'not_allowed' }
+  /** The task asks for a result: its form opens first (T-0199). */
+  | { kind: 'answer' }
+  | { kind: 'refused'; reason: 'needs_proof' | 'needs_checklist' | 'items_first' | 'not_allowed' }
   | { kind: 'none' };
 
-export function moveOutcome(task: Pick<TaskListItem, 'state' | 'proof_mode' | 'checklist_total' | 'checklist_done'>, to: BoardColumn): MoveOutcome {
+export function moveOutcome(
+  task: Pick<TaskListItem, 'state' | 'proof_mode' | 'checklist_total' | 'checklist_done' | 'asks_result'>,
+  to: BoardColumn,
+): MoveOutcome {
   if (task.state === to) return { kind: 'none' };
   if (!isOpenState(task.state)) return { kind: 'refused', reason: 'not_allowed' };
   switch (to) {
@@ -255,6 +262,7 @@ export function moveOutcome(task: Pick<TaskListItem, 'state' | 'proof_mode' | 'c
     case 'DONE':
       if (task.proof_mode === 'RECORD') return { kind: 'refused', reason: 'needs_proof' };
       if (task.proof_mode === 'CHECKLIST') return { kind: 'refused', reason: 'needs_checklist' };
+      if (task.asks_result) return task.checklist_done < task.checklist_total ? { kind: 'refused', reason: 'items_first' } : { kind: 'answer' };
       return { kind: 'done', confirmUnticked: task.checklist_done < task.checklist_total };
     default:
       // Back to «جديدة» is not an action of the contract.
