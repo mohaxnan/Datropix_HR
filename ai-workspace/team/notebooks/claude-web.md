@@ -774,3 +774,17 @@
 - The rules of a type are asked with `request_type_code`. After a save in that tab `useRuleAdmin` asks again without the loading state, so the list does not disappear.
 - Mock: `TasksDb.readsAll = false` makes the caller a plain receiver. `actsOn` in `taskRulesMock.ts` takes the module from the code's first part.
 - Open: T0199-W4 (`FACTS` stays in the web), T0199-W6 (no count for the list).
+
+## 46. 2026-12-16 — T-0196 web: payout correction, closing an early payment (IN REVIEW, branch `task/T-0196-web-loan-corrections`, on the server of #470)
+- `recordActions` (loansModel) decides correct / close / withdraw; `loanActions` stays for the buttons of the page header.
+- `refusalKey`: the same code can mean another thing on another field (`ABOUT`): `status NOT_OPEN` is the request, `installment_seqs NOT_OPEN` an installment.
+- `disbursement` shows the valid record; `first_entry` and `corrections` are left out when nothing was corrected. `corrections_seen` = the number shown.
+- A correction changes no amount, no installment and no payroll run; the server reads only whether a payout exists.
+- A new `outcome_code` needs a text under `change.outcome` AND its name in `OUTCOMES`.
+- PR #458 and #465 bring sections with numbers that stand here already: keep every section when merging.
+
+## 47. 2026-12-16 — T-0222 web faults of demo walk 7 (IN REVIEW, branch `task/T-0222-walk7-web`)
+- `uncalculatedChanges().correction()` = edited entries of a cell (before, after). `of()` now holds only added and deleted ones.
+- `paidDays()` in `WorkDays.tsx` writes "31 + 1" isolated left to right (U+2066, U+2069): between Arabic words the numbers change places.
+- `returnToRow.ts`: the payslip remembers whose it was, the run's table goes to `tr[data-employee]` once.
+- Waits for the server: number of unusable files per entry, checking a file again, words of the payslip PDF (card).

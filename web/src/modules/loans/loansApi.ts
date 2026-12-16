@@ -1,7 +1,8 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, DisburseInput, LoanChangeInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
+import type { CancelLoanInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
+const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
 
 export const LOANS_PAGE_SIZE = 50;
 
@@ -26,6 +27,9 @@ export const loansApi = {
   get: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}', { params: one(id) }),
   /** Records a payment made outside the system. Once only. */
   disburse: (client: ApiClient, id: string, body: DisburseInput) => client.POST('/v1/loans/{loan_id}/disburse', { params: one(id), body }),
+  /** The record as it should have been; the first entry stays. Neither the amount nor the schedule changes. */
+  correctDisbursement: (client: ApiClient, id: string, body: CorrectDisbursementInput) =>
+    client.POST('/v1/loans/{loan_id}/disbursement/corrections', { params: one(id), body }),
   /** Only an approved loan whose payment is not recorded. */
   cancel: (client: ApiClient, id: string, body: CancelLoanInput) => client.POST('/v1/loans/{loan_id}/cancel', { params: one(id), body }),
   /** Moves installments after the last month; the answer carries their new months. */
@@ -42,5 +46,11 @@ export const loansApi = {
   /** One's own loan only; it goes to approval at once. */
   requestChange: (client: ApiClient, id: string, body: LoanChangeInput) =>
     client.POST('/v1/loans/{loan_id}/change-requests', { params: one(id), body }),
+  /** HR ends an approved early payment nobody paid. */
+  closeChange: (client: ApiClient, id: string, requestId: string, reason: string) =>
+    client.POST('/v1/loans/{loan_id}/change-requests/{request_id}/close', { params: oneRequest(id, requestId), body: { reason } }),
+  /** The employee takes back his own approved early payment; the reason is optional. */
+  withdrawChange: (client: ApiClient, id: string, requestId: string, reason: string | null) =>
+    client.POST('/v1/loans/{loan_id}/change-requests/{request_id}/withdraw', { params: oneRequest(id, requestId), body: { reason } }),
   timeline: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/timeline', { params: one(id) }),
 };

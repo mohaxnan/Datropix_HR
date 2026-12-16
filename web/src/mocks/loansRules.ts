@@ -125,6 +125,38 @@ function disburse(db: LoansDb, loan: Loan, input: Schemas['DisburseInput']) {
   record(db, loan, 'SHIFTED', { month: from, to_month: target, count: months });
 }
 
+/** A correction is a record of its own: the valid values change, the first entry and the schedule do not. */
+function correct(db: LoansDb, loan: Loan, input: Schemas['CorrectDisbursementInput']) {
+  const reason = checkReason(input.reason);
+  notOwn(db, loan);
+  const paid = loan.disbursement;
+  if (!paid) throw conflict('status', 'NOT_DISBURSED');
+  const before = paid.corrections ?? [];
+  if (input.corrections_seen !== before.length) throw conflict('corrections_seen', 'STALE');
+  const { reference } = checkPayment(db, input, loan.decided_at?.slice(0, 10) ?? null);
+  if (input.paid_on === paid.paid_on && input.method === paid.method && reference === paid.reference) throw invalid('paid_on', 'NOTHING_CHANGED');
+  const entry = { paid_on: input.paid_on, method: input.method, reference };
+  loan.disbursement = {
+    ...paid,
+    ...entry,
+    first_entry: paid.first_entry ?? { paid_on: paid.paid_on, method: paid.method, reference: paid.reference },
+    corrections: [...before, { ...entry, reason, corrected_at: now() }],
+  };
+  record(db, loan, 'DISBURSEMENT_CORRECTED', { reason });
+}
+
+/** An approved early payment nobody paid: closed by HR (NOT_PAID) or taken back by its employee (WITHDRAWN). */
+function endUnpaid(db: LoansDb, loan: Loan, requestId: string, outcome: 'NOT_PAID' | 'WITHDRAWN', reason: string | null): Change {
+  if (outcome === 'NOT_PAID') notOwn(db, loan);
+  else if (loan.employee_id !== db.meEmployeeId) throw new Refusal(403, []);
+  const change = db.changes.find((candidate) => candidate.id === requestId && candidate.loan_id === loan.id);
+  if (!change) throw new Refusal(404, []);
+  if (change.kind !== 'SETTLE' || change.status !== 'APPROVED') throw conflict('status', 'NOT_OPEN');
+  Object.assign(change, { status: 'NOT_APPLIED', outcome_code: outcome, closed_at: now(), ...(reason ? { close_reason: reason } : {}) });
+  record(db, loan, 'CHANGE_CLOSED', { reason, change_request_id: change.id });
+  return change;
+}
+
 function cancel(db: LoansDb, loan: Loan, input: Schemas['CancelLoanInput']) {
   notOwn(db, loan);
   const reason = checkReason(input.reason);
@@ -353,12 +385,19 @@ function direct(db: LoansDb, loan: Loan, input: { reason: string; schedule_versi
 }
 
 /** One call on one loan: the answer body, or a `Refusal`. */
-export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown): object {
+export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, requestId: string): object {
   refresh(db, loan);
   switch (call) {
     case 'post /disburse':
       disburse(db, loan, body as Schemas['DisburseInput']);
       break;
+    case 'post /disbursement/corrections':
+      correct(db, loan, body as Schemas['CorrectDisbursementInput']);
+      break;
+    case 'post /change-requests/:requestId/close':
+      return endUnpaid(db, loan, requestId, 'NOT_PAID', checkReason((body as Schemas['CloseLoanChangeInput']).reason));
+    case 'post /change-requests/:requestId/withdraw':
+      return endUnpaid(db, loan, requestId, 'WITHDRAWN', (body as Schemas['WithdrawLoanChangeInput']).reason?.trim() || null);
     case 'post /cancel':
       cancel(db, loan, body as Schemas['CancelLoanInput']);
       break;

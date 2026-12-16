@@ -7,6 +7,13 @@ export function hasDayChanges(days: WorkDays): boolean {
   return days.unpaid.length > 0 || days.days_added > 0 || days.days_deducted > 0;
 }
 
+/**
+ * Days added by hand stand apart: "31 + 1 of 31", because "32 of 31" reads like a mistake. Isolated left to right:
+ * between Arabic words the two numbers would otherwise change places.
+ */
+export const paidDays = (days: WorkDays): string =>
+  days.days_added > 0 ? `\u2066${days.days_paid - days.days_added} + ${days.days_added}\u2069` : String(days.days_paid);
+
 /** Days paid, days not paid and why, and days entered by hand, each with what it moved (T-0198d). */
 export function WorkDaysSection({ days }: { days: WorkDays }) {
   const { t } = usePayrollTranslation();
@@ -29,7 +36,7 @@ export function WorkDaysSection({ days }: { days: WorkDays }) {
   return (
     <section className="break-inside-avoid">
       <h2 className="mb-2 text-sm font-semibold">{t('workDays.title')}</h2>
-      <p className="text-sm">{t('workDays.paid', { paid: days.days_paid, of: days.days_in_month })}</p>
+      <p className="text-sm">{t('workDays.paid', { paid: paidDays(days), of: days.days_in_month })}</p>
       {rows.length > 0 ? (
         <table className="mt-2 w-full text-sm">
           <caption className="sr-only">{t('workDays.title')}</caption>

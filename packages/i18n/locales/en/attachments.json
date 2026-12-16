@@ -53,7 +53,7 @@
   },
   "advice": {
     "harmful": "Remove it and attach a clean copy.",
-    "check_failed": "Remove it and attach it again, or attach another copy.",
+    "check_failed": "It will not be checked again. Attach another copy. If that one cannot be checked either, file checking is probably down: tell the system administrator, and attach the file when checking works again.",
     "incomplete": "Choose the same file again to finish the upload, or remove it."
   },
   "problem": {

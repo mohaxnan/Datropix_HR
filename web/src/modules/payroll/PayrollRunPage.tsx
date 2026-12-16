@@ -78,7 +78,8 @@ import {
   CorrectedNote,
   EntryValue,
 } from './payrollUi';
-import { hasDayChanges } from './WorkDays';
+import { useReturnToRow } from './returnToRow';
+import { hasDayChanges, paidDays } from './WorkDays';
 import { type Chosen, ColumnChooser, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText, loadShownFacts } from './runSelectionModel';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
@@ -984,6 +985,7 @@ function EmployeesTable({
   const [warningsOnly, setWarningsOnly] = useState(false);
   const [facts, setFacts] = useState(loadShownFacts);
   const print = usePayslipPrint(run);
+  const tableRef = useReturnToRow(run.id, payslips.state.status === 'ready');
 
   if (payslips.state.status === 'loading') return <LoadingState lines={8} />;
   if (payslips.state.status === 'failed') return <ApiFailureState failure={payslips.state.failure} onRetry={payslips.reload} />;
@@ -1001,8 +1003,8 @@ function EmployeesTable({
   };
   const people = payslips.state.data.people;
   const factOf = (id: string, fact: RowFact) => factText(people.get(id), fact, pick, t);
-  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: days.days_paid, of: days.days_in_month }) : null);
-  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: days.days_paid, of: days.days_in_month }) : null);
+  const dayCount = ({ work_days: days }: Payslip) => (days ? t('payslip.daysOf', { n: paidDays(days), of: days.days_in_month }) : null);
+  const daysOf = ({ work_days: days }: Payslip) => (days ? t('workDays.paid', { paid: paidDays(days), of: days.days_in_month }) : null);
   // A server without the facts: no empty columns and nothing to choose.
   // A phone shows one column: there the facts stay under the name.
   const offered = ROW_FACTS.filter((fact) => (fact === 'workDays' ? all.some((payslip) => payslip.work_days) : people.size > 0));
@@ -1133,7 +1135,8 @@ function EmployeesTable({
         <EmptyState icon={UsersIcon} title={t('table.emptyTitle')} description={t('table.empty')} />
       ) : (
         <TableRegion label={caption}>
-          <table className="w-full text-sm [&_td]:px-2 [&_th]:px-2">
+          {/* Long heads wrap: with entries in the cells the last column must still be in view at 1280 px. */}
+          <table ref={tableRef} className="w-full text-sm [&_td]:px-2 [&_th]:px-2 [&_thead_th]:whitespace-normal">
             <caption className="sr-only">{caption}</caption>
             <thead className="bg-muted text-muted-foreground">
               <tr>
@@ -1182,7 +1185,7 @@ function EmployeesTable({
                   </td>
                 );
                 return (
-                  <tr key={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
+                  <tr key={payslip.employee_id} data-employee={payslip.employee_id} className={`border-t border-border ${highlighted ? 'bg-warning-bg' : ''}`}>
                     <th scope="row" className={cn(thClasses, 'align-top', pinned, scrolls && (highlighted ? 'bg-warning-bg' : 'bg-background'))}>
                       <PickOne person={{ id: payslip.employee_id, name }} picking={picking}>
                         <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className="text-primary underline-offset-4 hover:underline">
