@@ -7,7 +7,7 @@ import { useDateFormatters } from '@/lib/date';
 import type { EmployeeRef } from '@/modules/approvals/approvalsTypes';
 import { NotSet, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
-import { leaveFacts, payPercent } from './leaveModel';
+import { dayWords, leaveFacts, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { LEAVE_APPROVAL_TYPE_CODE } from './leaveTypes';
 import { LeaveStatusBadge, useLeaveTypes } from './leaveUi';
@@ -35,7 +35,7 @@ export function LeaveFactsLine({ facts }: { facts: unknown }) {
   return (
     <span className="block text-xs font-normal text-muted-foreground">
       {name(leaveTypeCode)}
-      {days !== null ? ` · ${t('common.days', { n: days })}` : ''}
+      {days !== null ? ` · ${t('common.days', { ...dayWords(days) })}` : ''}
     </span>
   );
 }
@@ -84,7 +84,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
       { label: t('col.type'), value: leaveTypes.name(request.leave_type_code) },
       { label: t('col.from'), value: dates.civil(request.start_date) },
       { label: t('col.to'), value: dates.civil(request.end_date) },
-      { label: t('col.days'), value: t('common.days', { n: request.days }) },
+      { label: t('col.days'), value: t('common.days', { ...dayWords(request.days) }) },
       { label: t('approval.pay'), value: pay || null },
       { label: t('col.status'), value: <LeaveStatusBadge status={request.status} /> },
       { label: t('request.field.note'), value: request.note },

@@ -1,0 +1,149 @@
+import { Fragment, type ReactNode } from 'react';
+import { Link } from '@/app/router';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { disciplineApi } from '@/modules/discipline/disciplineApi';
+import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
+import { EOS_PATHS } from '@/modules/eos/paths';
+import { LOANS_PATHS } from '@/modules/loans/paths';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import type { ApprovalRequest } from './approvalsTypes';
+import { usePick } from './approvalsUi';
+import { type FactRow, type FactValue, readFacts } from './requestFacts';
+import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+/** Writes a fact as a person reads it: riyals, a month in words, a date, a name. */
+function useFactText() {
+  const { t } = useApprovalsTranslation();
+  const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
+  return (value: Exclude<FactValue, { kind: 'violation' }>): ReactNode => {
+    switch (value.kind) {
+      case 'money':
+        return (
+          <span className="whitespace-nowrap tabular-nums">
+            <bdi dir="ltr">{formatSar(value.halalas)}</bdi> {t('fact.sar')}
+          </span>
+        );
+      case 'count':
+        return <span className="tabular-nums">{value.n}</span>;
+      case 'percent':
+        return <bdi dir="ltr">{value.percent}%</bdi>;
+      case 'month':
+        return monthLabel(value.month);
+      case 'date':
+        return dates.civil(value.date);
+      case 'names':
+        return value.keys.map((key) => t(`fact.value.${key}`)).join(t('fact.separator'));
+    }
+  };
+}
+
+/** The violation's own name (never its code), for a reader of the violations. */
+function ViolationName({ id }: { id: string }) {
+  const { t } = useApprovalsTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const { state } = useApiLoad(() => disciplineApi.get(client, id), [client, id]);
+  if (state.status === 'loading') return <span className="text-muted-foreground">{t('fact.loading')}</span>;
+  if (state.status === 'failed') return <>{t('fact.noName')}</>;
+  return <>{pick(state.data.violation_name_ar ?? '', state.data.violation_name_en ?? '') || t('fact.noName')}</>;
+}
+
+function Value({ row, request }: { row: FactRow; request: ApprovalRequest }) {
+  const { t } = useApprovalsTranslation();
+  const text = useFactText();
+  const permissions = usePermissions();
+  if (row.value.kind !== 'violation') return <>{text(row.value)}</>;
+  return request.entity_ref && permissions.can(PERMISSION.disciplineRead) ? <ViolationName id={request.entity_ref} /> : <>{t('fact.noName')}</>;
+}
+
+/** The record behind the request, for those who may open it (the payroll run has its own card). */
+function useRecordLink(request: ApprovalRequest): { href: string; label: string } | null {
+  const { t } = useApprovalsTranslation();
+  const { can } = usePermissions();
+  const id = request.entity_ref;
+  const facts = (request.facts ?? {}) as Record<string, unknown>;
+  switch (request.request_type_code) {
+    case 'loan':
+      return id && can(PERMISSION.loansRead) ? { href: LOANS_PATHS.loan(id), label: t('fact.open.LOAN') } : null;
+    case 'loan_change':
+      return typeof facts.loan_id === 'string' && can(PERMISSION.loansRead)
+        ? { href: LOANS_PATHS.loan(facts.loan_id), label: t('fact.open.LOAN') }
+        : null;
+    case 'eos_settlement':
+      return id && can(PERMISSION.eosRead) ? { href: EOS_PATHS.settlement(id), label: t('fact.open.EOS') } : null;
+    case 'discipline_penalty':
+      return id && can(PERMISSION.disciplineRead) ? { href: DISCIPLINE_PATHS.violation(id), label: t('fact.open.VIOLATION') } : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The request's facts with their names and units. A fact without a name here is counted in a
+ * sentence, never printed (T-0184): "28228851" next to `net_total` was read as 28 million.
+ */
+export function RequestFactsList({ request }: { request: ApprovalRequest }) {
+  const { t } = useApprovalsTranslation();
+  const link = useRecordLink(request);
+  const { rows, texts, hidden } = readFacts(request.request_type_code, request.facts);
+  if (rows.length === 0 && texts.length === 0 && hidden === 0) {
+    return <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.length + texts.length > 0 ? (
+        <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
+          {rows.map((row) => (
+            <div key={row.key} className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{t(`fact.label.${row.label}`)}</dt>
+              <dd className="text-sm">
+                <Value row={row} request={request} />
+              </dd>
+            </div>
+          ))}
+          {texts.map((text, index) => (
+            <div key={index} className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{t('fact.label.extra')}</dt>
+              <dd className="text-sm break-words">{text}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {hidden > 0 ? <InlineMessage tone="info">{t('fact.more', { count: hidden })}</InlineMessage> : null}
+      {link ? (
+        <p className="text-sm">
+          <Link href={link.href} className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline sm:min-h-0">
+            {link.label}
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** One line under the request's name: "December 2026 · Net 282,288.51 SAR" (inbox row, decision dialog). */
+export function RequestFactsLine({ request, className }: { request: ApprovalRequest; className?: string }) {
+  const { t } = useApprovalsTranslation();
+  const text = useFactText();
+  const parts = readFacts(request.request_type_code, request.facts).rows.filter(
+    (row) => row.line && !(row.value.kind === 'money' && row.value.halalas === 0 && !row.lineLabel),
+  );
+  if (parts.length === 0) return null;
+  return (
+    <span className={className ?? 'block text-xs font-normal text-muted-foreground'}>
+      {parts.map((row, index) => (
+        <Fragment key={row.key}>
+          {index > 0 ? ' · ' : null}
+          {row.lineLabel ? `${t(`fact.label.${row.label}`)} ` : null}
+          {row.value.kind === 'violation' ? null : text(row.value)}
+        </Fragment>
+      ))}
+    </span>
+  );
+}

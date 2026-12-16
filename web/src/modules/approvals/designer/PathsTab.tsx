@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { conditionModel } from '../approvalsForms';
 import { type Chain, type FormField, type StepSpec, isMoneyType } from '../approvalsTypes';
-import { Badge, TableRegion, tdClasses, thClasses, usePick, useStepActorLabel } from '../approvalsUi';
+import { Badge, TableRegion, tdClasses, thClasses, useChainName, usePick, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
@@ -56,12 +56,13 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const { type, chains, form, setChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
+  const chainName = useChainName();
   const fields = conditionFields(form?.fields ?? []);
   const sentence = useConditionSentence(form?.fields ?? []);
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const list = [...chains].sort((a, b) => b.priority - a.priority);
   // An active path without a condition catches every request; without one the engine's own fallback applies.
-  const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chain.name);
+  const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chainName(chain.name));
   const hasCatchAll = chains.some((chain) => chain.active && !chain.condition);
 
   const stepLine = (step: StepSpec) =>
@@ -107,7 +108,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
               <tr key={chain.id} className="border-t border-border">
                 <td className={`${tdClasses} tabular-nums`}>{chain.priority}</td>
                 <th scope="row" className={thClasses}>
-                  {chain.name}
+                  {chainName(chain.name)}
                 </th>
                 <td className={`${tdClasses} max-w-xs`}>{sentence(chain.condition)}</td>
                 <td className={tdClasses}>
@@ -132,7 +133,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                   )}
                 </td>
                 <td className={tdClasses}>
-                  <Button type="button" size="sm" variant="outline" aria-label={t('chains.edit', { name: chain.name })} onClick={() => setEditing(chain)}>
+                  <Button type="button" size="sm" variant="outline" aria-label={t('chains.edit', { name: chainName(chain.name) })} onClick={() => setEditing(chain)}>
                     {t('common.edit')}
                   </Button>
                 </td>
