@@ -5,6 +5,10 @@
 -- corrected wage corrects the difference too. The amount that was paid stands on the payslip line, frozen with the payslip.
 -- The note is required: such a difference has no other record of its reason.
 --
+-- UPDATE grant: T-0198 item 3 (HR corrects an entry of an open run) needs no migration of its own. app_user only. Employee,
+-- run, kind, idempotency key and author have no grant, so they stay. The trigger payroll_run_entries_check_open (0020)
+-- already fires on UPDATE: an entry of a run that is no longer DRAFT or CALCULATED is refused, as for INSERT and DELETE.
+--
 -- Additive: old rows and the code of the release before are untouched. That older code reads a row with days as an
 -- entry without an amount and would pay nothing for it, so calculate a run again after a rollback.
 -- Written by claude-backend (card T-0198d; 0043 reserved by claude-orch).
@@ -20,3 +24,4 @@ ALTER TABLE payroll_run_entries
 COMMENT ON COLUMN payroll_run_entries.days IS
     'ADDITION / DEDUCTION in whole work days instead of an amount (T-0198d); the calculation sets the amount.';
 GRANT INSERT (days) ON payroll_run_entries TO app_user;
+GRANT UPDATE (code, name_ar, name_en, amount, overtime_minutes, note, days) ON payroll_run_entries TO app_user;

@@ -2315,6 +2315,78 @@ async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
     w.db.drop_database().await;
 }
 
+/// The columns T-0198 item 3 may correct, the ones nobody may, and a run that is not open any more.
+#[tokio::test]
+async fn the_database_lets_only_an_open_run_correct_an_entry() {
+    let w = world().await;
+    let run = calculated(&w, "2026-11").await;
+    let kept = add(&w, run, &in_days(w.saudi, EntryKind::Addition, 2)).await;
+    let correct = "UPDATE payroll_run_entries SET days = 3, note = 'corrected' WHERE run_id = $1";
+    let refused = async |statement: &'static str| refused_state(&w, statement, run).await;
+    assert_eq!(refused(correct).await, None);
+    assert_eq!(
+        refused(
+            "UPDATE payroll_run_entries SET code = 'BONUS', name_ar = NULL, name_en = NULL, amount = 100, \
+             overtime_minutes = NULL, note = NULL, days = NULL WHERE run_id = $1"
+        )
+        .await,
+        None
+    );
+    // The rules of a new entry hold for a corrected one.
+    assert_eq!(
+        refused("UPDATE payroll_run_entries SET note = NULL WHERE run_id = $1")
+            .await
+            .as_deref(),
+        Some("23514")
+    );
+    for fixed in [
+        "UPDATE payroll_run_entries SET employee_id = employee_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET run_id = run_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET tenant_id = tenant_id WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET kind = kind WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET idempotency_key = NULL WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET created_by_membership_id = NULL WHERE run_id = $1",
+        "UPDATE payroll_run_entries SET created_at = now() WHERE run_id = $1",
+    ] {
+        assert_eq!(refused(fixed).await.as_deref(), Some("42501"), "{fixed}");
+    }
+    let worker: bool = sqlx::query_scalar(
+        "SELECT has_any_column_privilege('app_worker', 'payroll_run_entries', 'UPDATE')",
+    )
+    .fetch_one(w.db.migrator())
+    .await
+    .unwrap();
+    assert!(!worker);
+
+    // Another company does not reach the row.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let reached = sqlx::query(correct).bind(run).execute(&mut *tx).await;
+    assert_eq!(reached.unwrap().rows_affected(), 0);
+    tx.rollback().await.unwrap();
+
+    recalculate(&w, run).await;
+    let closed = async |status: RunStatus| {
+        assert_eq!(state(&w, run).await.0, status);
+        assert_eq!(
+            refused(correct).await.as_deref(),
+            Some("23514"),
+            "{status:?}"
+        );
+    };
+    let reviewed = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    closed(RunStatus::Reviewed).await;
+    owner_approves(&w, reviewed.approval_request_id.unwrap()).await;
+    drain(&w).await;
+    closed(RunStatus::Approved).await;
+    lock(&w, run).await;
+    closed(RunStatus::Locked).await;
+    assert_eq!(entries(&w, run).await, [kept]);
+    w.db.drop_database().await;
+}
+
 /// Who may not, what is refused, and that a repeated save is one entry.
 #[tokio::test]
 async fn days_by_hand_are_refused_without_a_right_a_note_or_a_sound_number() {

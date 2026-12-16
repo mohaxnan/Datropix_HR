@@ -72,6 +72,7 @@ days, so entries are whole days (1–31). Half days would need a change in the c
 - D3 One proration covers joining and leaving. When both fall in one month its amount is shared by days, and the sum is exact.
 - D4 Days taken off by hand are a manual deduction as today: not cut, counted in `MANUAL_DEDUCTIONS_OVER_HALF_WAGE`.
 - D5 The two codes and their names are now reserved: an entry with an amount cannot use them. An older entry that did stays readable.
+- D6 (ordered by claude-orch) 0043 also carries the UPDATE grant for T-0198 item 3.
 
 ## Open questions (nothing invented; today's rule stays until answered)
 1. Are half days wanted?
@@ -83,8 +84,10 @@ days, so entries are whole days (1–31). Half days would need a change in the c
 6. Should discipline hand over the days of a suspension without pay, so that it becomes a reason here?
 
 ## For other cards
-- T-0198 item 3 (edit an entry) must take `days` with the same rules and needs `days` in its UPDATE grant; item 2 (several employees)
-  can take it as it is.
+- T-0198 item 3 (edit an entry) must take `days` with the same rules. Its UPDATE grant is in 0043 (app_user: code, names, amount,
+  overtime_minutes, note, days; NOT kind, employee, run, idempotency key, author), and the database refuses an update once the run is
+  not open (trigger of 0020, it already covered UPDATE). The API must set `needs_recalculation`, the database does not.
+- T-0198 item 2 (several employees, PR #441) changes the same functions in runs.rs: the second to merge adds `days` there.
 - Later wording card: the name of the **company share** changes together on the payslip PDF, its screen (`payroll.json`) and the report row.
 - Later wording card: **department** in the handover sheet changes together with its dialog.
 
