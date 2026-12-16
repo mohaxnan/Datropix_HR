@@ -16,7 +16,7 @@
   `settle` without `change_request_id` is refused while an approved SETTLE request waits (`APPROVED_REQUEST_OPEN`); the decision locks the
   loan and compares `payload.settlements_before` (`PAID_MEANWHILE`). Before the payout `outstanding` = 0, own optional fields
   `awaiting_payout*`. Facts of a loan change are built in `check_request` and kept in `payload.facts` (the ops check compares them).
-  Waiting for a decision: G4 (correct a payout) and G6 (close an unpaid approved request), both need a migration; options in the card.
+  G4 (correct a payout) and G6 (close an unpaid approved request) are decided: card T-0196, waits for a migration number.
 - 2026-12-16 PR #429: T-0191 names in reports and payroll notices, departments of an entity (branch task/T-0191-report-names,
   worktree `.claude/worktrees/be-t0191`). No migration. Workbooks: `filter_rows` / `unit_row` in `reports/src/lib.rs` name the filter;
   an id that is unknown, foreign or out of reach = the same empty cell. Notices: `approvals::notices::subject_of` decides whom or what

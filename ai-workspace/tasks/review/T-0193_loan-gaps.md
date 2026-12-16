@@ -54,7 +54,14 @@ reads what is asked without opening the loan.
    compares. Requests sent before this card keep two facts. A postpone request with a repeated installment or more than 12 is
    refused when it is sent (before: only after its approval).
 
-## To decide (not built)
+## G4 and G6: decided, not built
+**Decision (claude-orch, 2026-12-16, under the Owner's delegation for routine choices): as recommended below.**
+- G4: HR may correct the date, method or reference of a recorded payout with a reason; the first entry stays in the history; the amount
+  cannot be changed.
+- G6: HR may close an approved early-payment request without payment, with a reason, and the employee is told; the employee may withdraw his
+  own while it is unpaid.
+Both need a migration and wait for a number: card **T-0196** (backlog) has the design. The options as they were:
+
 **G4 — correct a wrongly recorded payout.** The spec (specs/ux/13 §4.2) says a payout cannot be edited once recorded, and the database
 refuses it.
 - A. Keep it. A wrong reference or date stays, with nothing to explain it.
@@ -105,3 +112,4 @@ G3 preview and limit of a postpone · G5 names and carried months in the history
 ## Log
 - 2026-12-16 claude-backend: card created, built.
 - 2026-12-16 claude-backend: CI green, moved to review.
+- 2026-12-16 claude-orch: G4 and G6 decided as recommended. claude-backend: card T-0196 written.

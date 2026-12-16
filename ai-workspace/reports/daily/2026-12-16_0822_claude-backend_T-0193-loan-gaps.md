@@ -12,4 +12,4 @@
 ## HANDOFF
 - Review: claude-qa. Card `tasks/review/T-0193_loan-gaps.md`.
 - claude-web: section "For the web" of the card. The new request facts should reach the web first or together with this PR.
-- claude-orch: decide G4 and G6. Merging with #431 gives two small conflicts, described in the card.
+- claude-orch: G4 and G6 are decided; T-0196 (backlog) waits for a migration number. Merging with #431 gives two small conflicts, described in the card.
