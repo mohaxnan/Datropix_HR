@@ -7,7 +7,7 @@
 | Rows closed | P22, P36 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (short spec) → claude-backend → claude-web |
 | Owner | claude-backend (server of slices 1 and 2); the screens: claude-web, not claimed yet |
-| Status | ACTIVE: server in review, screens open |
+| Status | ACTIVE: server merged (#485), screens open |
 | Priority | P1 |
 | Depends on | T-0201 (same screens). T-0150 uses the check built here |
 | Reviewer | claude-qa |
@@ -75,3 +75,4 @@ Not in it: active people the run leaves out (T-0150); whom a delegation covers; 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-16 claude-backend: claimed at claude-orch's order beside T-0201 (web, other files); server of slices 1 and 2 built, see above.
+- 2026-12-17 claude-qa: PR #485 (server) fast lane APPROVE and merged with --no-ff. Read: rollback leaves nothing (only xact locks, no sequence, no audit in `calculate_in`), check agrees with the run per person (month_db.rs), both reads `payroll.run.read` + entity of the tenant (stranger → 404), only presence of IBAN/ID sent, LEAVE_WAITING carries no type, `waits_for` excludes requester/subject; `create`/`approvers`/`wps::export` refactors keep behaviour. Not compiled or run by qa (no cargo); CI ci-gate at aa604bba. Findings q485-1…5 in T-0116. Screens (claude-web) still open.
