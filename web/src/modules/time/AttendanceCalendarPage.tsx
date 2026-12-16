@@ -1,5 +1,5 @@
 import { PencilLineIcon, UserRoundXIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -15,6 +15,8 @@ import { monthDays, monthOf, monthRange } from '@/modules/leave/leaveModel';
 import { useLeaveTypes } from '@/modules/leave/leaveUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { CorrectionDialog } from './CorrectionDialog';
+import { MyMonthSheet, useLateCorrectionNote } from './sheet/MyMonthSheet';
+import { sheetApi } from './sheet/sheetApi';
 import { TIME_PATHS, readAttendanceQuery } from './paths';
 import { ISO_WEEK_ORDER, formatDuration, isCorrectable, monthWeeks } from './timeModel';
 import { timeApi } from './timeApi';
@@ -134,8 +136,13 @@ function EmployeeMonth({
   const person = useApiLoad(() => peopleApi.getEmployee(client, employeeId), [client, employeeId]);
   const [correcting, setCorrecting] = useState<{ date: string; day: AttendanceDay | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const lateNote = useLateCorrectionNote();
   const name = person.state.status === 'ready' ? pick(person.state.data.full_name_ar, person.state.data.full_name_en) : undefined;
   const canCorrect = isMe ? permissions.can(PERMISSION.timeCorrectionSubmit) : permissions.can(PERMISSION.timeCorrectionSubmitOnBehalf);
+
+  const byDate = (date: string) =>
+    attendance.state.status === 'ready' ? (attendance.state.data.days.find((day) => day.date === date) ?? null) : null;
 
   return (
     <>
@@ -146,6 +153,7 @@ function EmployeeMonth({
       ) : null}
       <MonthNav month={month} today={today} onChange={onMonth} />
       <Notice text={notice} />
+      {isMe ? <MyMonth month={month} canCorrect={canCorrect} onCorrect={(date) => setCorrecting({ date, day: byDate(date) })} onConfirmed={setConfirmed} /> : null}
       {attendance.state.status === 'loading' ? (
         <LoadingState lines={8} />
       ) : attendance.state.status === 'failed' ? (
@@ -185,6 +193,7 @@ function EmployeeMonth({
           day={correcting.day}
           employeeId={isMe ? undefined : employeeId}
           employeeName={isMe ? undefined : name}
+          note={confirmed ? lateNote : undefined}
           onClose={() => setCorrecting(null)}
           onSubmitted={() => {
             setCorrecting(null);
@@ -195,6 +204,25 @@ function EmployeeMonth({
       ) : null}
     </>
   );
+}
+
+/** The state of the employee's own sheet, above his calendar; a failure here leaves the rest of the page as it is. */
+function MyMonth({
+  month,
+  canCorrect,
+  onCorrect,
+  onConfirmed,
+}: {
+  month: string;
+  canCorrect: boolean;
+  onCorrect: (date: string) => void;
+  onConfirmed: (confirmed: boolean) => void;
+}) {
+  const client = useApiClient();
+  const { state, reload } = useApiLoad(() => sheetApi.myMonth(client, month), [client, month]);
+  const isConfirmed = state.status === 'ready' && state.data.status === 'CONFIRMED';
+  useEffect(() => onConfirmed(isConfirmed), [isConfirmed, onConfirmed]);
+  return <MyMonthSheet state={state} onRetry={reload} onCorrect={canCorrect ? onCorrect : undefined} />;
 }
 
 /** The month as a Sunday-first calendar table; each day cell = status + times + late minutes. */

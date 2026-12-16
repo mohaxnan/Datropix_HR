@@ -84,7 +84,8 @@ export function ItemsSection({ group, units }: { group: SheetItemGroup; units: r
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheetKey, sheet, changed, say, openPerson, footer } = useSheet();
-  const { canDecide, canReview } = useSheetAccess();
+  const { canDecide, reviews, confirms } = useSheetAccess();
+  const isConfirmed = sheet.status === 'CONFIRMED';
   const policy = group === 'POLICY';
   const source = `items-${group}`;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -198,6 +199,7 @@ export function ItemsSection({ group, units }: { group: SheetItemGroup; units: r
     } else {
       // One decision alone is refused as the call itself.
       const code = outcome.failure.details[0]?.code;
+      if (code === 'SHEET_CONFIRMED') changed(source);
       if (sent.length !== 1 || !code || code === 'SHEET_CONFIRMED' || !REFUSAL_CODES.has(code)) return outcome.failure;
       results = [{ code, id: null }];
     }
@@ -258,7 +260,7 @@ export function ItemsSection({ group, units }: { group: SheetItemGroup; units: r
             )}
           </Field>
         )}
-        {canReview ? null : (
+        {reviews ? null : (
           <Field label={t('filter.state')} className="w-full sm:w-48">
             {(control) => (
               <Select {...control} value={status} onChange={(event) => choose(setStatus)(event.target.value as SheetItemState | '')}>
@@ -306,8 +308,8 @@ export function ItemsSection({ group, units }: { group: SheetItemGroup; units: r
         ) : (
           <EmptyState
             icon={CircleCheckIcon}
-            title={t(policy ? 'open.nonePolicy' : canReview ? 'open.noneReview' : 'open.none')}
-            description={nothingOpen && canDecide ? t('open.noneBody') : undefined}
+            title={t(policy ? 'open.nonePolicy' : isConfirmed ? 'open.noneConfirmed' : reviews ? 'open.noneReview' : 'open.none')}
+            description={nothingOpen && canDecide ? t(confirms ? 'open.noneBody' : 'open.noneHint') : undefined}
           />
         )
       ) : (
