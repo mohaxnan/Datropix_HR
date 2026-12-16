@@ -12,6 +12,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
+  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
+  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and

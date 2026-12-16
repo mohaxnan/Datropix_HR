@@ -5393,3 +5393,77 @@ async fn a_change_saved_while_the_run_is_checked_is_not_missed() {
     assert_eq!(basic(run).await, Some(1_200_000));
     w.db.drop_database().await;
 }
+
+/// At every attempt to send a run something is saved between its check and its last look: the trigger
+/// stands in for colleagues and devices that never stop. Its audit row is `action` with `after`.
+async fn save_at_every_try(w: &World, action: &str, after: serde_json::Value) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS test_saved (action text, after_data jsonb); \
+         DELETE FROM test_saved; \
+         GRANT SELECT ON test_saved TO app_user; \
+         CREATE OR REPLACE FUNCTION test_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+           INSERT INTO audit_events (tenant_id, actor_kind, action, entity_type, after_data) \
+           SELECT NEW.tenant_id, 'SYSTEM', action, 'synthetic', after_data FROM test_saved; \
+           RETURN NULL; END $$; \
+         CREATE OR REPLACE TRIGGER test_save AFTER UPDATE ON payroll_runs FOR EACH ROW \
+           WHEN (NEW.status = 'REVIEWED' AND OLD.status = 'CALCULATED') EXECUTE FUNCTION test_save();",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO test_saved (action, after_data) VALUES ($1, $2)")
+        .bind(action)
+        .bind(after)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// T-0223: contracts that change at every try end in PAYROLL_BUSY with nothing done. A device that
+/// records the new month all the time, or an edited address, does not hold the run up.
+#[tokio::test]
+async fn only_changes_of_the_pay_hold_a_run_up() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let punch_at = |at: DateTime<Utc>| {
+        serde_json::json!({
+            "employee_id": w.saudi, "punched_at": kernel::Timestamp::from_datetime(at), "direction": "IN",
+        })
+    };
+    let november = Utc.with_ymd_and_hms(2026, 11, 24, 5, 0, 0).unwrap();
+    for (action, after) in [
+        ("people.contract.update", serde_json::json!({})),
+        ("time.punch.create", punch_at(november)),
+    ] {
+        save_at_every_try(&w, action, after).await;
+        let error = payroll::runs::review(&w.module, &hr, &meta(), run)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refusal_of(error),
+            (ErrorCode::Conflict, vec![detail("run", "PAYROLL_BUSY")]),
+            "{action}"
+        );
+        assert_eq!(state(&w, run).await, (RunStatus::Calculated, false));
+        let kept = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        assert_eq!(kept.approval_request_id, None, "nothing was sent");
+    }
+
+    // October: nobody had punched at all, and a punch of today is none of October.
+    let october = calculated_for(&w, w.entity, "2026-10").await;
+    let today = Utc.with_ymd_and_hms(2026, 12, 11, 5, 0, 0).unwrap();
+    for (run, action, after) in [
+        (run, "people.personal.update", serde_json::json!({})),
+        (october, "time.punch.create", punch_at(today)),
+    ] {
+        save_at_every_try(&w, action, after).await;
+        let sent = payroll::runs::review(&w.module, &hr, &meta(), run)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, RunStatus::Reviewed, "{action}");
+    }
+    w.db.drop_database().await;
+}

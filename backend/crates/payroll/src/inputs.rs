@@ -6,28 +6,30 @@
 //! the calculation reads is what is checked, also an input added later.
 //!
 //! A change that commits WHILE the second calculation reads would be missed by it. So whoever calls it
-//! compares [`committed_changes`] from before it with the same number as the last statement of the
-//! transaction, and starts again when it moved (T-0223).
+//! takes an [`audit::trail::mark`] before it, asks [`pay_moved_since`] as the last thing of the
+//! transaction, and starts again when that says yes (T-0223).
 //!
 //! Time passing is no change: attendance counts up to the day the stored payslips counted (a run of
 //! an unfinished month already says ATTENDANCE_PARTIAL). Names and counts that move no pay are left
 //! out of the comparison.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use chrono::NaiveDate;
+use audit::trail::{Mark, Moved};
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use discipline::rules::PenaltyKind;
-use kernel::{AppError, FieldError};
+use kernel::{AppError, FieldError, Timestamp};
+use serde_json::Value;
+use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit, WORK_DAYS_ADDED};
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{PayrollRun, calculate_up_to};
 use crate::{Payroll, field_error, query_failed};
 
-/// Modules whose changes never reach a payslip. A module that is missing here only costs a second
-/// look, so a new one is safe without being listed. Approvals: the job that applies a decision to a
-/// leave, loan, correction or penalty writes the row that counts.
+/// Modules whose changes never reach a payslip. Approvals: the job that applies a decision to a leave,
+/// loan, correction or penalty writes the row that counts.
 const NO_INPUT: [&str; 7] = [
     "approvals",
     "custody",
@@ -38,10 +40,169 @@ const NO_INPUT: [&str; 7] = [
     "tasks",
 ];
 
-/// A number that moves when anybody else commits a change the calculation may read. Nothing is
-/// locked: the other modules go on working while a run is checked.
-pub(crate) async fn committed_changes(tx: &mut TenantTx) -> Result<i64, AppError> {
-    audit::trail::committed_by_others(tx, &NO_INPUT).await
+/// Changes inside the other modules that the calculation never reads: contact data, documents, what
+/// still waits for a decision, downloads. Only a name in this list is left out, so a change nobody
+/// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
+/// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
+/// (T-0149 part 3).
+const NO_INPUT_ACTIONS: [&str; 33] = [
+    "discipline.violation.acknowledge",
+    "discipline.violation.record",
+    "discipline.violation.statement",
+    "leave.request.submit",
+    "loans.loan.change_request",
+    "loans.loan.request",
+    "loans.loan.statement",
+    "payroll.entry_file.template",
+    "payroll.payslip.download",
+    "payroll.payslip.download_many",
+    "payroll.run.export_wps",
+    "people.employee.link_user",
+    "people.employee_contact.update",
+    "people.identity_document.create",
+    "people.identity_document.delete",
+    "people.identity_document.update",
+    "people.org_unit.set_head",
+    "people.personal.create",
+    "people.personal.delete",
+    "people.personal.update",
+    "people.personal.view",
+    "people.position.create",
+    "people.position.delete",
+    "people.position.update",
+    "people.qualification.create",
+    "people.qualification.delete",
+    "people.qualification.update",
+    "people.work_location.create",
+    "people.work_location.update",
+    "tenancy.company_profile.update",
+    "time.correction.submit",
+    "time.roster.export",
+    "time.sheet.export",
+];
+
+/// The instants whose punches belong to a day the run counts, per employee.
+type PunchSpans = HashMap<Uuid, (DateTime<Utc>, DateTime<Utc>)>;
+
+/// What one audited change can do to the pay of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Nothing,
+    Pay,
+    /// Punches: pay only when one of them may be of a day the run counts.
+    Punches {
+        /// None = of several people (a file).
+        employee: Option<Uuid>,
+        first: DateTime<Utc>,
+        last: DateTime<Utc>,
+    },
+}
+
+fn reach(moved: &Moved, run: Uuid) -> Reach {
+    let action = moved.action.as_str();
+    // The run's own row lock keeps everybody else from changing it: what is about it, this transaction wrote.
+    let own = action.starts_with("payroll.run.") && moved.entity_id == Some(run);
+    if own || NO_INPUT_ACTIONS.contains(&action) {
+        return Reach::Nothing;
+    }
+    let read = |field: &str| moved.after.as_ref().and_then(|after| after.get(field));
+    let at = |field: &str| -> Option<DateTime<Utc>> {
+        let at: Timestamp = serde_json::from_value(read(field)?.clone()).ok()?;
+        Some(at.as_datetime())
+    };
+    match action {
+        "time.punch.create" => {
+            let employee = read("employee_id").and_then(|id| id.as_str()?.parse().ok());
+            match (employee, at("punched_at")) {
+                (Some(employee), Some(at)) => Reach::Punches {
+                    employee: Some(employee),
+                    first: at,
+                    last: at,
+                },
+                _ => Reach::Pay,
+            }
+        }
+        "time.punch.import" if read("imported").and_then(Value::as_i64) == Some(0) => {
+            Reach::Nothing
+        }
+        "time.punch.import" => match (at("first_punched_at"), at("last_punched_at")) {
+            (Some(first), Some(last)) => Reach::Punches {
+                employee: None,
+                first,
+                last,
+            },
+            _ => Reach::Pay,
+        },
+        _ => Reach::Pay,
+    }
+}
+
+/// Somebody who is not in the run has no span: he cannot come into it without another change that counts.
+fn touches(spans: &PunchSpans, reach: Reach) -> bool {
+    let Reach::Punches {
+        employee,
+        first,
+        last,
+    } = reach
+    else {
+        return reach == Reach::Pay;
+    };
+    let meets = |(from, to): &(DateTime<Utc>, DateTime<Utc>)| first < *to && last >= *from;
+    match employee {
+        Some(employee) => spans.get(&employee).is_some_and(meets),
+        None => spans.values().any(meets),
+    }
+}
+
+/// Did anybody commit a change since `mark` that may move the pay of `run`? Nothing is locked: the
+/// other modules go on working while a run is checked. The last statement it runs is the look at the
+/// trail, so nothing that was committed before it is missed.
+pub(crate) async fn pay_moved_since(
+    tx: &mut TenantTx,
+    mark: &Mark,
+    run: &PayrollRun,
+) -> Result<bool, AppError> {
+    let mut spans: Option<PunchSpans> = None;
+    loop {
+        let moved = audit::trail::since(tx, mark, &NO_INPUT).await?;
+        let reaches: Vec<Reach> = moved
+            .iter()
+            .map(|moved| reach(moved, run.id))
+            .filter(|reach| *reach != Reach::Nothing)
+            .collect();
+        if reaches.contains(&Reach::Pay) {
+            return Ok(true);
+        }
+        if reaches.is_empty() {
+            return Ok(false);
+        }
+        match &spans {
+            Some(spans) => return Ok(reaches.iter().any(|reach| touches(spans, *reach))),
+            // Reading them takes time, so the trail is read again after it. A schedule changed
+            // meanwhile is a change that counts.
+            None => spans = Some(punch_spans(tx, run).await?),
+        }
+    }
+}
+
+async fn punch_spans(tx: &mut TenantTx, run: &PayrollRun) -> Result<PunchSpans, AppError> {
+    let stored = payslips_of(tx, run.id, None).await?;
+    let (from, end) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let counted_to = attendance_counted_to(&stored, end).map_or(end, |day| day.min(end));
+    let ids: Vec<Uuid> = stored.iter().map(|p| p.employee_id).collect();
+    let people = people::directory::employee_facts_of(tx, &ids).await?;
+    let mut spans = attendance::report::punch_spans(tx, &people, from, counted_to).await?;
+    if stored
+        .iter()
+        .all(|p| p.facts.attendance_computed_to.is_none())
+    {
+        // Nobody had punched: the first punch of the month, on any day, brings attendance back (T-0182).
+        let (first, after) = attendance::report::days_span(from, end);
+        for (from, to) in spans.values_mut() {
+            (*from, *to) = ((*from).min(first), (*to).max(after));
+        }
+    }
+    Ok(spans)
 }
 
 /// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
@@ -236,9 +397,10 @@ fn gosi_rates(p: &Payslip) -> Vec<(&str, Option<i32>)> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeZone;
     use kernel::{CivilDate, Money};
+    use serde_json::json;
     use tenancy::settings::OvertimeDayRule;
-    use uuid::Uuid;
 
     use super::*;
     use crate::calc::{EmployeeMonth, GosiTerms, LateRule, calculate};
@@ -361,6 +523,67 @@ mod tests {
                 m.unpaid_leave_days = 1;
             }),
             ["ATTENDANCE_CHANGED", "LEAVE_CHANGED"]
+        );
+    }
+
+    /// T-0223: what can move the pay of the run counts, and everything nobody listed.
+    #[test]
+    fn only_a_change_that_may_move_the_pay_counts() {
+        let (run, person, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let moved = |action: &str, entity_id: Option<Uuid>, after: Value| Moved {
+            action: action.to_owned(),
+            entity_id,
+            after: Some(after),
+        };
+        for (action, entity, expected) in [
+            ("people.contract.update", None, Reach::Pay),
+            ("people.employee.update", None, Reach::Pay),
+            ("something.new.happened", None, Reach::Pay),
+            ("payroll.run.lock", Some(stranger), Reach::Pay),
+            ("payroll.run.lock", Some(run), Reach::Nothing),
+            ("people.personal.update", None, Reach::Nothing),
+            ("leave.request.submit", None, Reach::Nothing),
+            ("leave.request.decide", None, Reach::Pay),
+        ] {
+            assert_eq!(
+                reach(&moved(action, entity, json!({})), run),
+                expected,
+                "{action}"
+            );
+        }
+
+        let at = |day, hour| Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap();
+        let november = (
+            Utc.with_ymd_and_hms(2026, 10, 31, 21, 0, 0).unwrap(),
+            at(1, 1),
+        );
+        let spans = PunchSpans::from([(person, november)]);
+        let counts =
+            |action: &str, after: Value| touches(&spans, reach(&moved(action, None, after), run));
+        let punch = |who: Uuid, at: DateTime<Utc>| json!({ "employee_id": who, "punched_at": Timestamp::from_datetime(at), "direction": "IN" });
+        let one = "time.punch.create";
+        // The device goes on recording the new month; a punch of the old one counts.
+        assert!(!counts(one, punch(person, at(1, 5))));
+        assert!(counts(one, punch(person, at(1, 0))));
+        assert!(!counts(one, punch(stranger, at(1, 0))));
+        assert!(
+            counts(one, json!({ "employee_id": person })),
+            "not readable"
+        );
+        let file = |imported: i64, first: DateTime<Utc>, last: DateTime<Utc>| {
+            json!({ "imported": imported, "first_punched_at": Timestamp::from_datetime(first),
+                "last_punched_at": Timestamp::from_datetime(last) })
+        };
+        let many = "time.punch.import";
+        assert!(!counts(many, file(9, at(1, 5), at(2, 14))));
+        assert!(counts(many, file(9, at(1, 0), at(2, 14))));
+        assert!(
+            !counts(many, file(0, at(1, 0), at(2, 14))),
+            "nothing new in it"
+        );
+        assert!(
+            counts(many, json!({ "imported": 9 })),
+            "an older row without its times"
         );
     }
 
