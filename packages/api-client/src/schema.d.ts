@@ -2251,7 +2251,7 @@ export interface paths {
         delete: operations["deletePayrollEntry"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["updatePayrollEntry"];
         trace?: never;
     };
     "/v1/payroll/runs/{run_id}/entries/bulk": {
@@ -8887,6 +8887,11 @@ export interface components {
             overtime_minutes: number | null;
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int32
+             * @description Grows by one on every change; sent back as `expected_version`.
+             */
+            version?: number;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
@@ -8946,6 +8951,40 @@ export interface components {
         RunEntryList: {
             /** @description Oldest first. */
             items: components["schemas"]["RunEntry"][];
+        };
+        /**
+         * @description A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+         *     that. What is not sent stays as it is.
+         */
+        RunEntryUpdate: {
+            amount?: components["schemas"]["Money"] | null;
+            /**
+             * @description ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+             *     `name_ar`.
+             */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+             *     its type or name goes. Not together with `amount`.
+             */
+            days?: number | null;
+            /**
+             * Format: int32
+             * @description The `version` of the entry that the person saw.
+             */
+            expected_version: number;
+            /** @description ADDITION / DEDUCTION: another free name, as in RunEntryInput. */
+            name_ar?: string | null;
+            /** @description The English name that goes with `name_ar`; only together with it. */
+            name_en?: string | null;
+            /** @description The new note, up to 500 characters; an empty one removes it, where none is required. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: the new minutes, 1–20000.
+             */
+            overtime_minutes?: number | null;
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
@@ -16218,6 +16257,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayrollEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntry"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

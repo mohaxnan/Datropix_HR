@@ -5462,6 +5462,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - payroll
+      operationId: updatePayrollEntry
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntryUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntry"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/lock:
     post:
       tags:
@@ -17552,6 +17588,10 @@ components:
         run_id:
           type: string
           format: uuid
+        version:
+          type: integer
+          format: int32
+          description: Grows by one on every change; sent back as `expected_version`.
     RunEntryInput:
       type: object
       description: A new one-off entry.
@@ -17631,6 +17671,67 @@ components:
             - "null"
           format: int32
           description: "OVERTIME: 1–20000 minutes."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
+    RunEntryUpdate:
+      type: object
+      description: |-
+        A change of one entry of an open run. Employee and kind stay: delete the entry and add another for
+        that. What is not sent stays as it is.
+      required:
+        - expected_version
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: |-
+                ADDITION / DEDUCTION: the new amount in halalas, > 0. An entry in `days` becomes one with an
+                amount.
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: |-
+            ADDITION / DEDUCTION: another listed type or remembered name, as in RunEntryInput. Not together with
+            `name_ar`.
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            ADDITION / DEDUCTION: the new number of work days. An entry with an amount becomes one in days, and
+            its type or name goes. Not together with `amount`.
+          maximum: 31
+          minimum: 1
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` of the entry that the person saw.
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: "ADDITION / DEDUCTION: another free name, as in RunEntryInput."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: The English name that goes with `name_ar`; only together with it.
+        note:
+          type:
+            - string
+            - "null"
+          description: "The new note, up to 500 characters; an empty one removes it, where none is required."
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: the new minutes, 1–20000."
           maximum: 20000
           minimum: 1
       additionalProperties: false

@@ -52,10 +52,15 @@ Out: the web (T-0197). **Item 4, work-day differences per employee, is T-0198d w
 person counts once) instead of `employee_id`. 201: the entries stored. All or nothing; the refusals of a single entry, and
 `employee_ids[n]: NOT_IN_RUN` per person; `employee_ids: REQUIRED` (empty list) / `TOO_MANY`. One `idempotency_key` per opened form covers the whole call.
 
-### Item 3: edit an entry (PLANNED; needs a migration, see Decisions)
-`PUT /v1/payroll/runs/{run_id}/entries/{entry_id}`, right `payroll.run.manage`: name or type, amount, overtime minutes, note. Employee
-and kind stay. 409 when the run is not open. **Entries in days:** T-0198d adds the field `days` to an entry; the edit takes it
-under the same name and the same rules. The second of the two PRs to merge completes this (items 2 and 3).
+### Item 3: edit an entry (branch task/T-0198-edit-entry, on T-0198d; client operation `updatePayrollEntry`)
+`PATCH /v1/payroll/runs/{run_id}/entries/{entry_id}`, right `payroll.run.manage`. Every entry answers `version`.
+- Body: `expected_version` (the `version` on the screen) and only what changes: `code` or `name_ar` (+ `name_en`), `amount` or `days`,
+  `overtime_minutes`, `note` (empty text removes it). Employee and kind stay.
+- An amount turns an entry in days into one with an amount, and `days` the other way round (the type or name goes, a note is required).
+- 200: the entry. 409 `expected_version: STALE_VERSION`: someone else changed it, read the entries again. 409 `status: RUN_NOT_OPEN`.
+  400 as for a new entry. Sent twice: the same answer, one change.
+- The run gets `needs_recalculation`, except when only the note changed.
+- Items 2 and 3 take `days` (T-0198d) since this branch.
 
 ### Item 5: facts per table row (branch task/T-0198-row-facts)
 `GET /v1/payroll/runs/{run_id}/payslips` (`payroll.run.read`) also answers `employees`, one per payslip of the page, matched by
@@ -75,9 +80,7 @@ Item 1
 - "Unapproved" = every state before LOCKED, as the single payslip says today: an approved run can still be sent back.
 - The right is company-wide (`payroll.run.read`), so "per employee" means: a person without a payslip in this run is refused.
 
-- Item 3 needs a migration: no runtime role may UPDATE `payroll_run_entries` (0020 grants INSERT and DELETE only). Wanted:
-  `GRANT UPDATE (code, name_ar, name_en, amount, overtime_minutes, note)` to `app_user` only. Delete + insert would change the entry's
-  id and lose its idempotency key. Number: asked from claude-orch.
+- Item 3 uses `version` and the UPDATE grant of 0043 (T-0198d); no migration of its own.
 
 ## Evidence (filled by owner before moving to review/)
 - Item 1: #440. Size (scratch run 49735519708): 40 tagged payslips 1.16 MB, 200 untagged 1.53 MB, limit 2 MB; sample looked at.
