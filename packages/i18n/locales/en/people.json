@@ -79,6 +79,8 @@
   "profile": {
     "tabs": "Employee record sections",
     "tab": {
+      "overview": "Summary",
+      "qualifications": "Qualifications",
       "personal": "Personal",
       "documents": "Documents",
       "contract": "Contract",
@@ -467,6 +469,198 @@
       "unreadable": "This file could not be read. Save it again as .xlsx and retry.",
       "empty": "The first sheet of this file is empty.",
       "duplicateInFile": "Repeated in this file."
+    }
+  },
+  "file": {
+    "saved": "Saved.",
+    "deleted": "Removed from the file.",
+    "deleteTitle": "Delete {{name}}?",
+    "addNamed": "Add {{name}}",
+    "missing": {
+      "title": "Still missing from this file",
+      "add": "Add",
+      "none": "All the main data is recorded.",
+      "unchecked": "Some parts could not be checked, so something else may be missing.",
+      "private": "Home address, emergency contacts and family are private, so they are not checked here. Open them under “Personal”.",
+      "item": {
+        "contact": "Work e-mail and phone",
+        "mobile": "Mobile number",
+        "birth_date": "Date of birth",
+        "iban": "IBAN",
+        "org_unit_id": "Department",
+        "position_id": "Position",
+        "contract": "Contract",
+        "documents": "Identity documents",
+        "qualifications": "Qualifications"
+      }
+    },
+    "contents": {
+      "title": "What is in this file?",
+      "personal": "Name, ID number, mobile and IBAN, home address, emergency contacts and family.",
+      "qualifications": "Degrees, professional licences and courses, and when they end.",
+      "documents": "National ID or iqama, passport and other documents, with their expiry dates.",
+      "contract": "Contract type and dates, probation, working hours and agreed salary.",
+      "pay": "What the salary is made of, what is added or deducted, and payslips.",
+      "custody": "Devices and tools handed over and not returned yet.",
+      "discipline": "Recorded violations and what was decided.",
+      "history": "When they were hired, what changed since then and when.",
+      "org": "Department, position, manager and legal entity."
+    },
+    "contact": {
+      "title": "Contact at work",
+      "description": "Everyone who opens the file sees it. Leave empty what you do not know.",
+      "email": "Work e-mail",
+      "phone": "Work phone",
+      "extension": "Extension",
+      "missing": "No work e-mail or phone yet.",
+      "add": "Add work e-mail or phone",
+      "edit": "Edit work e-mail and phone",
+      "failed": "The work e-mail and phone could not be shown."
+    },
+    "private": {
+      "note": "The parts below are private. They open only when you ask, and every opening and change is written to the audit log.",
+      "show": "Show",
+      "closed": "This part is closed to you; it may hold data. It opens with the right to private data. Ask whoever manages roles in your company."
+    },
+    "person": {
+      "name": "Name",
+      "phone": "Phone number",
+      "phoneHint": "Start with + and the country code for a number outside Saudi Arabia.",
+      "secondPhone": "Another number"
+    },
+    "home": {
+      "title": "Home and private e-mail",
+      "about": "For official notices, and to reach the person after they leave.",
+      "national": "National address",
+      "nationalMissing": "No national address yet.",
+      "nationalAdd": "The short address is enough when it is known.",
+      "nationalEdit": "To remove the address, empty every field and save.",
+      "email": "Private e-mail",
+      "emailMissing": "No private e-mail yet.",
+      "emailWhy": "To reach the person after they leave. To remove it, empty the field and save.",
+      "abroad": "Address in the home country",
+      "abroadMissing": "No address outside Saudi Arabia.",
+      "abroadAdd": "For people who also have a home outside Saudi Arabia.",
+      "abroadEdit": "To remove the address, empty every field and save.",
+      "shortHint": "4 English letters, then 4 digits.",
+      "parts": "Full address (optional)",
+      "field": {
+        "short_address": "Short address",
+        "building_no": "Building number",
+        "street": "Street",
+        "district": "District",
+        "city": "City",
+        "postal_code": "Postal code",
+        "additional_no": "Additional number",
+        "country": "Country",
+        "address": "Address"
+      }
+    },
+    "emergency": {
+      "title": "Who to call in an emergency",
+      "about": "Used only when there is an accident at work.",
+      "missing": "No emergency contact yet.",
+      "add": "Add emergency contact",
+      "edit": "Edit {{name}}",
+      "description": "Someone to call if there is an accident at work.",
+      "relationship": "Relation to the employee",
+      "order": "Calling order",
+      "orderOption": {
+        "1": "Call first",
+        "2": "Call second",
+        "3": "Call third",
+        "4": "Call fourth",
+        "5": "Call fifth"
+      },
+      "full": "This is the most the file can hold: {{n}} contacts. Delete one to add another.",
+      "deleteDescription": "This person will no longer appear when there is an accident."
+    },
+    "family": {
+      "title": "Family",
+      "about": "People the employee supports. Nobody is kept without a stated reason.",
+      "missing": "Nobody from the family is recorded yet.",
+      "add": "Add family member",
+      "edit": "Edit {{name}}",
+      "relationship": "Relation to the employee",
+      "purpose": "Why do we keep this data?",
+      "purposeHint": "Choose at least one reason; family data is not kept without one.",
+      "more": "Date of birth and ID number (optional)",
+      "birthDate": "Date of birth",
+      "calendar": "Calendar",
+      "identity": "National ID, iqama or passport number",
+      "born": "Born: {{date}}",
+      "noBirthDate": "Date of birth not recorded",
+      "noIdentity": "ID number not recorded",
+      "keptFor": "Kept for: {{purposes}}",
+      "deleteDescription": "The data of this person is removed from this employee's file."
+    },
+    "qualification": {
+      "title": "Qualifications",
+      "about": "Degrees, professional licences and courses.",
+      "missing": "No qualifications recorded yet.",
+      "add": "Add qualification",
+      "edit": "Edit {{name}}",
+      "level": "Kind of qualification",
+      "subject": "Subject or name of the licence",
+      "subjectHint": "For example: Accounting, or Safety practitioner licence.",
+      "expires": "Ends on",
+      "expiresHint": "Leave empty when it does not end.",
+      "more": "Institution, country and date obtained (optional)",
+      "institution": "Issued by",
+      "country": "Country",
+      "obtained": "Date obtained",
+      "noInstitution": "Institution not recorded",
+      "obtainedOn": "Obtained: {{date}}",
+      "noDate": "Date obtained not recorded",
+      "expiresOn": "Ends: {{date}}",
+      "deleteDescription": "The qualification is removed from this employee's file."
+    },
+    "emergencyRelationship": {
+      "SPOUSE": "Husband or wife",
+      "PARENT": "Father or mother",
+      "SIBLING": "Brother or sister",
+      "CHILD": "Son or daughter",
+      "RELATIVE": "Relative",
+      "FRIEND": "Friend",
+      "OTHER": "Other"
+    },
+    "dependantRelationship": {
+      "WIFE": "Wife",
+      "HUSBAND": "Husband",
+      "SON": "Son",
+      "DAUGHTER": "Daughter",
+      "FATHER": "Father",
+      "MOTHER": "Mother",
+      "OTHER": "Other"
+    },
+    "purpose": {
+      "MEDICAL_INSURANCE": "Medical insurance",
+      "TRAVEL_TICKET": "Travel tickets",
+      "RESIDENCE_FEES": "Residence fees"
+    },
+    "level": {
+      "SECONDARY": "Secondary school",
+      "DIPLOMA": "Diploma",
+      "BACHELOR": "Bachelor",
+      "HIGHER_DIPLOMA": "Higher diploma",
+      "MASTER": "Master",
+      "DOCTORATE": "Doctorate",
+      "PROFESSIONAL_LICENSE": "Professional licence",
+      "TRAINING": "Training course",
+      "OTHER": "Other qualification"
+    },
+    "error": {
+      "email": "Write a full e-mail address, e.g. name@example.com.",
+      "emailTaken": "Another active employee has this e-mail.",
+      "phone": "A phone number has 8 to 15 digits and may start with +.",
+      "extension": "An extension has 1 to 6 digits.",
+      "extensionAlone": "An extension needs a phone number.",
+      "shortAddress": "4 English letters, then 4 digits, e.g. ABCD1234.",
+      "fourDigits": "Exactly 4 digits.",
+      "fiveDigits": "Exactly 5 digits.",
+      "purpose": "Choose at least one reason.",
+      "future": "This date cannot be in the future.",
+      "beforeObtained": "The end date is before the date obtained."
     }
   }
 }

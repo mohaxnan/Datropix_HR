@@ -1,6 +1,6 @@
 import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
-import { type FormEvent, type ReactNode, Suspense, lazy, useState } from 'react';
+import { type FormEvent, type ReactNode, Suspense, lazy, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -14,6 +14,12 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { ContractDialog, useMoney } from './ContractDialog';
 import { DocumentDialog } from './DocumentDialog';
+import { ContactLine } from './file/ContactLine';
+import { ContactDialog } from './file/contactDialogs';
+import { fileApi } from './file/fileApi';
+import { FileOverview, type FileSection } from './file/FileOverview';
+import { PrivateParts } from './file/PrivateParts';
+import { QualificationsTab } from './file/QualificationsTab';
 import { FormDialog } from './FormDialog';
 import { nationalityName } from './nationalities';
 import { peopleApi } from './peopleApi';
@@ -26,7 +32,7 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['personal', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history', 'org'] as const;
+const TABS = ['overview', 'personal', 'qualifications', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history', 'org'] as const;
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
@@ -41,7 +47,7 @@ type Tab = (typeof TABS)[number];
 /** The tab named by `?tab=` when it is one of ours. */
 export function initialTab(search: string): Tab {
   const wanted = new URLSearchParams(search).get('tab');
-  return TABS.find((tab) => tab === wanted) ?? 'personal';
+  return TABS.find((tab) => tab === wanted) ?? 'overview';
 }
 
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
@@ -59,11 +65,21 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const dates = useDateFormatters();
   const { pick, other, otherLang } = useBilingual();
   const { state, reload, setData } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
-  // `?tab=documents` etc. opens that tab (links from notifications); anything else → personal.
+  const contact = useApiLoad(() => fileApi.getContact(client, id), [client, id]);
+  const qualifications = useApiLoad(() => fileApi.listQualifications(client, id), [client, id]);
+  // `?tab=documents` etc. opens that tab (links from notifications); anything else → the summary.
   const search = useLocationSearch();
   const [tab, setTab] = useState<Tab>(() => initialTab(search));
   const [deactivating, setDeactivating] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  /** From the summary to a section: its tab gets the focus, so reading goes on from there. */
+  function openSection(section: FileSection) {
+    setTab(section);
+    requestAnimationFrame(() => tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus());
+  }
 
   const back = (
     <Link href={PEOPLE_PATHS.employees} className={cn('mb-4 inline-flex items-center gap-1 text-sm', linkClasses)}>
@@ -129,7 +145,12 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           </InlineMessage>
         ) : null}
       </div>
-      <Tabs.Root value={tab} onValueChange={(value) => setTab(value as Tab)}>
+      <ContactLine
+        state={contact.state}
+        reload={contact.reload}
+        onEdit={mayWrite ? () => setEditingContact(true) : undefined}
+      />
+      <Tabs.Root ref={tabsRef} value={tab} onValueChange={(value) => setTab(value as Tab)}>
         <Tabs.List aria-label={t('profile.tabs')} className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
           {TABS.map((key) => (
             <Tabs.Trigger key={key} value={key} className={tabTriggerClasses}>
@@ -137,8 +158,27 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        <Tabs.Content value="personal" className={cn('rounded-card', focusRingClasses)}>
+        <Tabs.Content value="overview" className={cn('rounded-card', focusRingClasses)}>
+          <FileOverview
+            employee={employee}
+            mayWrite={mayWrite}
+            contact={contact.state}
+            qualifications={qualifications.state}
+            onOpen={openSection}
+            onAddContact={() => setEditingContact(true)}
+          />
+        </Tabs.Content>
+        <Tabs.Content value="personal" className={cn('flex flex-col gap-8 rounded-card', focusRingClasses)}>
           <PersonalTab employee={employee} />
+          <PrivateParts employeeId={employee.id} />
+        </Tabs.Content>
+        <Tabs.Content value="qualifications" className={cn('rounded-card', focusRingClasses)}>
+          <QualificationsTab
+            employeeId={employee.id}
+            mayWrite={mayWrite}
+            state={qualifications.state}
+            reload={qualifications.reload}
+          />
         </Tabs.Content>
         <Tabs.Content value="documents" className={cn('rounded-card', focusRingClasses)}>
           <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
@@ -168,6 +208,18 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <OrgTab employee={employee} />
         </Tabs.Content>
       </Tabs.Root>
+      {editingContact && contact.state.status === 'ready' ? (
+        <ContactDialog
+          employeeId={employee.id}
+          contact={contact.state.data}
+          onClose={() => setEditingContact(false)}
+          onSaved={(saved) => {
+            setEditingContact(false);
+            contact.setData(saved);
+            setNotice(t('file.saved'));
+          }}
+        />
+      ) : null}
       {deactivating ? (
         <DeactivateDialog
           employee={employee}

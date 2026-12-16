@@ -151,7 +151,7 @@ describe('notification model', () => {
   it('opens the profile tab named in the URL', () => {
     expect(initialTab('?tab=documents')).toBe('documents');
     expect(initialTab('?tab=contract')).toBe('contract');
-    expect(initialTab('?tab=nope')).toBe('personal');
+    expect(initialTab('?tab=nope')).toBe('overview');
     expect(initialTab('')).toBe('personal');
   });
 

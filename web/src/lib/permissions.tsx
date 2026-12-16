@@ -46,6 +46,9 @@ export const PERMISSION = {
   // People (T-0117 contract).
   employeeRead: 'people.employee.read',
   employeeWrite: 'people.employee.write',
+  /** Home address, private e-mail, emergency contacts and family (T-0200). Each opening is audited. */
+  personalRead: 'people.personal.read',
+  personalWrite: 'people.personal.write',
   // Approvals (T-0113 contract).
   approvalsUse: 'approvals.type.read',
   approvalsTypeManage: 'approvals.type.manage',
