@@ -41,8 +41,12 @@ export function useLocationSearch(): string {
  */
 export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
   if (path === `${window.location.pathname}${window.location.search}`) return;
+  const samePage = path.split('?')[0] === window.location.pathname;
   if (replace) window.history.replaceState(null, '', path);
   else window.history.pushState(null, '', path);
+  // Another page starts at its top: the menu scrolls with the page, so its lower links left the reader below the
+  // new title. A filter of the same page and the Back button keep their place.
+  if (!samePage) document.documentElement.scrollTop = 0;
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
 }
 

@@ -62,7 +62,8 @@
     "NOT_TEMPORARY": "This option is for temporary schedules only.",
     "STANDING_ONLY": "An org unit can only get a standing schedule.",
     "ONE_FLAG": "Choose \"Exempt from punching\", \"Ramadan reduced hours\" or both.",
-    "CONFLICT": "This conflicts with saved data. Refresh the page and try again."
+    "CONFLICT": "This conflicts with saved data. Refresh the page and try again.",
+    "SHEET_CONFIRMED": "This change covers a day of a confirmed attendance sheet, so its schedule cannot change. If the pay run of that month was not sent, reopen its sheet first. If it was sent, the sheet stays closed: leave the confirmed days out of this change, and correct a wrong day by a punch, a correction or a leave. It then appears as a difference for a later salary."
   },
   "patterns": {
     "title": "Work patterns",
