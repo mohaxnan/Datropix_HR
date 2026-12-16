@@ -20,7 +20,8 @@ use crate::compute::{
 };
 use crate::punches::{check_range, punches_between};
 use crate::{
-    ATTENDANCE_READ, Attendance, ensure_setup, invalid, query_failed, require_on_employee,
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, ensure_setup, invalid, query_failed,
+    require_on_employee,
 };
 
 /// One computed day of one employee.
@@ -292,6 +293,17 @@ pub async fn compute(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
+    compute_days(module.calendar.as_ref(), tx, employees, from, to).await
+}
+
+/// [`compute`] for callers that have the calendar only (the worker, and the leave module).
+pub(crate) async fn compute_days(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let mut out = HashMap::new();
     if to < from || employees.is_empty() {
         return Ok(out);
@@ -302,11 +314,8 @@ pub async fn compute(
         .await?
         .late_rounding_minutes;
     let book = load_book(tx).await?;
-    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(tx, read_from, to).await?;
-    let leaves = module
-        .calendar
-        .approved_leave(tx, &ids, read_from, to)
-        .await?;
+    let holidays: BTreeSet<NaiveDate> = calendar.holidays(tx, read_from, to).await?;
+    let leaves = calendar.approved_leave(tx, &ids, read_from, to).await?;
     let units = unit_chains(tx, employees).await?;
     // Windows reach from 12 hours before the first day to 20 hours after the last day's start.
     let start = local_instant(read_from, chrono::NaiveTime::MIN) - Duration::days(1);
@@ -417,7 +426,7 @@ fn rounded_down(minutes: i64, step: i64) -> i64 {
 }
 
 /// The Saudi week (Sunday first) that holds `date`.
-fn week_start(date: NaiveDate) -> NaiveDate {
+pub(crate) fn week_start(date: NaiveDate) -> NaiveDate {
     let back = i64::from(date.weekday().num_days_from_sunday());
     date - Duration::days(back)
 }

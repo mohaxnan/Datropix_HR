@@ -18,9 +18,10 @@ use uuid::Uuid;
 
 use crate::compute::PatternKind;
 use crate::patterns::{
-    Normalized, PatternRecord, PatternSettings, PeriodRow, RowFlags, insert, load_records,
-    replace_from, set_default,
+    Normalized, PatternRecord, PatternSettings, PeriodRow, RowFlags, guard_reactivation, insert,
+    load_records, replace_from, set_default,
 };
+use crate::sheet::{Affected, any_confirmed, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, SHIFT_MANAGE, ensure_setup, field_error, invalid, query_failed,
 };
@@ -226,7 +227,8 @@ fn legacy_pattern(
 }
 
 /// Needs `time.shift.manage` (company-wide). 409 for a code in use. Audited. A default shift made
-/// here applies to every day (the T-0120 rule); `/v1/time/patterns` dates it from tomorrow.
+/// here applies to every day (the T-0120 rule), from tomorrow once a monthly sheet is confirmed;
+/// `/v1/time/patterns` dates it from tomorrow.
 pub async fn create(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -261,7 +263,13 @@ pub async fn create(
         });
     };
     if d.is_default {
-        set_default(&mut tx, id, None).await?;
+        // For every day, as always; but no confirmed day is judged by a new default (T-0149).
+        let from = if any_confirmed(&mut tx).await? {
+            Some(module.today().succ_opt().ok_or_else(AppError::internal)?)
+        } else {
+            None
+        };
+        set_default(&mut tx, id, from).await?;
     }
     let created = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     record(
@@ -325,6 +333,9 @@ pub async fn update(
         .map_err(query_failed("clear default shift"))?;
     }
     if input.active != base.active {
+        if input.active {
+            guard_reactivation(&mut tx, &base, today).await?;
+        }
         sqlx::query(
             "UPDATE time_shifts SET active = $3, deactivated_on = $4 WHERE tenant_id = $1 AND id = $2",
         )
@@ -528,13 +539,13 @@ pub async fn create_assignment(
     {
         return Err(invalid("shift_id", "NOT_FOUND"));
     }
-    if let Some(employee) = input.employee_id
-        && people::directory::employee_facts(&mut tx, employee)
-            .await?
-            .is_none()
-    {
-        return Err(invalid("employee_id", "NOT_FOUND"));
-    }
+    guard_assignment(
+        &mut tx,
+        input.employee_id,
+        input.effective_from.as_naive(),
+        input.effective_to.map(|d| d.as_naive()),
+    )
+    .await?;
     let row = sqlx::query(concat!(
         "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, org_unit_id, effective_from, effective_to) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
@@ -594,6 +605,13 @@ pub async fn delete_assignment(
     .map_err(query_failed("delete shift assignment"))?
     .ok_or_else(AppError::not_found)?;
     let deleted = to_assignment(&row).map_err(query_failed("read shift assignment"))?;
+    guard_assignment(
+        &mut tx,
+        deleted.employee_id,
+        deleted.effective_from.as_naive(),
+        deleted.effective_to.map(|d| d.as_naive()),
+    )
+    .await?;
     record(
         &mut tx,
         caller,
@@ -607,6 +625,24 @@ pub async fn delete_assignment(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// 400 for an unknown employee; 409 `SHEET_CONFIRMED` when the assignment covers a confirmed day
+/// (T-0149). Without an employee it is about an org unit.
+async fn guard_assignment(
+    tx: &mut TenantTx,
+    employee: Option<Uuid>,
+    from: NaiveDate,
+    to: Option<NaiveDate>,
+) -> Result<(), AppError> {
+    let Some(employee) = employee else {
+        return refuse_confirmed_days(tx, Affected::Company, from, to).await;
+    };
+    let facts = people::directory::employee_facts(tx, employee)
+        .await?
+        .ok_or_else(|| invalid("employee_id", "NOT_FOUND"))?;
+    let affected = Affected::Employees(std::slice::from_ref(&facts));
+    refuse_confirmed_days(tx, affected, from, to).await
 }
 
 fn is_foreign_key_violation(error: &sqlx::Error) -> bool {

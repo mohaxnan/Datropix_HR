@@ -2,17 +2,21 @@
 //! `request.rejected` / `request.cancelled` in the deciding transaction; the worker fans each one
 //! out to the job [`DECISION_JOB`], which applies it to the leave request:
 //! - status → APPROVED / REJECTED / CANCELLED, `decided_at`;
-//! - APPROVED on an ACCRUAL type → the employee's `used_x100` grows by the request's days.
+//! - APPROVED on an ACCRUAL type → the employee's `used_x100` grows by the request's days;
+//! - APPROVED over days of a confirmed attendance sheet → they become differences (T-0149).
 //!
 //! Idempotent: a request that is no longer PENDING is left alone, so a retried or repeated job
 //! never deducts twice (the row is locked while the job decides). Events of other modules, and
 //! events whose request is not a leave request of this tenant, are ignored.
 
+use attendance::sheet::{FactDays, SheetDifferenceCause, fact_changed};
+use chrono::NaiveDate;
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::MODULE;
+use crate::calendar::LeaveCalendar;
 use crate::requests::LeaveStatus;
 
 /// The job every approvals decision event is fanned out to.
@@ -66,8 +70,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let row: Option<(Uuid, String, i32, String, String)> = sqlx::query_as(
-        "SELECT r.employee_id, r.leave_type_code, r.days, r.status, t.balance_rule \
+    type Line = (Uuid, String, i32, String, String, NaiveDate, NaiveDate);
+    let row: Option<Line> = sqlx::query_as(
+        "SELECT r.employee_id, r.leave_type_code, r.days, r.status, t.balance_rule, r.start_date, r.end_date \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
          WHERE r.tenant_id = $1 AND r.id = $2 AND r.approval_request_id = $3 FOR UPDATE OF r",
     )
@@ -77,7 +82,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
-    let Some((employee_id, code, days, current, balance_rule)) = row else {
+    let Some((employee_id, code, days, current, balance_rule, from, to)) = row else {
         return Ok(Applied::Ignored);
     };
     if current != LeaveStatus::Pending.db_value() {
@@ -105,6 +110,24 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         .execute(&mut *tx)
         .await
         .map_err(failed)?;
+    }
+    if status == LeaveStatus::Approved {
+        let fact = FactDays {
+            employee_id,
+            from,
+            to,
+        };
+        fact_changed(
+            &LeaveCalendar,
+            &mut tx,
+            &[fact],
+            SheetDifferenceCause::Leave,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a leave did not reach its confirmed sheet");
+            JobFailure::retry("a leave did not reach its confirmed sheet")
+        })?;
     }
     tx.commit().await?;
     tracing::info!(leave_request_id = %leave_id, status = status.db_value(), "leave request decided");

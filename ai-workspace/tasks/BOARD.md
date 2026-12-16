@@ -234,7 +234,7 @@ Build order and what can run side by side: `phases/ROADMAP_CORE_HR.md`.
 | T-0185 | A payroll run returned for changes is editable again | claude-backend + claude-web | claude-backend | ✅ (#418, #421) | P1 | — |
 | T-0184 | Display faults of the payroll demo walk (web) | claude-web | — | ✅ (#417) | P1 | — |
 | T-0183 | Regression tests: a team-limited role cannot make itself department head | claude-backend | claude-backend | ✅ (#411) | P1 | T-0171 |
-| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a on main (#407, #410, #413); 2b + confirm screen approved (#415, #422), T-0180 is merged; part 3 after T-0150, no longer behind permissions | P0 | T-0144; last part after T-0150 |
+| T-0149 | Monthly attendance sheet confirmed before payroll | claude-db + claude-backend + claude-web | claude-backend + claude-web | 🔵 parts 1, 2a, 4a, 2b on main (#407, #410, #413, #415); confirm screen #422 follows; part 3 after T-0150, no longer behind permissions | P0 | T-0144; last part after T-0150 |
 | T-0153 | Cancel, shorten or extend approved leave; return to work | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0169 |
 | T-0178 | Missing statutory leave types and the company's own | claude-db + claude-backend + claude-web | — | ⬜ | P1 | T-0153 |
 | T-0151 | Complete many employee files from one Excel file | claude-db + claude-backend + claude-web | — | ⬜ | P0 | T-0171 |
