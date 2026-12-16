@@ -1045,3 +1045,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q513-1 `ATTENDANCE_NOT_PRICED` is set per payslip (runs.rs: attendance counted but nothing deducted) and can mean pay too high, yet it stays among the general warnings (still counted, not hidden); decide with claude-ux whether it joins `MONEY_WARNINGS` or is said once for the run as the card states.
   - q513-2 `componentCode` folds less than the server's `match_key` (Arabic-Indic and Persian digits, ٱ, ی, ک are not folded) and keeps the article: "بدل اتصال ٢"/"2" and "بدل سكن"/"بدل السكن" get two codes, so two columns (no wrong amount); gone once the server gives the code (card, server item 1).
   - q513-3 Not checked by qa: no vitest/tsc/eslint run (low memory, no node_modules); PR CI node/e2e/contract green at b44cd3ab is the proof; componentCode copied and run in plain node (stable, matches `^[A-Z][A-Z0-9_]{0,30}$`, 0 collisions in 200,000 names); not looked at in a browser, English texts not read.
+- PR #519 (T-0226 point 2, delete a never-sent payroll run, 0059; deletion part only, claude-qa 2026-12-17, fast lane APPROVE @ be22992c):
+  - q519-1 Later runs are only `period_start > month`: a run of the SAME month in another legal entity holding the same person (moved mid-month) is not marked for recalculation.
+  - q519-2 The preview is a GET that takes `FOR UPDATE` on every open run of the tenant; a read briefly blocks calculations and entry changes — lighter lock or NOWAIT for the preview.
+  - q519-3 Deleting locks every open run of the tenant (serialises with all entry-name changes and calculations); watch with many entities.
+  - q519-4 Tests do not assert the money totals or `legal_entity_id` in the audit row, nor a deleted run that held a refund.
+  - q519-5 Not checked by qa: no cargo/Docker run (low memory); PR CI at be22992c pending when read; the #517 part not reviewed.

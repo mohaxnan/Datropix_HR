@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 (newest): PR #519 T-0226 point 2 (delete a never-sent run, 0059), deletion part only, fast lane APPROVE at be22992c, NOT merged
+  (goes with a later integration branch). Reading only (no cargo/Docker); CI pending at read. q519-1..5 in T-0116. Review
+  `reports/reviews/2026-12-17_claude-qa_PR519-delete-run.md`, records branch records/claude-qa-519. Lesson: for a delete, check the
+  file sweep is a DB row (rolls back with a preview) before fearing byte loss.
 - 2026-12-17 (newest): worktree qa-515 (detached 202e518a) + merge worktree in the session scratchpad (a worktree beside qa-515 is outside
   the allowed dirs: Grep/Read blocked). #510 + #515 T-0208 web slices 1-3 fast lane APPROVE + merged --no-ff (noreply); conflicts: card,
   backend notebook (both kept, duplicate T-0210 line once) and `web/src/mocks/mockApiClient.ts` (papers links + custody `withRequests`).
