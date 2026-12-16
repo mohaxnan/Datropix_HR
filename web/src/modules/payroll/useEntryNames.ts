@@ -20,13 +20,15 @@ async function read(client: ApiClient, kind: EntryKind, q: string): Promise<Answ
 }
 
 /**
- * What to offer while HR types: the listed types, then the names the company remembers, for ONE kind.
+ * What to offer while HR types: the names the company remembers, then the listed types, for ONE kind.
  * The listed types need no answer from the server, so the field works at once and without it.
  */
 export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: string) => string) {
   const client = useApiClient();
   const [answer, setAnswer] = useState<Answer | null>(null);
   const q = typed.trim();
+  /** Goes up when the person comes back to this window, perhaps from the page of the names. */
+  const [visit, setVisit] = useState(0);
   const asks = kind !== 'OVERTIME' && [...q].length <= MAX_ENTRY_NAME;
 
   useEffect(() => {
@@ -41,7 +43,13 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
       active = false;
       window.clearTimeout(timer);
     };
-  }, [client, kind, q, asks]);
+  }, [client, kind, q, asks, visit]);
+
+  useEffect(() => {
+    const onVisibility = () => (document.visibilityState === 'visible' ? setVisit((n) => n + 1) : undefined);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const current = answer?.kind === kind && answer.list ? { q: answer.q, list: answer.list } : null;
   /** The server answered for exactly this text. */
@@ -49,7 +57,9 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
   const key = nameKey(q);
   const listed = (): EntryName[] =>
     kind === 'OVERTIME' ? [] : ENTRY_TYPES[kind].map((code) => ({ code, kind, name_ar: labelOf(code), name_en: null, listed: true }));
-  const offered = current?.list.items ?? listed();
+  // The company's own names first (T-0170), then the types every company has.
+  const given = current?.list.items ?? listed();
+  const offered = [...given.filter((item) => !item.listed), ...given.filter((item) => item.listed)];
   return {
     items: settled ? offered : offered.filter((item) => nameContains(item, key)),
     settled,

@@ -160,6 +160,76 @@ pub async fn bank_details(
     Ok(out)
 }
 
+/// What the bank file needs of a person, as yes or no: never the numbers (T-0202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BankFacts {
+    pub has_iban: bool,
+    /// A national id or an iqama number, as [`BankDetails::id_number`].
+    pub has_id_number: bool,
+}
+
+/// [`BankFacts`] of `employees` (unknown ids are missing). Nothing is decrypted.
+pub async fn bank_facts(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, BankFacts>, AppError> {
+    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT id, iban_enc IS NOT NULL, national_id_enc IS NOT NULL OR iqama_number_enc IS NOT NULL \
+         FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payroll bank facts"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, has_iban, has_id_number)| {
+            (
+                id,
+                BankFacts {
+                    has_iban,
+                    has_id_number,
+                },
+            )
+        })
+        .collect())
+}
+
+/// A contract with a last day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractEnd {
+    pub contract_id: Uuid,
+    pub employee_id: Uuid,
+    pub end_date: NaiveDate,
+}
+
+/// The contracts of `employees` that end before `day` (T-0202), by last day.
+pub async fn contracts_ended_before(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    day: NaiveDate,
+) -> Result<Vec<ContractEnd>, AppError> {
+    let rows: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT id, employee_id, end_date FROM contracts \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND end_date < $3 ORDER BY end_date, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(day)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read ended contracts"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(contract_id, employee_id, end_date)| ContractEnd {
+            contract_id,
+            employee_id,
+            end_date,
+        })
+        .collect())
+}
+
 /// What the payroll table shows about a person next to the amounts (T-0198), as recorded today.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayrollRowFacts {
@@ -169,6 +239,8 @@ pub struct PayrollRowFacts {
     pub org_unit: Option<(String, String)>,
     /// (Arabic, English) title of the position.
     pub job_title: Option<(String, String)>,
+    /// ISO 3166-1 alpha-3.
+    pub nationality: String,
     /// An IBAN is on file. Never the number itself.
     pub has_iban: bool,
 }
@@ -181,7 +253,7 @@ pub async fn row_facts(
 ) -> Result<Vec<PayrollRowFacts>, AppError> {
     let rows = sqlx::query(
         "SELECT e.id, e.employee_code, o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
-                e.iban_enc IS NOT NULL AS has_iban \
+                e.nationality, e.iban_enc IS NOT NULL AS has_iban \
          FROM employees e \
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
@@ -204,6 +276,7 @@ pub async fn row_facts(
                 employee_code: row.try_get("employee_code")?,
                 org_unit: pair("unit_ar", "unit_en")?,
                 job_title: pair("title_ar", "title_en")?,
+                nationality: row.try_get("nationality")?,
                 has_iban: row.try_get("has_iban")?,
             })
         })

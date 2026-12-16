@@ -56,7 +56,7 @@ impl EmployeeStatus {
         }
     }
 
-    fn from_db(value: &str) -> Self {
+    pub(crate) fn from_db(value: &str) -> Self {
         if value == "INACTIVE" {
             EmployeeStatus::Inactive
         } else {

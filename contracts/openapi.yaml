@@ -2094,6 +2094,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/overview:
+    get:
+      tags:
+        - people
+      operationId: getEmployeeOverview
+      description: |-
+        The first page of a person's file: where he is today, his job, what is missing, what ends within 90
+        days, and the requests and tasks that wait. Needs `people.employee.read` for the whole company.
+        Every other part needs the right of its own screen on this person (`time.attendance.read`,
+        `leave.request.read`, `approvals.request.read`, `tasks.task.read`, `people.personal.read`): without it
+        its `state` is CLOSED and the part is empty, whether or not something is there. FAILED = it could not
+        be loaded; the rest of the page is still right.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The first page of the employee's file. A part you may not read is CLOSED and empty.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeOverview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/events:
     get:
       tags:
@@ -6548,6 +6580,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/months/check:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMonthCheck
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "`YYYY-MM`."
+          required: true
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+      responses:
+        "200":
+          description: >-
+            Everyone whose salary would not be paid, or not rightly, with all reasons and where each is repaired. Needs payroll.run.read. Uses the calculation itself and keeps nothing, with or without a run; takes as long as a calculation. 404 unknown legal entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollMonthCheck"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/months/state:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMonthState
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "`YYYY-MM`."
+          required: true
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+      responses:
+        "200":
+          description: >-
+            The steps of the month, whom each waits for, and the next one. Needs payroll.run.read. Calculates nothing. 404 unknown legal entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollMonthState"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-components/{component_id}:
     delete:
       tags:
@@ -8157,6 +8255,19 @@ paths:
               - AVAILABLE
               - ASSIGNED
               - RETIRED
+        - name: state
+          in: query
+          description: "Finer than `status`: tells maintenance, lost and written off apart."
+          required: false
+          schema:
+            type: string
+            description: Where an asset is now (T-0154).
+            enum:
+              - AVAILABLE
+              - ASSIGNED
+              - MAINTENANCE
+              - LOST
+              - RETIRED
         - name: category
           in: query
           required: false
@@ -8172,6 +8283,18 @@ paths:
               - TOOL
               - UNIFORM
               - OTHER
+        - name: type_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Part of the asset code, the number or the name (at most 100 characters).
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -8303,6 +8426,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assets/{asset_id}/maintenance:
+    post:
+      tags:
+        - custody
+      operationId: setCustodyAssetMaintenance
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyMaintenanceInput"
+        required: true
+      responses:
+        "200":
+          description: The asset in maintenance, or back in stock (repaired, or a lost one that was found). Needs `custody.asset.manage`; 409 `state` NOT_AVAILABLE / NOT_IN_MAINTENANCE. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/custody/assignments:
     get:
       tags:
@@ -8331,6 +8485,40 @@ paths:
             enum:
               - OPEN
               - RETURNED
+              - CANCELLED
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Where an assignment stands today (spec 13 §10), derived by the server.
+            enum:
+              - AWAITING_RECEIPT
+              - DISPUTED
+              - HELD
+              - RETURN_DUE
+              - RETURNED
+              - CANCELLED
+        - name: type_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          description: Employees of one legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: expected_before
+          in: query
+          description: OPEN and expected back on or before this day (`YYYY-MM-DD`).
+          required: false
+          schema:
+            type: string
+            format: date
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -8419,9 +8607,16 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/AcknowledgeInput"
+                - type: "null"
       responses:
         "200":
-          description: "Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM)."
+          description: "Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). The body names the undertaking he accepted; it must be the one in force (409 `undertaking_id` STALE) and may be left out unless `undertaking_required` (400 REQUIRED). 409 `status` DISPUTED."
           content:
             application/json:
               schema:
@@ -8452,11 +8647,205 @@ paths:
         required: true
       responses:
         "200":
-          description: The RETURNED assignment; the asset is AVAILABLE again.
+          description: The RETURNED assignment; the asset is AVAILABLE again, in maintenance when it came back DAMAGED, and lost when LOST. Never one's own item (400 OWN_CUSTODY).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Assignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/dispute:
+    post:
+      tags:
+        - custody
+      operationId: disputeCustody
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyDisputeInput"
+        required: true
+      responses:
+        "200":
+          description: The employee himself reports a problem with a hand-over instead of confirming it; the custody officers are told (CUSTODY_DISPUTED). 409 `acknowledged` ALREADY_ACKNOWLEDGED, `status` DISPUTED / NOT_OPEN. Audited without the note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/correct:
+    post:
+      tags:
+        - custody
+      operationId: correctCustodyHandover
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyCorrectionInput"
+        required: true
+      responses:
+        "200":
+          description: HR corrects the condition and the accessories of a disputed hand-over; the employee is asked to confirm again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/cancel:
+    post:
+      tags:
+        - custody
+      operationId: cancelCustodyHandover
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "HR cancels a disputed hand-over that did not take place: the asset is AVAILABLE again and the request it answered waits again. 409 `status` NOT_DISPUTED. Never one's own item (400 OWN_CUSTODY). Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/expected-return:
+    post:
+      tags:
+        - custody
+      operationId: setCustodyExpectedReturn
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyExpectedReturnInput"
+        required: true
+      responses:
+        "200":
+          description: HR moves or removes the expected return of an OPEN assignment; the employee is told about a new day (CUSTODY_RETURN_DUE). Never one's own item (400 OWN_CUSTODY). Audited with the day before.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/transfer:
+    post:
+      tags:
+        - custody
+      operationId: transferCustody
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyTransferInput"
+        required: true
+      responses:
+        "200":
+          description: "Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyTransfer"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/assignments/{assignment_id}/receipt/pdf:
+    get:
+      tags:
+        - custody
+      operationId: downloadCustodyReceiptPdf
+      parameters:
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: kind
+          in: query
+          description: Which receipt (default `HANDOVER`).
+          required: false
+          schema:
+            type: string
+            description: Which receipt of an assignment.
+            enum:
+              - HANDOVER
+              - RETURN
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a printed custody paper.
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: The hand-over or return receipt as a PDF, rendered on demand, never stored; notes are not printed. 409 `status` DISPUTED / CANCELLED (hand-over), NOT_RETURNED / LOST (return). Audited.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -8482,6 +8871,306 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Clearance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/employees/{employee_id}/clearance/pdf:
+    get:
+      tags:
+        - custody
+      operationId: downloadCustodyClearancePdf
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a printed custody paper.
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/summary:
+    get:
+      tags:
+        - custody
+      operationId: getCustodySummary
+      responses:
+        "200":
+          description: What waits in the company's custody today. Needs `custody.assignment.read` company-wide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodySummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/types:
+    get:
+      tags:
+        - custody
+      operationId: listCustodyTypes
+      responses:
+        "200":
+          description: Every type of custody item, archived ones last; the 9 built-in ones are written on first use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyTypeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - custody
+      operationId: createCustodyType
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyTypeInput"
+        required: true
+      responses:
+        "201":
+          description: The new type. Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/types/{type_id}:
+    put:
+      tags:
+        - custody
+      operationId: updateCustodyType
+      parameters:
+        - name: type_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyTypeUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The updated type (`active: false` archives it; its items keep it). Needs `custody.asset.manage`; 409 `name_ar` DUPLICATE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/undertaking:
+    get:
+      tags:
+        - custody
+      operationId: getCustodyUndertaking
+      responses:
+        "200":
+          description: "The custody undertaking in force: what the employee reads before he confirms a receipt."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertaking"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - custody
+      operationId: updateCustodyUndertaking
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyUndertakingInput"
+        required: true
+      responses:
+        "200":
+          description: A new version of the undertaking; earlier confirmations keep the wording they accepted. Needs `custody.asset.manage`. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertaking"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/requests:
+    get:
+      tags:
+        - custody
+      operationId: listCustodyRequests
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's requests (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            description: What the employee asks for.
+            enum:
+              - ISSUE
+              - RETURN
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+              - CANCELLED
+              - COMPLETED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Custody requests in every status, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - custody
+      operationId: createCustodyRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyRequestInput"
+        required: true
+      responses:
+        "201":
+          description: "The caller's own request. ISSUE: an item of a type, PENDING in the approvals engine (type `custody_request`). RETURN: to give back an item he holds, waits for the collection at once. Needs `custody.request.submit`. 409 `assignment_id` ALREADY_REQUESTED. Audited without the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/requests/{request_id}:
+    get:
+      tags:
+        - custody
+      operationId: getCustodyRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The custody request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/requests/{request_id}/cancel:
+    post:
+      tags:
+        - custody
+      operationId: cancelCustodyRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyRequest"
         default:
           description: Any error, in the standard error format.
           content:
@@ -14348,6 +15037,425 @@ components:
             - string
             - "null"
           format: uuid
+    OverviewPartState:
+      type: string
+      description: "Whether a part of the page could be read. `CLOSED`: The reader has no right to it. The part is empty and tells nothing. `FAILED`: It could not be loaded. The part is empty."
+      enum: [OPEN, CLOSED, FAILED]
+    PresenceStatus:
+      type: string
+      description: "Where an employee is today. `AT_WORK`: Checked in and not out again, also on a day off. `CHECKED_OUT`: Was at work today and checked out. `NOT_CHECKED_IN`: A work day without a check-in, and the working hours are not over. `ABSENT`: The working hours are over without a check-in. `ON_LEAVE`: Approved leave. `HOLIDAY`: A public holiday. `DAY_OFF`: Not a work day of his pattern. `NOT_SCHEDULED`: No work pattern applies, or it names no days. `EXEMPT`: Does not have to check in. `NOT_EMPLOYED`: Before the first or after the last day of employment."
+      enum: [AT_WORK, CHECKED_OUT, NOT_CHECKED_IN, ABSENT, ON_LEAVE, HOLIDAY, DAY_OFF, NOT_SCHEDULED, EXEMPT, NOT_EMPLOYED]
+    OverviewName:
+      type: object
+      description: "A unit, position, work location or legal entity with its present name."
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    OverviewContract:
+      type: object
+      description: "The latest contract, without pay."
+      required:
+        - id
+        - contract_type
+        - start_date
+        - end_date
+        - probation_end_date
+      properties:
+        id:
+          type: string
+          format: uuid
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        probation_end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+    OverviewNextChange:
+      type: object
+      description: The next job change that waits for its date.
+      required:
+        - id
+        - effective_date
+        - fields
+      properties:
+        id:
+          type: string
+          format: uuid
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentField"
+    OverviewJob:
+      type: object
+      description: The job and who he reports to.
+      required:
+        - legal_entity
+        - org_unit
+        - position
+        - work_location
+        - manager
+        - contract
+        - next_change
+      properties:
+        legal_entity:
+          $ref: "#/components/schemas/OverviewName"
+        org_unit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        position:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        work_location:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewName"
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+        contract:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewContract"
+              description: "The latest contract, without pay."
+        next_change:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewNextChange"
+              description: The next job change that waits for its date.
+    OverviewAttendance:
+      type: object
+      description: "Today's check-in and check-out (`time.attendance.read`)."
+      required:
+        - state
+        - check_in
+        - check_out
+        - shift_start
+        - shift_end
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        check_in:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        check_out:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        shift_start:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Start and end of today's fixed working hours."
+        shift_end:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+    OverviewLeaveItem:
+      type: object
+      description: One approved leave.
+      required:
+        - leave_request_id
+        - leave_type_code
+        - start_date
+        - end_date
+      properties:
+        leave_request_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+    OverviewLeave:
+      type: object
+      description: "Approved leave (`leave.request.read`)."
+      required:
+        - state
+        - current
+        - next
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        current:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewLeaveItem"
+              description: The leave that covers today.
+        next:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OverviewLeaveItem"
+              description: The first one that begins within the next 90 days.
+    OverviewToday:
+      type: object
+      description: Where the person is today.
+      required:
+        - status
+        - attendance
+        - leave
+      properties:
+        status:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PresenceStatus"
+              description: Null when the open parts do not tell.
+        attendance:
+          $ref: "#/components/schemas/OverviewAttendance"
+        leave:
+          $ref: "#/components/schemas/OverviewLeave"
+    FileGap:
+      type: string
+      description: "Something the file should have and does not. `NATIONAL_ID`: The national ID of a Saudi. `IQAMA_NUMBER`: The iqama number of a resident (citizens of the other Gulf states need none). `IDENTITY_DOCUMENT`: The identity card or iqama with its expiry date, so nobody is warned before it ends. `CONTRACT`: No contract that is valid today or starts later (ACTIVE employees only). `MANAGER_INACTIVE`: The manager has left. `WORK_LOCATION`: Only in a company that has work locations. `EMERGENCY_CONTACT`: Only for a reader with `people.personal.read`. `NATIONAL_ADDRESS`: Only for a reader with `people.personal.read`."
+      enum: [NATIONAL_ID, IQAMA_NUMBER, IDENTITY_DOCUMENT, CONTRACT, IBAN, MOBILE, BIRTH_DATE, ORG_UNIT, POSITION, MANAGER, MANAGER_INACTIVE, WORK_LOCATION, EMERGENCY_CONTACT, NATIONAL_ADDRESS]
+    OverviewMissing:
+      type: object
+      description: "What the file lacks, most important first."
+      required:
+        - state
+        - items
+        - personal
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileGap"
+        personal:
+          $ref: "#/components/schemas/OverviewPartState"
+          description: "Whether emergency contact and national address were looked at (`people.personal.read`)."
+    EndingKind:
+      type: string
+      description: What ends.
+      enum: [IDENTITY_DOCUMENT, QUALIFICATION, CONTRACT_END, PROBATION_END]
+    EndingItem:
+      type: object
+      description: One thing that ends soon or has ended.
+      required:
+        - kind
+        - record_id
+        - document_type
+        - qualification_subject
+        - date
+        - days_left
+      properties:
+        kind:
+          $ref: "#/components/schemas/EndingKind"
+        record_id:
+          type: string
+          format: uuid
+          description: "The document, qualification or contract."
+        document_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DocumentType"
+              description: Of an IDENTITY_DOCUMENT.
+        qualification_subject:
+          type: [string, "null"]
+          description: "The subject of a QUALIFICATION, as entered."
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh); negative = already ended.
+    OverviewEnding:
+      type: object
+      description: "What ends soon or has ended, soonest first."
+      required:
+        - state
+        - within_days
+        - items
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        within_days:
+          type: integer
+          format: int32
+          description: Days ahead that are looked at.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EndingItem"
+    OverviewRequest:
+      type: object
+      description: "A request about the person that waits, without its content."
+      required:
+        - id
+        - request_type_code
+        - type_name_ar
+        - type_name_en
+        - returned
+        - submitted_at
+        - overdue
+        - waits_for
+        - waits_for_role_code
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_type_code:
+          type: string
+        type_name_ar:
+          type: string
+        type_name_en:
+          type: string
+        returned:
+          type: boolean
+          description: "Sent back: the requester must correct it and send it again."
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+        overdue:
+          type: boolean
+          description: The step that waits is past its due time.
+        waits_for:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Who must act now; null when a role decides or he has no employee record.
+        waits_for_role_code:
+          type: [string, "null"]
+    OverviewRequests:
+      type: object
+      description: "Open requests about the person, oldest first (`approvals.request.read`)."
+      required:
+        - state
+        - items
+        - more
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          description: At most 20.
+          items:
+            $ref: "#/components/schemas/OverviewRequest"
+        more:
+          type: boolean
+          description: There are more than the ones shown.
+    OverviewTaskState:
+      type: string
+      description: OverviewTaskState
+      enum: [OPEN, IN_PROGRESS, WAITING]
+    OverviewTask:
+      type: object
+      description: An open task about the person.
+      required:
+        - id
+        - number
+        - title
+        - title_key
+        - state
+        - due_on
+        - overdue_days
+        - assignee
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        title:
+          type: string
+        title_key:
+          type: [string, "null"]
+          description: "The text key of an automatic task, as in the task list."
+        state:
+          $ref: "#/components/schemas/OverviewTaskState"
+        due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        overdue_days:
+          type: [integer, "null"]
+          format: int32
+        assignee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null while nobody took it or when he has no employee record.
+    OverviewTasks:
+      type: object
+      description: "Open tasks about the person, newest first (`tasks.task.read`)."
+      required:
+        - state
+        - items
+        - more
+      properties:
+        state:
+          $ref: "#/components/schemas/OverviewPartState"
+        items:
+          type: array
+          description: At most 20.
+          items:
+            $ref: "#/components/schemas/OverviewTask"
+        more:
+          type: boolean
+          description: There are more than the ones shown.
+    EmployeeOverview:
+      type: object
+      description: "The first page of a person's file."
+      required:
+        - as_of
+        - employee
+        - status
+        - hire_date
+        - end_date
+        - job
+        - today
+        - missing
+        - ending
+        - requests
+        - tasks
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: Today (Asia/Riyadh).
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        status:
+          $ref: "#/components/schemas/EmployeeStatus"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        job:
+          $ref: "#/components/schemas/OverviewJob"
+        today:
+          $ref: "#/components/schemas/OverviewToday"
+        missing:
+          $ref: "#/components/schemas/OverviewMissing"
+        ending:
+          $ref: "#/components/schemas/OverviewEnding"
+        requests:
+          $ref: "#/components/schemas/OverviewRequests"
+        tasks:
+          $ref: "#/components/schemas/OverviewTasks"
     EmploymentFieldChange:
       type: object
       description: |-
@@ -15372,6 +16480,11 @@ components:
           description: |-
             Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
             right to see pay, loans or penalties (T-0206).
+        can_decide:
+          type: "boolean"
+          description: |-
+            The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
+            are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
         last_reminded_at:
           oneOf:
             - type: "null"
@@ -19288,6 +20401,11 @@ components:
         approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
         `pending_days` = days since it was sent).
+        Custody (T-0154): CUSTODY_DISPUTED (to the custody
+        officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
+        a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
+        employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
+        direct manager).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -19327,6 +20445,10 @@ components:
         - ATTENDANCE_DIFFERENCE_ADDED
         - LEAVE_CANCELLED
         - APPROVAL_REMINDER
+        - CUSTODY_DISPUTED
+        - CUSTODY_REQUEST_WAITING
+        - CUSTODY_RETURN_DUE
+        - CUSTODY_RETURN_OVERDUE
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -19345,6 +20467,7 @@ components:
         - LOAN
         - ATTENDANCE_SHEET
         - LEAVE_REQUEST
+        - CUSTODY_REQUEST
     NotificationParams:
       type: object
       description: >-
@@ -19377,7 +20500,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over."
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return."
         threshold_days:
           type: [ integer, "null" ]
           format: int32
@@ -20320,6 +21443,248 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"
             - type: "null"
+    PayrollCheckEffect:
+      type: string
+      description: >-
+        STOPS = he is not paid, or the bank file leaves him out. CHANGES = he is paid, but the amount may be wrong or still change.
+      enum:
+        - STOPS
+        - CHANGES
+    PayrollCheckPerson:
+      type: object
+      description: >-
+        One person with everything found about him.
+      required:
+        - employee
+        - reasons
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollCheckReason"
+          description: >-
+            What stops the salary first. Never empty.
+    PayrollCheckPlace:
+      type: string
+      description: >-
+        Where a reason is repaired: the contracts, the bank account or the identity number of the employee; the leave request, the attendance correction or the loan in `record_id`; his attendance of the month; the payroll run (entries and payslip).
+      enum:
+        - CONTRACT
+        - BANK_ACCOUNT
+        - IDENTITY
+        - LEAVE_REQUEST
+        - ATTENDANCE_CORRECTION
+        - LOAN
+        - ATTENDANCE
+        - RUN
+    PayrollCheckReason:
+      type: object
+      description: >-
+        One thing that stops or spoils a salary.
+      required:
+        - code
+        - effect
+        - place
+        - record_id
+        - approval_request_id
+        - from
+        - until
+      properties:
+        code:
+          type: string
+          description: >-
+            NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`), NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING, LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person.
+        effect:
+          $ref: "#/components/schemas/PayrollCheckEffect"
+        place:
+          $ref: "#/components/schemas/PayrollCheckPlace"
+        record_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The record to open; null when `place` is about the employee or the run.
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The approval request that waits; null when nothing is waiting in approvals.
+        from:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: >-
+            First day of a waiting leave; the day of a waiting correction.
+        until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: >-
+            Last day of a waiting leave; the day of a waiting correction; the last day of a contract.
+    PayrollMonthCheck:
+      type: object
+      description: >-
+        What stops or spoils a salary of one legal entity and month, as of now.
+      required:
+        - legal_entity_id
+        - month
+        - run_id
+        - run_status
+        - employee_count
+        - stopped_count
+        - month_notes
+        - items
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: >-
+            `YYYY-MM`.
+        run_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The run of the month; null when nobody created it yet.
+        run_status:
+          oneOf:
+            - $ref: "#/components/schemas/RunStatus"
+            - type: "null"
+          description: >-
+            From REVIEWED on, the calculation's warnings are those of the stored payslips.
+        employee_count:
+          type: integer
+          format: int64
+          description: >-
+            Everyone the run covers.
+        stopped_count:
+          type: integer
+          format: int64
+          description: >-
+            People with at least one reason that STOPS the salary.
+        month_notes:
+          type: array
+          items:
+            type: string
+          description: >-
+            About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over), NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay).
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollCheckPerson"
+          description: >-
+            By employee code; empty = nothing found, the month can start.
+    PayrollMonthState:
+      type: object
+      description: >-
+        Where the payroll month of one legal entity stands.
+      required:
+        - legal_entity_id
+        - month
+        - month_over
+        - run
+        - next_step
+        - steps
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: >-
+            `YYYY-MM`.
+        month_over:
+          type: boolean
+          description: >-
+            The last day of the month is over.
+        run:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollRun"
+            - type: "null"
+          description: >-
+            Null when nobody created it yet.
+        next_step:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollMonthStepCode"
+            - type: "null"
+          description: >-
+            The step with state NOW; null when the run is locked.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollMonthStep"
+          description: >-
+            All six, in order.
+    PayrollMonthStep:
+      type: object
+      description: >-
+        One step of a payroll month.
+      required:
+        - step
+        - state
+        - required
+        - done_at
+        - waiting_count
+        - waits_for
+        - waits_for_count
+        - waits_for_you
+      properties:
+        step:
+          $ref: "#/components/schemas/PayrollMonthStepCode"
+        state:
+          $ref: "#/components/schemas/PayrollMonthStepState"
+        required:
+          type: boolean
+          description: >-
+            False: the server lets the run go on without this step.
+        done_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: >-
+            Null when it is not done, and always for REQUESTS.
+        waiting_count:
+          type: integer
+          format: int64
+          description: >-
+            REQUESTS: how many wait. 0 for the other steps.
+        waits_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: >-
+            Who can do it: the approvers of what waits, else those who hold the right. By employee code, at most 10. Empty when it is done or passed, when the approver is not known before the run is sent, and for users without an employee record.
+        waits_for_count:
+          type: integer
+          format: int64
+          description: >-
+            All of them, also those not named in `waits_for`.
+        waits_for_you:
+          type: boolean
+          description: >-
+            The caller is one of them.
+    PayrollMonthStepCode:
+      type: string
+      description: >-
+        In this order. ATTENDANCE = the sheet of the month is confirmed. REQUESTS = no leave, attendance correction or loan change that touches the month waits. CALCULATE = calculated, and nothing asks for a new calculation. SEND = sent for approval.
+      enum:
+        - ATTENDANCE
+        - REQUESTS
+        - CALCULATE
+        - SEND
+        - APPROVE
+        - LOCK
+    PayrollMonthStepState:
+      type: string
+      description: >-
+        NOW = the one thing to do now. LATER = its turn comes later. PASSED = the run was sent without it.
+      enum:
+        - DONE
+        - NOW
+        - LATER
+        - PASSED
     PayrollRun:
       type: object
       description: A payroll run with its totals.
@@ -20652,6 +22017,7 @@ components:
         - org_unit_name_en
         - job_title_ar
         - job_title_en
+        - nationality
         - payment_method
       properties:
         employee_code:
@@ -20669,6 +22035,9 @@ components:
           type:
             - string
             - "null"
+        nationality:
+          type: string
+          description: ISO 3166-1 alpha-3 (card T-0201).
         org_unit_name_ar:
           type:
             - string
@@ -22756,6 +24125,11 @@ components:
             - string
             - "null"
           format: uuid
+        custody_type:
+          oneOf:
+            - $ref: "#/components/schemas/AssetTypeRef"
+              description: The company's type of the item (absent until the types were first used).
+            - type: "null"
         id:
           type: string
           format: uuid
@@ -22773,8 +24147,11 @@ components:
           type:
             - string
             - "null"
+        state:
+          $ref: "#/components/schemas/AssetState"
         status:
           $ref: "#/components/schemas/AssetStatus"
+          description: Coarse; `state` says whether a RETIRED item is in maintenance, lost or written off.
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         value:
@@ -22820,6 +24197,12 @@ components:
             - string
             - "null"
           description: Up to 100 characters.
+        type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: A company type of the same category; omit for the built-in type of the category.
         value:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -22863,6 +24246,12 @@ components:
           type:
             - string
             - "null"
+        type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: A company type of the same category; omit to keep the type (or, with another category, for the built-in type of that category).
         value:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -22892,6 +24281,16 @@ components:
         - return_note
         - created_at
       properties:
+        accessories:
+          type: array
+          items:
+            type: string
+          description: What was handed over with the item.
+        accessories_missing:
+          type: array
+          items:
+            type: string
+          description: Accessories that did not come back with it.
         acknowledged:
           type: boolean
           description: The signed acknowledgement of receipt.
@@ -22922,9 +24321,23 @@ components:
           $ref: "#/components/schemas/Condition"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        custody_type:
+          oneOf:
+            - $ref: "#/components/schemas/AssetTypeRef"
+              description: The company's type of the item (absent until the types were first used).
+            - type: "null"
+        dispute:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyDispute"
+            - type: "null"
         employee_id:
           type: string
           format: uuid
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The day the item is expected back.
+            - type: "null"
         id:
           type: string
           format: uuid
@@ -22932,6 +24345,15 @@ components:
           type:
             - string
             - "null"
+        overdue:
+          type: boolean
+          description: OPEN after the expected day.
+        request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The custody request this hand-over answers.
         return_note:
           type:
             - string
@@ -22944,8 +24366,20 @@ components:
           type:
             - string
             - "null"
+        stage:
+          $ref: "#/components/schemas/CustodyStage"
+          description: Derived by the server.
         status:
           $ref: "#/components/schemas/AssignmentStatus"
+        undertaking_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The wording of the undertaking accepted with the receipt.
+        undertaking_required:
+          type: boolean
+          description: The undertaking must be accepted to confirm the receipt in the app.
         value:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -22959,6 +24393,13 @@ components:
         - assigned_on
         - condition
       properties:
+        accessories:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: "What goes with the item: at most 20 names of 1–60 characters."
         asset_id:
           type: string
           format: uuid
@@ -22971,11 +24412,22 @@ components:
         employee_id:
           type: string
           format: uuid
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: On or after the assignment date; omit when no return is planned.
+            - type: "null"
         note:
           type:
             - string
             - "null"
           description: Up to 500 characters.
+        request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The employee's APPROVED request for an item: it becomes COMPLETED."
         signed_form:
           type: boolean
           description: The employee signed the paper acknowledgement form (otherwise he acknowledges in the app).
@@ -22997,6 +24449,7 @@ components:
       enum:
         - OPEN
         - RETURNED
+        - CANCELLED
     Clearance:
       type: object
       description: The clearance of one employee.
@@ -23146,9 +24599,16 @@ components:
         - returned_on
         - condition
       properties:
+        accessories_missing:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: Which of the accessories handed over did not come back.
         condition:
           $ref: "#/components/schemas/Condition"
-          description: LOST = not given back (the asset is then retired by HR).
+          description: LOST = not given back; DAMAGED = the asset goes to maintenance.
         note:
           type:
             - string
@@ -23157,6 +24617,526 @@ components:
         returned_on:
           $ref: "#/components/schemas/CivilDate"
           description: On or after the assignment date, not after today.
+      additionalProperties: false
+    AcknowledgeInput:
+      type: object
+      description: The employee confirms the receipt.
+      properties:
+        undertaking_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The undertaking he read and accepts (`GET /v1/custody/undertaking`): the one in force."
+      additionalProperties: false
+    AssetNumberKind:
+      type: string
+      description: What the number of an item (`serial_number`) is.
+      enum:
+        - SERIAL
+        - PLATE
+        - IMEI
+        - CARD_NUMBER
+        - NONE
+    AssetState:
+      type: string
+      description: Where an asset is now (T-0154).
+      enum:
+        - AVAILABLE
+        - ASSIGNED
+        - MAINTENANCE
+        - LOST
+        - RETIRED
+    AssetTypeRef:
+      type: object
+      description: The type of an asset, with what its number is.
+      required:
+        - id
+        - name_ar
+        - name_en
+        - number_kind
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        number_kind:
+          $ref: "#/components/schemas/AssetNumberKind"
+    CustodyCorrectionInput:
+      type: object
+      description: HR corrects a disputed hand-over and asks the employee to confirm again.
+      required:
+        - condition
+        - accessories
+      properties:
+        accessories:
+          type: array
+          items:
+            type: string
+          description: What was really handed over with the item.
+        condition:
+          $ref: "#/components/schemas/Condition"
+          description: The condition handed over (not LOST).
+      additionalProperties: false
+    CustodyDispute:
+      type: object
+      description: The employee's last objection to a hand-over.
+      required:
+        - reason
+        - note
+        - disputed_at
+        - resolved_at
+      properties:
+        disputed_at:
+          $ref: "#/components/schemas/Timestamp"
+        note:
+          type:
+            - string
+            - "null"
+        reason:
+          $ref: "#/components/schemas/CustodyDisputeReason"
+        resolved_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: null = HR has not answered yet.
+            - type: "null"
+    CustodyDisputeInput:
+      type: object
+      description: The employee reports a problem with a hand-over instead of confirming it.
+      required:
+        - reason
+      properties:
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+        reason:
+          $ref: "#/components/schemas/CustodyDisputeReason"
+      additionalProperties: false
+    CustodyDisputeReason:
+      type: string
+      description: Why the employee does not confirm the receipt.
+      enum:
+        - NOT_RECEIVED
+        - CONDITION_DIFFERS
+        - MISSING_ACCESSORIES
+        - OTHER
+    CustodyExpectedReturnInput:
+      type: object
+      description: A new expected return of an item that is with the employee.
+      properties:
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Today or later; omit when no return is planned any more.
+            - type: "null"
+      additionalProperties: false
+    CustodyMaintenanceInput:
+      type: object
+      description: "Where an asset goes: to maintenance, or back into stock."
+      required:
+        - in_maintenance
+      properties:
+        in_maintenance:
+          type: boolean
+          description: "`true` = an item in stock goes to maintenance; `false` = back in stock (repaired, or a lost item that was found)."
+      additionalProperties: false
+    CustodyRequest:
+      type: object
+      description: A custody request.
+      required:
+        - id
+        - employee_id
+        - kind
+        - custody_type
+        - assignment_id
+        - asset_code
+        - asset_name
+        - wanted_on
+        - expected_return_on
+        - reason
+        - status
+        - approval_request_id
+        - decided_at
+        - created_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "ISSUE: the approval request that decides it."
+        asset_code:
+          type:
+            - string
+            - "null"
+          description: "RETURN: the item."
+        asset_name:
+          type:
+            - string
+            - "null"
+          description: "RETURN: the item."
+        assignment_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "RETURN: the assignment to give back."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        custody_type:
+          oneOf:
+            - $ref: "#/components/schemas/AssetTypeRef"
+              description: The type asked for, or the type of the item to give back.
+            - type: "null"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "ISSUE: when he expects to give it back (null = no planned return)."
+            - type: "null"
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/CustodyRequestKind"
+        reason:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/CustodyRequestStatus"
+        wanted_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "ISSUE: needed from; RETURN: the proposed day."
+    CustodyRequestInput:
+      type: object
+      description: Ask for an item, or to give one back (for oneself).
+      required:
+        - kind
+        - wanted_on
+      properties:
+        assignment_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "RETURN (required): an OPEN assignment of one's own."
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: ISSUE only, on or after `wanted_on`.
+            - type: "null"
+        kind:
+          $ref: "#/components/schemas/CustodyRequestKind"
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters.
+        type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "ISSUE (required): an active type."
+        wanted_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Today or later, at most a year ahead.
+      additionalProperties: false
+    CustodyRequestKind:
+      type: string
+      description: What the employee asks for.
+      enum:
+        - ISSUE
+        - RETURN
+    CustodyRequestPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    CustodyRequestStatus:
+      type: string
+      enum:
+        - PENDING
+        - APPROVED
+        - REJECTED
+        - CANCELLED
+        - COMPLETED
+    CustodyStage:
+      type: string
+      description: Where an assignment stands today (spec 13 §10), derived by the server.
+      enum:
+        - AWAITING_RECEIPT
+        - DISPUTED
+        - HELD
+        - RETURN_DUE
+        - RETURNED
+        - CANCELLED
+    CustodySummary:
+      type: object
+      description: What waits in the company's custody today.
+      required:
+        - open
+        - awaiting_receipt
+        - disputed
+        - overdue
+        - requests_to_hand_over
+        - requests_to_collect
+      properties:
+        awaiting_receipt:
+          type: integer
+          format: int64
+          description: Hand-overs the employee has not confirmed.
+        disputed:
+          type: integer
+          format: int64
+          description: Hand-overs the employee disputes.
+        open:
+          type: integer
+          format: int64
+          description: Items with employees (OPEN assignments).
+        overdue:
+          type: integer
+          format: int64
+          description: Items not back after their expected day.
+        requests_to_collect:
+          type: integer
+          format: int64
+          description: Requests to give an item back that wait for the collection.
+        requests_to_hand_over:
+          type: integer
+          format: int64
+          description: Approved requests for an item that wait for the hand-over.
+    CustodyTransfer:
+      type: object
+      description: Both sides of a transfer.
+      required:
+        - returned
+        - opened
+      properties:
+        opened:
+          $ref: "#/components/schemas/Assignment"
+          description: The new employee's OPEN assignment, waiting for his confirmation.
+        returned:
+          $ref: "#/components/schemas/Assignment"
+          description: The first employee's assignment, now RETURNED.
+    CustodyTransferInput:
+      type: object
+      description: Move an item to another employee in one step.
+      required:
+        - to_employee_id
+        - transferred_on
+        - condition
+      properties:
+        accessories_missing:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: Accessories the first employee did not give back; the others go on with the item.
+        condition:
+          $ref: "#/components/schemas/Condition"
+          description: "The condition now (not DAMAGED or LOST: record a return instead)."
+        expected_return_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: On or after the transfer date; omit when no return is planned.
+            - type: "null"
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters, kept on both sides.
+        to_employee_id:
+          type: string
+          format: uuid
+        transferred_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: On or after the assignment date, not after today.
+      additionalProperties: false
+    CustodyType:
+      type: object
+      description: A type of custody item.
+      required:
+        - id
+        - category
+        - built_in
+        - name_ar
+        - name_en
+        - number_kind
+        - undertaking_required
+        - return_months
+        - accessories
+        - active
+        - updated_at
+      properties:
+        accessories:
+          type: array
+          items:
+            type: string
+          description: What normally goes with the item (a checklist for the hand-over).
+        active:
+          type: boolean
+          description: "`false` = archived: no new item or request uses it, existing items keep it."
+        built_in:
+          type: boolean
+          description: "One of the 9 built-in types: it can be renamed and archived like any other."
+        category:
+          $ref: "#/components/schemas/AssetCategory"
+          description: The built-in category the type belongs to (it never changes).
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        number_kind:
+          $ref: "#/components/schemas/AssetNumberKind"
+        return_months:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Normal time with the employee in months: the form proposes the return date from it."
+        undertaking_required:
+          type: boolean
+          description: The employee can only confirm the receipt together with the undertaking.
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    CustodyTypeInput:
+      type: object
+      description: A new type of custody item.
+      required:
+        - category
+        - name_ar
+        - name_en
+        - number_kind
+      properties:
+        accessories:
+          type: array
+          items:
+            type: string
+          description: At most 20 names of 1–60 characters, without repeats.
+        category:
+          $ref: "#/components/schemas/AssetCategory"
+        name_ar:
+          type: string
+          description: 1–100 characters, unique in the company.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        number_kind:
+          $ref: "#/components/schemas/AssetNumberKind"
+        return_months:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1–120.
+        undertaking_required:
+          type: boolean
+      additionalProperties: false
+    CustodyTypeList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyType"
+    CustodyTypeUpdate:
+      type: object
+      description: The editable fields of a type (full replacement).
+      required:
+        - name_ar
+        - name_en
+        - number_kind
+        - undertaking_required
+        - accessories
+        - active
+      properties:
+        accessories:
+          type: array
+          items:
+            type: string
+          description: At most 20 names of 1–60 characters, without repeats.
+        active:
+          type: boolean
+          description: "`false` archives the type."
+        name_ar:
+          type: string
+          description: 1–100 characters, unique in the company.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        number_kind:
+          $ref: "#/components/schemas/AssetNumberKind"
+        return_months:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1–120.
+        undertaking_required:
+          type: boolean
+      additionalProperties: false
+    CustodyUndertaking:
+      type: object
+      description: One wording of the custody undertaking.
+      required:
+        - id
+        - version
+        - text_ar
+        - text_en
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+          description: What an acknowledgement points at.
+        text_ar:
+          type: string
+        text_en:
+          type: string
+        version:
+          type: integer
+          format: int32
+    CustodyUndertakingInput:
+      type: object
+      description: A new wording of the undertaking.
+      required:
+        - text_ar
+        - text_en
+      properties:
+        text_ar:
+          type: string
+          description: 10–2000 characters.
+        text_en:
+          type: string
+          description: 10–2000 characters.
       additionalProperties: false
     Violation:
       type: object

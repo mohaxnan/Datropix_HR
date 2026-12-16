@@ -346,3 +346,56 @@ async fn switched_off_kinds_are_not_scanned() {
         ])
     );
 }
+
+/// T-0154: the employee is told a week and a day before an item is expected back; once the day has
+/// passed, HR and the direct manager are.
+#[tokio::test]
+async fn an_expected_custody_return_is_told_before_and_after() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (code, expected) in [
+        ("DUE-1", "2026-12-17"),
+        ("LATE-1", "2026-12-10"),
+        ("FAR-1", "2027-03-01"),
+    ] {
+        sqlx::query(
+            "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                        VALUES ($1, $2, 'PHONE', 'Synthetic phone') RETURNING id) \
+             INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out, \
+               acknowledged_at, acknowledged_via, expected_return_on) \
+             SELECT $1, a.id, e.id, DATE '2026-12-01', 'GOOD', now(), 'EMPLOYEE', $3::date FROM a, employees e \
+             WHERE e.tenant_id = $1 AND e.employee_code = 'STAFF'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(code)
+        .bind(expected)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    scan(&w, now()).await;
+    let staff = inbox(&w, &w.staff).await;
+    let due: Vec<_> = staff
+        .iter()
+        .filter(|n| n.kind == NotificationKind::CustodyReturnDue)
+        .map(|n| {
+            (
+                n.params.due_date.unwrap().to_string(),
+                n.params.threshold_days,
+            )
+        })
+        .collect();
+    assert_eq!(due, [("2026-12-17".to_owned(), Some(7))]);
+    assert!(!kinds(&staff).contains_key(&NotificationKind::CustodyReturnOverdue));
+    for who in [&w.hr, &w.manager] {
+        let told = kinds(&inbox(&w, who).await);
+        assert_eq!(told.get(&NotificationKind::CustodyReturnOverdue), Some(&1));
+        assert_eq!(told.get(&NotificationKind::CustodyReturnDue), None);
+    }
+    assert_eq!(scan(&w, now()).await.created, 0);
+    // The day before: a second reminder.
+    scan(&w, now() + TimeDelta::days(4)).await;
+    let staff = kinds(&inbox(&w, &w.staff).await);
+    assert_eq!(staff.get(&NotificationKind::CustodyReturnDue), Some(&2));
+}

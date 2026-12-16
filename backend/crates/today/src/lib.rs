@@ -7,9 +7,11 @@
 //! - [`alerts`] — the alert rows the daily job wrote, with per-user read / dismissed state;
 //! - [`generate`] — the daily job `today.alerts.generate` (schedule `today.alerts.daily`, 05:00
 //!   Saudi time) that writes and cleans the alert rows (migration 0018).
+//! - [`person`] — the first page of one person's file (T-0210), with the rights of each module it
+//!   shows.
 //!
-//! Every service opens the caller's tenant transaction, checks `today.board.read` FIRST, and only
-//! shows employees covered by the caller's grants of it (company-wide, legal entity, org unit,
+//! Every service of the board opens the caller's tenant transaction, checks `today.board.read`
+//! FIRST, and only shows employees covered by the caller's grants of it (company-wide, legal entity, org unit,
 //! team, self — `people::insights::scope_of`). People data comes only through `people::insights`,
 //! leave through `leave::absences`, approvals through `approvals::requests`.
 
@@ -17,6 +19,7 @@ pub mod alerts;
 pub mod board;
 pub mod generate;
 pub mod notify;
+pub mod person;
 
 use std::sync::Arc;
 

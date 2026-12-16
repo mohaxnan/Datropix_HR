@@ -591,6 +591,7 @@ mod tests {
                 answers: None,
                 form_fields: Vec::new(),
                 facts_withheld: false,
+                can_decide: false,
                 last_reminded_at: None,
                 can_remind: false,
             },

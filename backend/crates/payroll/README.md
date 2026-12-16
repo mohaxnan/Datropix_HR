@@ -50,6 +50,23 @@ key with the same content answers with the stored entry and changes nothing, als
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
 
+## Before the run, and the steps of the month (src/month.rs, T-0202)
+`GET /v1/payroll/months/check?legal_entity_id=&month=` (`payroll.run.read`): everyone whose salary would not be paid or not rightly,
+one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and where it is repaired (`place`, `record_id`).
+- **No second set of rules.** It runs the calculation in a transaction that is always rolled back, with a run that exists only there when
+  the month has none, and turns the payslips' warnings into reasons. A new warning appears by itself (place `RUN`). What the bank file
+  leaves out comes from `wps::skip_reasons`, a loan that is not paid out from the condition of `loans::payroll::hold_for_run`.
+- It costs a calculation and holds the same rows meanwhile: a loan change at that moment gets 409 `PAYROLL_BUSY`. Load it when
+  somebody looks at it, do not poll it.
+- A run that was sent is not calculated: the warnings are those of its stored payslips.
+- `NO_CONTRACT` of a payslip is `CONTRACT_ENDED` here when an earlier contract exists. `CONTRACT_ENDS_IN_MONTH`: the calculation pays the
+  whole month although the paying contract ends inside it. Warnings about the whole month stand in `month_notes`.
+- Not here: active employees a run leaves out, and the stop before approval. T-0150 uses this check for both.
+
+`GET /v1/payroll/months/state` (same right): ATTENDANCE, REQUESTS, CALCULATE, SEND, APPROVE, LOCK, exactly one of them `NOW` until the run is
+locked, each with the people it waits for. Reads only. ATTENDANCE and REQUESTS do not hold the run (`required` false): payroll does not
+read the confirmed sheet yet (T-0149 part 3).
+
 ## Work days (src/work_days.rs, T-0198d, migration 0043)
 Every payslip answers `work_days`: days of the month, days paid, days not paid with the reason and the amount each reason took
 (`JOINED`, `LEFT`, `ABSENCE`, `UNPAID_LEAVE`, `SICK_LEAVE` per tier, `NO_CONTRACT`), and the days HR added or took off. It is READ
@@ -110,6 +127,8 @@ most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layo
 note, so every page of a run not locked yet says so. One audit row `payroll.payslip.download_many` with the employees' ids. Two
 such files at a time on one server and one per company (`place`), else 429 `employee_ids: BUSY`. When the
 layout grows, run the ignored test `the_longest_file_fits`.
+Under an overtime line stand the four steps of the screen, from the stored `PayLine.overtime` (T-0218); a payslip without it prints
+as before. If the explanations make a file too large, one sentence replaces them (`shorten_explanations`) and the file still comes out.
 
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;

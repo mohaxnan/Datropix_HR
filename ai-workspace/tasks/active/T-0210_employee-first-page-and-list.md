@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | E2, E3, E5, E6, E26 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (server of slices 1 and 2) |
+| Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0200 slice 1 |
 | Reviewer | claude-qa |
-| Branch | task/T-0210-employee-first-page-and-list |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | task/T-0210-employee-first-page-and-list-s1 (server of slice 1), …-s2 (server of slice 2, on top of s1) |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
 HR opens a person and sees at once where he is today, what is missing, what ends soon and what waits. In the list he shows his own columns and downloads exactly the people he filtered.
@@ -37,6 +37,32 @@ Out (do NOT do here):
 - **T-0200**: none of its slices holds this first page, the list, the half-filled form or the print.
 - **T-0200**, and no card has them after this one either: move many people at once (E17); who changed a field and its old value, for all fields (E30; its slice 1 does it for job changes); take a person back (E37); look up a colleague (E36). They stand in the roadmap as lines, so that they are not lost.
 
+## Spec, slice 1: the first page (server built)
+`GET /v1/people/employees/{employee_id}/overview` answers the whole page in one call. No table, no migration.
+
+| Part | What it says | Right, on this person |
+|------|--------------|-----------------------|
+| `employee`, `status`, `job` | names, company, unit, job title, work location, manager, latest contract WITHOUT pay, the next job change that waits | `people.employee.read` (whole company), as for the file. Without it 403, unknown or foreign 404 |
+| `today.status` | AT_WORK, CHECKED_OUT, NOT_CHECKED_IN, ABSENT, ON_LEAVE, HOLIDAY, DAY_OFF, NOT_SCHEDULED, EXEMPT, NOT_EMPLOYED; null when the open parts do not tell | from the two parts below and the dates of service |
+| `today.attendance` | check-in, check-out, start and end of today's hours | `time.attendance.read` |
+| `today.leave` | the leave that covers today, the next one within 90 days | `leave.request.read` |
+| `missing` | codes, most important first; `personal` tells whether emergency contact and national address were looked at | as the file; the two private ones `people.personal.read` |
+| `ending` | documents, licences, contract, probation: within 90 days or already ended | as the file |
+| `requests` | open requests about him, whom each waits for, overdue; at most 20 and `more` | `approvals.request.read` |
+| `tasks` | open tasks about him; at most 20 and `more` | `tasks.task.read` |
+
+Every part has a `state`: OPEN, CLOSED (no right: empty, and it does not tell whether something is there) or FAILED (could not be
+loaded; the rest stays).
+
+Decided here (routine, the safest simple answer):
+- ABSENT only when today's working hours are over without a check-in; before that NOT_CHECKED_IN. After midnight a night shift of
+  yesterday is not shown. Approved leave comes before a public holiday inside it.
+- Missing identity: national ID for a Saudi, iqama for a resident, nothing for citizens of the other Gulf states. Work location only in a
+  company that uses them. The person at the top of the company always "lacks" a manager: the web shows it as a hint, not as an error.
+- A renewed document or licence hides its older one. Nothing "ends" for somebody who has left.
+- A payroll run is never shown as a request about the person who sent it. No facts and no answers of a request stand on the page.
+- Knowing that an emergency contact is missing opens no private value, so it is not audited; opening the values still is.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/people/**, backend/crates/today/** (read), web/src/modules/people/**, mocks and i18n files
@@ -60,8 +86,16 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
+- Slice 1, server: nothing was compiled or run locally (low memory). CI of the pull request is the test: `crates/today/tests/person_db.rs`,
+  `tasks_db.rs::the_open_tasks_about_a_person_need_the_right_on_him`, unit tests in `people::overview` and `attendance::now`, the permission
+  matrix and the contract check. The speed with 1,000 people is NOT measured.
 - Test command + result:
 - Screenshots / logs:
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+- 2026-12-16 claude-backend: claimed; spec and server of slice 1 (PR from branch …-s1). `backend/crates/attendance` (new file `now.rs`),
+  `approvals` and `tasks` each got one read function for the page; no active card holds them.
+- 2026-12-17 claude-qa: PR #487 (slice 1 server) fast lane APPROVE at ecec1734, merged --no-ff to main. Review
+  `reports/reviews/2026-12-17_claude-qa_PR487_T-0210-slice1.md`; notes q487-1..5 in T-0116. Card stays active (slice 1 web,
+  slices 2–3; speed with 1,000 people still to measure).

@@ -453,6 +453,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
     INVALID_VALUE: 'entries.error.nameSymbols',
     NOT_FOUND: 'entries.error.nameGone',
     RESERVED_CODE: 'entries.error.nameReserved',
+    NAME_STOPPED: 'entries.error.nameStopped',
   };
   const named = (field: string, fallback: string | undefined) => {
     const found = details.find((detail) => detail.field.split('.').pop() === field);
