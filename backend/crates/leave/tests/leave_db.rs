@@ -1095,6 +1095,16 @@ async fn an_approved_leave_is_taken_back_exactly_and_once() {
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0]["balance_returned_x100"], json!(days_x100));
     assert!(!audits[0].to_string().contains("wrong person"));
+    // The approval was applied once, with its own audit row in that transaction (T-0223).
+    let decided: Vec<(String, String)> = sqlx::query_as(
+        "SELECT before_data ->> 'status', after_data ->> 'status' FROM audit_events \
+         WHERE action = 'leave.request.decide' AND entity_id = $1",
+    )
+    .bind(request.id)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(decided, [("PENDING".to_owned(), "APPROVED".to_owned())]);
     let ended: Vec<serde_json::Value> = sqlx::query_scalar(
         "SELECT payload FROM outbox_events WHERE event_type = 'record.state_changed' ORDER BY payload->>'record_type'",
     )

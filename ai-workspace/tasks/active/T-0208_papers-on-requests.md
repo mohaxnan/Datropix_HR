@@ -104,3 +104,9 @@ Out (do NOT do here):
   - Raise: pay changes only through the contract, and the contract row is replaced, so the paper belongs to the line in the history, which
     never changes (`employment_event_paper`, lines SALARY_CHANGE and CONTRACT_CHANGE). Saving a contract now names that line.
   - The employee does not see the paper of a move or raise: telling him is T-0200 slice 2.
+- 2026-12-17 claude-qa: **slice 1 server (#484) reviewed (fast lane) → APPROVE, merged locally (noreply).** 0050 blob b67d7abd = claude-db
+  sign-off; records/db-0050-0055 taken in. Checked in code + new tests (CI 18/18 green at 986b7827, nothing run locally: low memory):
+  unsent seen by its sender only (`seen_by_kind` in list and every access); taken once in the submit/resubmit transaction under row locks,
+  trigger allows unsent → record once and only QUARANTINED/CLEAN; sweep at register + 24 h 5 min removes an unsent file and purges its bytes;
+  another person's or company's id → NOT_FOUND; open needs CLEAN; request files open only for who sees the answers (Attach/Remove always
+  refused); per-person (30) limit under an advisory lock per membership. Non-blocking: q484-1..3 in T-0116. Card stays ACTIVE (slice 2, web).

@@ -61,6 +61,10 @@ export function lockRefusalOf(failure: ApiFailure): LatePerson[] | null {
   return latePeopleOf(failure) ?? (entries ? [] : null);
 }
 
+/** Somebody kept saving changes while the run was checked: nothing was done, the same press can be tried again (T-0223). */
+export const isRunBusy = (failure: ApiFailure | null) =>
+  failure?.details.some((detail) => detail.field === 'run' && detail.code === 'PAYROLL_BUSY') ?? false;
+
 /**
  * Sending or locking refused because the pay changed. `refused`: who and why, until the run is
  * calculated again (`count` = how often it was refused or asked for). `compared`: what that
