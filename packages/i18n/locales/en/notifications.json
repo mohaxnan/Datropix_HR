@@ -77,7 +77,10 @@
     "TASK_MENTION": "You were mentioned on task {{task}}",
     "TASK_DONE": "A task you assigned is done: {{task}}",
     "TASK_REASSIGNED": "A task of yours was reassigned: {{task}}",
-    "TASK_CANCELLED": "Task cancelled: {{task}}"
+    "TASK_CANCELLED": "Task cancelled: {{task}}",
+    "ATTENDANCE_OPEN_DAYS": "Your attendance for {{period}} has days for you to check.",
+    "ATTENDANCE_CONFIRMED": "Your attendance sheet for {{period}} is confirmed.",
+    "ATTENDANCE_DIFFERENCE_ADDED": "A difference in your attendance for {{period}} was recorded for a later salary."
   },
   "settings": {
     "title": "Alert settings",

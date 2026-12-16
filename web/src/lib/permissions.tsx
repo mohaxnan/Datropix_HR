@@ -66,6 +66,7 @@ export const PERMISSION = {
   // Monthly attendance sheet (T-0149 contract).
   timeSheetReview: 'time.sheet.review',
   timeSheetManage: 'time.sheet.manage',
+  timeSheetConfirm: 'time.sheet.confirm',
   // Shifts & roster (T-0144 contract).
   timeRosterRead: 'time.roster.read',
   timeRosterAssign: 'time.roster.assign',

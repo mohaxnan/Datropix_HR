@@ -85,7 +85,10 @@
     "TASK_MENTION": "أُشير إليك في تعليق على مهمة {{task}}",
     "TASK_DONE": "أُنجزت مهمة أسندتها: {{task}}",
     "TASK_REASSIGNED": "أُعيد إسناد مهمة كانت لديك: {{task}}",
-    "TASK_CANCELLED": "أُلغيت مهمة: {{task}}"
+    "TASK_CANCELLED": "أُلغيت مهمة: {{task}}",
+    "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
+    "ATTENDANCE_CONFIRMED": "أُكّد كشف حضورك لشهر {{period}}.",
+    "ATTENDANCE_DIFFERENCE_ADDED": "سُجّل فرق في حضورك لشهر {{period}} لراتب لاحق."
   },
   "settings": {
     "title": "إعدادات التنبيهات",

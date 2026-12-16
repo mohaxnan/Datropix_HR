@@ -8,7 +8,7 @@ import { isoWeekday, saudiTimeOf } from '../timeModel';
 import { useTimeTranslation } from '../useTimeTranslation';
 import { SHEET_MAX, SHEET_PAGE_SIZE } from './sheetApi';
 import type { ActionRights } from './sheetModel';
-import type { SheetEmployee, SheetItem, SheetKey, TimeSheet } from './sheetTypes';
+import type { SheetDayValue, SheetEmployee, SheetItem, SheetKey, TimeSheet } from './sheetTypes';
 import { useSheetTranslation } from './useSheetTranslation';
 
 // --- shared state of the page --------------------------------------------------------------------
@@ -22,9 +22,16 @@ export interface SheetMessage {
 
 /** What the caller may do. Apart from the rest because it never changes: rows do not draw again for a message. */
 export interface SheetAccess {
+  /** Decides rows: the permission AND an open sheet (a confirmed one is read only). */
   readonly canDecide: boolean;
-  /** Gives the manager's answers (and does not decide). */
+  /** Gives the manager's answers (and does not decide), on an open sheet. */
   readonly canReview: boolean;
+  /** Has the permission to manage sheets, whatever the state of this one: files, history, differences. */
+  readonly manages: boolean;
+  /** Only reviews his team, whatever the state of this sheet. */
+  readonly reviews: boolean;
+  /** Confirms and reopens. */
+  readonly confirms: boolean;
   readonly isOwner: boolean;
   readonly rights: ActionRights;
 }
@@ -37,8 +44,14 @@ export function useSheetAccess(): SheetAccess {
   return value;
 }
 
+/** The parts of the page a message can lead to. */
+export const SECTION = { decide: 'sheet-decide', differences: 'sheet-differences' } as const;
+export type SectionId = (typeof SECTION)[keyof typeof SECTION];
+
 export interface SheetContextValue {
   readonly sheetKey: SheetKey;
+  /** Null when the caller's list of sheets did not name it. */
+  readonly entityName: string | null;
   readonly sheet: TimeSheet;
   readonly message: SheetMessage | null;
   readonly say: (message: SheetMessage | null) => void;
@@ -52,6 +65,9 @@ export interface SheetContextValue {
    */
   readonly changed: (source: string, openDelta?: number) => void;
   readonly openPerson: (employee: SheetEmployee['employee']) => void;
+  /** Opens a part of the page and moves the focus to its title. */
+  readonly goTo: (section: SectionId) => void;
+  readonly jump: { readonly n: number; readonly section: SectionId } | null;
   /** The page's footer, where a section puts its bar for the selected rows. */
   readonly footer: HTMLElement | null;
 }
@@ -214,7 +230,20 @@ export function useSheetText() {
     item.decision
       ? t(`decision.${item.decision.decision}`, { minutes: duration(item.decision.accepted_minutes ?? 0) })
       : '';
-  return { day, name, subject, facts, times, duration, decision, deviations };
+  /** One day as a sheet counts it, in one line; null = the person was left out, so nothing was counted. */
+  const dayValue = (value: SheetDayValue | null): string => {
+    if (!value) return t('diff.nothing');
+    const parts = [time(`day.${value.status}`), ...times(value.check_in, value.check_out)];
+    if (value.absence_excused) parts.push(t('diff.excused'));
+    if (value.missing_punch) parts.push(t('diff.missing'));
+    parts.push(...deviations(value));
+    if (value.minutes_waived) parts.push(t('diff.waived'));
+    if (value.overtime_accepted_minutes > 0) parts.push(t('diff.accepted', { value: duration(value.overtime_accepted_minutes) }));
+    if (value.overtime_refused_minutes > 0) parts.push(t('diff.refused', { value: duration(value.overtime_refused_minutes) }));
+    if (value.overtime_waiting_minutes > 0) parts.push(t('diff.waiting', { value: duration(value.overtime_waiting_minutes) }));
+    return parts.join(' · ');
+  };
+  return { day, name, subject, facts, times, duration, decision, deviations, dayValue };
 }
 
 // --- small parts ---------------------------------------------------------------------------------

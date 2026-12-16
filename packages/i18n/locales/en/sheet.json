@@ -1,28 +1,29 @@
 {
   "title": "Monthly attendance sheet",
-  "subtitle": "Review the month's exceptions and decide each one. All other days are computed for you.",
+  "subtitle": "Review the month's exceptions, decide each one, then confirm the sheet. All other days are computed for you.",
   "entity": {
     "label": "Legal entity",
     "choose": "Choose the legal entity",
-    "pickTitle": "Choose the legal entity",
-    "pickBody": "Each legal entity has one attendance sheet a month.",
-    "unknownTitle": "Your team's legal entity is not known",
-    "unknownBody": "Your access does not include the list of legal entities. Ask HR for the link to this month's sheet. The entity is remembered here after the first time.",
-    "noneTitle": "No legal entity",
-    "noneBody": "Add a legal entity in the company profile first."
+    "pickTitle": "Choose a sheet",
+    "pickBody": "Each legal entity has one attendance sheet a month. These are the {{month}} sheets within your access.",
+    "unknownTitle": "Your access does not include attendance sheets",
+    "unknownBody": "The sheet needs access to review, prepare or confirm it. You can check your own attendance record at any time.",
+    "noneTitle": "There is no sheet for you in this month",
+    "noneBody": "Nobody within your access was employed in {{month}}. Choose another month.",
+    "open": "Open the sheet of {{name}}",
+    "myRecord": "Open my attendance record"
   },
   "status": {
     "open": "Open",
     "running": "Open · month in progress",
     "reopened": "Open · reopened",
-    "confirmed": "Confirmed"
+    "confirmed": "Confirmed",
+    "sent": "Confirmed · pay run sent"
   },
   "head": {
     "computedTo": "Computed up to {{date}}",
     "notComputed": "No day of this month is over yet.",
     "closesOn": "The sheet closes on {{date}}",
-    "confirmedBy": "Confirmed by {{name}} on {{date}}",
-    "confirmedAt": "Confirmed on {{date}}",
     "excluded_one": "{{count}} employee left out",
     "excluded_other": "{{count}} employees left out"
   },
@@ -32,12 +33,11 @@
     "later": "Not available yet",
     "review": "Settle the exceptions",
     "confirm": "Confirm the sheet",
-    "payroll": "Calculate payroll from the sheet"
+    "payroll": "Calculate payroll from the sheet",
+    "done": "Done",
+    "next": "Next step"
   },
-  "notYet": "Confirming the sheet is not available yet. Your decisions here are saved from now on, and they do not change any pay.",
   "payNote": "This does not change any pay now.",
-  "export": "To download the month's numbers in Excel, open the",
-  "exportLink": "attendance report",
   "unit": {
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
@@ -53,7 +53,11 @@
     "decide": "Needs your decision",
     "review": "Needs your answer",
     "policy": "Settled by company policy",
-    "people": "All employees"
+    "people": "All employees",
+    "leftOpen": "Left undecided at confirmation",
+    "differences": "Differences from earlier months",
+    "since": "Changes after the confirmation",
+    "history": "Sheet history"
   },
   "decide": {
     "count_one": "{{count}} row needs a decision",
@@ -64,9 +68,11 @@
   },
   "open": {
     "none": "Nothing needs your decision.",
-    "noneBody": "Confirming the sheet will be the next step once it is available.",
+    "noneBody": "What is left is to confirm the sheet, at the bottom of the page.",
     "noneReview": "Nothing in your team needs your answer.",
-    "nonePolicy": "No late arrival, early leave or short hours this month."
+    "nonePolicy": "No late arrival, early leave or short hours this month.",
+    "noneHint": "Someone with access to confirm the sheet does that.",
+    "noneConfirmed": "Every row was decided before the confirmation."
   },
   "type": {
     "ALL": "All",
@@ -197,7 +203,8 @@
     "saved_other": "Review recorded for {{count}} employees",
     "progress": "Reviewed by managers: {{done}} of {{total}} teams",
     "waiting": "Not reviewed yet: {{names}}",
-    "more": "and {{n}} more"
+    "more": "and {{n}} more",
+    "closed": "The sheet is confirmed, so it no longer takes your answers."
   },
   "denied": {
     "decide": "You can view only. Deciding needs access to manage the sheet."
@@ -216,7 +223,7 @@
   },
   "nopunch": {
     "title": "There are no punches in this month",
-    "body": "Import the punch file so this month's days can be judged. They are not listed here as absences, because the file may simply be missing.",
+    "body": "Import the punch file, or confirm with no effect on pay if the company does not record attendance. The days are not listed here as absences, because the file may simply be missing.",
     "noRight": "Someone with access to manage punches can import the file."
   },
   "reason": {
@@ -327,7 +334,8 @@
     "notes": "Days with something to note",
     "noNotes": "Nothing to note in this month's days.",
     "fullMonth": "Open the attendance record",
-    "noDays": "No day is judged yet."
+    "noDays": "No day is judged yet.",
+    "live": "The list of days shows attendance as it is now. The totals and decisions are the ones stored with the confirmed sheet."
   },
   "exclude": {
     "title": "Leave {{name}} out of the sheet",
@@ -335,5 +343,215 @@
     "when": "This applies once payroll uses the confirmed sheet. It does not change any pay now.",
     "band": "Left out of the sheet. Reason: {{reason}}",
     "by": "Left out by {{name}} on {{date}}"
+  },
+  "payTruth": "Your decisions and confirming the sheet do not change any pay now. A payroll run uses attendance as it is at calculation time and does not read the confirmed sheet yet.",
+  "confirm": {
+    "button": "Confirm the sheet",
+    "title": "Confirm the {{month}} attendance sheet",
+    "loading": "Reading the numbers of the sheet…",
+    "ready": "The sheet is ready to be confirmed.",
+    "notReady": "Something still stops the confirmation.",
+    "notOver": "You can confirm from {{date}}.",
+    "summary": "What you are confirming",
+    "row": {
+      "entity": "Legal entity",
+      "month": "Month",
+      "people": "Employees on the sheet",
+      "excluded": "Left out",
+      "absent": "Absence without leave",
+      "excused": "Excused absence",
+      "leave": "Leave",
+      "late": "Late",
+      "early": "Early leave",
+      "short": "Short hours",
+      "missing": "Days with a missing punch",
+      "accepted": "Accepted overtime",
+      "refused": "Refused overtime",
+      "added": "Differences recorded for this month"
+    },
+    "ofPeople": "{{value}} ({{people}})",
+    "was": "Was: {{value}}",
+    "large": "This sheet is large, so its numbers are not added up here. Check them in the Excel file before you confirm.",
+    "left_one": "{{count}} row is still undecided. Its day is confirmed as computed.",
+    "left_other": "{{count}} rows are still undecided. Their days are confirmed as computed.",
+    "excludedNote": "The days of people who are left out become differences after the confirmation, to be decided one by one.",
+    "laterDays": "Days after {{date}} are not on this sheet. They appear as differences on the next one.",
+    "after": "After confirming, these numbers change only if the sheet is reopened with a reason. The employees get a notice.",
+    "changed": "The numbers changed after you read them, so the sheet was not confirmed. Review the changes, then confirm.",
+    "changedSame": "The sheet changed after you read it, so it was not confirmed. The totals below are the same. Check the days if you wish, then confirm.",
+    "back": "Back to the sheet",
+    "again": "Read the sheet again",
+    "blockedTitle": "The {{month}} sheet cannot be confirmed now",
+    "blockedBody": "Settle the following, then confirm the sheet.",
+    "alreadyTitle": "The {{month}} sheet is already confirmed",
+    "alreadyBy": "Confirmed by {{name}} on {{date}}. Nothing new was saved.",
+    "alreadyAt": "Confirmed on {{date}}. Nothing new was saved.",
+    "done": "The {{month}} sheet is confirmed. No pay has changed.",
+    "withoutEffect": "Confirm with no effect on pay",
+    "withoutEffectNote": "There are no punches in this month. The sheet is saved with no absence, late arrival or overtime for anyone.",
+    "withoutEffectReason": "Why it is confirmed without punches",
+    "historyHint": "The reason is shown in the sheet history.",
+    "block": {
+      "NOT_OVER": "The days of this sheet are not over yet. You can confirm from {{date}}.",
+      "REACH": "To confirm, your access must cover every employee on the sheet. Ask someone who manages the whole legal entity to confirm it, or ask for wider access.",
+      "ELSEWHERE": "An employee moved to this legal entity during the month and has a difference waiting on the sheet of the earlier entity for the same month. Open that sheet and decide the difference first.",
+      "ITEMS": "Some rows of the sheet still need a decision.",
+      "DIFFERENCES_one": "{{count}} difference from an earlier month waits for a decision.",
+      "DIFFERENCES_other": "{{count}} differences from earlier months wait for a decision.",
+      "MUST_one": "{{count}} row changes pay and is not decided yet (absence or overtime).",
+      "MUST_other": "{{count}} rows change pay and are not decided yet (absence or overtime).",
+      "STOP_one": "{{count}} row is not decided. The company chose to stop the confirmation while an exception is open.",
+      "STOP_other": "{{count}} rows are not decided. The company chose to stop the confirmation while an exception is open.",
+      "goItems": "Show the rows",
+      "goDifferences": "Show the differences"
+    },
+    "refused": {
+      "HAS_PUNCHES": "Punches have arrived for this month, so it cannot be confirmed without effect. Review its days, then confirm it with its numbers.",
+      "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again."
+    }
+  },
+  "confirmed": {
+    "by": "Confirmed by {{name}} on {{date}} · version {{n}}",
+    "at": "Confirmed on {{date}} · version {{n}}",
+    "readOnly": "The numbers of this sheet are stored and read only. They change only if the sheet is reopened.",
+    "withoutEffect": "Confirmed with no effect on pay, because the month has no punches.",
+    "since_one": "{{count}} change arrived after the confirmation.",
+    "since_other": "{{count}} changes arrived after the confirmation.",
+    "sinceOpen": "Reopen the sheet to take the change into it, or decide the difference to record it for a later salary.",
+    "sinceClosed": "The sheet cannot be reopened now, so decide each difference on its own.",
+    "show": "Show the changes"
+  },
+  "files": {
+    "title": "Files of the sheet",
+    "pdf": "Download PDF",
+    "xlsx": "Download Excel",
+    "busy": "Preparing…",
+    "unit": "Employees of the department",
+    "hint": "Both files are in Arabic and contain only the employees within your access.",
+    "draft": "The sheet is not confirmed, so every page of the PDF says that it is a draft.",
+    "TOO_MANY_ROWS": "The sheet is too long for one file. Choose one department, then download its file."
+  },
+  "reopen": {
+    "button": "Reopen the sheet",
+    "title": "Reopen the {{month}} sheet",
+    "body": "Your decisions are kept and the confirmed version stays in the sheet history. The days are computed again, and the sheet must then be confirmed again.",
+    "reason": "Why you reopen it",
+    "reasonLength": "Write 10 to 300 characters.",
+    "reasonHint": "10 to 300 characters. The reason is shown in the sheet history.",
+    "CALCULATED": "This month has a calculated pay run. Check it after you change the sheet.",
+    "waiting_one": "{{count}} waiting difference is closed, because its day counts in the sheet again.",
+    "waiting_other": "{{count}} waiting differences are closed, because their days count in the sheet again.",
+    "done": "The {{month}} sheet is open again. Confirm it once you have made your changes.",
+    "why": {
+      "SENT": "The sheet cannot be reopened now: the pay run of this month is with the approver. If the run is returned or refused, the sheet can be reopened.",
+      "APPROVED": "The sheet cannot be reopened: the pay run of this month is approved. Any change appears here as a difference that you decide for a later salary.",
+      "LOCKED": "The sheet cannot be reopened: the pay run of this month is locked. Any change appears here as a difference that you decide for a later salary.",
+      "noRight": "Someone with access to confirm the sheet can reopen it."
+    },
+    "refused": {
+      "NOT_CONFIRMED": "The sheet is already open. Someone else reopened it.",
+      "PAYROLL_SENT": "The pay run of this month was sent for approval, so the sheet cannot be reopened. It can be if the run is returned or refused; otherwise decide the changes as differences for a later salary.",
+      "DIFFERENCE_SETTLED": "A difference of this sheet was already settled, so reopening it would count the effect twice. Any new change appears as a difference that you decide for a later salary.",
+      "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again.",
+      "OUT_OF_REACH": "To reopen it, your access must cover every employee on the sheet."
+    }
+  },
+  "history": {
+    "empty": "This sheet has not been confirmed or reopened yet.",
+    "CONFIRMED": "Confirmed · version {{n}}",
+    "REOPENED": "Reopened · after version {{n}}",
+    "TEAM_REVIEWED": "A manager reviewed the team",
+    "by": "{{name}} on {{date}}",
+    "at": "On {{date}}",
+    "through": "Days judged up to {{date}}",
+    "withoutEffect": "No effect on pay",
+    "numbers": "The history shows who confirmed and when. The numbers of earlier versions are stored but not shown here yet."
+  },
+  "diff": {
+    "note": "A day that changed after its sheet was confirmed. The confirmed numbers stay as they are, and you decide what happens to the difference.",
+    "none": "No differences with this status.",
+    "was": "Was: {{value}}",
+    "now": "Now: {{value}}",
+    "nothing": "No effect from attendance was counted",
+    "cause": {
+      "PUNCH": "A punch arrived late",
+      "CORRECTION": "A correction was approved late",
+      "LEAVE": "A leave changed",
+      "HOLIDAY": "A public holiday changed",
+      "AFTER_CLOSE": "A day after the sheet closed",
+      "EXCLUSION": "Was left out of the sheet",
+      "other": "The day changed after the confirmation"
+    },
+    "status": {
+      "PENDING": "Waits for a decision",
+      "ADDED": "Recorded for a later salary",
+      "IGNORED": "Not counted",
+      "SETTLED_OUTSIDE": "Settled outside payroll",
+      "VOID": "Closed by the system"
+    },
+    "voidNote": "The day went back to what it was, or its sheet was reopened.",
+    "addedTo": "Recorded for the {{month}} salary",
+    "against": "Against the employee",
+    "againstNote": "This difference is a deduction from the employee's salary. Check its legal basis and that the employee was told before you record it.",
+    "excused": "excused, no deduction",
+    "waived": "minutes waived",
+    "missing": "missing punch",
+    "accepted": "accepted overtime {{value}}",
+    "refused": "refused overtime {{value}}",
+    "waiting": "overtime waiting for a decision {{value}}",
+    "act": {
+      "ADD": "Record for the {{month}} salary",
+      "IGNORE": "Do not count",
+      "SETTLE_OUTSIDE": "Settled outside payroll"
+    },
+    "noTarget": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose one of the other two options.",
+    "own": "This is your own day. A colleague with access decides it.",
+    "help": {
+      "ADD": "The difference is recorded on the {{month}} sheet and the employee gets a notice. Payroll does not read that sheet yet, so no pay changes now.",
+      "IGNORE": "What was confirmed stays as it is, and the difference is not recorded for any salary.",
+      "SETTLE_OUTSIDE": "Choose this when the difference was settled with the employee in another way, for example for someone who left."
+    },
+    "final": "This decision is final and cannot be undone. If the day changes again, a new difference appears.",
+    "minutes": "Accepted overtime minutes",
+    "minutesHint": "From 0 to {{n}} minutes. The rest counts as refused and needs a reason.",
+    "minutesRange": "Enter a whole number from 0 to {{n}}.",
+    "reasonHint": "The employee may see this reason.",
+    "reasonPart": "Write why not all minutes are accepted.",
+    "saved": {
+      "ADD": "The difference is recorded for the {{month}} salary: {{subject}}. No pay changes now.",
+      "IGNORE": "The difference is not counted: {{subject}}",
+      "SETTLE_OUTSIDE": "Saved as settled outside payroll: {{subject}}"
+    },
+    "changedWhileOpen": "This day changed after you opened it. It is now: {{value}}. Check your choice, then save.",
+    "gone": "This difference no longer waits for a decision. The list is updated.",
+    "refusal": {
+      "ALREADY_DECIDED": "This difference was decided a moment ago. The list is updated.",
+      "OWN_RECORD": "This is your own day. You cannot decide it; a colleague with access does.",
+      "NO_OPEN_SHEET": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose \"Do not count\" or \"Settled outside payroll\".",
+      "NOT_ON_SHEET": "The employee is not on the sheet of the next salary and may have left or moved. Choose \"Settled outside payroll\" once it is settled with the employee.",
+      "RECOVERY_OFF": "This difference is against the employee, and the company chose not to take back attendance differences. Choose \"Do not count\" or \"Settled outside payroll\".",
+      "PAYROLL_BUSY": "The pay run of that month is being processed. Wait a moment, then try again.",
+      "OUT_OF_REACH": "This person is outside your access."
+    }
+  },
+  "me": {
+    "title": "My monthly sheet",
+    "open": "This month's sheet is not confirmed yet. Check your days and ask for corrections now.",
+    "confirmed": "This month's sheet was confirmed on {{date}}.",
+    "withoutEffect": "The month was confirmed with no effect from attendance, because it has no punches.",
+    "pay": "Confirming the sheet does not change your pay now. Payroll does not take its numbers from it yet.",
+    "live": "The calendar below shows your attendance as it is now. It may differ from the confirmed numbers if a day changed after the confirmation.",
+    "leftOut": "HR left you out of this month's sheet, so your days do not count on it yet. Reason: {{reason}}",
+    "needs": "Days to check",
+    "nothing": "Nothing in your days needs checking.",
+    "decided": "What was decided about your days",
+    "totals": "Your confirmed totals",
+    "ask": "Request a correction",
+    "waitsHr": "Waits for a decision by HR.",
+    "waitsRequest": "Waits for the approver.",
+    "differences": "Changes after the confirmation",
+    "late": "This month's sheet is confirmed. If your request is approved, the difference is reviewed for a later salary.",
+    "failed": "The state of your sheet could not be shown. The rest of the page works.",
+    "retry": "Try again"
   }
 }

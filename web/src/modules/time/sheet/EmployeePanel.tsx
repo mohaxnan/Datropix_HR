@@ -15,9 +15,10 @@ import type { AttendanceDay } from '../timeTypes';
 import { DayStatusBadge, useMonthLabel } from '../timeUi';
 import { ItemRow } from './ItemRow';
 import { ExcludeDialog } from './SheetDialogs';
+import { SheetTotalsList } from './SheetTotalsList';
 import { SHEET_MAX, sheetApi } from './sheetApi';
 import { itemKey } from './sheetModel';
-import type { SheetEmployee, SheetItem, SheetTotals } from './sheetTypes';
+import type { SheetEmployee, SheetItem } from './sheetTypes';
 import { MessageBar, PersonStateBadge, useFollowChanges, useSheet, useSheetAccess, useSheetList, useSheetText } from './sheetUi';
 import { useItemActions } from './useItemActions';
 import { useSheetTranslation } from './useSheetTranslation';
@@ -179,7 +180,8 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
             <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
           ) : (
             <>
-              {person ? <Totals totals={person.totals} /> : null}
+              {person ? <SheetTotalsList totals={person.totals} title={t('panel.totals')} id="sheet-panel-totals" /> : null}
+              {sheet.status === 'CONFIRMED' ? <p className="text-sm text-muted-foreground">{t('panel.live')}</p> : null}
               <section aria-labelledby="sheet-panel-days">
                 <h3 id="sheet-panel-days" className="mb-3 text-base font-semibold">
                   {t('panel.days')}
@@ -250,47 +252,5 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
         {actions.dialog}
       </DrawerContent>
     </Dialog>
-  );
-}
-
-function Totals({ totals }: { totals: SheetTotals }) {
-  const { t } = useSheetTranslation();
-  const text = useSheetText();
-  const days: Array<[string, number]> = [
-    [t('people.col.scheduled'), totals.scheduled_days],
-    [t('people.col.present'), totals.present_days],
-    [t('people.col.absent'), totals.absent_days],
-    [t('people.col.excused'), totals.excused_days],
-    [t('people.col.leave'), totals.leave_days],
-    [t('people.col.missing'), totals.missing_punch_days],
-  ];
-  const minutes: Array<[string, number]> = [
-    [t('people.col.late'), totals.late_minutes],
-    [t('people.col.early'), totals.early_leave_minutes],
-    [t('people.col.short'), totals.short_minutes],
-    [t('people.col.waived'), totals.waived_minutes],
-    [t('people.col.overtime'), totals.overtime_accepted_minutes],
-    [t('people.col.waiting'), totals.overtime_waiting_minutes],
-    [t('people.col.refused'), totals.overtime_refused_minutes],
-  ];
-  // Work days and present days always; the rest only when there is something to say.
-  const shown: Array<[string, string]> = [
-    ...days.filter(([, value], index) => index < 2 || value > 0).map(([label, value]): [string, string] => [label, String(value)]),
-    ...minutes.filter(([, value]) => value > 0).map(([label, value]): [string, string] => [label, text.duration(value)]),
-  ];
-  return (
-    <section aria-labelledby="sheet-panel-totals">
-      <h3 id="sheet-panel-totals" className="mb-3 text-base font-semibold">
-        {t('panel.totals')}
-      </h3>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {shown.map(([label, value]) => (
-          <div key={label} className="rounded-input border border-border p-3">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="mt-1 text-sm font-semibold tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }

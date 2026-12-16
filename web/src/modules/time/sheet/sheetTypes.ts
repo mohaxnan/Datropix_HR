@@ -25,3 +25,17 @@ export interface SheetKey {
   /** `YYYY-MM`. */
   readonly month: string;
 }
+
+// --- part 2b: confirming, the history, differences, the employee's own month ---
+export type TimeSheetListItem = Schemas['TimeSheetListItem'];
+export type SheetStatus = Schemas['SheetStatus'];
+export type SheetPayRunState = Schemas['SheetPayRunState'];
+export type SheetConfirmInput = Schemas['SheetConfirmInput'];
+export type SheetEvent = Schemas['SheetEvent'];
+export type SheetDayValue = Schemas['SheetDayValue'];
+export type SheetDifference = Schemas['SheetDifference'];
+export type SheetDifferenceStatus = Schemas['SheetDifferenceStatus'];
+export type SheetDifferenceAction = Schemas['SheetDifferenceAction'];
+export type SheetDifferenceInput = Schemas['SheetDifferenceInput'];
+export type MyAttendanceMonth = Schemas['MyAttendanceMonth'];
+export type MyAttendanceMonthItem = Schemas['MyAttendanceMonthItem'];
