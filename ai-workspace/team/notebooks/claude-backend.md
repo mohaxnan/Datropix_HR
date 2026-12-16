@@ -41,6 +41,9 @@
   LESSONS: `apply_decision` locks the request before the loan, so code that holds the loan never waits for the request (conditional
   UPDATE only); a second notice of the same kind about the same request needs its own `once_per` key; a new foreign key needs grants
   for BOTH runtime roles, or isolation sql7 gets 42501 instead of 23503.
+- 2026-12-16 T-0216 (branch task/T-0216-days-twice-warning, worktree `be-t0216`): `EmployeeMonth::day_warnings` in payroll `calc.rs` warns when days by hand
+  may repeat unpaid days. Warnings of the calculation belong there; those that need the run (caps, attendance) are in `runs.rs`.
+  #440, #441, #442, #450 are on main.
 - 2026-12-16 T-0198d paid and unpaid days, days by hand (branch task/T-0198d-work-days, worktree `.claude/worktrees/be-t0198d`).
   Migration 0043 (`payroll_run_entries.days`). `payroll/src/work_days.rs` READS the stored payslip (lines + `facts.employment`); it has no pay
   rule. An entry in days has no amount: each calculation makes it, the payslip line keeps it. Whoever builds "edit an entry" must handle `days`.

@@ -11,12 +11,9 @@ use kernel::{CivilDate, Money};
 use serde::{Deserialize, Serialize};
 
 use crate::calc::{
-    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED,
-    WORK_DAYS_DEDUCTED, mul_div,
+    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WHOLE_DAY_BP,
+    WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, mul_div,
 };
-
-/// Basis points of a day that is not paid at all.
-const WHOLE_DAY_BP: i32 = 10_000;
 
 /// The employment inside the month and the full wage, as the calculation used them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
