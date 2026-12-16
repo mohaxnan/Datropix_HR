@@ -808,3 +808,30 @@
 - Mock: `db.payRuns`, `db.payrollBusy`, `db.uncounted`.
 - A `TableRegion` as a direct child of a flex column is squeezed: wrap it in `shrink-0`. `DrawerContent` has no padding of its own.
 - `node_modules` was moved from `web-t0184` (merged) to `web-t0221`.
+
+## 51. 2026-12-16 — T-0170 web part 2: the company's names (IN REVIEW, branch `task/T-0170-web-names`)
+- `/payroll/names` = `EntryNamesPage.tsx`. The server only renames, stops and uses again: no join, no legal basis, no other kind (issue of 2350).
+- `useEntryNames` puts the company's names first and reads again when the window is visible again (the page opens in a new window).
+- A link in the entry form stands after the fields: a test holds that Tab goes from the name to the amount.
+- Mock: `companyNameHandlers.ts`; `db.entryNames[].stopped_at` set = stopped. `seedCompanyNames` is for the demo, tests start without names.
+- `node_modules` moved from `web-t0170` (merged) to `web-t0170n`. After such a move the links in `node_modules/@datropix` must be made again
+  for the new folder, and the design tokens built once, else the dev server stays empty.
+
+## 52. 2026-12-16 — T-0201 slice 1: the salary table as each person wants it (IN REVIEW, branch `task/T-0201-columns-filters`)
+- `tableView.ts` = the rules without React (columns, order, sorting, filters, storage); `RunTableView.tsx` = the buttons and panels.
+  `PayrollRunPage` draws head, cells and total from ONE list (`visible`): a new column needs its id there and one case in `head`, `cells`, `totalCells`.
+- The employee is no column of the list. An item column has the id `itemKey` (`DEDUCTION:CODE`); one that this run lacks stays remembered.
+- Storage key `datropix.payroll.table.<membership_id>`, column ids only. Filters are never stored.
+- The payslip print keeps the order of employee numbers, not the order on screen.
+- `npx` prints nothing and returns 0 here: run `node ../node_modules/<tool>/...` or the check did not happen.
+- `contracts/tools check` starts cargo; `generate` does not.
+- `node_modules` was moved from `web-t0194` (merged) to `web-t0201`.
+
+## 53. 2026-12-17 — T-0202 web: the payroll month page (IN REVIEW, branch `task/T-0202-web`, stands on #485)
+- `/payroll/month`: `monthModel.ts` = where each reason is repaired (`fixOf`) and where the next step leads (`nextAction`); `MonthSteps`, `MonthCheckList`.
+- The check costs a calculation: `useMonthCheck(entity, month, atOnce)` asks once per opening of the list, never by a timer; the answers of the visit
+  stay in memory, and the card on the payroll page (`MonthCard`) shows them without asking.
+- A new reason code: add it to `REASON_CODES` and its words to `payMonth.reason` and `payMonth.short`; a test fails otherwise. An unknown one reads as a general sentence.
+- `leaveForRow(run, employee)` before a link to a run opens its table at that person. `?field=iban` on the employee form puts the focus there;
+  `?new=YYYY-MM` on the payroll page opens the dialog of a new run.
+- `node_modules` was moved from `web-t0201` (pushed) to `web-t0202`.

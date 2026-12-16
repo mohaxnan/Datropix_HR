@@ -87,7 +87,9 @@ Page `/payroll/month` ("Payroll month" in the payroll menu), one legal entity an
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result: server: `cargo test -p payroll` (`tests/month_db.rs`, unit tests in `src/month.rs`), `permission_matrix.rs`. Written, not run or compiled here (no cargo on this machine): CI of the PR is the proof.
-- Screenshots / logs:
+- Web, run locally one file at a time: `month` 14, `payroll` 20, `employeePay` 19, `peopleEdit` 13, `App` 18, i18n 32: all pass; types and lint clean.
+- Seen in a browser with invented data: Arabic at 1280 px and 375 px, English at 1280 px, and the card on the payroll page.
+- Not tested (web): the real server, how long the check takes with several hundred people, a screen reader, the steps on the demo by a first-time user.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.

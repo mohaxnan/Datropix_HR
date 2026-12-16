@@ -8,6 +8,8 @@ export const PAYROLL_PATHS = {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
     return query ? `/payroll/month?${query}` : '/payroll/month';
   },
+  /** The company's own names for additions and deductions (T-0170). */
+  names: '/payroll/names',
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   payslip: (runId: string, employeeId: string) =>
     `/payroll/runs/${encodeURIComponent(runId)}/payslips/${encodeURIComponent(employeeId)}`,
