@@ -43,6 +43,8 @@ Out: the web (T-0197). **Item 4, work-day differences per employee, is T-0198d w
 - Errors, nothing is printed: 404 unknown run; 409 `status: NOT_CALCULATED`; 400 `employee_ids: REQUIRED` (empty list); 400
   `employee_ids: TOO_MANY` (more than 200, also for a whole run: ask in parts); 400 `employee_ids[n]: NOT_IN_RUN` for every person
   without a payslip in this run, `n` = the place in the list sent.
+- 429 `RATE_LIMITED` with `employee_ids: BUSY` (since #441, q440-1): another file of the company, or two on the server, are being
+  made. Show "busy, try again in a moment"; nothing was made.
 
 ### Item 2: one entry for several employees (branch task/T-0198-bulk-entry; client operation `createPayrollEntries`)
 `POST /v1/payroll/runs/{run_id}/entries/bulk`, right `payroll.run.manage`. Body = a single entry with `employee_ids` (1–500, a repeated
