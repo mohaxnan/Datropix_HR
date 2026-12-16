@@ -244,6 +244,16 @@ const fn d(bp: i32) -> Penalty {
     Penalty::deduction(bp)
 }
 
+/// `absence_11_14_days` as it was seeded before 2026-12-16: dismissal one step too early. A company
+/// whose row still holds exactly this and was never saved by a person gets the corrected row
+/// (`types::seed_defaults`).
+pub(crate) const ABSENCE_11_14_OLD: [Penalty; 4] = [
+    Penalty::deduction(50_000),
+    Penalty::dismissal(false),
+    Penalty::dismissal(false),
+    Penalty::dismissal(false),
+];
+
 /// The default violation table (model work regulation; verify before production use).
 pub const DEFAULT_TYPES: &[DefaultType] = &[
     DefaultType {
@@ -322,8 +332,8 @@ pub const DEFAULT_TYPES: &[DefaultType] = &[
     DefaultType {
         code: "absence_day",
         category: "WORK_HOURS",
-        name_ar: "الغياب دون إذن كتابي أو عذر مقبول لمدة يوم (يحسم أجر يوم الغياب أيضاً)",
-        name_en: "One day of absence without written permission or acceptable excuse (the day itself is unpaid as well)",
+        name_ar: "الغياب دون إذن كتابي أو عذر مقبول لمدة يوم",
+        name_en: "One day of absence without written permission or acceptable excuse",
         // Annex 1 part 1 row 11 (T-0128): no dismissal step.
         penalties: [d(5_000), d(10_000), d(20_000), d(30_000)],
     },
@@ -353,10 +363,13 @@ pub const DEFAULT_TYPES: &[DefaultType] = &[
         category: "WORK_HOURS",
         name_ar: "الغياب المتصل دون إذن كتابي أو عذر مقبول من أحد عشر يوماً إلى أربعة عشر يوماً (يحسم أجر مدة الغياب أيضاً)",
         name_en: "Continuous absence of 11 to 14 days without written permission or acceptable excuse (the days are unpaid as well)",
-        // 1st: 5 days plus a written dismissal warning; then dismissal (Labour Law Art. 80).
+        // Annex 1 part 1 row 14. 2nd: defer promotion or withhold the raise once, together with a
+        // written dismissal warning under Labour Law Art. 80 (HR writes it; the step cannot hold it).
+        // 3rd: dismissal. The schedule leaves the 4th empty; the table needs 4 steps, so the 4th
+        // repeats the 3rd.
         penalties: [
             d(50_000),
-            Penalty::dismissal(false),
+            Penalty::defer_promotion(),
             Penalty::dismissal(false),
             Penalty::dismissal(false),
         ],
@@ -467,6 +480,17 @@ mod tests {
             row("absence_day"),
             [d(5_000), d(10_000), d(20_000), d(30_000)]
         );
+        // Continuous absence, rows 12 to 14: no dismissal earlier than the schedule has it.
+        let (defer, fired) = (Penalty::defer_promotion(), Penalty::dismissal(false));
+        assert_eq!(
+            row("absence_2_6_days"),
+            [d(20_000), d(30_000), d(40_000), defer]
+        );
+        assert_eq!(
+            row("absence_7_10_days"),
+            [d(40_000), d(50_000), defer, Penalty::dismissal(true)]
+        );
+        assert_eq!(row("absence_11_14_days"), [d(50_000), defer, fired, fired]);
         // The rows that were missing (official rows 6, 7, 9, 10, 12–16).
         for code in [
             "late_60_impact",

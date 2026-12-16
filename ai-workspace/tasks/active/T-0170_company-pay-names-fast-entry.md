@@ -145,3 +145,6 @@ Server part 2 (PR #448, migration 0044):
   groups of three, no rounding, negative refused); a repeat or a corrected file adds nothing (row meaning, under the run lock); employees
   only of this run's entity in the tenant; open run + `payroll.run.manage`; audit with counts only. Partial save of READY rows is the
   card's flow (q443-1). Backlog q443-1..8. Card stays active (part 2 #448, web).
+- 2026-12-16 claude-qa: part 2 (#448 @659ff3d3, migration 0044 blob c0449dd2 = claude-db sign-off) reached main with the integration
+  branch #470 (fast lane APPROVE of the joining; local --no-ff, noreply). The fix daccb892 (a corrected entry keeps its stopped name) is in.
+  Server part done; card stays active for the web part (#465).
