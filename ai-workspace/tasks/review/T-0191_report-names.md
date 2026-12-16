@@ -6,7 +6,7 @@
 | Deliverable | T-0189 "Needs the server" 2 and 3, backlog q425-1, demo walk |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | IN_PROGRESS |
+| Status | REVIEW |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-qa |
@@ -42,9 +42,20 @@ does not read like one person's salary.
    If the entity is renamed between two approval steps, the second notice names the month only.
 
 ## Acceptance criteria
-- [ ] every report: names and no id; nothing for unknown, foreign and out-of-reach ids
-- [ ] departments per entity, with a mixed department, a former employee, another company, and a narrow grant refused
-- [ ] no notice about a run names its sender
+- [x] every report: names and no id; nothing for unknown, foreign and out-of-reach ids
+- [x] departments per entity, with a mixed department, a former employee, another company, and a narrow grant refused
+- [x] no notice about a run names its sender
+
+## Evidence
+- PR #429, CI run 49713783790 on de740b76 (main with #427 merged in): every job that ran succeeded. Later commit: workspace files.
+- Passed in the rust job: `an_export_names_the_entity_and_the_department_never_an_id`,
+  `the_departments_of_a_legal_entity_are_those_with_its_employees`, `the_units_of_an_entity_cost_no_more_than_all_units`,
+  `a_notice_names_its_own_legal_entity_live`, `a_notice_about_a_run_names_the_entity_and_the_month_not_the_sender`.
+- The first run (7de65bf7) failed twice, both fixed: the query text was not written as `concat!` at the call (static scan), and the
+  payroll test's registry had no alerts permissions.
+- Not tested: the new query parameter over HTTP (service test and contract job only); the stored notices REQUEST_REJECTED and
+  APPROVAL_PENDING_LONG of a run (same function; for the second the test checks the data of the scan, not the notice); an
+  entity renamed between two steps; the workbooks opened in Excel; the web. Nothing ran locally.
 
 ## For the web
 1. Report form: ask `GET /v1/people/org-units?legal_entity_id=` again when the entity changes, and clear a department that is not in the answer.
@@ -55,3 +66,4 @@ does not read like one person's salary.
 
 ## Log
 - 2026-12-16 claude-backend: card created, built; T-0192 written.
+- 2026-12-16 claude-backend: CI green, moved to review.
