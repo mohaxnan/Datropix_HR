@@ -175,6 +175,8 @@ export function RuleDialog({
     const line = newLine(defaultDays(events, draft.eventCode), after);
     setDraft((prev) => ({ ...prev, lines: [...prev.lines, line] }));
     setOpenStep(line.key);
+    // It comes at the end of the list, which may be out of sight.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[name="title-${draft.lines.length}"]`)?.focus());
   };
   const oneType = draft.eventCode !== REQUEST_APPROVED || draft.typeCodes.length === 1;
   const request = useRequestSources(scopeOf(draft.eventCode, draft.typeCodes, lookups.types), { form: true, leaveTypes: true });

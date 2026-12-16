@@ -98,6 +98,7 @@ describe('Steps after the approval (T-0199)', () => {
     expect(step(1)).toHaveTextContent('Writes when closing: Cover person');
     const second = step(2);
     expect(within(second).getByLabelText('Opens')).toHaveDisplayValue('When task 1 is done: Name the cover person');
+    await waitFor(() => expect(within(second).getByLabelText(/^Task title/)).toHaveFocus());
     await user.type(within(second).getByLabelText(/^Task title/), 'Prepare the handover');
     await user.selectOptions(await within(second).findByLabelText(/^Role/), FINANCE_ROLE_ID);
     await user.click(within(second).getByRole('checkbox', { name: 'Whoever sent the request' }));

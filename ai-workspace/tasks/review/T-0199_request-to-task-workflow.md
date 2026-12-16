@@ -286,8 +286,31 @@ Open with the server:
 - T0199-W1: the answer of `GET /v1/tasks/{id}` does not say that the caller is only told the result. The web recognizes it by "no
   assignee and no role". A field (for example `relation`) would be safer.
 
+**PR 2 of 3: the steps after the approval** (branch `task/T-0199w-after-approval`, stacked on PR 1).
+
+| What | Where, and the test in `web/src/modules/tasks/admin/path.test.tsx` |
+|------|------|
+| The Owner's example, from the tab "After approval" to the body that is sent | `RuleDialog.tsx`, `LineFields.tsx` · test 1 |
+| The rule as a path: under each step what opens when it is done; no key or code | `RulePath.tsx` · tests 1, 2 |
+| Condition on the request (its module's data and its form) or on the answers of the step before | `conditionSources.ts`, `ConditionFields.tsx` · tests 1, 2 |
+| A removed question empties the condition that used it, and the save asks for it | `reconcile` in `ruleModel.ts` · test 3 |
+| Moving and removing steps keeps "opens after" right | test 4 |
+| A refusal of the server inside a closed step opens that step | test 5 |
+| A condition on what the chosen requests do not carry is refused on the screen | `validateRule` · last group |
+
+Checked: types, lint, the two test files of the rules (16 tests), i18n, the approvals tests. One approvals test ("builds an approval path")
+ran over its 5 seconds in the full file on a PC short of memory and passed alone. Looked at with mock data: Arabic, desktop and phone.
+Not checked: the real server, English screens, screen reader, dark theme. In the mock a later step does not open yet (PR 3).
+
+Open with the server:
+- T0199-W2: `GET /v1/task-rules?request_type_code=` leaves out `LEAVE_APPROVED` rules without named types, although they fire. The web
+  reads all rules and filters itself.
+- T0199-W3: a rule line with an unknown `request.*` name is saved and is then never true. The web checks it, other clients do not.
+- T0199-W4: the data a request type carries (`request.days` and so on) is a list in the web (`FACTS`). The server should name it.
+
 ## Log
 - 2026-12-16 claude-backend: card written from the Owner's feedback, the private reference notes and the code at `cf5be8b9`.
   Slice 1 (server) started.
 - 2026-12-16 claude-backend: slice 1 built, to review.
 - 2026-12-16 claude-web: web PR 1 (answer form, result, earlier answers) to review. Next: the tab "After approval".
+- 2026-12-16 claude-web: web PR 2 (steps after the approval) to review. Next: log and "Told to me".

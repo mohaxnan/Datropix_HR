@@ -701,3 +701,11 @@
 - `serverAnswerErrors(details, 'result')` maps `result.f1`. Free objects are `Record<string, never>` in the client: cast in the api file.
 - An employee code beside a date changes places in Arabic: put each in its own `bdi`.
 - Next: PR 2 = the tab "After approval" (`LineFields.tsx`, `ruleModel.ts`, `RuleList.tsx`), PR 3 = log and "Told to me".
+
+## 43. 2026-12-16 — T-0199 web PR 2: steps after the approval (IN REVIEW, branch `task/T-0199w-after-approval`, stacked on #453)
+- `LineDraft.after` is the key of a step, not its place; `apiLines` turns it into the line number. Every change of steps goes through `reconcile`.
+- `conditionSources.ts`: `FACTS` names what a module's request carries. A new fact of the server must be added there, else no condition can ask for it.
+- The server does not check `request.*` names of a line: `validateRule` does (`NOT_IN_REQUEST`), unless the request data could not be read.
+- A `key` on a row that contains the changed field remounts it and loses the focus: put the key on the value input only.
+- `FieldEditor` inside another form: stop its submit, React carries it through the portal.
+- Next: PR 3 = run simulation in `taskRulesMock.ts`, log on request and rule, "2 of 3 done", view "Told to me" (`view=RECEIVED`).
