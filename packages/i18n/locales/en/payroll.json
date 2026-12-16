@@ -187,7 +187,7 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
-    "openHint": "Press a column name to sort the table by it. Press the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
+    "openHint": "Press any amount to see what it is made of. Press a column name to sort by it, and the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
     "byItem": "item by item",
     "itemOf": {
       "allowances": "Of allowances and additions:",
@@ -896,7 +896,7 @@
     "hidden_other": "{{count}} of them aren't in the current search, but what you do here includes them."
   },
   "print": {
-    "all": "Print all payslips",
+    "all": "Print all payslips of the run ({{n}})",
     "chosen": "Print selected payslips",
     "preparing": "Preparing the payslips in one file. A large file can take a while…",
     "done_one": "A file with 1 payslip was downloaded. Open it and print it.",
@@ -911,7 +911,8 @@
     "part": "Payslips {{from}} to {{to}}",
     "partDone": "(downloaded)",
     "without_one": "{{count}} ticked employee has no payslip in this run and is not in the file: {{names}}.",
-    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}."
+    "without_other": "{{count}} ticked employees have no payslip in this run and are not in the file: {{names}}.",
+    "shown": "Print payslips of those shown ({{n}})"
   },
   "many": {
     "title": {
@@ -976,5 +977,27 @@
     "hiddenNow": "Column {{name}} is hidden",
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
     "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
+  },
+  "download": {
+    "all": "Download table as Excel ({{n}})",
+    "shown": "Download those shown as Excel ({{n}})",
+    "busy": "Preparing the file…",
+    "done_one": "Downloaded a file with 1 employee and the columns shown.",
+    "done_other": "Downloaded a file with {{count}} employees and the columns shown.",
+    "outdated": "Something changed after the last calculation; the amounts in the file are from that calculation.",
+    "stale": "The run was calculated again after this table was opened, so no file was made. The table is up to date now: check it, then download again."
+  },
+  "amount": {
+    "title": "{{column}}: {{name}}",
+    "totalTitle": "{{column}}: total of those shown",
+    "ofShown": "total of those shown",
+    "pending": "Something in the run changed after the last calculation. This amount does not include it until you press “Recalculate”.",
+    "netIs": "Net = earnings less deductions.",
+    "now": "Net of {{month}}",
+    "before": "Net of {{month}}",
+    "changed": "Items that changed",
+    "whole": "Open the whole pay",
+    "people_one": "1 employee",
+    "people_other": "{{count}} employees"
   }
 }

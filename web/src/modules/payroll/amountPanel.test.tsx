@@ -1,0 +1,222 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { itemSums, linesOf } from './amountParts';
+import { PayrollRunPage } from './PayrollRunPage';
+import { payrollApi } from './payrollApi';
+import { formatSar, payslipColumns } from './payrollModel';
+import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
+
+// What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
+vi.setConfig({ testTimeout: 30_000 });
+
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+
+async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = [], locale: 'ar' | 'en' = 'ar') {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const sent: { tables: RunTableInput[]; prints: unknown[]; bulk: RunEntriesInput[] } = { tables: [], prints: [], bulk: [] };
+  const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+  const spy = (path: string, to: unknown[]) =>
+    http.post(path, async ({ request }) => {
+      to.push(await request.clone().json());
+      return undefined;
+    });
+  const client = createMockApiClient([
+    spy('*/v1/payroll/runs/:runId/table/xlsx', sent.tables),
+    spy('*/v1/payroll/runs/:runId/payslips/pdf', sent.prints),
+    spy('*/v1/payroll/runs/:runId/entries/bulk', sent.bulk),
+    ...createPeopleHandlers(people),
+    ...createPayrollHandlers(db),
+  ]);
+  const paid = people.employees.filter((one) => one.legal_entity_id === run.legal_entity_id && one.status === 'ACTIVE');
+  for (const { who, ...body } of entries) {
+    await payrollApi.addEntry(client, run.id, { employee_id: paid[who]!.id, kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 5_000, ...body });
+  }
+  await payrollApi.calculate(client, run.id);
+  const view = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR, locale });
+  await screen.findByRole('table', {}, { timeout: 10_000 });
+  const slipOf = (id: string) => db.payslips.get(run.id)!.find((slip) => slip.employee_id === id)!;
+  const row = (index: number) => within(document.querySelector<HTMLElement>(`tr[data-employee="${paid[index]!.id}"]`)!);
+  return { ...view, db, run, client, paid, sent, slipOf, row };
+}
+
+let files: string[];
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  window.localStorage.clear();
+  files = [];
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    files.push(this.download);
+  });
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+});
+afterEach(() => vi.restoreAllMocks());
+
+const filterBy = async (user: Awaited<ReturnType<typeof setup>>['user'], field: string, value: string) => {
+  const open = screen.getByRole('button', { name: 'تصفية' });
+  if (open.getAttribute('aria-expanded') !== 'true') await user.click(open);
+  await user.selectOptions(screen.getByRole('combobox', { name: field }), value);
+};
+
+describe('the parts of an amount', () => {
+  it('the deductions of one person: each line with its source and note, they add up, and the focus goes back', async () => {
+    const page = await setup([{ who: 0, note: 'فاتورة نوفمبر' }, { who: 0, code: 'TRAFFIC_FINE', amount: 12_345 }]);
+    const amount = page.row(0).getByRole('button', { name: /^173\.45 \(الحسميات، / });
+    await page.user.click(amount);
+    const panel = within(await screen.findByRole('dialog', { name: `الحسميات: ${page.paid[0]!.full_name_ar}` }));
+    const rows = panel.getAllByRole('row').map((one) => one.textContent);
+    expect(rows.some((text) => text!.includes('فاتورة هاتف') && text!.includes('50.00') && text!.includes('فاتورة نوفمبر'))).toBe(true);
+    expect(rows.some((text) => text!.includes('مخالفة مرورية') && text!.includes('123.45'))).toBe(true);
+    expect(rows.at(-1)).toContain('173.45');
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(amount).toHaveFocus());
+  });
+
+  it('the net: earnings less deductions; from here the whole pay opens, and its focus finds the way back too', async () => {
+    const page = await setup([{ who: 0 }]);
+    const slip = page.slipOf(page.paid[0]!.id);
+    const net = page.row(0).getByRole('button', { name: new RegExp(`^${formatSar(slip.net_amount)} \\(الصافي،`) });
+    await page.user.click(net);
+    const panel = within(await screen.findByRole('dialog', { name: /^الصافي: / }));
+    expect(panel.getByText('الصافي = الاستحقاقات ناقص الحسميات.')).toBeInTheDocument();
+    expect(panel.getByRole('table', { name: 'الاستحقاقات' })).toHaveTextContent(formatSar(slip.gross_amount));
+    expect(panel.getByRole('table', { name: 'الحسميات' })).toHaveTextContent(formatSar(slip.deduction_amount));
+    await page.user.click(panel.getByRole('button', { name: 'افتح راتبه كاملًا' }));
+    expect(await screen.findByRole('dialog', { name: page.paid[0]!.full_name_ar })).toBeInTheDocument();
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(net).toHaveFocus());
+  });
+
+  it('overtime: the hours and how the hour was priced, as the server sent it', async () => {
+    const page = await setup([{ who: 0, kind: 'OVERTIME', code: undefined, amount: undefined, overtime_minutes: 120 }]);
+    const line = page.slipOf(page.paid[0]!.id).lines.find(({ code }) => code === 'OVERTIME')!;
+    await page.user.click(page.row(0).getByRole('button', { name: new RegExp(`^${formatSar(line.amount)} \\(العمل الإضافي،`) }));
+    const panel = within(await screen.findByRole('dialog', { name: /^العمل الإضافي: / }));
+    expect(panel.getByRole('table')).toHaveTextContent('2:00');
+    if (line.overtime) expect(panel.getByRole('table')).toHaveTextContent(formatSar(line.overtime.hour_amount));
+  });
+
+  it('the total of those shown opens into its items, with how many people have each', async () => {
+    const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
+    const total = within(screen.getByRole('table')).getByRole('row', { name: /^الإجمالي/ });
+    await page.user.click(within(total).getByRole('button', { name: /^126\.00 \(الحسميات، إجمالي الظاهرين/ }));
+    const panel = within(await screen.findByRole('dialog', { name: 'الحسميات: إجمالي الظاهرين' }));
+    expect(panel.getByRole('row', { name: /^فاتورة هاتف موظفان 125\.00/ })).toBeInTheDocument();
+    expect(panel.getByRole('row', { name: /^مخالفة مرورية موظف واحد 1\.00/ })).toBeInTheDocument();
+    expect(panel.getByRole('row', { name: /^المجموع 126\.00/ })).toBeInTheDocument();
+  });
+
+  it('every column takes exactly its own lines', async () => {
+    const page = await setup([{ who: 0 }, { who: 0, kind: 'ADDITION', code: 'BONUS', amount: 99 }]);
+    for (const slip of page.db.payslips.get(page.run.id)!) {
+      const columns = payslipColumns(slip);
+      for (const id of ['basic', 'allowances', 'overtime', 'deductions', 'gosi'] as const) {
+        expect(linesOf(slip.lines, id).reduce((sum, line) => sum + line.amount, 0)).toBe(columns[id]);
+      }
+    }
+    const line = (code: string, amount: number) => ({ code, kind: 'DEDUCTION', amount }) as PayLine;
+    const slips = [{ lines: [line('LATE', 33), line('LATE', 34)] }, { lines: [line('LATE', 1)] }];
+    expect(itemSums(slips, (lines) => [...lines])).toMatchObject([{ people: 2, amount: 68 }]);
+  });
+});
+
+describe('the table as Excel', () => {
+  it('asks for the people and columns on screen in their order, and sends no amount', async () => {
+    const page = await setup([{ who: 0 }]);
+    await page.user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await page.user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
+    await page.user.click(screen.getByRole('checkbox', { name: 'الجنسية' }));
+    await page.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'الحسميات بندًا بندًا' }));
+    await page.user.click(within(screen.getByRole('columnheader', { name: /^الصافي/ })).getByRole('button'));
+    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    const onScreen = [...document.querySelectorAll('tr[data-employee]')].map((one) => one.getAttribute('data-employee'));
+    expect(onScreen.length).toBeLessThan(page.paid.length);
+    await page.user.click(screen.getByRole('button', { name: `تنزيل الظاهرين إكسل (${onScreen.length})` }));
+    expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
+    expect(page.sent.tables).toEqual([
+      {
+        calculated_at: page.run.calculated_at,
+        employee_ids: onScreen,
+        columns: [
+          { column: 'NATIONALITY' },
+          { column: 'ALLOWANCES' },
+          { column: 'OVERTIME' },
+          { column: 'DEDUCTIONS' },
+          { column: 'ITEM', code: 'PHONE_BILL', kind: 'DEDUCTION' },
+          { column: 'GOSI' },
+          { column: 'NET' },
+          { column: 'DIFFERENCE' },
+        ],
+        language: 'AR',
+      },
+    ]);
+    expect(files).toEqual([`payroll-${page.run.month}-${onScreen.length}.xlsx`]);
+    // Another table: the old answer is gone.
+    await page.user.click(screen.getByRole('button', { name: /^أزل التصفية/ }));
+    expect(screen.queryByText(/^نُزّل ملف فيه/)).toBeNull();
+    expect(screen.getByRole('button', { name: `تنزيل الجدول إكسل (${page.paid.length})` })).toBeInTheDocument();
+  });
+
+  it('the run was calculated again somewhere else: no file, the table is read again, and the next try works', async () => {
+    const page = await setup();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await payrollApi.calculate(page.client, page.run.id);
+    await page.user.click(screen.getByRole('button', { name: /^تنزيل الجدول إكسل/ }));
+    expect(await screen.findByText(/^حُسب المسير من جديد/)).toBeInTheDocument();
+    expect(files).toEqual([]);
+    await waitFor(async () => {
+      await page.user.click(screen.getByRole('button', { name: /^تنزيل الجدول إكسل/ }));
+      expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
+    });
+  });
+});
+
+describe('a filter is on', () => {
+  it('"all" and "those shown" are two buttons with their numbers (q493-1)', async () => {
+    const page = await setup();
+    expect(screen.getByRole('button', { name: `طباعة كل قسائم المسير (${page.paid.length})` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^طباعة قسائم الظاهرين/ })).toBeNull();
+    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    const shown = page.paid.filter((one) => one.iban).map((one) => one.id);
+    await page.user.click(screen.getByRole('button', { name: `طباعة قسائم الظاهرين (${shown.length})` }));
+    await waitFor(() => expect(files).toEqual([`payslips-${page.run.month}-${shown.length}.pdf`]));
+    expect(page.sent.prints).toEqual([{ employee_ids: shown, language: 'AR' }]);
+    expect(screen.getByRole('button', { name: `طباعة كل قسائم المسير (${page.paid.length})` })).toBeInTheDocument();
+  });
+
+  it('people ticked under one filter stay the ones who get the entry under another (q493-3)', async () => {
+    const page = await setup();
+    await filterBy(page.user, 'طريقة الدفع', 'لا حساب بنكي مسجل');
+    await page.user.click(screen.getByRole('checkbox', { name: /^اختر كل الموظفين الظاهرين/ }));
+    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    const bar = within(screen.getByRole('region', { name: 'الموظفون المحددون' }));
+    expect(bar.getByText(/لا يظهر/)).toBeInTheDocument();
+    await page.user.click(bar.getByRole('button', { name: /^أضف: ساعات/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '2');
+    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await waitFor(() => expect(page.sent.bulk).toHaveLength(1));
+    expect(page.sent.bulk[0]!.employee_ids).toEqual(page.paid.filter((one) => !one.iban).map((one) => one.id));
+  });
+
+  it('sending is about the whole run and says so (q493-4)', async () => {
+    const page = await setup();
+    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    await page.user.click(screen.getByRole('button', { name: /أرسل للاعتماد/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(String(page.run.employee_count))).toBeInTheDocument();
+    expect(dialog.getByText(formatSar(page.run.net_total))).toBeInTheDocument();
+  });
+});

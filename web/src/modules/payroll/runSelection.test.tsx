@@ -18,6 +18,12 @@ import { saveView, viewKey } from './tableView';
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
 
+/** The table is remembered per membership: somebody is signed in. */
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const PDF = '*/v1/payroll/runs/:runId/payslips/pdf';
@@ -105,7 +111,7 @@ describe('payslips of a selection', () => {
       client: createMockApiClient([http.post(PDF, pdf), ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
       permissions: READER,
     });
-    const button = await screen.findByRole('button', { name: 'طباعة كل القسائم' });
+    const button = await screen.findByRole('button', { name: /^طباعة كل قسائم المسير/ });
     await page.user.click(button);
     expect(await screen.findByText(/وهي ليست في هذه القسائم/)).toBeInTheDocument();
     expect(files).toEqual([`payslips-${page.run.month}-${page.slips.length}.pdf`]);
@@ -190,7 +196,7 @@ describe('payslips of a selection', () => {
     ]);
     const { user } = renderScreen(<PayrollRunPage runId={base.run.id} />, { client, permissions: READER });
     // By text: the role with a name would compute the names of 230 buttons on every try.
-    await user.click(await screen.findByText('طباعة كل القسائم'));
+    await user.click(await screen.findByText('طباعة كل قسائم المسير (230)'));
     // Nothing is sent only to be refused.
     expect(sent).toEqual([]);
     expect(screen.getByText(/والمطلوب 230/)).toBeInTheDocument();
@@ -368,11 +374,11 @@ describe('facts in the row', () => {
     // Every row has the same number of cells, the total too.
     const widths = within(screen.getByRole('table')).getAllByRole('row').map((one) => one.children.length);
     expect(new Set(widths).size).toBe(1);
-    expect(JSON.parse(window.localStorage.getItem(viewKey(undefined))!).columns.slice(0, 3)).toEqual(['department', 'payment', 'basic']);
+    expect(JSON.parse(window.localStorage.getItem(viewKey('member-1'))!).columns.slice(0, 3)).toEqual(['department', 'payment', 'basic']);
   });
 
   it('on a phone there are no columns to choose: the facts stay under the name, with a missing bank account', async () => {
-    saveView(undefined, { columns: ['department', 'payment'], sort: null });
+    saveView('member-1', { columns: ['department', 'payment'], sort: null });
     vi.mocked(window.matchMedia).mockImplementation(
       (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
     );

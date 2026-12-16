@@ -18,6 +18,7 @@ import type {
   RunEntryList,
   RunEntryUpdate,
   RunStatus,
+  RunTableInput,
   WpsFile,
 } from './payrollTypes';
 
@@ -82,6 +83,9 @@ export const payrollApi = {
   /** The payslips of chosen employees, or of the whole run without `employee_ids`, as one PDF (T-0198). */
   payslipsPdf: (client: ApiClient, runId: string, body: { employee_ids?: string[]; language: 'AR' | 'EN' }) =>
     client.POST('/v1/payroll/runs/{run_id}/payslips/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** The people and columns of the table on screen as Excel; every amount in it is read by the server (T-0201). */
+  runTable: (client: ApiClient, runId: string, body: RunTableInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/table/xlsx', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
