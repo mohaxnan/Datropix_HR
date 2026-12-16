@@ -307,7 +307,9 @@ describe('the run page', () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(heads().filter((head) => head.startsWith('من الحسميات:'))).toEqual([`من الحسميات: ${TILL}`, 'من الحسميات: بطاقة دخول']));
-    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent!.trim());
+    // The calculated amount of a cell, without the button below it that opens what was entered.
+    const cells = (row: HTMLElement) =>
+      within(row).getAllByRole('cell').map((cell) => (cell.querySelector('bdi') ?? cell).textContent!.trim());
     // basic, allowances, overtime, deductions, the two items, GOSI, net, change
     const first = cells(within(table).getByRole('row', { name: new RegExp(api.file(0).name) }));
     expect(first.slice(3, 6)).toEqual(['75.00', '50.00', '25.00']);
@@ -330,7 +332,7 @@ describe('the run page', () => {
     renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
     const table = await screen.findByRole('table', tableName);
     expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
-    expect(within(table).queryByRole('button')).toBeNull();
+    expect(within(table).queryByRole('button', { name: /بندًا بندًا$/ })).toBeNull();
   });
 
   it('without the names the amounts stay, and the page says so', async () => {

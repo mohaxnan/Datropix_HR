@@ -1,0 +1,154 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { configure, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from './PayrollRunPage';
+import { payrollApi } from './payrollApi';
+import type { RunEntryInput } from './payrollTypes';
+
+// The way back from the run's table (q444-1): a cell opens what was entered in it, and deletes it.
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 8_000 });
+
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
+
+function setup(extra: RequestHandler[] = []) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const run = db.runs.find((candidate) => candidate.month === monthOf(todayCivilDate()))!;
+  const person = people.employees[0]!;
+  return {
+    db,
+    run,
+    name: person.full_name_ar,
+    nameEn: person.full_name_en,
+    add: (body: Partial<RunEntryInput> = {}) =>
+      payrollApi.addEntry(client, run.id, { employee_id: person.id, kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 500_000, ...body }),
+    calculate: () => payrollApi.calculate(client, run.id),
+    show: (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale }),
+  };
+}
+
+const setWidth = (wide: boolean) =>
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: wide, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  setWidth(true);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('taking a wrong entry back from the table', () => {
+  it('5000 instead of 500, not calculated yet: the mark opens it, one confirmation deletes it, "+" is next', async () => {
+    const api = setup();
+    await api.calculate();
+    await api.add({ note: 'فاتورة أكتوبر' });
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: `+5,000.00 لم يُحسب بعد (${api.name}): اعرض البنود` }));
+    const list = within(await screen.findByRole('dialog', { name: `حسميات هذا الشهر: ${api.name}` }));
+    const [item] = list.getAllByRole('listitem');
+    expect(item).toHaveTextContent('5,000.00 ر.س');
+    expect(item).toHaveTextContent('فاتورة أكتوبر');
+    expect(item).toHaveTextContent('لم يُحسب بعد');
+    await user.click(list.getByRole('button', { name: /^حذف/ }));
+    expect(api.db.entries).toHaveLength(1);
+    const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
+    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.db.entries).toEqual([]);
+    expect(screen.queryByText('+5,000.00')).toBeNull();
+    // The right amount comes next.
+    await waitFor(() => expect(screen.getByRole('button', { name: `أضف: حسم (${api.name})` })).toHaveFocus());
+  });
+
+  it('after a recalculation the cell still says what was entered, and opens it', async () => {
+    const api = setup();
+    await api.add();
+    await api.add({ amount: 2_000 });
+    await api.calculate();
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: `5,020.00 أُدخل هذا الشهر (${api.name}): اعرض البنود` }));
+    const list = within(await screen.findByRole('dialog'));
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    expect(list.queryByText('لم يُحسب بعد')).toBeNull();
+    await user.click(list.getAllByRole('button', { name: /^حذف/ })[0]!);
+    await user.click(within(await screen.findByRole('dialog', { name: /^حذف/ })).getByRole('button', { name: 'حذف' }));
+    // The other one is still there, so the list stays.
+    await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(1));
+    await user.click(list.getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByRole('button', { name: /^20\.00 أُدخل هذا الشهر/ })).toHaveFocus();
+    // What was deleted is still in the net: said, but there is nothing to open.
+    expect(screen.getByText('-5,000.00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^-5,000/ })).toBeNull();
+  });
+
+  it('each cell opens its own kind; hours have their unit in a column of riyals', async () => {
+    const api = setup();
+    await api.calculate();
+    await api.add({ kind: 'OVERTIME', code: 'OVERTIME', amount: undefined, overtime_minutes: 120 });
+    await api.add({ kind: 'ADDITION', code: 'BONUS', amount: 30_000 });
+    const { user } = api.show(HR, 'en');
+    await user.click(await screen.findByRole('button', { name: `+2:00 h not calculated yet (${api.nameEn}): show the items` }));
+    const list = within(await screen.findByRole('dialog', { name: `This month's overtime hours: ${api.nameEn}` }));
+    expect(list.getAllByRole('listitem')).toHaveLength(1);
+    expect(list.getByText('2:00 h')).toBeInTheDocument();
+  });
+
+  it('the run was closed meanwhile: nothing is deleted and the words say why', async () => {
+    const closed = http.delete('*/v1/payroll/runs/:runId/entries/:entryId', () =>
+      HttpResponse.json(
+        { error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_CLOSED' }] } },
+        { status: 409 },
+      ),
+    );
+    const api = setup([closed]);
+    await api.add();
+    await api.calculate();
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حذف/ }));
+    const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
+    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    expect(await confirm.findByRole('alert')).toBeInTheDocument();
+    expect(api.db.entries).toHaveLength(1);
+  });
+
+  it('a closed run, or a reader: the list can be read, nothing can be deleted', async () => {
+    const api = setup();
+    await api.add({ note: 'فاتورة أكتوبر' });
+    await api.calculate();
+    api.run.status = 'LOCKED';
+    const { user, unmount } = api.show();
+    for (const again of [false, true]) {
+      if (again) {
+        unmount();
+        api.run.status = 'CALCULATED' as typeof api.run.status;
+        api.show(READER);
+      }
+      await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+      const list = within(await screen.findByRole('dialog'));
+      expect(list.getByText(/فاتورة أكتوبر/)).toBeInTheDocument();
+      expect(list.queryByRole('button', { name: /^حذف/ })).toBeNull();
+    }
+  });
+
+  it('before the first calculation, and on a phone, the mark opens the list too', async () => {
+    setWidth(false);
+    const api = setup();
+    await api.add();
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: `حسم +5,000.00 لم يُحسب بعد (${api.name}): اعرض البنود` }));
+    expect(within(await screen.findByRole('dialog')).getAllByRole('listitem')).toHaveLength(1);
+  });
+});

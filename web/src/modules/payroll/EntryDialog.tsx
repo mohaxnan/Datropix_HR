@@ -24,6 +24,7 @@ import {
   validateEntry,
 } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type EntryName, type PayrollRun, type RunEntry, type RunEntryInput } from './payrollTypes';
+import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { useEntryNames } from './useEntryNames';
 import { useLineLabel } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
@@ -64,6 +65,8 @@ export function EntryDialog({
   onRefused,
   onClose,
   onSaved,
+  people,
+  onSavedMany,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -85,7 +88,10 @@ export function EntryDialog({
   /** `unsure`: a save got no answer, so the screen behind must read the entries again. */
   onClose: (unsure: boolean) => void;
   /** `run` as it stands after the save: it may have been calculated since the dialog opened. */
-  onSaved: (entry: RunEntry, run: PayrollRun) => void;
+  onSaved?: (entry: RunEntry, run: PayrollRun) => void;
+  /** The same entry for all of these (id → name) instead of one employee: one call, all or nothing (T-0197). */
+  people?: ReadonlyMap<string, string>;
+  onSavedMany?: (entries: RunEntry[]) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -93,7 +99,8 @@ export function EntryDialog({
   const lineLabel = useLineLabel();
   const [values, setValues] = useState<EntryValues>({
     ...EMPTY_ENTRY,
-    employee_id: employeeId ?? '',
+    // The form checks one employee; `submitMany` sends the whole group.
+    employee_id: employeeId ?? people?.keys().next().value ?? '',
     kind: initialKind ?? EMPTY_ENTRY.kind,
   });
   const [errors, setErrors] = useState<EntryErrors>({});
@@ -111,6 +118,14 @@ export function EntryDialog({
   /** The stored entry while its files are on their way; `files` = how many were chosen. */
   const [saved, setSaved] = useState<{ entry: RunEntry; run: PayrollRun; files: number } | null>(null);
   const uploading = saved !== null && files.pending > 0;
+  const [group, setGroup] = useState(() => [...(people?.keys() ?? [])]);
+  /** Who of the group the server does not pay in this month. */
+  const [outside, setOutside] = useState<string[]>([]);
+  /** KEY_REUSED: an earlier try with other content is stored after all. */
+  const [storedBefore, setStoredBefore] = useState(false);
+  /** A group save got no answer. */
+  const [unsure, setUnsure] = useState(false);
+  const tooMany = group.length > MAX_PEOPLE_AN_ENTRY;
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
   useClearedErrors(values, setErrors, { kind: ['code', 'name', 'amount', 'hours', 'note'], code: ['note'] });
@@ -146,7 +161,47 @@ export function EntryDialog({
     // Someone may have calculated the run while the dialog was open: the message follows its state now.
     const fresh = await callApi(() => payrollApi.getRun(client, target.id));
     const { loaded, attached, checkFailed } = filesNow.current;
-    onSaved(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
+    onSaved?.(loaded ? { ...entry, file_count: attached - checkFailed } : entry, fresh.ok ? fresh.data : target);
+  }
+
+  /**
+   * One call for the whole group. The key stays the same for every try of this form, so a save whose
+   * answer was lost is never stored twice, and no search for it is needed.
+   */
+  async function submitMany(item: RunEntryInput, target: PayrollRun): Promise<boolean> {
+    if (tooMany) return false;
+    setSaving(true);
+    setFailure(null);
+    setRefusal(null);
+    setOutside([]);
+    const { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note } = item;
+    const body = { kind, code: itemCode, name_ar, name_en, amount: value, overtime_minutes, note, employee_ids: group, idempotency_key: entryKey };
+    const outcome = await callApi(() => payrollApi.addEntries(client, target.id, body));
+    if (outcome.ok) {
+      onSavedMany?.(outcome.data.items);
+      return false;
+    }
+    setSaving(false);
+    const { details } = outcome.failure;
+    const refusedPeople = peopleAt(details, group);
+    const refused = entryRefusalOf(details);
+    const shown = entryServerErrors(details.filter((detail) => !detail.field.startsWith('employee_ids')));
+    if (details.some((detail) => detail.code === 'KEY_REUSED')) {
+      setStoredBefore(true);
+      setUnsure(true);
+    } else if (refusedPeople.length > 0) setOutside(refusedPeople);
+    else if (refused) {
+      setRefusal({ reason: refused, runId: target.id });
+      onRefused?.(refused);
+    } else if (Object.keys(shown).length > 0) {
+      setErrors(shown);
+      if (shown.name) set('code', '');
+      return true;
+    } else {
+      if (['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code)) setUnsure(true);
+      setFailure(outcome.failure);
+    }
+    return false;
   }
 
   async function finish(entry: RunEntry, target: PayrollRun) {
@@ -177,6 +232,7 @@ export function EntryDialog({
       onMissingRun?.();
       return false;
     }
+    if (people) return submitMany(checked.body, run);
     setSaving(true);
     setFailure(null);
     setRefusal(null);
@@ -241,12 +297,11 @@ export function EntryDialog({
   else if (run && !overtime && shownName && amount !== null) {
     preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: shownName });
   }
-  const duplicate =
-    !!preview &&
+  const sameFor = (employee_id: string) =>
     findSameEntry(
       existing,
       {
-        employee_id: values.employee_id,
+        employee_id,
         kind: values.kind,
         code: overtime ? null : code || null,
         name_ar: overtime || code ? null : shownName,
@@ -255,6 +310,8 @@ export function EntryDialog({
       },
       lineLabel,
     ) !== null;
+  const twice = !preview ? [] : people ? group.filter(sameFor) : sameFor(values.employee_id) ? [values.employee_id] : [];
+  const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join('، ');
 
   return (
     <FormDialog
@@ -265,7 +322,7 @@ export function EntryDialog({
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
       // The entry is stored: closing is not a cancel any more.
-      onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null))}
+      onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
       hideCancel={saved !== null}
       onSubmit={submit}
       submitLabel={saved ? t('files.done') : found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
@@ -292,6 +349,20 @@ export function EntryDialog({
             <InlineMessage tone="warning" role="status">
               {t('lost.unsure')}
             </InlineMessage>
+          ) : null}
+          {people ? (
+            <GroupMessages
+              outside={namesOf(outside)}
+              rest={outside.length > 0 ? group.length - outside.length : 0}
+              onDropOutside={() => {
+                setGroup((prev) => prev.filter((id) => !outside.includes(id)));
+                setOutside([]);
+              }}
+              tooMany={tooMany}
+              storedBefore={storedBefore}
+              retry={unsure && !!failure}
+              month={month}
+            />
           ) : null}
           {refusal?.reason === 'closed' ? (
             <InlineMessage tone="danger" role="alert">
@@ -404,13 +475,24 @@ export function EntryDialog({
           </Field>
         </>
       )}
-      <EntryFilesField
-        entryId={saved?.entry.id ?? null}
-        onSummaryChange={(summary) => {
-          filesNow.current = summary;
-          setFiles(summary);
-        }}
-      />
+      {/* A file belongs to one entry: a group save has no files (T-0197 + T-0111 F3). */}
+      {people ? null : (
+        <EntryFilesField
+          entryId={saved?.entry.id ?? null}
+          onSummaryChange={(summary) => {
+            filesNow.current = summary;
+            setFiles(summary);
+          }}
+        />
+      )}
+      {people ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {t('many.who', { n: group.length })}
+          </summary>
+          <p className="text-muted-foreground">{namesOf(group)}</p>
+        </details>
+      ) : null}
       {/* Always mounted, so a screen reader announces the sentence when it appears or changes. */}
       <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {saved ? (
@@ -421,11 +503,70 @@ export function EntryDialog({
           <InlineMessage tone="info">
             <p className="font-semibold">{t('add.before')}</p>
             <p>{preview}</p>
+            {people ? (
+              <p className="font-semibold">
+                {t('many.each', { count: group.length })}{' '}
+                {amount !== null && !overtime ? t('many.total', { amount: formatSar(amount * group.length) }) : null}
+              </p>
+            ) : null}
           </InlineMessage>
         ) : null}
-        {duplicate && !saved ? <InlineMessage tone="warning">{t('pre.dup')}</InlineMessage> : null}
+        {twice.length > 0 && !saved ? (
+          <InlineMessage tone="warning">{people ? t('many.dup', { names: namesOf(twice) }) : t('pre.dup')}</InlineMessage>
+        ) : null}
       </div>
     </FormDialog>
+  );
+}
+
+/** What stops an entry for a group. Nothing was stored for anybody then, except with `storedBefore`. */
+function GroupMessages({
+  outside,
+  rest,
+  onDropOutside,
+  tooMany,
+  storedBefore,
+  retry,
+  month,
+}: {
+  /** The names the server refused; '' = nobody. */
+  outside: string;
+  /** How many of the group are left without them. */
+  rest: number;
+  onDropOutside: () => void;
+  tooMany: boolean;
+  storedBefore: boolean;
+  retry: boolean;
+  month: string;
+}) {
+  const { t } = usePayrollTranslation();
+  return (
+    <>
+      {tooMany ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('many.tooMany', { max: MAX_PEOPLE_AN_ENTRY })}
+        </InlineMessage>
+      ) : null}
+      {outside ? (
+        <InlineMessage tone="danger" role="alert">
+          <p>{t('many.outside', { month, names: outside })}</p>
+          {rest > 0 ? (
+            <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={onDropOutside}>
+              {t('many.drop', { count: rest })}
+            </Button>
+          ) : null}
+        </InlineMessage>
+      ) : null}
+      {storedBefore ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('many.stored')}
+        </InlineMessage>
+      ) : retry ? (
+        <InlineMessage tone="warning" role="status">
+          {t('many.retry')}
+        </InlineMessage>
+      ) : null}
+    </>
   );
 }
 

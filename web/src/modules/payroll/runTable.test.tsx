@@ -86,7 +86,8 @@ describe('adding from the row of an employee', () => {
     await waitFor(() => expect(within(row).queryByText('لم يُحسب بعد')).toBeNull());
     // The same table: nothing the user typed in the search or scrolled to is lost.
     expect(row).toBeInTheDocument();
-    expect(within(row).getByText('75.00')).toBeInTheDocument();
+    // In the sum of the column, and as what was entered.
+    expect(within(row).getAllByText('75.00')).toHaveLength(2);
     expect(bar()).toBeNull();
   });
 
@@ -135,7 +136,7 @@ describe('adding from the row of an employee', () => {
     await api.add();
     api.show();
     const head = within(await rowOf(api)).getByRole('rowheader');
-    expect(within(head).getAllByRole('button')).toHaveLength(3);
+    expect(within(head).getAllByRole('button', { name: /^أضف/ })).toHaveLength(3);
     expect((await within(head).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('حسم +50.00 لم يُحسب بعد');
     // Once, not again in the column off the screen.
     expect(screen.getAllByText('+50.00')).toHaveLength(1);

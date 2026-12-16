@@ -191,6 +191,62 @@ pub struct PayslipPage {
     /// By employee code.
     pub items: Vec<Payslip>,
     pub page: PageInfo,
+    /// The people of `items`, by employee code: what the payroll table shows next to the amounts.
+    #[serde(default)]
+    pub employees: Vec<PayslipEmployee>,
+}
+
+/// How a person can be paid, as far as the system knows it (T-0198).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaymentMethod {
+    /// A bank account is on file.
+    BankTransfer,
+    /// No bank account is on file: the bank file cannot pay this person.
+    NoBankAccount,
+}
+
+/// A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
+/// by `employee_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipEmployee {
+    pub employee_id: Uuid,
+    /// The employee number today.
+    pub employee_code: String,
+    /// The department (org unit); null when none is set.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_en: Option<String>,
+    /// The job title; null when none is set.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_en: Option<String>,
+    /// Never with a bank number.
+    pub payment_method: PaymentMethod,
+}
+
+impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
+    fn from(facts: people::payroll::PayrollRowFacts) -> Self {
+        let (org_unit_name_ar, org_unit_name_en) = facts.org_unit.unzip();
+        let (job_title_ar, job_title_en) = facts.job_title.unzip();
+        PayslipEmployee {
+            employee_id: facts.employee_id,
+            employee_code: facts.employee_code,
+            org_unit_name_ar,
+            org_unit_name_en,
+            job_title_ar,
+            job_title_en,
+            payment_method: if facts.has_iban {
+                PaymentMethod::BankTransfer
+            } else {
+                PaymentMethod::NoBankAccount
+            },
+        }
+    }
 }
 
 /// Needs `payroll.run.read`. 404 unknown run. Paged by employee code.
@@ -228,7 +284,6 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payslips"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_payslip)
@@ -246,7 +301,18 @@ pub async fn list(
     } else {
         PageInfo::last()
     };
-    Ok(PayslipPage { items, page })
+    let ids: Vec<Uuid> = items.iter().map(|payslip| payslip.employee_id).collect();
+    let employees = people::payroll::row_facts(&mut tx, &ids)
+        .await?
+        .into_iter()
+        .map(PayslipEmployee::from)
+        .collect();
+    tx.commit().await?;
+    Ok(PayslipPage {
+        items,
+        page,
+        employees,
+    })
 }
 
 /// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.
@@ -288,6 +354,30 @@ pub(crate) async fn payslips_of(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read payslips"))?;
+    rows.iter()
+        .map(to_payslip)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payslip"))
+}
+
+/// [`payslips_of`] for several employees, by employee code.
+async fn payslips_of_people(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_ids: &[Uuid],
+) -> Result<Vec<Payslip>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        payslip_columns!(),
+        " FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = ANY($3) \
+         ORDER BY employee_code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payslips of people"))?;
     rows.iter()
         .map(to_payslip)
         .collect::<Result<Vec<_>, _>>()
@@ -583,7 +673,7 @@ pub struct PayslipsPdfInput {
 
 /// Needs `payroll.run.read` (company-wide), as [`pdf`] for one person. The payslips of the chosen
 /// employees, or of the whole run, as one PDF by employee code: all of them or none. 404 unknown run;
-/// 409 `status` NOT_CALCULATED; 400 see [`PayslipsPdfInput`]. Audited once, with the employees' ids.
+/// 409 `status` NOT_CALCULATED; 400 see [`PayslipsPdfInput`]; 429 see [`payslip_pdf::place`]. Audited once, with the employees' ids.
 pub async fn pdf_many(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -608,37 +698,58 @@ pub async fn pdf_many(
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let mut payslips = payslips_of(&mut tx, run_id, None).await?;
-    if payslips.is_empty() {
+    // The people first, without the payslips themselves: a refusal reads no amounts (q440-2).
+    let in_run: BTreeSet<Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list the people of a run"))?
+    .into_iter()
+    .collect();
+    if in_run.is_empty() {
         return Err(crate::conflict(
             "The run has no payslips yet: calculate it first.",
             "status",
             "NOT_CALCULATED",
         ));
     }
-    if let Some(chosen) = &input.employee_ids {
-        let in_run: BTreeSet<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
-        let missing: Vec<_> = chosen
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| !in_run.contains(*id))
-            .map(|(index, _)| crate::field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN"))
-            .collect();
-        if !missing.is_empty() {
-            return Err(AppError::validation(missing));
+    let wanted: BTreeSet<Uuid> = match &input.employee_ids {
+        None => in_run,
+        Some(chosen) => {
+            let missing: Vec<_> = chosen
+                .iter()
+                .enumerate()
+                .filter(|(_, id)| !in_run.contains(*id))
+                .map(|(index, _)| {
+                    crate::field_error(format!("employee_ids[{index}]"), "NOT_IN_RUN")
+                })
+                .collect();
+            if !missing.is_empty() {
+                return Err(AppError::validation(missing));
+            }
+            chosen.iter().copied().collect()
         }
-        let chosen: BTreeSet<Uuid> = chosen.iter().copied().collect();
-        payslips.retain(|p| chosen.contains(&p.employee_id));
-    }
-    if payslips.len() > payslip_pdf::MAX_PAYSLIPS {
+    };
+    if wanted.len() > payslip_pdf::MAX_PAYSLIPS {
         return Err(payslip_pdf::too_many());
+    }
+    // Held until the file is made (q440-1); the single payslip needs none.
+    let place = payslip_pdf::place(caller.principal.tenant.tenant_id.as_uuid())?;
+    let wanted: Vec<Uuid> = wanted.into_iter().collect();
+    let payslips = payslips_of_people(&mut tx, run_id, &wanted).await?;
+    if payslips.len() != wanted.len() {
+        // Calculated again in between.
+        return Err(payslip_pdf::busy());
     }
     // As for one payslip (T-0156): no connection is held while the file is rendered, and only a
     // file that was produced is audited.
     let prepared =
         payslip_pdf::prepare_file(&mut tx, &payslips, &run, language, module.today()).await?;
     tx.commit().await?;
-    let rendered = prepared.render().await?;
+    let rendered = prepared.render_holding(Some(place)).await?;
     let employee_ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let mut tx = module
         .database()
