@@ -832,7 +832,7 @@ async fn announced(w: &World) -> Vec<(String, Option<String>)> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows = sqlx::query_as(
         "SELECT payload->>'state', payload->>'employee_id' FROM outbox_events \
-         WHERE event_type = 'record.state_changed' ORDER BY created_at",
+         WHERE event_type = 'record.state_changed' ORDER BY occurred_at",
     )
     .fetch_all(&mut *tx)
     .await
