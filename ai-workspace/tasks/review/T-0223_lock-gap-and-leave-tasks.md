@@ -111,3 +111,5 @@ The last look counted every audited change of the company. Devices that punch al
   task cancel takes only `rule_id IS NOT NULL` open tasks with `source_ref` = the request or the linked record. No blocker. Follow-ups
   q480-1..7 in T-0116 (liveness under steady punches, broad 409 text, count cost, savepoint `xmin`, writers not checked, no 3-attempt test).
 - 2026-12-17 claude-backend: follow-up q480 written; to review.
+- 2026-12-17 claude-backend: in the same PR, at claude-orch's order: the printed request of a short absence (T-0207) names its day «يوم الاستئذان» /
+  "Day of the absence" instead of the day to correct (`reports/src/request_words.rs::label`, words per type and fact, with a test).
