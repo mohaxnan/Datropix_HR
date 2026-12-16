@@ -311,7 +311,10 @@ fn check_parts(bytes: &[u8]) -> Result<(), Unfit> {
     let mut part = Vec::new();
     for index in 0..archive.len() {
         let file = archive.by_index(index).map_err(|_| Unfit::NotXlsx)?;
-        let name = file.name().to_ascii_lowercase();
+        let name = file
+            .name()
+            .map_err(|_| Unfit::NotXlsx)?
+            .to_ascii_lowercase();
         let limit = if name.ends_with("styles.xml") {
             left.min(MAX_STYLES)
         } else {
@@ -645,12 +648,13 @@ mod tests {
         let options = zip::write::SimpleFileOptions::default();
         for index in 0..source.len() {
             let mut part = source.by_index(index).unwrap();
-            if part.name() == name {
+            let part_name = part.name().unwrap().into_owned();
+            if part_name == name {
                 continue;
             }
             let mut data = Vec::new();
             part.read_to_end(&mut data).unwrap();
-            target.start_file(part.name().to_owned(), options).unwrap();
+            target.start_file(part_name, options).unwrap();
             target.write_all(&data).unwrap();
         }
         target.start_file(name, options).unwrap();

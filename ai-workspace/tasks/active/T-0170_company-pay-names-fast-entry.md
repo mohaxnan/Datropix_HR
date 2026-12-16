@@ -87,7 +87,7 @@ Decisions, part 1:
 - D3 What is saved is what was shown: the check gives a fingerprint of the ready rows and saving needs it (409 CHANGED otherwise).
 - D4 The file is never stored. The browser sends it again for saving and for the refused rows.
 - D5 A row without a name is refused (not silently "other"), and an amount is never rounded: 333.3333 is refused.
-- D6 New library `calamine` 0.38.0 (MIT): the one in the repo (rust_xlsxwriter) cannot read. Five small crates come with it.
+- D6 New library `calamine` 0.39.0 (MIT; 0.38.0 has RUSTSEC-2026-0628 in its .xls/.xlsb/.ods readers, which are not called here): the one in the repo (rust_xlsxwriter) cannot read. Six small crates come with it.
 - D7 Limits: 2 MiB, 10 MiB unpacked, 1000 filled rows. No formula is evaluated.
 - D8 Storing an entry uses the same two functions as the branch of T-0198 (one entry for many), to merge into one way.
 
