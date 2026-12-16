@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0170 server part 3 (branch task/T-0170-names-join-basis, worktree `.claude/worktrees/T-0170-join`, migration 0055):
+  `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
+  of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
+  `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
+  `legal_limits.rs` (PR on top, branch task/T-0170-limit-hints): hints above the special limits of Art. 91 and 92, never a refusal.
+  LESSONS: an audit row keeps changed fields only, so a record is named by `entity_id`, never by a field that stays the same (`code`);
+  a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
+  the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
+  the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
 - 2026-12-16 IN REVIEW T-0210 server of slice 1, the first page of a person's file (branch task/T-0210-employee-first-page-and-list-s1, worktree
   `.claude/worktrees/t0210-s1`): `today::person::overview` joins `people::overview`, `attendance::now`, `leave::absences`,
   `approvals::requests::open_about` and, through the port `PersonTasks`, `tasks::tasks::open_about`. Each part has its own transaction and
@@ -38,14 +47,6 @@
 - 2026-12-17 IN REVIEW T-0218 payslip PDF (branch task/T-0218-pdf, worktree `.claude/worktrees/t0218pdf`): the overtime line explains itself in the
   words of the screen (PR #495). `payslip_pdf::explained` reads the stored `PayLine.overtime` only; the words live twice (i18n and here): change both.
   A figure inside an Arabic sentence goes through `ltr()`. Not compiled locally; the PDF was not seen. Run `the_longest_file_fits` once.
-- 2026-12-17 IN REVIEW T-0170 server part 3 (branch task/T-0170-names-join-basis, worktree `.claude/worktrees/T-0170-join`, migration 0055):
-  `payroll/src/name_join.rs` joins two of the company's names (preview, then join with its `check`); `company_names.rs` keeps the legal basis
-  of a deduction, a record with warnings only. Not compiled locally. Any new reader of `payroll_entry_names` by code or typed name must follow
-  `joined_into` (`find_kept`, `remember`, `by_typed_name`, `use_current_names` do).
-  `legal_limits.rs` (PR on top, branch task/T-0170-limit-hints): hints above the special limits of Art. 91 and 92, never a refusal.
-  LESSONS: a run that was sent during such a change and comes back is found by reading (`runs::outdated`), not by a flag somebody must set;
-  the isolation suite wants an INSERT probe as both roles for every FK between tenant tables, so a link nobody may insert is a trigger;
-  the permission matrix takes 2xx only: for a call with a fingerprint use the repeat that answers 200.
 - 2026-12-16 IN REVIEW T-0222 server part (branch task/T-0222-server, worktree `.claude/worktrees/t0222s`; the card is on the web branch, PR #476):
   payslip PDF with the day words of the screen, `RunEntry.unusable_file_count`, `POST /v1/files/{file_id}/check` (`Files::check_again`: only from
   SCAN_FAILED, right of attaching; 0040 already allowed the step back, so no migration). Not compiled locally.

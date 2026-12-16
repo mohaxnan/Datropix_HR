@@ -3927,6 +3927,35 @@ async fn join_names(
     payroll::name_join::join(&w.module, &caller(&w.hr), &meta(), code, &input).await
 }
 
+/// (name it points to, before, after) of the audit rows of one action, oldest first.
+async fn name_audits(
+    w: &World,
+    action: &str,
+) -> Vec<(Option<Uuid>, serde_json::Value, serde_json::Value)> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows = sqlx::query_as(
+        "SELECT entity_id, before_data, after_data FROM audit_events WHERE action = $1 \
+           AND entity_type = 'payroll_entry_name' ORDER BY occurred_at, id",
+    )
+    .bind(action)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+async fn name_id(w: &World, code: &str) -> Option<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id = sqlx::query_scalar("SELECT id FROM payroll_entry_names WHERE code = $1")
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    id
+}
+
 /// Looks at the effect and joins.
 async fn joined(w: &World, code: &str, into: &str) -> EntryNamesJoined {
     let shown = look_at_join(w, code, into).await.unwrap();
@@ -4114,6 +4143,11 @@ async fn joining_two_names_reaches_open_runs_only() {
 
     // Once for the join, once for October; the trail has codes, not words.
     assert_eq!(traces_of(&w, "payroll.entry_name.join").await, 2);
+    let trail = name_audits(&w, "payroll.entry_name.join").await;
+    assert_eq!(trail.len(), 1);
+    assert_eq!(trail[0].0, name_id(&w, &from).await);
+    assert_eq!(trail[0].2["joined_into"], into);
+    assert_eq!(trail[0].2["moved_entries"], 3);
     assert_eq!(
         traces_of(&w, old_name).await + traces_of(&w, new_name).await,
         0
@@ -4386,7 +4420,35 @@ async fn a_deduction_name_says_what_allows_it() {
         (None, None)
     );
     assert_eq!(warned().await, gap(LegalGap::BasisMissing));
-    assert_eq!(traces_of(&w, "COURT_ORDER").await, 3);
+    // Each of the four changes is in the trail and points to the name. An audit row keeps changed fields only,
+    // so the rename does not repeat the basis.
+    let trail = name_audits(&w, "payroll.entry_name.update").await;
+    let of_name = name_id(&w, &first.code).await;
+    assert!(of_name.is_some() && trail.iter().all(|(id, _, _)| *id == of_name));
+    let bases: Vec<_> = trail
+        .iter()
+        .map(|(_, before, after)| {
+            (
+                before.get("legal_basis").cloned(),
+                after.get("legal_basis").cloned(),
+                after["renamed"] == true,
+            )
+        })
+        .collect();
+    let null = serde_json::Value::Null;
+    let (agreed, judged) = (
+        serde_json::json!("WRITTEN_CONSENT"),
+        serde_json::json!("COURT_ORDER"),
+    );
+    assert_eq!(
+        bases,
+        [
+            (Some(null.clone()), Some(agreed.clone()), false),
+            (Some(agreed), Some(judged.clone()), false),
+            (None, None, true),
+            (Some(judged), Some(null), false),
+        ]
+    );
     assert_eq!(traces_of(&w, note).await, 0);
 
     // Without any basis the run is still sent; a closed run asks for nothing.

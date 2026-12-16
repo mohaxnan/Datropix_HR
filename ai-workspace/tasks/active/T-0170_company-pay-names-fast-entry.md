@@ -186,6 +186,10 @@ contract lint and client generation run, contract tool tests 21 of 21. CI is the
 `what_cannot_be_joined_is_refused`, `a_join_and_a_new_entry_at_once_both_hold`, `a_deduction_name_says_what_allows_it`),
 `entry_import_db.rs` (`a_file_with_a_joined_name_finds_the_name_that_stayed`), `entry_files_db.rs`
 (`the_paper_of_a_written_consent_is_a_file_of_the_entry`), permission matrix (two rows).
+CI 2026-12-17 (runs 49912407682 and 49912458695, all Rust tests with `--no-fail-fast`): green except the two number tests and one line of
+`a_deduction_name_says_what_allows_it`. All four changes were audited, but audit keeps changed fields only: the rename did not repeat the
+basis (2 rows with it is right, 3 was counted wrongly), and the line code was dropped from every row, so a row did not say WHICH name
+changed (since #448). Repaired: the rows carry the name's id as `entity_id`; the test reads all four. Rows written before stay without it.
 Known gap: a save whose answer was lost, sent again after its name was joined, answers KEY_REUSED. Nothing is stored twice.
 
 Server part 1 (PR #443):
