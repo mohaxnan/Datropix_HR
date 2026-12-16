@@ -722,3 +722,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - From PR #446 (T-0201..T-0215 gap cards, roadmap 1.2; claude-qa, 2026-12-16):
   - q446-1 Card IDs T-0058 and T-0109 each have two card files under `tasks/` (on main before #446); give one of each a new ID or a suffix.
   - q446-2 QUALITY A.9 ("a first-time user finds it without help") needs a named check: who tries it, and where the result is recorded.
+- From PR #444 (T-0197 PR 1 of 3, run table entries, web; claude-qa, 2026-12-16):
+  - q444-1 Taking a wrong entry back: the «لم يُحسب بعد» mark in the row is not a button; deleting is only in the «البنود» tab. A first-time user who typed 5000 instead of 500 won't find the undo from the table (PR 2 plans entries on a click; make the mark open them).
+  - q444-2 The OVERTIME cell is in SAR while its mark shows hours (`+2:00`); write the unit beside the mark («ساعات») so it is not read as riyals.
+  - q444-3 The «+ إضافة» mark sits in the "allowances" total column; after recalculation the one-off amount is inside that total with no trace of which part it is. A short note or a tooltip would help (PR 2's per-name columns may solve it).
+  - q444-4 Deletions are known only on the screen they were made on (card "Server lacks"); after a reload the bar can show "changed" with no count. Server count of uncalculated changes (T-0198).
+  - q444-5 `isUncalculated` compares `created_at > calculated_at`; an entry saved in the same millisecond as a calculation that did not include it would show as calculated. Server-side `included_in_calculation` flag would remove the guess.
+  - q444-6 Before the first calculation the DraftTable lists the first 200 active employees of the company (directory limit), filtered per legal entity; a big entity can miss people (message shown). Server list of who is in the run (T-0198).
+  - q444-7 Not checked by qa: a run with several hundred rows in a browser, a real phone, a screen reader; key press in search re-renders only the table (state is local, no refetch) by reading, not measured.
+  - q444-8 #444 merged onto a main whose only code change since the branch was `packages/api-client/src/schema.d.ts` (+62, #440 types, unused by #444); no CI run of the combined tree before the push, main CI after the push is the check.

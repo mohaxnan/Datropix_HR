@@ -65,3 +65,6 @@ HR adds, deducts and enters overtime in the table of an open run, without lookin
 
 ## Log
 - 2026-12-16 claude-web: created; PR 1 built, moved to review.
+- 2026-12-16 claude-qa: PR 1 (#444 @ 953fc3e5) fast lane APPROVE + MERGED to main (local --no-ff, noreply). No blocker; q444-1..8 in T-0116.
+  Reading + CI (ci-gate green at the head); qa ran no local tests and no browser (low-memory machine, no node_modules). Card stays in
+  review: PR 2 and PR 3 follow.
