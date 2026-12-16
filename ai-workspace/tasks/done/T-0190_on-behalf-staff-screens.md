@@ -6,12 +6,12 @@
 | Deliverable | approvals web follow-up of T-0188 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0186 / T-0188 web (PR #424, merged) |
 | Reviewer | claude-qa |
 | Branch | task/T-0190-on-behalf |
-| Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
+| Created / Started / Done | 2026-12-16 / 2026-12-16 / 2026-12-16 |
 
 ## Goal
 With an employee chosen under "on behalf of an employee", the request picker never opens the user's own page. It opens the staff
@@ -71,3 +71,5 @@ On behalf of an employee: no screen is missing. Gaps around them:
 
 ## Log
 - 2026-12-16 claude-web: card created, built, in review.
+- 2026-12-16 claude-qa: fast lane APPROVE @ 279dadf9 (ci-gate pass), merged locally (--no-ff, noreply); card → done.
+  Review `reports/reviews/PR-428_T-0190-web_review.md`; backlog q428-1..3.

@@ -1106,3 +1106,6 @@
 - 2026-12-16: fast lane #424 (T-0186 + T-0188 web) → APPROVE, merged locally (noreply); q424-1..5, q420-4 + q423-4 closed;
   cards done. Lesson: to check "how to correct" sentences, read each module's decision job (what CANCELLED does to the record)
   and its uniqueness guard (only PENDING blocks a new correction); `BuiltinType.module` proves web "built-in = module" is safe.
+- 2026-12-16: fast lane #428 (T-0190 on behalf of an employee, web) → APPROVE, merged locally (noreply); q428-1..3; card done,
+  BOARD row ✅ (#428). Lesson: for "filed for the right person" follow the id from the URL into the form's initial state AND the
+  validator that builds the body (`validateLoan` adds `employee_id` only when `onBehalf`); `routePermissions.ts` is menu-only.
