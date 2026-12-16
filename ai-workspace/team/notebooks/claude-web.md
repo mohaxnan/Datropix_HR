@@ -833,3 +833,15 @@
 - Problem `RECORD_CLOSED` is now `RUN_CLOSED`: payroll is the only owner whose record closes. A second one needs its own code and words.
 - Mock: `FilesDb.scannerDown = false` lets a file with `unclear` in its name pass when it is checked again.
 - A worktree takes over `node_modules` of a merged one by `mv`, but its links `node_modules/@datropix/*` are absolute junctions: point them at the new worktree.
+
+## 52. 2026-12-17 — T-0208 web: papers on requests and leave (IN REVIEW, branch `task/T-0208-web`, on the server of #488 and #497)
+- `Attachments` as a form field: `required`, `help`, `error`, `max`, `onFilesChange`. Files before their record: `noUnsentFiles()`, `unsentProblem`,
+  `unsentIds` (`components/attachments/unsentFiles.ts`). `onFilesChange` speaks again after every remount: compare before you clear an error.
+- `noUnsentFiles()` makes a new random id: call it once (state), never while rendering, or the control starts over each time.
+- `removal`: `server` (default), `none` (may only add), or a function (the form removes when it is sent). `only` shows some files of a record.
+- `AttachmentsDialog` is the dialog for the files of a saved record. Use it instead of writing another one.
+- `FileAnswer` is the file field of a request form; `sampleFiles` where nothing may be uploaded. `serverAnswerErrors` needs the fields to
+  tell a file's refusal from another one.
+- A translation key must not end in `_many`, `_one` or `_other` unless it is a plural form.
+- Mock: `takeFiles`, `db.modules[ownerType]`, `seedFileField`, `createLeaveDb({ files, opensPapers })`. In the demo, sick leave of more than one day needs a paper.
+- `node_modules` came from `web-t0171` (merged).

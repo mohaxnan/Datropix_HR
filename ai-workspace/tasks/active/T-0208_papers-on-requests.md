@@ -6,12 +6,12 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | R6, L7, C5, E16 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-backend → claude-web |
-| Owner | claude-backend (server of slices 1 to 3) |
+| Owner | claude-backend (server of slices 1 to 3), claude-web (web) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0111 F3 merged. Real data needs the real virus scanner (Owner) |
 | Reviewer | claude-qa |
-| Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) · `task/T-0208-s3-loan-and-decision-papers` (slice 3, server, on top of slice 2) |
+| Branch | `task/T-0208-s1-form-files` (slice 1, server) · `task/T-0208-s2-leave-paper` (slice 2, server, on top of it) · `task/T-0208-s3-loan-and-decision-papers` (slice 3, server, on top of slice 2) · `task/T-0208-web` (web of slices 1 and 2) · `task/T-0208-web-s3` (web of slice 3, on top of it) |
 | Created / Started / Done | 2026-12-16 / 2026-12-16 / — |
 
 ## Goal
@@ -67,6 +67,10 @@ Out (do NOT do here):
   files pass, the only two failures were the migration numbering while 0049 was missing. `isolation`, `restore-drill`, `contract`, `node`,
   `e2e` green. Guards: files `files_db`, approvals `designer_db`, leave `leave_db`, eos `loans_lifecycle_db`, people `employee_file_db`.
   The final heads: see the checks of #484, #488, #497.
+- Web, slices 1 and 2 (2026-12-17, one file at a time): `requestFiles` 7, `leavePapers` 7, `Attachments` 17, `attachmentQueue` 51, `designer` 10,
+  `formModel` 11, `leave` 16, `leaveModel` 11, `cancelLeave` 13, i18n package 32: all pass. ESLint of the touched files and typecheck: clean.
+  Looked at in Edge on the mock server in Arabic, 1280 and 375 px: leave with a required paper, its table and dialog, the own form, its review
+  and the sent request, the form of a leave type (1280). No sideways scrolling. Not run: the whole suite, the real server and scanner, a real phone camera.
 - Screenshots / logs:
 
 ## Log
@@ -104,3 +108,13 @@ Out (do NOT do here):
   - Raise: pay changes only through the contract, and the contract row is replaced, so the paper belongs to the line in the history, which
     never changes (`employment_event_paper`, lines SALARY_CHANGE and CONTRACT_CHANGE). Saving a contract now names that line.
   - The employee does not see the paper of a move or raise: telling him is T-0200 slice 2.
+- 2026-12-17 claude-web: **web of slices 1 and 2** on branch task/T-0208-web. Also locked: web/src/components/attachments/**, mocks. Decisions:
+  - The one control stays the one control. New: a limit per field, "required" and an error like any field, files before their record exists,
+    and who may remove. A photo is one press on a phone in all of them.
+  - Files go up while the form is still open. "Review" and "Send" wait for a file that is on its way and say so; one still being checked may go.
+  - A returned request lists its files first. Taking one out changes nothing until the request is sent again.
+  - The preview and the test of the designer upload nothing. The test does not count a missing file as a mistake.
+  - The field editor says who can open the files, and that a medical paper belongs in the leave request.
+  - Leave type: "not needed / for more than N days / always". The rule stands under the type in the request form, before any date is chosen.
+    For a type without a rule the paper is one press away. The form says who can open it: the employee and HR.
+  - Tables and the approval page show only that a paper is there. The button to the files is for the employee himself and `leave.paper.open`.
