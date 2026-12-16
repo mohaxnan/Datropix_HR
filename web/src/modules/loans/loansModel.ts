@@ -88,6 +88,14 @@ export function repaidPercent(loan: { principal: number; repaid: number }): numb
   return loan.principal > 0 ? Math.min(100, Math.floor((loan.repaid * 100) / loan.principal)) : 0;
 }
 
+/**
+ * Approved but not paid out: the amount still to pay to the employee; null in every other stage. Nothing is
+ * owed yet. A server from before T-0193 gives this amount as `outstanding`.
+ */
+export function toPayOut(loan: Pick<Loan, 'stage' | 'outstanding' | 'awaiting_payout_amount'>): number | null {
+  return loan.stage === 'AWAITING_PAYOUT' ? (loan.awaiting_payout_amount ?? loan.outstanding) : null;
+}
+
 /** Installments no payroll run holds: the only ones that can still change. */
 export function freeInstallments(loan: Pick<Loan, 'installments'>): LoanInstallment[] {
   return loan.installments.filter((item) => item.status === 'SCHEDULED' && !item.payroll_run_id);
@@ -116,6 +124,9 @@ export function regularInstallment(loan: { installments: ReadonlyArray<{ amount:
   return loan.installments[0]?.amount ?? 0;
 }
 
+/** Characters as the server counts them (code points, not UTF-16 units). */
+const lengthOf = (text: string) => [...text].length;
+
 /** A payment made outside the system (the payout of a loan): the server's limits of `lifecycle.rs`. */
 export interface PaymentValues {
   paid_on: string;
@@ -139,8 +150,8 @@ export function validatePayment(values: PaymentValues, today: string): { errors:
   else if (values.paid_on > today) errors.paid_on = 'error.IN_THE_FUTURE';
   if (!values.method) errors.method = 'form.required';
   if (!reference && values.method === 'BANK_TRANSFER') errors.reference = 'payment.referenceRequired';
-  else if (reference.length > REFERENCE_MAX) errors.reference = 'form.tooLong';
-  if (note.length > PAYMENT_NOTE_MAX) errors.note = 'form.tooLong';
+  else if (lengthOf(reference) > REFERENCE_MAX) errors.reference = 'form.tooLong';
+  if (lengthOf(note) > PAYMENT_NOTE_MAX) errors.note = 'form.tooLong';
   if (Object.keys(errors).length > 0 || !values.method) return { errors };
   return { errors, body: { paid_on: values.paid_on, method: values.method, reference: reference || null, note: note || null } };
 }
@@ -174,7 +185,7 @@ export const REASON_MAX = 300;
 
 /** HR's reason for a direct change → its error, or null. */
 export function checkReason(reason: string): string | null {
-  const length = [...reason.trim()].length;
+  const length = lengthOf(reason.trim());
   if (length === 0) return 'form.required';
   return length < REASON_MIN || length > REASON_MAX ? 'error.LENGTH' : null;
 }
@@ -254,6 +265,7 @@ const REFUSALS: readonly string[] = [
   'ALREADY_DISBURSED',
   'NO_PAYOUT_NEEDED',
   'NOT_APPROVED',
+  'APPROVED_REQUEST_OPEN',
   'NOT_AWAITING_PAYOUT',
   'NOT_ACTIVE',
   'NOT_DISBURSED',
@@ -272,8 +284,8 @@ const REFUSALS: readonly string[] = [
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {
   const known = failure.details.find((detail) => REFUSALS.includes(detail.code));
-  // The same code on the request that a payment answers is about that request, not about the loan.
-  if (known?.field === 'change_request_id') return 'refused.REQUEST_NOT_APPROVED';
+  // NOT_APPROVED on the request that a payment answers is about that request, not about the loan.
+  if (known?.field === 'change_request_id' && known.code === 'NOT_APPROVED') return 'refused.REQUEST_NOT_APPROVED';
   return known ? `refused.${known.code}` : payrollConflictKey(failure);
 }
 

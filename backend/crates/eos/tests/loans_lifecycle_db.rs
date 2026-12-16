@@ -1664,3 +1664,376 @@ async fn a_change_whose_retries_run_out_on_busy_payroll_ends_not_applied() {
     );
     w.db.drop_database().await;
 }
+
+// --- T-0193: one early payment, the figures before the payout, what the approver is shown --------
+
+fn asks(kind: LoanChangeKind) -> LoanChangeInput {
+    LoanChangeInput {
+        kind,
+        installment_seqs: None,
+        installment_count: None,
+        monthly_amount: None,
+        from_month: None,
+        amount: None,
+        effect: None,
+        intended_on: None,
+        reason: Some("سبب تجريبي".to_owned()),
+    }
+}
+
+async fn ask(
+    w: &World,
+    loan: Uuid,
+    change: &LoanChangeInput,
+) -> Result<loans::changes::LoanChangeRequest, kernel::AppError> {
+    loans::changes::create(&w.loans, &caller(&w.staff), &meta(), loan, change).await
+}
+
+/// The approvers say yes (the decision job is not run).
+async fn say_yes(w: &World, change: &loans::changes::LoanChangeRequest) {
+    let approval = change.approval_request_id.unwrap();
+    decide_all(&w.loans.approvals, w, approval, &[&w.hr, &w.owner]).await;
+}
+
+async fn change_by_id(w: &World, loan: Uuid, id: Uuid) -> loans::changes::LoanChangeRequest {
+    loans::changes::list(&w.loans, &caller(&w.hr), loan)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|c| c.id == id)
+        .unwrap()
+}
+
+/// A cash payment of `amount` against the schedule `loan` shows.
+fn payment(loan: &Loan, amount: i64, request: Option<Uuid>) -> SettleInput {
+    SettleInput {
+        amount: Some(Money::from_halalas(amount)),
+        effect: None,
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+        schedule_version: loan.schedule_version,
+        change_request_id: request,
+    }
+}
+
+async fn loan_of(w: &World, id: Uuid) -> Loan {
+    loans::loans::get(&w.loans, &caller(&w.hr), id)
+        .await
+        .unwrap()
+}
+
+async fn payments(w: &World, loan: Uuid) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(
+        "SELECT count(*) FROM loan_payments WHERE tenant_id = $1 AND loan_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    count
+}
+
+/// While an approved early payment waits to be recorded, it can only be recorded on its request,
+/// and only once, whoever tries and however many at the same moment.
+#[tokio::test]
+async fn an_approved_early_payment_is_recorded_once_and_only_on_its_request() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let m = meta();
+    let mut wanted = asks(LoanChangeKind::Settle);
+    wanted.amount = Some(Money::from_halalas(100_000));
+    let change = ask(&w, loan.id, &wanted).await.unwrap();
+    say_yes(&w, &change).await;
+    drain(&w).await;
+    assert_eq!(
+        change_of(&w, loan.id).await.status,
+        LoanChangeStatus::Approved
+    );
+
+    // Not linked: refused with and without a body, and nothing is written.
+    let unlinked = payment(&loan, 100_000, None);
+    for input in [Some(&unlinked), None] {
+        let refused = loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, input)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Conflict);
+        assert_eq!(refused.details[0].field, "change_request_id");
+        assert_eq!(code(&refused), "APPROVED_REQUEST_OPEN");
+    }
+    // Nor a second request for the same money.
+    let twice = ask(&w, loan.id, &wanted).await.unwrap_err();
+    assert_eq!(code(&twice), "PENDING_REQUEST");
+    // No right, and another company.
+    let linked = payment(&loan, 100_000, Some(change.id));
+    let officer = caller(&w.officer);
+    let refused = loans::lifecycle::settle(&w.loans, &officer, &m, loan.id, Some(&linked))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let elsewhere = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        elsewhere,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    for input in [Some(&linked), Some(&unlinked), None] {
+        let refused = loans::lifecycle::settle(&w.loans, &caller(&stranger), &m, loan.id, input)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+    }
+    assert_eq!(payments(&w, loan.id).await, 0);
+    assert_eq!(
+        loan_of(&w, loan.id).await.schedule_version,
+        loan.schedule_version
+    );
+
+    // Two windows at once, one through the request and one beside it: only the linked one.
+    let (through, beside) = tokio::join!(
+        loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&linked)),
+        loans::lifecycle::settle(&w.loans, &owner, &m, loan.id, Some(&unlinked)),
+    );
+    let paid = through.unwrap();
+    assert!(["APPROVED_REQUEST_OPEN", "STALE"].contains(&code(&beside.unwrap_err())));
+    assert_eq!(paid.settled_amount.halalas(), 100_000);
+    assert_balanced(&paid.loan);
+    assert_eq!(payments(&w, loan.id).await, 1);
+    assert_eq!(
+        change_of(&w, loan.id).await.status,
+        LoanChangeStatus::Applied
+    );
+    // The same click again.
+    let retry = loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&linked))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&retry), "STALE");
+
+    // The next request, recorded by two people at the same moment through the request itself.
+    let next = ask(&w, loan.id, &wanted).await.unwrap();
+    say_yes(&w, &next).await;
+    drain(&w).await;
+    let linked = payment(&paid.loan, 100_000, Some(next.id));
+    let (a, b) = tokio::join!(
+        loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&linked)),
+        loans::lifecycle::settle(&w.loans, &owner, &m, loan.id, Some(&linked)),
+    );
+    assert!(a.is_ok() != b.is_ok(), "exactly one payment");
+    assert_eq!(payments(&w, loan.id).await, 2);
+    let after = loan_of(&w, loan.id).await;
+    assert_eq!(after.outstanding.halalas(), 100_000);
+    assert_balanced(&after);
+    w.db.drop_database().await;
+}
+
+/// HR records the payment while the employee's request still waits for its approver: the request is
+/// closed at its approval instead of waiting for the same money again.
+#[tokio::test]
+async fn an_early_payment_recorded_before_the_approval_closes_the_request() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let hr = caller(&w.hr);
+    let m = meta();
+    let mut wanted = asks(LoanChangeKind::Settle);
+    wanted.amount = Some(Money::from_halalas(100_000));
+    let first = ask(&w, loan.id, &wanted).await.unwrap();
+    let unlinked = payment(&loan, 100_000, None);
+    let paid = loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&unlinked))
+        .await
+        .unwrap()
+        .loan;
+    say_yes(&w, &first).await;
+    drain(&w).await;
+    let closed = change_by_id(&w, loan.id, first.id).await;
+    assert_eq!(closed.status, LoanChangeStatus::NotApplied);
+    assert_eq!(closed.outcome_code.as_deref(), Some("PAID_MEANWHILE"));
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+
+    // A new request is counted from now on; its decision and a payment beside it at the same
+    // moment: either the payment is in and the request closed, or the payment is refused.
+    let second = ask(&w, loan.id, &wanted).await.unwrap();
+    say_yes(&w, &second).await;
+    let unlinked = payment(&paid, 100_000, None);
+    let (beside, ()) = tokio::join!(
+        loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&unlinked)),
+        drain(&w),
+    );
+    let second = change_by_id(&w, loan.id, second.id).await;
+    match beside {
+        Ok(_) => {
+            assert_eq!(second.status, LoanChangeStatus::NotApplied);
+            assert_eq!(second.outcome_code.as_deref(), Some("PAID_MEANWHILE"));
+            assert_eq!(payments(&w, loan.id).await, 2);
+        }
+        Err(refused) => {
+            assert_eq!(code(&refused), "APPROVED_REQUEST_OPEN");
+            assert_eq!(second.status, LoanChangeStatus::Approved);
+            assert_eq!(payments(&w, loan.id).await, 1);
+        }
+    }
+    assert_balanced(&loan_of(&w, loan.id).await);
+    w.db.drop_database().await;
+}
+
+/// An approved loan is not owed before it is paid out; after an early payment only what payroll
+/// holds is said to stay with payroll.
+#[tokio::test]
+async fn nothing_is_owed_before_the_payout_and_payroll_keeps_only_what_it_holds() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let m = meta();
+    let loan = approved(&w, &w.staff, &input(None, 300_000, 3, "2027-03")).await;
+    assert_eq!(loan.stage, LoanStage::AwaitingPayout);
+    assert_eq!(loan.outstanding.halalas(), 0);
+    assert_eq!(
+        loan.awaiting_payout_amount.map(Money::halalas),
+        Some(300_000)
+    );
+    let totals = loans::loans::summary(&w.loans, &hr, LoanFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(totals.outstanding_total.halalas(), 0);
+    assert_eq!(totals.this_month_total.halalas(), 0);
+    assert_eq!(totals.awaiting_payout, 1);
+    assert_eq!(
+        totals.awaiting_payout_total.map(Money::halalas),
+        Some(300_000)
+    );
+
+    let loan = loans::lifecycle::disburse(
+        &w.loans,
+        &hr,
+        &m,
+        loan.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::Cash,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(loan.outstanding.halalas(), 300_000);
+    assert_eq!(loan.awaiting_payout_amount, None);
+    let shown = serde_json::to_value(&loan).unwrap();
+    assert!(shown.get("awaiting_payout_amount").is_none());
+    let totals = loans::loans::summary(&w.loans, &hr, LoanFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(totals.outstanding_total.halalas(), 300_000);
+    assert_eq!(totals.awaiting_payout, 0);
+    assert_eq!(totals.awaiting_payout_total, None);
+
+    // March is held by a calculated run; one of the two free installments is paid early.
+    calculated_run(&w, "2027-03").await;
+    let held = loan_of(&w, loan.id).await;
+    assert_eq!(held.in_payroll.halalas(), 100_000);
+    let partial = loans::lifecycle::settle(
+        &w.loans,
+        &hr,
+        &m,
+        loan.id,
+        Some(&payment(&held, 100_000, None)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(partial.loan.outstanding.halalas(), 200_000);
+    assert_eq!(partial.left_in_payroll.halalas(), 100_000);
+    w.db.drop_database().await;
+}
+
+/// The approver reads what is asked from the request: months, amounts, the new plan. Never the
+/// employee's reason.
+#[tokio::test]
+async fn the_approver_sees_what_a_loan_change_asks() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let facts_of = |change: loans::changes::LoanChangeRequest| {
+        let w = &w;
+        async move {
+            approvals::requests::get(
+                &w.loans.approvals,
+                &caller(&w.owner),
+                change.approval_request_id.unwrap(),
+            )
+            .await
+            .unwrap()
+            .request
+            .facts
+        }
+    };
+
+    let mut wanted = asks(LoanChangeKind::Postpone);
+    wanted.installment_seqs = Some(vec![2, 2]);
+    let refused = ask(&w, loan.id, &wanted).await.unwrap_err();
+    assert_eq!(code(&refused), "INVALID_VALUE");
+    wanted.installment_seqs = Some(vec![2, 1]);
+    let change = ask(&w, loan.id, &wanted).await.unwrap();
+    assert_eq!(
+        facts_of(change.clone()).await,
+        serde_json::json!({
+            "kind": "POSTPONE", "loan_id": loan.id, "months": "2027-03,2027-04", "postponed_amount": 200_000,
+        })
+    );
+    say_yes(&w, &change).await;
+    drain(&w).await;
+
+    let mut wanted = asks(LoanChangeKind::Reschedule);
+    wanted.from_month = Some("2027-04".to_owned());
+    wanted.monthly_amount = Some(Money::from_halalas(150_000));
+    let change = ask(&w, loan.id, &wanted).await.unwrap();
+    assert_eq!(
+        facts_of(change.clone()).await,
+        serde_json::json!({
+            "kind": "RESCHEDULE", "loan_id": loan.id, "from_month": "2027-04", "last_month": "2027-05",
+            "installment_count": 2, "monthly_amount": 150_000,
+        })
+    );
+    say_yes(&w, &change).await;
+    drain(&w).await;
+    assert_eq!(first_open(&loan_of(&w, loan.id).await), "2027-04");
+
+    // Part of the balance, then (after HR recorded that) all of it.
+    let mut wanted = asks(LoanChangeKind::Settle);
+    wanted.amount = Some(Money::from_halalas(150_000));
+    wanted.intended_on = Some(civil(2027, 1, 10));
+    let change = ask(&w, loan.id, &wanted).await.unwrap();
+    assert_eq!(
+        facts_of(change.clone()).await,
+        serde_json::json!({
+            "kind": "SETTLE", "loan_id": loan.id, "settle_amount": 150_000, "effect": "FEWER_INSTALLMENTS",
+            "intended_on": "2027-01-10",
+        })
+    );
+    say_yes(&w, &change).await;
+    drain(&w).await;
+    let now = loan_of(&w, loan.id).await;
+    loans::lifecycle::settle(
+        &w.loans,
+        &caller(&w.hr),
+        &meta(),
+        loan.id,
+        Some(&payment(&now, 150_000, Some(change.id))),
+    )
+    .await
+    .unwrap();
+    let change = ask(&w, loan.id, &asks(LoanChangeKind::Settle))
+        .await
+        .unwrap();
+    assert_eq!(
+        facts_of(change).await,
+        serde_json::json!({
+            "kind": "SETTLE", "loan_id": loan.id, "settle_amount": 150_000, "effect": "FULL",
+        })
+    );
+    w.db.drop_database().await;
+}

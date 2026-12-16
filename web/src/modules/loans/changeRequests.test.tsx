@@ -86,13 +86,23 @@ describe('an employee asks for a change to their own loan', () => {
     expect(await within(await requests()).findByText('Pay 2,500.00 SAR early · Fewer installments of the same amount')).toBeInTheDocument();
   });
 
+  it('is not offered a second early payment while an approved one waits for its record', async () => {
+    const api = mockApi();
+    await filed(api, { kind: 'SETTLE' }, true);
+    const { user } = open(api);
+    await user.click(await button('Ask for a change'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('radio', { name: 'Postpone installments' })).toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: 'Pay early' })).toBeNull();
+  });
+
   it('is told when another request was sent meanwhile', async () => {
     const api = mockApi();
     const { user, dialog } = await ask(api);
     await filed(api, { kind: 'SETTLE' });
     await user.click(dialog.getByRole('checkbox', { name: /^Installment 5/ }));
     await user.click(dialog.getByRole('button', { name: 'Send request' }));
-    expect(await dialog.findByText(/^A change request for this loan is already waiting for approval/)).toBeInTheDocument();
+    expect(await dialog.findByText(/^An earlier change request for this loan is still open/)).toBeInTheDocument();
     expect(api.db.changes).toHaveLength(1);
   });
 
@@ -206,6 +216,38 @@ describe('HR records the payment of an approved request', () => {
     await user.click(retry);
     await user.click(await button('Early settlement'));
     expect((await settleDialog()).getByText(/^This payment closes the employee's approved request of /)).toBeInTheDocument();
+  });
+
+  it('says that the payment belongs to a request approved meanwhile, then records it there', async () => {
+    const api = mockApi([], HR);
+    const { user } = open(api, 'en', ALL);
+    await user.click(await button('Early settlement'));
+    const dialog = await settleDialog();
+    const change = await filed(api, { kind: 'SETTLE' }, true);
+    await pay(api, user, dialog);
+    expect(await dialog.findByText(/^The employee has an approved early-payment request that waits for its payment/)).toBeInTheDocument();
+    expect(dialog.queryByText(/is no longer waiting for a payment/)).toBeNull();
+    expect(await dialog.findByText(/^This payment closes the employee's approved request of /)).toBeInTheDocument();
+    expect(api.db.loans[0]!.stage).toBe('REPAYING');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await waitFor(() => expect(change.status).toBe('APPLIED'));
+  });
+
+  it('a request approved after a payment says that nothing is left to record', async () => {
+    const api = mockApi([], HR);
+    const loan = api.db.loans[0]!;
+    await filed(api, { kind: 'SETTLE', amount: 200_000 });
+    await loansApi.settle(api.client, loan.id, {
+      amount: 200_000,
+      paid_on: api.db.today,
+      method: 'CASH',
+      schedule_version: loan.schedule_version,
+    });
+    decideChange(api.db, api.db.changes[0]!.id, true);
+    open(api, 'en', ALL);
+    const list = within(await requests());
+    expect(await list.findByText(/^No payment is left to record for this request/)).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: 'Record payment' })).toBeNull();
   });
 
   it('a request approved meanwhile is answered by the retry after a refusal, never passed by', async () => {

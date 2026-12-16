@@ -43,7 +43,7 @@ const MAX_REFERENCE: usize = 60;
 const MAX_NOTE: usize = 300;
 const REASON: std::ops::RangeInclusive<usize> = 10..=300;
 /// Most installments one postpone moves.
-const MAX_POSTPONE: usize = 12;
+pub(crate) const MAX_POSTPONE: usize = 12;
 /// Rows a loan may ever have (migration 0036 CHECK on `seq`).
 const MAX_SEQ: i32 = 2000;
 /// How far ahead a locked payroll month is skipped.
@@ -1102,7 +1102,8 @@ async fn insert_row(
 /// partial amount settles the last installments first (FEWER_INSTALLMENTS: exact whole
 /// installments are settled as they are, otherwise the free balance is re-planned with the same
 /// monthly amount) or lowers the remaining ones (SMALLER_INSTALLMENTS, same count). COMPLETED
-/// (EARLY_SETTLEMENT) when nothing is left. Audited.
+/// (EARLY_SETTLEMENT) when nothing is left. While an approved SETTLE request of the loan waits for
+/// its payment, only a payment naming it is taken (409 APPROVED_REQUEST_OPEN). Audited.
 pub async fn settle(
     module: &Loans,
     caller: &Caller<'_>,
@@ -1133,6 +1134,9 @@ pub async fn settle(
             "status",
             "NOTHING_TO_SETTLE",
         ));
+    }
+    if input.is_none_or(|i| i.change_request_id.is_none()) {
+        crate::changes::refuse_beside_approved(&mut tx, id).await?;
     }
     let (settled, payment_id) = match input {
         None => {
@@ -1177,7 +1181,7 @@ pub async fn settle(
     tx.commit().await?;
     Ok(EarlySettlement {
         settled_amount: Money::from_halalas(settled),
-        left_in_payroll: after.outstanding,
+        left_in_payroll: after.in_payroll,
         loan: after,
         payment_id,
     })
