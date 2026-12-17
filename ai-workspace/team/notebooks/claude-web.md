@@ -1052,3 +1052,10 @@
 - Mock: `mocks/sendingStopsMock.ts`, `db.law` (decisions, consents, ended), `db.cashExempt`, leave `db.asksPaper`.
 - `node_modules` came from `web-t0208` (merged).
 - An empty heredoc to `python -` hangs, also with arguments: I did it twice. Never type `python -`.
+
+## 66. 2026-12-17 — T-0229 web: a split or move left half-way (IN REVIEW, branch `task/T-0229-split-safe`, q546-1 and q546-2)
+- `sending/HalfMoves.tsx`: `useHalfMoves` (reads the later runs' entries), `HalfMoves` block above the stops, `useFinishMove` + `FinishPanel` shared by
+  `MoveEntryDialog` and the resume dialog. Model in `sendingModel.ts`: `moveMark`, `markedNote`, `pointsTo`, `halfMoves`, `finishPlan`.
+- The link between the halves is a note line with `#` + first 8 characters of the other entry's id (notes are HR-only). No server change.
+- `node_modules` came from `web-t0229` (merged): the `@datropix/*` junctions pointed to the old worktree, and `node_modules/.vitest-cache` kept the old paths.
+  Repoint the junctions (`mklink /J`) and delete `.vitest-cache` after every move. The mock dev server needs `vite --mode mock`.

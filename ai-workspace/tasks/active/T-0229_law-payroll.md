@@ -114,6 +114,16 @@ companies keep their rule and are asked.
 - L-2 The number that could stay is filled in as a start (this entry alone, less what is too much); HR changes it. The system proposes no entry.
 - L-3 Another amount clears the consent date in the form: it was for the old amount.
 - L-4 Texts name the article and what the system does. Where the lawyer has not answered they say no more than that ("has rules of its own", "the decision is yours").
+- L-5 (q546-1, branch `task/T-0229-split-safe`) A split or move left half-way is found from the notes, without a server change: the rest in the later month gets a
+  note line "rest of an entry from <month> #<first 8 of this entry's id>", and the entry here, when lowered, gets "its rest is in <month> #<first 8 of the later one>".
+  Notes are for HR only, never on a payslip; an old note is shortened with "…" so both fit in 500 characters. The run page (open run, payroll.run.manage, a typed
+  deduction present) reads the later runs of the company and lists each entry here that a later entry names while it does not name that one back: "Finish" (lower or
+  delete it here, from the amounts of now) or "take the rest back" (delete it in the later month, only while that run is open). Its stop row then offers no second split.
+  The check runs again when a split dialog closes, so a first call whose answer was lost shows up at once.
+- L-6 (q546-2) "Finish" never sends numbers HR has not seen: if the entry here changed since (another version or amount, also after STALE_VERSION and the list read
+  again), nothing is sent, the new amount is shown, and a button "use the new amount" must be pressed before finishing with it. When the entry here already names the
+  later one (the answer of the second call was lost), the dialog says the change is finished and sends nothing. DELETE has no version check on the server, so for
+  "move all" the guard is this client comparison only.
 
 ### Gaps of the server
 - No single call that splits or moves an entry (L-1), and its files do not go along.
@@ -139,3 +149,5 @@ companies keep their rule and are asked.
   move is safe when the second call fails (half state, retry only the second call); consent tied to the exact amount; cash only with the
   exemption (no cheque, old rows readable); court names/amounts behind payroll.run.read. Review `reports/reviews/PR-546_T-0229-web_review.md`;
   q546-1..3 in T-0116. Merged locally (noreply), clean merge onto 4555bc19. Not run locally (memory); ci-gate green at the head.
+- 2026-12-17 claude-web: q546-1 and q546-2 repaired on `task/T-0229-split-safe` (L-5, L-6). Local: tsc and eslint clean; sending, sendingModel and 18 other
+  payroll test files plus i18n green, one file at a time; a look with the mock in Arabic at 375 px (block, dialog, finished: no overflow).
