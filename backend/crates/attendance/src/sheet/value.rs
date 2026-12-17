@@ -8,6 +8,9 @@ use super::SheetDayValue;
 use super::days::SheetDay;
 use crate::compute::DayStatus;
 
+/// A whole day's wage in basis points.
+const WHOLE_DAY: i32 = 10_000;
+
 /// What payroll reads of a day. Two days with the same effect pay the same, so a late fact that
 /// keeps it (a better check-in on a punctual day) is no difference.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,11 +26,14 @@ pub struct Effect {
 }
 
 impl Effect {
-    /// More is deducted, or less overtime is paid, than `before`.
-    pub fn against(&self, before: &Effect) -> bool {
+    /// More is deducted, or less overtime is paid, than `before`. `leave` = the share of the wage (basis points)
+    /// the leave on the day costs, `before` and now; 0 without one.
+    pub fn against(&self, before: &Effect, leave: (i32, i32)) -> bool {
+        let lost = |effect: &Effect, leave: i32| if effect.absent { WHOLE_DAY } else { leave };
+        let (was, is) = (lost(before, leave.0), lost(self, leave.1));
         let minutes = |effect: &Effect| effect.deducted.iter().sum::<i64>();
-        (self.absent && !before.absent)
-            || (!self.absent && !before.absent && minutes(self) > minutes(before))
+        is > was
+            || (is == was && minutes(self) > minutes(before))
             || self.accepted + self.waiting < before.accepted
     }
 }
@@ -220,8 +226,17 @@ mod tests {
         }
         let absent = day(DayStatus::Absent).value();
         assert!(absent.effect(&rate).absent);
-        assert!(absent.effect(&rate).against(&before.effect(&rate)));
-        assert!(!before.effect(&rate).against(&absent.effect(&rate)));
+        assert!(absent.effect(&rate).against(&before.effect(&rate), (0, 0)));
+        // A leave on a day that was paid: what it costs decides. One in place of an absence never costs more.
+        let mut leave = day(DayStatus::OnLeave);
+        leave.leave_type_code = Some("unpaid".into());
+        let leave = leave.value().effect(&rate);
+        for (share, against) in [(0, false), (2_500, true), (10_000, true)] {
+            assert_eq!(leave.against(&before.effect(&rate), (0, share)), against);
+            assert!(!leave.against(&absent.effect(&rate), (0, share)));
+            assert!(!before.effect(&rate).against(&leave, (share, 0)));
+        }
+        assert!(!before.effect(&rate).against(&absent.effect(&rate), (0, 0)));
     }
 
     #[test]
@@ -294,11 +309,11 @@ mod tests {
         let mut before = day(DayStatus::Present).value();
         before.overtime_accepted_minutes = 60;
         let after = day(DayStatus::Present).value();
-        assert!(after.effect(&rule).against(&before.effect(&rule)));
+        assert!(after.effect(&rule).against(&before.effect(&rule), (0, 0)));
         // It still waits: nobody took it away yet.
         let mut waits = after.clone();
         waits.overtime_waiting_minutes = 90;
-        assert!(!waits.effect(&rule).against(&before.effect(&rule)));
+        assert!(!waits.effect(&rule).against(&before.effect(&rule), (0, 0)));
     }
 
     #[test]

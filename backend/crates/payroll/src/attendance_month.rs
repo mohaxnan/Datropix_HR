@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, FieldError};
 use leave::law::PayTier;
@@ -159,6 +159,15 @@ impl Basis {
 /// The late, early-leave and short minutes of one day that are deducted.
 pub(crate) type DayMinutes = [i64; 3];
 
+/// A day of a confirmed sheet, as the leave of the day is compared with it.
+#[derive(Debug, Clone)]
+struct ConfirmedDay {
+    date: NaiveDate,
+    status: DayStatus,
+    leave: Option<String>,
+    confirmed_at: DateTime<Utc>,
+}
+
 /// Attendance of one person in the month of a run.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Attended {
@@ -176,8 +185,7 @@ pub(crate) struct Attended {
     left_out: bool,
     not_priced: Vec<UnpricedAttendance>,
     sheets: Vec<PayslipSheet>,
-    /// The confirmed days: status and leave type.
-    confirmed: Vec<(NaiveDate, DayStatus, Option<String>)>,
+    confirmed: Vec<ConfirmedDay>,
 }
 
 /// The minutes of all days, those of one day together counted up to the length of his day: the minutes
@@ -262,9 +270,13 @@ impl Attended {
             self.overtime_minutes += day.overtime_accepted_minutes;
             self.waiting += day.overtime_waiting_minutes;
             self.deducted.push(deducted_minutes(policy, day));
-            if sheet.version.is_some() {
-                let leave = day.leave_type_code.clone();
-                self.confirmed.push((*date, day.status, leave));
+            if let Some(version) = &sheet.version {
+                self.confirmed.push(ConfirmedDay {
+                    date: *date,
+                    status: day.status,
+                    leave: day.leave_type_code.clone(),
+                    confirmed_at: version.confirmed_at,
+                });
             }
         }
         self.early_leave_minutes += early;
@@ -603,7 +615,9 @@ impl RunMonth {
 
     /// Leave is deducted by the leave module as it is NOW. On a confirmed day it counts as the sheet has it:
     /// a leave that came after the confirmation is not deducted (the sheet paid the day or took the
-    /// absence), one that was taken back still is. Both changes are differences of the sheet.
+    /// absence), one that was taken back still is, also a sick leave with its unpaid share at the confirmation
+    /// (q525-1). Both changes are differences of the sheet, so nothing is given back or taken before HR
+    /// settles them: a difference HR leaves alone changes no pay.
     pub(crate) async fn leave_as_confirmed(
         &self,
         module: &Payroll,
@@ -613,7 +627,7 @@ impl RunMonth {
     ) -> Result<(), AppError> {
         let dates = || {
             let confirmed = self.people.values().flat_map(|person| &person.confirmed);
-            confirmed.map(|(date, _, _)| *date)
+            confirmed.map(|day| day.date)
         };
         let (Some(first), Some(last)) = (dates().min(), dates().max()) else {
             return Ok(());
@@ -621,18 +635,35 @@ impl RunMonth {
         let ids: Vec<Uuid> = self.people.keys().copied().collect();
         let calendar = module.attendance.calendar.clone();
         let leaves = calendar.approved_leave(tx, &ids, first, last).await?;
+        let holidays = calendar.holidays(tx, first, last).await?;
         let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
         for (employee, person) in &self.people {
-            for (date, status, on_sheet) in &person.confirmed {
+            for day in &person.confirmed {
+                let date = &day.date;
                 // A holiday inside a leave is the leave's in both places.
-                if *status == DayStatus::Holiday {
+                if day.status == DayStatus::Holiday {
                     continue;
                 }
                 let now = leaves.iter().find(|leave| {
                     leave.employee_id == *employee && leave.start <= *date && *date <= leave.end
                 });
                 let now = now.map(|leave| leave.leave_type_code.as_str());
-                let on_sheet = on_sheet.as_deref();
+                let on_sheet = day.leave.as_deref();
+                // A holiday entered since ends the unpaid share of a sick day, as taking the leave back does.
+                if now == on_sheet && !(on_sheet.is_some() && holidays.contains(date)) {
+                    continue;
+                }
+                if let Some(code) = on_sheet.filter(|code| !unpaid_types.contains(*code)) {
+                    let at = Some(day.confirmed_at);
+                    let lost =
+                        leave::payroll::lost_share_on(tx, *employee, *date, code, at).await?;
+                    if lost > 0 {
+                        sick.entry(*employee).or_default().push(PayTier {
+                            days: 1,
+                            pay_bp: leave::law::FULL_PAY_BP - lost,
+                        });
+                    }
+                }
                 if now == on_sheet {
                     continue;
                 }
@@ -650,9 +681,24 @@ impl RunMonth {
                     *unpaid.entry(*employee).or_default() += 1;
                 }
             }
+            if let Some(tiers) = sick.get_mut(employee) {
+                one_line_a_tier(tiers);
+            }
         }
         Ok(())
     }
+}
+
+/// One entry per rate, best paid first, as the leave module gives them: each becomes one payslip line.
+fn one_line_a_tier(tiers: &mut Vec<PayTier>) {
+    tiers.sort_by_key(|tier| std::cmp::Reverse(tier.pay_bp));
+    tiers.dedup_by(|next, kept| {
+        let same = next.pay_bp == kept.pay_bp;
+        if same {
+            kept.days += next.days;
+        }
+        same
+    });
 }
 
 /// Takes the days of `taken` out of the tier with the same pay.
@@ -952,6 +998,9 @@ pub(crate) mod tests {
         assert_eq!(tiers, [tier(2, 7_500)]);
         take_off(&mut tiers, tier(1, 7_500));
         assert_eq!(tiers, [tier(1, 7_500)]);
+        tiers.extend([tier(2, 0), tier(1, 7_500)]);
+        one_line_a_tier(&mut tiers);
+        assert_eq!(tiers, [tier(2, 7_500), tier(2, 0)]);
     }
 
     #[test]

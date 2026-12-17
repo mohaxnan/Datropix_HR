@@ -91,7 +91,8 @@ company takes attendance from elsewhere (T-0149).
   together at most the day; accepted overtime in the line OVERTIME with the entered minutes. Early leave and short hours are never deducted
   from LIVE. Approved short absences (T-0207) are deducted from no source. A missing punch never costs anything.
 - **Leave** is deducted by the leave module as it is now, but on a confirmed day as the sheet has it (`leave_as_confirmed`), else one day would
-  be taken as absence and as leave, or again by its difference.
+  be taken as absence and as leave, or again by its difference. A sick day taken back since keeps the unpaid share it had at the confirmation
+  (`leave::payroll::lost_share_on`, from the request, which is never deleted); only its difference gives it back (q525-1).
 - **Somebody who moved** has the sheets of both legal entities; both must be confirmed.
 - **Twice?** Overtime entered beside overtime of the sheet: both are paid, warning `OVERTIME_TWICE`; days added beside a difference that pays a
   day back: `ADDED_DAYS_MAY_REPEAT`. Sending then answers 409 `run: MAY_PAY_TWICE` with the people, until the entry is gone or HR sends
