@@ -91,6 +91,7 @@ describe('HR', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByText('What will happen?')).toBeNull();
     await user.click(within(dialog).getByRole('radio', { name: 'The employee pays an amount, from the salary' }));
+    expect(within(dialog).getByText(/may object once inside the company, within 15 working days/)).toBeVisible();
     expect(within(dialog).getByText(/Nothing is deducted before the last day to object/)).toBeVisible();
     expect(within(dialog).getByText(/At most five days' basic wage.*carried to the following months/)).toBeVisible();
     expect(within(dialog).getByText(/A second person with the right/)).toBeVisible();
@@ -102,7 +103,7 @@ describe('HR', () => {
     await user.clear(within(dialog).getByLabelText(/Amount for the employee/));
     await user.type(within(dialog).getByLabelText(/Amount for the employee/), '1200');
     await user.click(within(dialog).getByRole('button', { name: 'Save the decision' }));
-    expect(await screen.findByText(/was notified that he may object/)).toBeVisible();
+    expect(await screen.findByText(/otherwise tell him yourself/)).toBeVisible();
     expect(item).toMatchObject({ status: 'CHARGED', charge_amount: 120_000, recovery: 'PAYROLL' });
     expect(await screen.findByText(/may object until .* Nothing is deducted before that/)).toBeVisible();
     expect(screen.getByText(/^Nothing is deducted before the salary of/)).toBeVisible();

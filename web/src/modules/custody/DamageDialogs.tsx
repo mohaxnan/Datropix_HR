@@ -17,6 +17,7 @@ import {
   type DamageFactsValues,
   type DecisionValues,
   OBJECTION_OUTCOMES,
+  OBJECTION_WORKING_DAYS,
   type PaymentValues,
   REFERENCE_MAX,
   factsOf,
@@ -306,7 +307,7 @@ export function DecideDialog({ item, onClose, onSaved }: CaseDialogProps) {
         <Effects title={t('damage.effect.title')}>
           {charges ? (
             <>
-              <li>{t('damage.effect.told')}</li>
+              <li>{t('damage.effect.told', { days: OBJECTION_WORKING_DAYS })}</li>
               <li>{t(`damage.effect.${values.choice === 'PAYROLL' ? 'payrollStart' : 'direct'}`)}</li>
               {values.choice === 'PAYROLL' ? <li>{t('damage.effect.payrollCap')}</li> : null}
               <li>

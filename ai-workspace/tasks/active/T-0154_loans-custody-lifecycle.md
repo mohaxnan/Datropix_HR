@@ -338,6 +338,8 @@ request (notices never carry free text); an overdue return is told to who may ta
 - W3-3 «Nothing is deducted before …», never «will be deducted in …»: the half-wage limit can leave a month without any.
 - W3-4 The contract does not say who decided. So the form of the answer says first that the decider cannot answer; the refusal says that a second person is needed.
 - W3-5 Who hands out and takes back, without the right to decide, sees only that a case exists and where it stands.
+- W3-7 For the next server PR (period as a company value, two ways with two dates): the number of days stands only in `OBJECTION_WORKING_DAYS`
+  (`damageModel.ts`); the second date is one more line under «The decision» in `DamageCasePage`, and one more sentence in `damage.now.own.CAN_OBJECT`.
 - W3-6 The hint above the carried amounts no longer says that all of them come from a legal limit: an unanswered objection is one of the reasons.
 
 ### Gaps of the server

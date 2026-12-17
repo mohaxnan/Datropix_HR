@@ -1401,7 +1401,7 @@
     "people_one": "1 employee",
     "people_other": "{{count}} employees"
   },
-  "custodyDamage": "An amount decided for a custody item that was damaged, lost or incomplete; the employee was told. At most five days’ wage of it is deducted in a month.",
+  "custodyDamage": "An amount decided for a custody item that was damaged, lost or incomplete. At most five days’ wage of it is deducted in a month.",
   "runAttendance": {
     "title": "Attendance in this run",
     "loading": "Reading where this run takes attendance from…",

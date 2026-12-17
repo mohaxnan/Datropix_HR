@@ -604,7 +604,7 @@
     "now": {
       "hr": {
         "UNDECIDED": "Nothing is decided yet, and no amount was asked of the employee.",
-        "CAN_OBJECT": "The employee was told and may object until {{date}}. Nothing is deducted before that.",
+        "CAN_OBJECT": "The employee may object until {{date}}. Nothing is deducted before that.",
         "OBJECTED": "The employee objected. Nothing is deducted until he is answered.",
         "DUE": "The employee can no longer object. The case stays open until the amount is paid or the rest is let go.",
         "NOT_CHARGED": "The case is closed with nothing for the employee to pay.",
@@ -667,7 +667,7 @@
     },
     "effect": {
       "title": "What will happen?",
-      "told": "The employee is notified and may object once within 15 working days.",
+      "told": "The employee is notified if he has an account; otherwise tell him yourself. He may object once inside the company, within {{days}} working days.",
       "payrollStart": "Nothing is deducted before the last day to object, or while an objection is unanswered. The first salary that can be touched is that of the month after the last day to object.",
       "payrollCap": "At most five days' basic wage is deducted in a month, and less when the deductions reach half the wage. The rest is carried to the following months.",
       "direct": "Nothing is deducted from the salary. The employee pays the company outside the system, and you record the payment here.",
@@ -752,7 +752,7 @@
       }
     },
     "done": {
-      "charged": "The decision is saved, and the employee was notified that he may object.",
+      "charged": "The decision is saved. The employee is notified that he may object if he has an account; otherwise tell him yourself.",
       "notCharged": "The decision is saved and the case is closed with nothing for the employee to pay.",
       "correct": "The details are saved.",
       "answer": "The answer was sent to the employee.",

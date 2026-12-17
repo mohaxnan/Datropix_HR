@@ -16,6 +16,11 @@ import type {
 export const DAMAGE_TEXT_MIN = 10;
 export const DAMAGE_TEXT_MAX = 1000;
 export const REFERENCE_MAX = 60;
+/**
+ * The time to object inside the company, as the server counts it today (`OBJECTION_WORKING_DAYS`). The one place of this
+ * number: the next server PR makes it a company value. After the decision only the server's `objection_deadline` is shown.
+ */
+export const OBJECTION_WORKING_DAYS = 15;
 
 /** The item came back damaged, not at all, or without all that went with it, and nobody opened a case yet. */
 export function needsDamageCase(item: Assignment): boolean {

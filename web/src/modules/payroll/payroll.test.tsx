@@ -463,7 +463,7 @@ describe('Payslip', () => {
     ];
     renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client, locale: 'en' });
     const deductions = await screen.findByRole('table', { name: 'Deductions' });
-    expect(within(deductions).getByRole('row', { name: /Charge for a damaged or lost custody item.*the employee was told.*750\.00/ })).toBeInTheDocument();
+    expect(within(deductions).getByRole('row', { name: /Charge for a damaged or lost custody item.*lost or incomplete.*750\.00/ })).toBeInTheDocument();
     const carried = screen.getByRole('table', { name: 'Amounts carried to next month' });
     expect(within(carried).getByText('Monthly damage cap (Art. 91)')).toBeInTheDocument();
     expect(within(carried).getByText('Objection not answered yet')).toBeInTheDocument();
