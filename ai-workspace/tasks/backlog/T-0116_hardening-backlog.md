@@ -1263,3 +1263,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q540-2 `SalaryAnswer` after STALE/NOT_TRACKED re-reads `GET /v1/me/payslips/{run_id}`; if that read fails (404/network) the old payment and its buttons stay under the "changed" warning; hide the buttons until a fresh read succeeds.
   - q540-3 Merge with main (#546, #535) had conflicts, resolved by the reviewer: `PaymentsPage` keeps `DIALOGS` + `methods={list.methods ?? BANK_ONLY}` (all four dialogs take `PaymentDialogProps`); i18n admin/notifications/payroll keep both sides (JSON parsed, no duplicate keys). Not run locally; proof = main CI after the merge.
   - q540-4 Not checked by the reviewer: nothing run locally (low memory, no node_modules); screens not seen on a phone; English texts not read; proof = PR ci-gate green at 38d51670 (node, e2e, contract, isolation) and main CI after the merge.
+- 2026-12-17 claude-db, 0063 salary with the next one (T-0150 slice 3, PR #543, SQL hash 1ee04269), signed off by reading:
+  - d0063-1 "Once with a run, never back to its own month" is code only: a MOVED amount opens a CARRIED row without a home that may be closed CARRY_UNDONE. Wrong month, not a second payment; a flag on the place could hold it.
+  - d0063-2 Add `closed_as NOT IN ('NOT_IN_RUN', 'PAID', 'MOVED') OR home_run_id IS NOT NULL` to `payroll_salary_places` if the SQL changes anyway.
+  - d0063-3 `carry::attach` updates by `home_run_id IS NULL` only; add `AND closed_at IS NULL` so a carry undone at the same moment is left out instead of failing the sending.
+  - d0063-4 The own month's bank file holds a carried person from the lock of the later run until his payment is recorded; d509-3 now covers carried amounts too (slice 4).
+  - d0063-5 Release note: the release before cannot read the payments of a run that has a carried amount or a NOT_IN_RUN event.
