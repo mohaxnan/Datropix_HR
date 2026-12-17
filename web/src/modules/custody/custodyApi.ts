@@ -13,10 +13,18 @@ import type {
   CustodyStage,
   CustodyTypeInput,
   CustodyTypeUpdate,
+  DamageDecisionInput,
+  DamageInput,
+  DamageStatus,
+  DamageUpdate,
   DisputeInput,
+  ObjectionAnswerInput,
+  ObjectionInput,
+  PaymentInput,
   ReturnInput,
   TransferInput,
   UndertakingInput,
+  WaiveInput,
 } from './custodyTypes';
 
 export const CUSTODY_PAGE_SIZE = 50;
@@ -29,6 +37,7 @@ function compact<T extends object>(query: T): T {
 
 const asset = (id: string) => ({ path: { asset_id: id } });
 const request = (id: string) => ({ path: { request_id: id } });
+const damage = (id: string) => ({ path: { case_id: id } });
 const assignment = (id: string) => ({ path: { assignment_id: id } });
 
 /** Every custody call (PROTOCOL §4: the generated client only — T-0124 contract). */
@@ -96,6 +105,11 @@ export const custodyApi = {
   updateUndertaking: (client: ApiClient, body: UndertakingInput) => client.PUT('/v1/custody/undertaking', { body }),
   /** The wording in force: what the employee reads before he confirms. */
   undertaking: (client: ApiClient) => client.GET('/v1/custody/undertaking'),
+  /** Every wording, the one in force first. */
+  undertakings: (client: ApiClient) => client.GET('/v1/custody/undertakings'),
+  /** The wording accepted with a receipt (`undertaking_id` of the assignment). */
+  undertakingVersion: (client: ApiClient, id: string) =>
+    client.GET('/v1/custody/undertakings/{undertaking_id}', { params: { path: { undertaking_id: id } } }),
   summary: (client: ApiClient) => client.GET('/v1/custody/summary'),
   listRequests: (
     client: ApiClient,
@@ -105,7 +119,31 @@ export const custodyApi = {
   /** The caller's own request: an item of a type, or to give one back. */
   createRequest: (client: ApiClient, body: CustodyRequestInput) => client.POST('/v1/custody/requests', { body }),
   /** Only while it waits for the hand-over or the collection; a PENDING one is cancelled through its approval. */
-  cancelRequest: (client: ApiClient, id: string) => client.POST('/v1/custody/requests/{request_id}/cancel', { params: request(id) }),
+  cancelRequest: (client: ApiClient, id: string, /** HR only: the employee reads it on his request. */ reason: string | null = null) =>
+    client.POST('/v1/custody/requests/{request_id}/cancel', { params: request(id), body: reason ? { reason } : null }),
+  /** With `employee_id` one employee's cases (his own, or with the right over him); without it the whole company's. */
+  listDamageCases: (
+    client: ApiClient,
+    query: { employee_id?: string; status?: DamageStatus; objection_open?: boolean; cursor?: string; limit?: number } = {},
+  ) => client.GET('/v1/custody/damage-cases', { params: { query: compact({ limit: CUSTODY_PAGE_SIZE, ...query }) } }),
+  getDamageCase: (client: ApiClient, id: string) => client.GET('/v1/custody/damage-cases/{case_id}', { params: damage(id) }),
+  openDamageCase: (client: ApiClient, body: DamageInput) => client.POST('/v1/custody/damage-cases', { body }),
+  /** Only before the decision. */
+  updateDamageCase: (client: ApiClient, id: string, body: DamageUpdate) =>
+    client.PUT('/v1/custody/damage-cases/{case_id}', { params: damage(id), body }),
+  decideDamageCase: (client: ApiClient, id: string, body: DamageDecisionInput) =>
+    client.POST('/v1/custody/damage-cases/{case_id}/decision', { params: damage(id), body }),
+  /** The employee, once, until the last day to object. */
+  objectToCharge: (client: ApiClient, id: string, body: ObjectionInput) =>
+    client.POST('/v1/custody/damage-cases/{case_id}/objection', { params: damage(id), body }),
+  withdrawObjection: (client: ApiClient, id: string) => client.POST('/v1/custody/damage-cases/{case_id}/objection/withdraw', { params: damage(id) }),
+  /** 403 DECIDER_CANNOT_ANSWER for who decided the charge. */
+  answerObjection: (client: ApiClient, id: string, body: ObjectionAnswerInput) =>
+    client.POST('/v1/custody/damage-cases/{case_id}/objection/answer', { params: damage(id), body }),
+  waiveCharge: (client: ApiClient, id: string, body: WaiveInput) => client.POST('/v1/custody/damage-cases/{case_id}/waive', { params: damage(id), body }),
+  /** `amount` = what the screen showed as remaining (409 STALE when it changed). */
+  recordPayment: (client: ApiClient, id: string, body: PaymentInput) =>
+    client.POST('/v1/custody/damage-cases/{case_id}/payment', { params: damage(id), body }),
   receiptPdf: (client: ApiClient, id: string, kind: 'HANDOVER' | 'RETURN', language: 'AR' | 'EN') =>
     client.GET('/v1/custody/assignments/{assignment_id}/receipt/pdf', {
       params: { ...assignment(id), query: { kind, language } },

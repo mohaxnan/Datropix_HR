@@ -105,7 +105,8 @@ export function WithdrawDialog({
 }) {
   const { t } = useCustodyTranslation();
   const client = useApiClient();
-  const form = useSave<Record<string, never>>();
+  const [reason, setReason] = useState('');
+  const form = useSave<{ reason: string }>();
   const who = byHr ? 'hr' : request.kind === 'RETURN' ? 'return' : 'issue';
   return (
     <CustodyForm
@@ -113,10 +114,18 @@ export function WithdrawDialog({
       title={t(byHr ? 'withdraw.titleHr' : 'withdraw.title')}
       description={t(`withdraw.hint.${who}`)}
       onClose={onClose}
-      onSubmit={() => form.save(() => callApi(() => custodyApi.cancelRequest(client, request.id)), onSaved, () => undefined)}
+      onSubmit={() => form.save(() => callApi(() => custodyApi.cancelRequest(client, request.id, byHr ? reason.trim() || null : null)), onSaved)}
       submitLabel={t(byHr ? 'withdraw.submitHr' : 'withdraw.submit')}
       submitVariant="destructive"
       dismissLabel={t('withdraw.keep')}
-    />
+    >
+      {byHr ? (
+        <Field label={t('withdraw.reason')} hint={t('withdraw.reasonHint')} error={form.errors.reason ? t(form.errors.reason) : undefined}>
+          {(control) => (
+            <textarea {...control} name="reason" rows={3} maxLength={REASON_MAX} className={textareaClasses} value={reason} onChange={(event) => setReason(event.target.value)} />
+          )}
+        </Field>
+      ) : null}
+    </CustodyForm>
   );
 }

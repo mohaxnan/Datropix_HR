@@ -121,7 +121,8 @@
     "PAYROLL_RUN": "Payroll run",
     "EOS_SETTLEMENT": "End-of-service settlement",
     "IDENTITY_DOCUMENT": "Document",
-    "EMPLOYEE": "Employee profile"
+    "EMPLOYEE": "Employee profile",
+    "brief_note": "This is what your task needs from the request. The request itself is outside your access."
   },
   "proof_state": {
     "DISBURSED": "Disbursed",

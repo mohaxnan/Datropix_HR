@@ -48,13 +48,15 @@
     "TERMINATION": "Left the company"
   },
   "expiry": {
-    "expired": "Expired {{n}} days ago",
     "expiredOne": "Expired 1 day ago",
     "expiredToday": "Expires today",
-    "soon": "Expires in {{n}} days",
     "soonOne": "Expires tomorrow",
     "valid": "Valid",
-    "none": "No expiry date"
+    "none": "No expiry date",
+    "soon_one": "Expires in {{count}} day",
+    "soon_other": "Expires in {{count}} days",
+    "expired_one": "Expired {{count}} day ago",
+    "expired_other": "Expired {{count}} days ago"
   },
   "list": {
     "title": "Employees",
@@ -105,7 +107,11 @@
     "downloadHint": "Everyone the filters find, not only this page, with the columns shown and in their order.",
     "downloading": "Preparing the file…",
     "downloaded": "File downloaded.",
-    "tooMany": "The list has more than 10,000 employees, so nothing was downloaded. Choose a department or a legal entity and download each part by itself."
+    "tooMany": "The list has more than 10,000 employees, so nothing was downloaded. Choose a department or a legal entity and download each part by itself.",
+    "total_one": "{{count}} employee",
+    "total_other": "{{count}} employees",
+    "range": "Employees {{from}} to {{to}}, and more after them",
+    "orgUnitHint": "Includes the departments below it."
   },
   "profile": {
     "tabs": "Employee record sections",

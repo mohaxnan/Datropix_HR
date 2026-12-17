@@ -142,6 +142,7 @@ describe("the employee's panel", () => {
     expect(lineSource(line('ABSENCE'), [])).toBe('attendance');
     expect(lineSource(line('SICK_LEAVE_REDUCED'), [])).toBe('leave');
     expect(lineSource(line('DISCIPLINARY_DEDUCTION'), [])).toBe('penalty');
+    expect(lineSource(line('CUSTODY_DAMAGE'), [])).toBe('custody');
     expect(lineSource(line('TRANSPORT', 'EARNING'), [])).toBe('component');
   });
 });

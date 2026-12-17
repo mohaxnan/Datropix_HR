@@ -117,10 +117,27 @@ export function reasonChoices(items: readonly CheckPerson[]): Array<{ value: str
 
 // --- the next step -----------------------------------------------------------------------------------
 
+/** A step as it is shown. `APART`: the pay of this company does not depend on it. */
+export type ShownStep = Omit<MonthStep, 'state'> & { state: MonthStep['state'] | 'APART' };
+export type ShownMonth = Omit<MonthState, 'steps'> & { steps: ShownStep[] };
+
+/**
+ * A company that pays from live attendance, or without any, has no sheet to confirm (T-0230): the server then
+ * says that the step is not `required`. Waiting requests still change the pay, so that step stays as it is.
+ */
+export function shownMonth(state: MonthState): ShownMonth {
+  const apart = state.steps.find(({ step, state: at, required }) => step === 'ATTENDANCE' && !required && (at === 'NOW' || at === 'LATER'));
+  if (!apart) return state;
+  const steps = state.steps.map((step): ShownStep => (step === apart ? { ...step, state: 'APART' } : step));
+  if (apart.state !== 'NOW') return { ...state, steps };
+  const next = steps.find((step) => step.state === 'LATER') ?? null;
+  return { ...state, next_step: next?.step ?? null, steps: steps.map((step) => (step === next ? { ...step, state: 'NOW' } : step)) };
+}
+
 /** Where the one main action leads. `list` = the requests stand in the list of this page. */
 export type NextAction = Fix | { label: 'list' } | null;
 
-export function nextAction(state: MonthState, { can }: Permissions): NextAction {
+export function nextAction(state: ShownMonth, { can }: Permissions): NextAction {
   const { run, legal_entity_id: entity, month } = state;
   const openRun = run ? { href: PAYROLL_PATHS.run(run.id), label: 'openRun' } : null;
   const step = state.steps.find(({ step: code }) => code === state.next_step);
@@ -140,7 +157,7 @@ export function nextAction(state: MonthState, { can }: Permissions): NextAction 
 }
 
 /** The sentence about the next step (`payMonth.now.*`). */
-export function nextKey({ next_step: next, run }: MonthState): string {
+export function nextKey({ next_step: next, run }: ShownMonth): string {
   if (!next) return 'LOCKED';
   if (next !== 'CALCULATE') return next;
   if (!run) return 'CREATE';

@@ -108,6 +108,17 @@ describe('the parts of an amount', () => {
     if (line.overtime) expect(panel.getByRole('table')).toHaveTextContent(formatSar(line.overtime.hour_amount));
   });
 
+  it('the difference from last month: each item with what it was and what it is (T-0230)', async () => {
+    const { user, row, slipOf, paid } = await setup([{ who: 1 }]);
+    const buttons = row(1).getAllByRole('button').filter((button) => 'amount' in button.dataset);
+    await user.click(buttons.at(-1)!);
+    const panel = within(await screen.findByRole('dialog'));
+    const items = await panel.findAllByText(/كان لا شيء، أصبح/);
+    const phone = slipOf(paid[1]!.id).lines.find((line) => line.code === 'PHONE_BILL')!;
+    expect(items.map((item) => item.textContent).join(' ')).toContain(`-${(phone.amount / 100).toFixed(2)}`);
+    expect(items.map((item) => item.textContent).join(' ')).toContain('300.00');
+  });
+
   it('the total of those shown opens into its items, with how many people have each', async () => {
     const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
     const total = within(screen.getByRole('table')).getByRole('row', { name: /^الإجمالي/ });

@@ -293,6 +293,7 @@ export function FormTab({ context }: { context: DesignerContext }) {
           earlier={fields.slice(0, editing.index ?? fields.length)}
           filesElsewhere={fields.reduce((sum, field, i) => sum + (i !== editing.index && field.field_type === 'ATTACHMENT' ? (field.max_files ?? 1) : 0), 0)}
           usedIn={editingField?.key ? chainsUsingField(chains, editingField.key) : []}
+          builtIn={isBuiltIn(type)}
           onClose={() => setEditing(null)}
           onSave={(field) => {
             if (editing.index === null) setFields([...fields, field]);
