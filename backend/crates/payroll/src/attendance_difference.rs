@@ -157,39 +157,89 @@ pub(crate) async fn due(
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     for ((employee, of_month, version), differences) in groups {
         let ids: Vec<Uuid> = differences.iter().map(|d| d.id).collect();
-        let rates = rates_of(tx, employee, of_month, version).await?;
-        let corrected = attendance::sheet::corrected_month(tx, version, employee, &ids).await?;
+        let priced = priced(tx, employee, of_month, version, &ids, &unpaid_types).await?;
         let effect = out.effects.entry(employee).or_default();
-        let (Some(rates), Some(mut corrected)) = (rates, corrected) else {
+        let Some(priced) = priced else {
             // Told in the run HR added it to; a later run does not repeat it.
             effect.not_paid |= differences.iter().any(|d| d.salary_month == month);
             continue;
         };
-        // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
-        for (date, value) in &corrected.after {
-            if value.status == DayStatus::OnLeave {
-                corrected
-                    .before
-                    .entry(*date)
-                    .or_insert_with(|| value.clone());
-            }
-        }
-        let (lost_before, lost_after) =
-            sick_shares(tx, employee, &corrected, &unpaid_types).await?;
-        let policy = &corrected.policy;
-        let before = Taken::of(policy, &corrected.before, &unpaid_types, &lost_before);
-        let after = Taken::of(policy, &corrected.after, &unpaid_types, &lost_after);
+        let (before, after) = (&priced.before, &priced.after);
         effect.overtime |= after.overtime > before.overtime;
         effect.day_given |= after.days() < before.days();
         effect.day_taken |= after.days() > before.days();
         out.paid.entry(employee).or_default().push(PaidDifference {
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
-            amount: after.pay(policy, &rates) - before.pay(policy, &rates),
+            amount: priced.amount(),
             difference_ids: ids,
         });
     }
     Ok(out)
+}
+
+/// One month of a person, as it was settled before some differences and with them.
+struct Priced {
+    policy: SheetPolicy,
+    rates: AttendanceRates,
+    before: Taken,
+    after: Taken,
+}
+
+impl Priced {
+    /// Halalas; below zero = taken.
+    fn amount(&self) -> i64 {
+        self.after.pay(&self.policy, &self.rates) - self.before.pay(&self.policy, &self.rates)
+    }
+}
+
+/// None: no payslip of that month used the confirmed `version`, so its wages are not known.
+async fn priced(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+    version: Uuid,
+    differences: &[Uuid],
+    unpaid_types: &HashSet<String>,
+) -> Result<Option<Priced>, AppError> {
+    let Some(rates) = rates_of(tx, employee, month, version).await? else {
+        return Ok(None);
+    };
+    let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
+    let Some(mut corrected) = corrected else {
+        return Ok(None);
+    };
+    // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
+    for (date, value) in &corrected.after {
+        if value.status == DayStatus::OnLeave {
+            corrected
+                .before
+                .entry(*date)
+                .or_insert_with(|| value.clone());
+        }
+    }
+    let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
+    let policy = corrected.policy;
+    let before = Taken::of(&policy, &corrected.before, unpaid_types, &lost_before);
+    let after = Taken::of(&policy, &corrected.after, unpaid_types, &lost_after);
+    Ok(Some(Priced {
+        policy,
+        rates,
+        before,
+        after,
+    }))
+}
+
+/// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
+/// days HR added to one salary add up to its line. None as for [`priced`].
+pub(crate) async fn worth(
+    tx: &mut TenantTx,
+    day: &attendance::sheet::OpenDay,
+    unpaid_types: &HashSet<String>,
+) -> Result<Option<i64>, AppError> {
+    let (employee, month, version) = (day.employee, day.month, day.version);
+    let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
+    Ok(found.map(|priced| priced.amount()))
 }
 
 type Days = HashMap<NaiveDate, SheetDayValue>;
@@ -365,6 +415,26 @@ async fn held_elsewhere(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the differences other runs settle"))?;
+    Ok(held.into_iter().collect())
+}
+
+/// The runs whose payslips settle differences of `employees`, by difference; a LOCKED one wins (T-0231).
+pub(crate) async fn holders(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let held: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT held.id::uuid, p.run_id FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         CROSS JOIN LATERAL jsonb_array_elements_text(kept.settled->'difference_ids') AS held(id) \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) ORDER BY r.status = 'LOCKED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which runs settle differences"))?;
     Ok(held.into_iter().collect())
 }
 

@@ -24,6 +24,7 @@ pub mod me;
 pub mod payroll;
 pub mod payroll_corrections;
 pub mod payroll_month;
+pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
 pub mod people_file;
@@ -444,6 +445,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::record_signed_salary_sheet))
         .routes(routes!(payroll_payments::undo_signed_salary_sheet))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
+        .routes(routes!(payroll_open::list_open_attendance_differences))
+        .routes(routes!(payroll_open::list_open_salaries))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
