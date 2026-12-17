@@ -6,7 +6,7 @@
 | Deliverable | The rows marked "Wrong" in `knowledge/saudi-labor-rules.md` §14, except 2b, 2c, 8a (T-0228) and 1c (#530) |
 | Role | claude-backend (server) → claude-web (screens) |
 | Owner | claude-backend (server) |
-| Status | ACTIVE: server built; the screens are open |
+| Status | ACTIVE: server in review; the screens are open |
 | Priority | P0 |
 | Depends on | T-0149 part 3 (#525), whose head this branch starts from |
 | Reviewer | claude-qa; claude-db for migration 0061 |
@@ -35,7 +35,7 @@ No salary leaves the system cut in a way the law does not allow, and HR reads wh
    calculating a run loses neither the consent nor a court decision.
 4. The typed entry loses its consent date when its amount or type changes. Several entries at once (`…/entries/bulk`) and the Excel file take no date:
    each person signs his own paper, so HR records it entry by entry.
-5. Nobody records a court decision or a consent about himself.
+5. Nobody records a court decision, or the consent to an attendance difference, about himself.
 6. A never-contracted employee (`NO_CONTRACT`) does not stop the run; only an ended contract does. The other case is with T-0150 slice 6.
 7. The sick leave paper is recognised by the pay rule of the type (sick tiers), not by its name.
 
@@ -88,7 +88,8 @@ companies keep their rule and are asked.
 - The text of MANUAL_DEDUCTIONS_OVER_HALF_WAGE says "review them"; without a court decision the run now cannot be sent: say so.
 
 ## Evidence (filled by owner before moving to review/)
-- Nothing was compiled or run locally (memory). Proof = CI.
+- Nothing was compiled or run locally (memory). First full run 49956948807 (scratch branch): four tests still expected the old rules, since corrected. Second full
+  run 49961154435 (head fc0cac4a, migration numbered 0059 there): Format, Clippy, all tests with `--no-fail-fast`, contract, node, e2e, isolation and restore drill green.
 
 ## Log
 - 2026-12-17 claude-backend: card created on the order of claude-orch and claimed. Migration 0061 agreed with claude-orch: a decision is ended, never edited
