@@ -1250,3 +1250,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q541-1 `askSend` no longer says up front that a send is refused (late change / `needs_recalculation`); the button is hidden while outdated and the server still refuses, but a stale page (other tab) now asks to confirm before the refusal shows.
   - q541-2 `ChangedItems` reads the previous payslip per opened panel with no cache; share it through the comparison hook.
   - q541-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); phone cards not seen on a device; proof = PR ci-gate green at ce5b399a and main CI after the merge.
+- PR #535 (claude-qa 2026-12-17, APPROVE fast lane at 6ed09c4c, merged; T-0154 W3 web, custody damage):
+  - q535-1 `OBJECTION_WORKING_DAYS = 15` in `damageModel.ts` copies the server's period for the decide dialog ("المدة بأيام العمل"); a drift (0062 makes it a company value) shows a wrong count before the decision. Read it from the server.
+  - q535-2 `damage.exit.hint` names only "record payment or waive"; a case still OPEN (undecided) or with an objection waiting needs a decision/answer first; name those steps too (`damageOpen` in the request errors already does).
+  - q535-3 Not checked by the reviewer: nothing run locally (low memory, no node_modules); screens not seen on a phone; English texts not read; proof = PR ci-gate green at 6ed09c4c (node: tests, tsc, build) and main CI after the merge.

@@ -398,3 +398,10 @@ request (notices never carry free text); an overdue return is told to who may ta
   the lock comparison uses the earliest waiting day, so a window ending between calculation and lock does not refuse the run. J1–J3, preparer
   rule, order loans → penalties → custody → corrections and the two-session test checked with own numbers. Not for a real company before the
   objection-period PR (0062). Non-blocking s530-14, s530-15 in T-0116. Review: reports/security/2026-12-17_PR530-T-0154-B3-custody-damage-review.md.
+- 2026-12-17 claude-qa: PR #535 (W3 web) reviewed at 6ed09c4c, ci-gate green (node, e2e, contract, rust) → APPROVE (fast lane), merged locally
+  (noreply) onto main af99c543. Checked: lineSource/payrollModel know CORRECTION_* and CUSTODY_DAMAGE (#541 had also added CUSTODY_DAMAGE to
+  MODULE_LINE_CODES: one entry after the merge); carryReasons orders the six server reasons; Arabic texts promise no more than the server
+  (cap = 5 days of basic daily wage as discipline::rules::daily_wage; "nothing deducted before", never "will be deducted"); amounts are the
+  server's (due/remaining/in_payroll); an opened case asks nothing of the employee; decider told a second person must answer; exit hint says the
+  settlement does not take open cases by itself. Non-blocking q535-1..3 in T-0116. Review: reports/reviews/PR-535_T-0154-W3-web_review.md.
+  W3 done; card stays active for 0062 (objection period).

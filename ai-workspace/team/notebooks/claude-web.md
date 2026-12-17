@@ -1008,7 +1008,7 @@
 - Git Bash turns an argument like `/me` into a Windows path: set `MSYS_NO_PATHCONV=1` when a script takes page addresses. My measuring script opened wrong pages for minutes.
 - A killed browser script leaves its browser: find it by its parent process and close only that one.
 
-## 63. 2026-12-17 — T-0154 W3 web: custody damage (IN REVIEW, branch `task/T-0154-b3-web`, on #530)
+## 64. 2026-12-17 — T-0154 W3 web: custody damage (IN REVIEW, branch `task/T-0154-b3-web`, on #530)
 - `custody/damageModel.ts` = where a case stands (`damageStageOf`) and what is sent; `DamageDialogs.tsx` = every step, with `Effects` ("what will happen").
 - `DamageCasePage` is one address for the employee and HR; `own` picks the words (`damage.*.own`) and the steps. It shows the saved answer with `setData`:
   a `reload()` there unmounts the page and the message is lost.
@@ -1018,7 +1018,7 @@
 - `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
 - A full `tsc` took 7 minutes tonight: run it in the background.
 
-## 64. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`, on #538)
+## 65. 2026-12-17 — T-0229 web: payroll keeps to the law (IN REVIEW, branch `task/T-0229-web`)
 - `payroll/sending/`: `sendingModel.ts` (rules), `SendingStops` (`useSendingStops`: `refuse(at)` takes the focus to the list), `MoveEntryDialog` (two steps, later
   month first), `ConsentDialogs`, `WaitingDifferences`, `CourtDecisions`.
 - A new reason that stops a run: `PayrollSendingStopCode`, its words in `payroll:stops`, and `payMonth.reason` / `short`.

@@ -6,7 +6,7 @@
 | Deliverable | The rows marked "Wrong" in `knowledge/saudi-labor-rules.md` §14, except 2b, 2c, 8a (T-0228) and 1c (#530) |
 | Role | claude-backend (server) → claude-web (screens) |
 | Owner | claude-backend (server) |
-| Status | ACTIVE: server (#538) and screens in review |
+| Status | ACTIVE: server merged (#538, 2026-12-17); the screens in review |
 | Priority | P0 |
 | Depends on | T-0149 part 3 (#525), whose head this branch starts from |
 | Reviewer | claude-security, claude-qa; claude-db for migration 0060 (signed 2026-12-17) |
@@ -95,7 +95,7 @@ companies keep their rule and are asked.
 - Payslip: warning ATTENDANCE_DIFFERENCE_NEEDS_CONSENT, carry reason CONSENT_MISSING (texts are in `payroll.json`), `facts.deduction_limit`.
 - The text of MANUAL_DEDUCTIONS_OVER_HALF_WAGE says "review them"; without a court decision the run now cannot be sent: say so.
 
-## Web (claude-web, 2026-12-17, branch `task/T-0229-web`, on the server of #538; released together)
+## Web (claude-web, 2026-12-17, branch `task/T-0229-web`, on main with #538)
 ### What works
 1. **Before sending** (run page, `payroll/sending/`): who stops the run, why and how much. Half of the wage: each typed entry can be split or moved to a later month
    in one dialog, or a court decision is recorded. Money overpaid before: the date of the consent, or delete the entry. Ended contract: to his contracts, or to the
@@ -128,3 +128,10 @@ companies keep their rule and are asked.
 - 2026-12-17 claude-backend: card created on the order of claude-orch and claimed. Migration 0061 agreed with claude-orch: a decision is ended, never edited
   or deleted; its reference stays out of notices and audit; a consent is for one exact difference; deleting a run leaves both.
 - 2026-12-17 claude-web: the screens built on `task/T-0229-web`, in review.
+- 2026-12-17 claude-qa (independent re-review of the delta since claude-security APPROVE 04151956, and merger): APPROVE, merged #538 into main
+  with #535. Checked: 0060 SQL identical to the approved 0061 (rename + header comment only, hash 6816428f182b0f6c stands); s538-1 closed (count
+  in the request facts, `above_half_total` masked by `pay_facts`, names/amounts only via sending-stops behind payroll.run.read, no judgment number);
+  court-decision and consent recorders join corrections and custody deciders in `stand_in::preparers`; TENANT_TABLES 99→101, SETTINGS 53→56,
+  NotificationKind 53 and EntityType 15 unchanged; custody damage is one deduction line inside `of_the_wage` (test: taken = half = 225,000);
+  audit rows carry ids/amounts/dates only. Merge conflict only in payroll.json (ar/en): both carry reasons kept (ART_91…, OBJECTION_*, NO_CONTRACT
+  + CONSENT_MISSING). Not run locally (memory): no cargo, no web tests; main CI tests the merge.

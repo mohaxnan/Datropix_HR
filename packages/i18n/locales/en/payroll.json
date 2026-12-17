@@ -731,20 +731,20 @@
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
       "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)",
-      "CONSENT_MISSING": "Waiting for written consent",
       "ART_91_MONTHLY_DAMAGE_CAP": "Monthly damage cap (Art. 91)",
       "OBJECTION_PENDING": "Objection not answered yet",
       "OBJECTION_WINDOW": "The employee may still object",
-      "NO_CONTRACT": "No contract in this run"
+      "NO_CONTRACT": "No contract in this run",
+      "CONSENT_MISSING": "Waiting for written consent"
     },
     "explain": {
       "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
       "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months.",
-      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month.",
       "ART_91_MONTHLY_DAMAGE_CAP": "Art. 91: at most five days’ wage is deducted in a month for damaged or lost custody items; the rest is carried to the following months.",
       "OBJECTION_WINDOW": "The amount is not deducted while the employee may still object. A run calculated after the last day to object can take it.",
       "OBJECTION_PENDING": "The employee objected to the amount, so nothing of it is deducted until he is answered.",
-      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one."
+      "NO_CONTRACT": "The employee has no contract in this run, so the amount waits for a later one.",
+      "CONSENT_MISSING": "The employee has not agreed in writing yet, so this amount is not taken. It waits for a later month."
     }
   },
   "open": {
