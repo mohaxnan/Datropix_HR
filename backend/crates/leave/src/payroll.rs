@@ -138,7 +138,8 @@ pub async fn sick_reduced_days(
     Ok(out)
 }
 
-/// (start, end, counted days, day count, tiers, decided at, taken back at) of a request that was approved.
+/// (start, end, counted days, day count, tiers, decided at, taken back at, pays nothing) of a request that
+/// was approved.
 type OnceApproved = (
     NaiveDate,
     NaiveDate,
@@ -147,12 +148,13 @@ type OnceApproved = (
     Option<serde_json::Value>,
     DateTime<Utc>,
     Option<DateTime<Utc>>,
+    bool,
 );
 
 /// The share of the daily wage (basis points) that `date` loses as a day of a leave of type `code`, with the
 /// leaves as they were in force at `at`; None = now (q525-1). A leave that was taken back since still counts
 /// there: a confirmed attendance sheet keeps its day until the difference is settled. The day itself is no
-/// holiday, whatever was entered later. 0 for a type paid in full.
+/// holiday, whatever was entered later. 10000 for an unpaid type ([`unpaid_days`]), 0 for one paid in full.
 pub async fn lost_share_on(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -162,7 +164,8 @@ pub async fn lost_share_on(
 ) -> Result<i32, AppError> {
     let since = date.checked_sub_days(Days::new(2 * 366)).unwrap_or(date);
     let rows: Vec<OnceApproved> = sqlx::query_as(
-        "SELECT r.start_date, r.end_date, r.days, t.day_count, t.pay_tiers, r.decided_at, r.cancelled_at \
+        "SELECT r.start_date, r.end_date, r.days, t.day_count, t.pay_tiers, r.decided_at, r.cancelled_at, \
+         t.pay_bp = 0 AND t.pay_tiers IS NULL \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
          WHERE r.tenant_id = $1 AND r.employee_id = $2 AND r.leave_type_code = $3 \
            AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND r.start_date BETWEEN $4 AND $5 \
@@ -191,6 +194,9 @@ pub async fn lost_share_on(
         tracing::error!("a leave day of a confirmed sheet has no leave request");
         return Err(AppError::internal());
     };
+    if rows[found].7 {
+        return Ok(FULL_PAY_BP);
+    }
     let mut leaves = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         if index != found && (!in_force(row) || covers(row)) {
