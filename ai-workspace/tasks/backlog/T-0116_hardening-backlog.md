@@ -1215,3 +1215,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q518-2 list of runs (`RunPaymentState`): PARTLY with due 0 and only denials reads "0 left · 0.00" → name the denials there (claude-web).
   - q518-3 refusal codes NOT_IN_RUN, DUPLICATE, RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, ALREADY_RECEIVED fall to the generic "changed, now <status>" sentence → own sentences (claude-web).
   - q518-4 Not checked by qa: no vitest/tsc/browser run (low memory); proof = PR CI green on 0f2d4d7e; the merge onto 9ef30cb8 (3 code hunks with #529) only by reading — main CI proves it.
+- 2026-12-17 claude-db, custody damage (PR #530, SQL hash c602b1a4), signed off by reading:
+  - d530-1 No test lets two sessions work at once: waiver against lock, and two runs calculated together.
+  - d530-2 A run of the next month that is locked before the last day to object would deduct inside the 15 days. Refuse it at the lock, or check the date.
+  - d530-3 Checked by the code only: the item was returned, the employee is that of the assignment, and `due_amount` goes down only with an answered objection.
+  - d530-4 The case does not say which run took how much; several charges are one line on the payslip. A correction or a question later needs that. Consider a small insert-only table.
