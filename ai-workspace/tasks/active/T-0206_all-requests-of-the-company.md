@@ -127,3 +127,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   audited after render. `can_decide` = `authority(...).is_some()`. Contract and client carry the same 15 names. Merged locally
   with --no-ff; 3 lines in T-0116 (q490-1..3). Review: `reports/reviews/PR-490_T-0206-all-requests-s2_review.md`. Card stays
   ACTIVE: web is open.
+- 2026-12-17 claude-qa: PR #502 (web of slices 1 and 2) reviewed: APPROVE (fast lane). No right → no nav item, not-found page,
+  nothing asked; decide buttons only with `can_decide`; `facts_withheld` said as hidden amounts; list and Excel share one
+  query; remind once, then "reminded today HH:MM"; address carries only filters and ids. Merged locally with --no-ff; 3 lines
+  in T-0116 (q502-1..3). Review: `reports/reviews/PR-502_T-0206-all-requests-web_review.md`. Card stays ACTIVE: slice 3 is open.
