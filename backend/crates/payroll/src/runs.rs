@@ -1582,7 +1582,7 @@ pub async fn calculate_in(
     tx: &mut TenantTx,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
-    calculate_up_to(module, tx, run_id, None, None).await
+    calculate_up_to(module, tx, run_id, None, None, None).await
 }
 
 /// One person's month as the calculation reads it, before loans and penalties.
@@ -1790,13 +1790,15 @@ pub(crate) async fn months_of(
 
 /// [`calculate_in`] with the attendance of the month up to `counted_to`; None = up to yesterday. `sent_at` = when
 /// the run was sent for approval: a correction of an earlier payslip made after it belongs to the run after
-/// this one (T-0203); None = every correction.
+/// this one (T-0203); None = every correction. `objections_on` = the day on which the last day to object to a
+/// custody charge must have passed (T-0154); None = today.
 pub(crate) async fn calculate_up_to(
     module: &Payroll,
     tx: &mut TenantTx,
     run_id: Uuid,
     counted_to: Option<NaiveDate>,
     sent_at: Option<Timestamp>,
+    objections_on: Option<NaiveDate>,
 ) -> Result<PayrollRun, AppError> {
     let run = lock_status(tx, run_id).await?;
     if !run.status.is_open() {
@@ -1863,10 +1865,11 @@ pub(crate) async fn calculate_up_to(
     let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
     // Charges for damaged or lost custody items (T-0154), within what the penalties left.
     let damage_limits = crate::custody_damage::limits(&limits, &penalty_held);
-    // Only those whose last day to object has passed TODAY, also when the run is of a later month: a run that
-    // is calculated and locked early never deducts inside the window (d530-2).
-    let damage_held =
-        custody::payroll::hold_for_run(tx, run_id, from, module.today(), &damage_limits).await?;
+    // Only those whose last day to object has passed, also when the run is of a later month: a run that is
+    // calculated and locked early never deducts inside the window (s530-B1).
+    let objections_on = objections_on.unwrap_or_else(|| module.today());
+    let mut damage_held =
+        custody::payroll::hold_for_run(tx, run_id, from, objections_on, &damage_limits).await?;
     // Corrections of earlier locked payslips (T-0203): what is owed is paid in full, what is taken back
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections = crate::corrections::owed_for_run(tx, run_id, &ids, from, sent_at).await?;
@@ -1892,11 +1895,9 @@ pub(crate) async fn calculate_up_to(
         let loans = loan_held.remove(&employee.id).unwrap_or_default();
         let penalties = penalty_held.remove(&employee.id).unwrap_or_default();
         let taken: i64 = penalties.lines.iter().map(|(_, amount)| amount).sum();
-        let damage = damage_held.get(&employee.id).copied().unwrap_or_default();
-        let room = budgets.get(&employee.id).copied().unwrap_or(0)
-            - loans.total()
-            - taken
-            - damage.taken;
+        let damage = damage_held.remove(&employee.id).unwrap_or_default();
+        let room =
+            budgets.get(&employee.id).copied().unwrap_or(0) - loans.total() - taken - damage.taken;
         let corrected = crate::corrections::allocate(
             &corrections.remove(&employee.id).unwrap_or_default(),
             month.is_some(),
@@ -1909,6 +1910,7 @@ pub(crate) async fn calculate_up_to(
                 code: code.clone(),
                 amount: *amount,
                 reason: CarryReason::Art93HalfWageCap,
+                until: None,
             });
         }
         for (code, amount, why) in &penalties.carried {
@@ -1920,6 +1922,7 @@ pub(crate) async fn calculate_up_to(
                     CapReason::HalfWage => CarryReason::Art93HalfWageCap,
                     CapReason::Objection => CarryReason::ObjectionPending,
                 },
+                until: None,
             });
         }
         facts
@@ -1931,6 +1934,9 @@ pub(crate) async fn calculate_up_to(
         }
         if carried(CarryReason::Art93HalfWageCap) {
             warnings.push("DEDUCTIONS_OVER_HALF_WAGE");
+        }
+        if carried(CarryReason::ObjectionWindow) {
+            warnings.push("CUSTODY_CHARGE_WAITS");
         }
         if manual_over_half.contains(&employee.id) {
             warnings.push("MANUAL_DEDUCTIONS_OVER_HALF_WAGE");
@@ -1947,6 +1953,7 @@ pub(crate) async fn calculate_up_to(
                             code: code.clone(),
                             amount: *amount,
                             reason: CarryReason::NoContract,
+                            until: None,
                         });
                     }
                     discipline::payroll::release_refunds_of(tx, run_id, employee.id).await?;

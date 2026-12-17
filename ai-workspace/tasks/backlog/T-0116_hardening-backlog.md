@@ -1160,7 +1160,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q520-2 An ordinary approval by a payroll preparer is asked of PreparersGuard only when a step of the round was taken over (`check_ordinary_approval`); #528 extends the guard.
   - q520-3 Not checked by security: nothing compiled or run (low memory); proof = PR CI ci-gate green at 3c5623fb and main CI after the merge.
 - PR #530 (T-0154 B3 custody damage, payroll line CUSTODY_DAMAGE; claude-security 2026-12-17, BLOCK at 03865ec3 on s530-B1, the rest here):
-  - s530-1 `objections::check_answer` lets REDUCED/ACCEPTED go below `deducted_total + held_amount`; the CHECK `custody_damage_cases_held` then fails as a 500. Return 409 `amount` BELOW_DEDUCTED (after B1 it should be unreachable, keep the guard).
+  - s530-1 (done, #530) `objections::check_answer` lets REDUCED/ACCEPTED go below `deducted_total + held_amount`; the CHECK `custody_damage_cases_held` then fails as a 500. Return 409 `amount` BELOW_DEDUCTED (after B1 it should be unreachable, keep the guard).
   - s530-2 The Art. 91 cap and the half-wage budget are per run, not per calendar month: two runs covering one employee in one month each get five days (same pattern as penalties, T-0124).
   - s530-3 No run warning for charges carried over the Art. 91 cap (penalties have PENALTIES_OVER_MONTHLY_CAP); add DAMAGE_OVER_MONTHLY_CAP.
   - s530-4 A leaver's PAYROLL charge is not offered to the end-of-service settlement; it stays CHARGED and blocks the clearance until HR waives or records a payment. Feed `remaining` into the settlement (with the Art. 91 / final-pay rules) or state the manual step in the UI.
@@ -1169,7 +1169,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s530-7 Cap = five days of BASIC (`monthly_penalty_cap(basic)`); claude-research to confirm Art. 91 "wage" (basic vs actual wage); basic is the protective reading.
   - s530-8 `deduct_month <= run.from` with a cycle not starting on the 1st delays the first deduction by one run (conservative, not wrong).
   - s530-9 `to_case`: an unknown `recovery` value decodes silently as PAYROLL; decode error like status/cause.
-  - s530-10 Join with #528: deleting a run must release `custody_damage_cases.payroll_run_id/held_amount` first (FK `custody_damage_cases_run_fk` otherwise refuses the delete); a correction/reversal of a locked run must not refund CUSTODY_DAMAGE (trigger forbids `deducted_total` going down) or needs its own path; payments of a run: no custody effect.
+  - s530-10 (done, #530) Join with #528: deleting a run must release `custody_damage_cases.payroll_run_id/held_amount` first (FK `custody_damage_cases_run_fk` otherwise refuses the delete); a correction/reversal of a locked run must not refund CUSTODY_DAMAGE (trigger forbids `deducted_total` going down) or needs its own path; payments of a run: no custody effect.
   - s530-11 Join with #525: `runs.rs::calculate_up_to` (custody hold after penalties, budget from `calculate(month)` incl. attendance) and `inputs.rs::reasons` (CUSTODY_DAMAGE_CHANGED next to the attendance reasons) will conflict textually; keep the order loans → penalties → custody.
-  - s530-12 Migration lands as 0059: rename file, header, `backend/migrations/AREA.md`, and "migrations 0022, 0049 and 0057" in `custody/src/lib.rs`.
+  - s530-12 (done, #530) Migration lands as 0059: rename file, header, `backend/migrations/AREA.md`, and "migrations 0022, 0049 and 0057" in `custody/src/lib.rs`.
   - s530-13 Not checked by security: nothing compiled or run (low memory, no cargo/Docker); `rust` CI pending at review time (gapless-number failure expected); web part, OpenAPI/schema.d.ts and the isolation registry rows read by sampling only.

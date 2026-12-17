@@ -5,11 +5,13 @@
 
 use std::collections::HashMap;
 
+use chrono::NaiveDate;
 use custody::payroll::{DamageLimits, Held, LINE_CODE};
 use discipline::payroll::PenaltyLimits;
+use kernel::CivilDate;
 use uuid::Uuid;
 
-use crate::payslips::{CarriedLine, CarryReason};
+use crate::payslips::{CarriedLine, CarryReason, Payslip};
 
 pub(crate) fn is_line_code(code: &str) -> bool {
     code == LINE_CODE
@@ -41,6 +43,29 @@ pub(crate) fn line(held: &Held) -> Option<(String, i64)> {
     (held.taken > 0).then(|| (LINE_CODE.to_owned(), held.taken))
 }
 
+/// Not pay of this run and not held by it: a charge he may still object to, or did. That such a note
+/// changes does not make the run out of date; when the charge is taken, its line does.
+pub(crate) fn only_waits(line: &CarriedLine) -> bool {
+    is_line_code(&line.code)
+        && matches!(
+            line.reason,
+            CarryReason::ObjectionWindow | CarryReason::ObjectionPending
+        )
+}
+
+/// The day on which a run is compared with its inputs: `today`, but not later than the first day until which a
+/// charge waits on its payslips. So a window that ends between the calculation and the lock does not refuse
+/// the run: the charge is left to the next calculation.
+pub(crate) fn compared_on(stored: &[Payslip], today: NaiveDate) -> NaiveDate {
+    stored
+        .iter()
+        .flat_map(|p| &p.facts.carried_forward)
+        .filter(|line| line.reason == CarryReason::ObjectionWindow)
+        .filter_map(|line| line.until)
+        .map(|until| until.as_naive())
+        .fold(today, NaiveDate::min)
+}
+
 /// What waits for a later month, and why. Without a contract there is no pay to take it from.
 pub(crate) fn carried(held: &Held, has_contract: bool) -> Vec<CarriedLine> {
     let cap = if has_contract {
@@ -48,17 +73,23 @@ pub(crate) fn carried(held: &Held, has_contract: bool) -> Vec<CarriedLine> {
     } else {
         CarryReason::NoContract
     };
+    let waiting = held
+        .waiting
+        .iter()
+        .map(|&(amount, until)| (amount, CarryReason::ObjectionWindow, Some(until)));
     [
-        (held.over_cap, cap),
-        (held.over_budget, CarryReason::Art93HalfWageCap),
-        (held.objected, CarryReason::ObjectionPending),
+        (held.over_cap, cap, None),
+        (held.over_budget, CarryReason::Art93HalfWageCap, None),
+        (held.objected, CarryReason::ObjectionPending, None),
     ]
     .into_iter()
-    .filter(|(amount, _)| *amount > 0)
-    .map(|(amount, reason)| CarriedLine {
+    .chain(waiting)
+    .filter(|(amount, ..)| *amount > 0)
+    .map(|(amount, reason, until)| CarriedLine {
         code: LINE_CODE.to_owned(),
         amount,
         reason,
+        until: until.map(CivilDate::from_naive),
     })
     .collect()
 }
@@ -97,6 +128,7 @@ mod tests {
             over_cap: 10,
             over_budget: 0,
             objected: 20,
+            waiting: vec![(30, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())],
         };
         assert_eq!(line(&held), Some(("CUSTODY_DAMAGE".to_owned(), 5)));
         assert_eq!(line(&Held::default()), None);
@@ -110,9 +142,12 @@ mod tests {
             reasons(true),
             [
                 (10, CarryReason::Art91MonthlyDamageCap),
-                (20, CarryReason::ObjectionPending)
+                (20, CarryReason::ObjectionPending),
+                (30, CarryReason::ObjectionWindow)
             ]
         );
         assert_eq!(reasons(false)[0].1, CarryReason::NoContract);
+        let until = carried(&held, true)[2].until.unwrap();
+        assert_eq!(until.to_string(), "2026-12-31");
     }
 }

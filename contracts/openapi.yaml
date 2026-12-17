@@ -13822,8 +13822,14 @@ components:
             Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
             ART_91_MONTHLY_DAMAGE_CAP (CUSTODY_DAMAGE ≤ 5 days' wage a month) or
             ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-            OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+            OBJECTION_PENDING; OBJECTION_WINDOW (T-0154: a charge for a custody item he may still object to until
+            `until`); NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
             this run stays owed and is paid by the next run that covers him).
+        until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge."
+            - type: "null"
     CarryReason:
       type: string
       description: Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
@@ -13832,6 +13838,7 @@ components:
         - ART_93_HALF_WAGE_CAP
         - ART_91_MONTHLY_DAMAGE_CAP
         - OBJECTION_PENDING
+        - OBJECTION_WINDOW
         - NO_CONTRACT
     CustodyCharge:
       type: object
@@ -24348,7 +24355,9 @@ components:
             pay, T-0182),
             DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
             leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the day
+            in `facts.carried_forward`; a calculation after that day takes it, T-0154).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-

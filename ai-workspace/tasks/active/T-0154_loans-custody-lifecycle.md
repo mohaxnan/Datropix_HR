@@ -306,8 +306,9 @@ request (notices never carry free text); an overdue return is told to who may ta
 - B3-6 The end-of-service settlement does not take the rest of a charge by itself («from the settlement» of spec §16 is not built): the last pay run takes its
   share, HR records the rest as paid or waives it. The clearance PDF is refused until then (`DAMAGE_CASE_OPEN`).
 - B3-7 Items charged or waived on settlements confirmed before 0059 stay OPEN: HR records their return.
-- B3-9 Nothing is taken before the last day to object has passed on the day of the calculation (d530-2): a run of a later month that is calculated or
-  locked early leaves the charge to the next run. One calculated before that day and sent or locked after it is refused once and calculated again.
+- B3-9 Nothing is taken before the last day to object has passed on the day of the calculation (s530-B1, Saudi day). The run of a later month that is
+  calculated early leaves the charge out, warns HR (`CUSTODY_CHARGE_WAITS`) and names the day (`OBJECTION_WINDOW`, `until`); the first calculation after it takes
+  the charge. A window that ends, or an objection that is filed, between the calculation and the lock does not refuse the run: it never took that charge.
 - B3-10 Whoever decided a charge that the run takes, or answered the objection to it, prepared that run: he does not approve it in somebody's place.
 - B3-11 With #528: a correction of a locked payslip leaves the charge alone, both stay together within half the wage, and deleting a run frees its charges.
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170

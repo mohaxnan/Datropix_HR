@@ -455,20 +455,25 @@ pub fn layout_inputs(
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionWindow, true) => "يمكن الاعتراض عليه حتى",
+                (CarryReason::ObjectionWindow, false) => "objection possible until",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
                 (CarryReason::NoContract, true) => "لا يوجد عقد سارٍ في هذا الشهر",
                 (CarryReason::NoContract, false) => "no contract in force this month",
             };
+            let until = c.until.map_or_else(String::new, |day| {
+                format!(" {}", documents::format_date(day.as_naive()))
+            });
             let label = label_of(&c.code, header, language);
             if ar {
                 format!(
-                    "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}",
+                    "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}{until}",
                     money(c.amount)
                 )
             } else {
                 format!(
-                    "Carried to next month: {label} SAR {} — {reason}",
+                    "Carried to next month: {label} SAR {} — {reason}{until}",
                     money(c.amount)
                 )
             }
@@ -899,6 +904,7 @@ mod tests {
                     code: "LOAN_INSTALLMENT".to_owned(),
                     amount: 25_000,
                     reason: CarryReason::Art93HalfWageCap,
+                    until: None,
                 }],
             },
             warnings: vec![],

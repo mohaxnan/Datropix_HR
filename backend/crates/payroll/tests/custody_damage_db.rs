@@ -723,15 +723,9 @@ async fn a_correction_never_gives_a_charge_back() {
     approve(&w, january).await;
     lock(&w, january).await.unwrap();
     assert_eq!(on_payslip(&w, january).await.0, Some(75_000));
-    let shown = corrections::preview(
-        &w.payroll,
-        &caller(&w.hr),
-        january,
-        w.employee,
-        &absence(1),
-    )
-    .await
-    .unwrap();
+    let shown = corrections::preview(&w.payroll, &caller(&w.hr), january, w.employee, &absence(1))
+        .await
+        .unwrap();
     // One day of 150 SAR, and nothing of the 750 SAR.
     assert_eq!(shown.figures.net_difference.halalas(), -15_000);
 }
@@ -863,32 +857,73 @@ async fn whoever_settled_a_charge_never_approves_its_run_in_a_place() {
         .unwrap();
 }
 
-/// d530-2: January is calculated and locked in December, before the last day to object.
+/// s530-B1: January is calculated and locked in December, before the last day to object. Nothing is taken, the
+/// run says until when the charge waits, and an accepted objection ends it with nothing to pay back.
 #[tokio::test]
 async fn a_run_locked_before_the_last_day_to_object_takes_nothing() {
     let mut w = world().await;
     let case = open(&w, "LT-1").await;
     charge(&w, case.id, CustodyRecovery::Payroll).await;
-    // On the last day itself he may still object.
-    w.payroll = payroll_on(&w.db, clock(2026, 12, 31));
+    w.payroll = payroll_on(&w.db, clock(2026, 12, 11));
     let january = run_for(&w, "2027-01").await;
-    let february = run_for(&w, "2027-02").await;
-    for run in [january, february] {
-        assert_eq!(on_payslip(&w, run).await, (None, vec![]));
-    }
+    let waits = (None, vec![(120_000, "OBJECTION_WINDOW".to_owned())]);
+    assert_eq!(on_payslip(&w, january).await, waits);
+    let shown = slip(&w, january).await;
+    assert_eq!(shown.facts.carried_forward[0].until, Some(day(31)));
+    assert!(shown.warnings.iter().any(|w| w == "CUSTODY_CHARGE_WAITS"));
     approve(&w, january).await;
     assert_eq!(lock(&w, january).await.unwrap(), RunStatus::Locked);
     let open = seen(&w, case.id).await;
     assert!(open.may_object);
-    assert_eq!(open.remaining, sar(1_200));
-    // The day after, the run that was calculated before it no longer fits, and takes the charge.
+    assert_eq!((open.deducted_amount, open.remaining), (sar(0), sar(1_200)));
+
+    object(&w.custody, &w, case.id).await.unwrap();
+    let ended = custody::objections::answer(
+        &w.custody,
+        &caller(&w.owner),
+        &meta(),
+        case.id,
+        &CustodyObjectionAnswerInput {
+            outcome: CustodyObjectionOutcome::Accepted,
+            amount: None,
+            reason: "Synthetic answer".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(ended.status, CustodyDamageStatus::NotCharged);
+    assert_eq!((ended.deducted_amount, ended.remaining), (sar(0), sar(0)));
+}
+
+/// The last day to object passes between the calculation and the lock: the run is locked as it is, also when he
+/// objected meanwhile to a charge it never took, and the next calculation takes what is due.
+#[tokio::test]
+async fn a_window_that_ends_before_the_lock_does_not_refuse_the_run() {
+    let mut w = world().await;
+    let case = open(&w, "LT-1").await;
+    let other = open(&w, "LT-2").await;
+    for id in [case.id, other.id] {
+        charge(&w, id, CustodyRecovery::Payroll).await;
+    }
+    // On the last day itself he may still object.
+    w.payroll = payroll_on(&w.db, clock(2026, 12, 31));
+    let january = run_for(&w, "2027-01").await;
+    assert_eq!(on_payslip(&w, january).await.0, None);
+    object(&w.custody, &w, other.id).await.unwrap();
     w.payroll = payroll_on(&w.db, clock(2027, 1, 1));
-    let error = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
-        .await
-        .unwrap_err();
-    assert!(out_of_date(&error), "{error:?}");
-    calculate(&w, february).await;
-    assert_eq!(on_payslip(&w, february).await.0, Some(75_000));
+    approve(&w, january).await;
+    assert_eq!(lock(&w, january).await.unwrap(), RunStatus::Locked);
+    assert_eq!(seen(&w, case.id).await.deducted_amount, sar(0));
+    let february = run_for(&w, "2027-02").await;
+    let (taken, carried) = on_payslip(&w, february).await;
+    assert_eq!(taken, Some(75_000));
+    assert_eq!(
+        carried,
+        [
+            (45_000, "ART_91_MONTHLY_DAMAGE_CAP".to_owned()),
+            (120_000, "OBJECTION_PENDING".to_owned())
+        ]
+    );
 }
 
 /// Waits until `count` sessions of this database stand in front of a lock.
@@ -924,12 +959,14 @@ async fn a_waiver_and_the_lock_at_the_same_moment_agree() {
         let mut gate = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
             .await
             .unwrap();
-        sqlx::query("SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
-            .bind(w.tenant.tenant_id.as_uuid())
-            .bind(case.id)
-            .execute(&mut *gate)
-            .await
-            .unwrap();
+        sqlx::query(
+            "SELECT id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(case.id)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
         let give_up = async {
             if lock_first {
                 waiting(&w, 1).await;
@@ -969,7 +1006,10 @@ async fn a_waiver_and_the_lock_at_the_same_moment_agree() {
             }
         };
         let after = seen(&w, case.id).await;
-        assert_eq!((after.deducted_amount, after.in_payroll), (deducted, sar(0)));
+        assert_eq!(
+            (after.deducted_amount, after.in_payroll),
+            (deducted, sar(0))
+        );
         w.db.drop_database().await;
     }
 }

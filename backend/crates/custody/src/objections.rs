@@ -223,6 +223,15 @@ pub async fn answer(
     }
     let due = before.due_amount.map_or(0, Money::halalas);
     let (status, now_due, reason) = check_answer(input, due)?;
+    // Nothing is taken while he may object (s530-B1), so this cannot happen; a clear answer, not a failed
+    // constraint, if it ever does.
+    if now_due < before.deducted_amount.halalas() {
+        return Err(conflict(
+            "More than this was already deducted.",
+            "amount",
+            "BELOW_DEDUCTED",
+        ));
+    }
     sqlx::query(
         "UPDATE custody_damage_cases SET objection_status = $3, answered_at = now(), answered_by_membership_id = $4, \
          answer_reason = $5, due_amount = $6::bigint, \

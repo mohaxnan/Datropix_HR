@@ -10,9 +10,9 @@
 //!   RECOVERED.
 //!
 //! The first month is fixed when the case is decided or answered. A run of that month may be calculated
-//! before it begins: then the last day to object must have passed on the day of the calculation, so it has
-//! passed at the lock too (d530-2). A run calculated before that day and sent or locked after it is out of
-//! date, and the next calculation takes the charge. A charge held by a run that is never locked stays held, as penalties do.
+//! before it begins, so the last day to object must ALSO have passed on the day of the calculation (then it
+//! has passed at the lock too, s530-B1): a charge he may still object to is left out and reported as
+//! waiting, with that day, and a later calculation takes it. A charge held by a run that is never locked stays held, as penalties do.
 
 use std::collections::HashMap;
 
@@ -36,7 +36,7 @@ pub struct DamageLimits {
 }
 
 /// What a run takes of one employee's charges, and why the rest waits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Held {
     /// Deducted by this run.
     pub taken: i64,
@@ -46,6 +46,8 @@ pub struct Held {
     pub over_budget: i64,
     /// Carried: his objection is open.
     pub objected: i64,
+    /// Not taken yet: he may still object up to and including that day. One per charge.
+    pub waiting: Vec<(i64, NaiveDate)>,
 }
 
 /// Splits one employee's due charges (oldest first) between this month and later (pure). Returns the
@@ -110,12 +112,12 @@ pub async fn hold_for_run(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = limits.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, i64, bool)> = sqlx::query_as(
-        "SELECT id, employee_id, due_amount - deducted_total, coalesce(objection_status = 'SUBMITTED', false) \
+    let rows: Vec<(Uuid, Uuid, i64, bool, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT id, employee_id, due_amount - deducted_total, coalesce(objection_status = 'SUBMITTED', false), \
+                CASE WHEN answered_at IS NULL AND objection_deadline >= $4 THEN objection_deadline END \
          FROM custody_damage_cases \
          WHERE tenant_id = $1 AND status = 'CHARGED' AND recovery = 'PAYROLL' AND payroll_run_id IS NULL \
            AND due_amount > deducted_total AND deduct_month <= $2 AND employee_id = ANY($3) \
-           AND (objection_status = 'SUBMITTED' OR answered_at IS NOT NULL OR objection_deadline < $4) \
          ORDER BY employee_id, deduct_month, created_at, id FOR UPDATE",
     )
     .bind(tenant)
@@ -126,26 +128,28 @@ pub async fn hold_for_run(
     .await
     .map_err(query_failed("read due custody charges"))?;
     let mut due: HashMap<Uuid, Vec<(Uuid, i64)>> = HashMap::new();
-    let mut objected: HashMap<Uuid, i64> = HashMap::new();
-    for (id, employee, remaining, open) in rows {
+    let mut out: HashMap<Uuid, Held> = HashMap::new();
+    for (id, employee, remaining, open, may_object_until) in rows {
         if open {
-            *objected.entry(employee).or_default() += remaining;
+            out.entry(employee).or_default().objected += remaining;
+        } else if let Some(until) = may_object_until {
+            let waiting = &mut out.entry(employee).or_default().waiting;
+            waiting.push((remaining, until));
         } else {
             due.entry(employee).or_default().push((id, remaining));
         }
     }
     let (mut ids, mut amounts) = (Vec::new(), Vec::new());
-    let mut out: HashMap<Uuid, Held> = HashMap::new();
     for (employee, list) in due {
         let (taken, held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
         for (id, amount) in taken {
             ids.push(id);
             amounts.push(amount);
         }
-        out.insert(employee, held);
-    }
-    for (employee, amount) in objected {
-        out.entry(employee).or_default().objected = amount;
+        let all = out.entry(employee).or_default();
+        all.taken = held.taken;
+        all.over_cap = held.over_cap;
+        all.over_budget = held.over_budget;
     }
     if !ids.is_empty() {
         sqlx::query(

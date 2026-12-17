@@ -86,8 +86,12 @@ pub struct CarriedLine {
     /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
     /// ART_91_MONTHLY_DAMAGE_CAP (charges for custody items ≤ 5 days' wage a month, T-0154) or
     /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142).
+    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142);
+    /// OBJECTION_WINDOW: a charge for a custody item he may still object to until `until` (T-0154).
     pub reason: CarryReason,
+    /// OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<CivilDate>,
 }
 
 /// The legal cap that carried an amount forward.
@@ -109,6 +113,8 @@ pub enum CarryReason {
     Art91MonthlyDamageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
+    /// Not a cap: he may still object to the charge for a custody item (T-0154).
+    ObjectionWindow,
     /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
     /// the next run that covers him pays it (T-0140).
     NoContract,
@@ -149,7 +155,9 @@ pub struct Payslip {
     /// pay, T-0182),
     /// DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
     /// leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+    /// UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+    /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the
+    /// day in `facts.carried_forward`; a calculation after that day takes it, T-0154).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.

@@ -548,6 +548,7 @@ impl Allocated {
                 code: code.to_owned(),
                 amount,
                 reason,
+                until: None,
             }),
         }
     }
