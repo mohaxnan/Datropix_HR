@@ -47,6 +47,18 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
     ("letter", "letters", &["letter_type", "language"]),
     ("attendance_correction", "time", &["work_date"]),
     (
+        "short_absence",
+        "time",
+        &[
+            "work_date",
+            "from_time",
+            "to_time",
+            "minutes",
+            "month_minutes",
+            "limit_minutes",
+        ],
+    ),
+    (
         "discipline_penalty",
         "discipline",
         &[

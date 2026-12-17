@@ -213,6 +213,8 @@ pub struct SheetTotals {
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
     pub waived_minutes: i64,
+    /// Covered by approved short absences; in none of the minutes above (T-0207).
+    pub excused_minutes: i64,
     pub missing_punch_days: i64,
     /// Accepted by a decision or by the work pattern.
     pub overtime_accepted_minutes: i64,
@@ -232,6 +234,7 @@ impl SheetTotals {
         self.early_leave_minutes += other.early_leave_minutes;
         self.short_minutes += other.short_minutes;
         self.waived_minutes += other.waived_minutes;
+        self.excused_minutes += other.excused_minutes;
         self.missing_punch_days += other.missing_punch_days;
         self.overtime_accepted_minutes += other.overtime_accepted_minutes;
         self.overtime_refused_minutes += other.overtime_refused_minutes;
@@ -387,6 +390,13 @@ pub struct SheetItem {
     pub short_minutes: i64,
     /// Minutes company policy deducts for this day, before the monthly late allowance.
     pub deducted_minutes: i64,
+    /// Late, early-leave and short minutes an approved short absence covers; not in the minutes above
+    /// (T-0207). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub excused_minutes: i64,
+    /// The short absences of the day that wait for approval or were approved (T-0207). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub short_absences: Vec<SheetShortAbsence>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime: Option<SheetOvertime>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -436,6 +446,19 @@ pub struct SheetPendingCorrection {
     pub check_in_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub check_out_at: Option<Timestamp>,
+}
+
+/// A short absence on the day of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SheetShortAbsence {
+    pub id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
+    /// PENDING or APPROVED.
+    pub status: crate::short_absence::ShortAbsenceStatus,
 }
 
 /// A leave request that waits for approval and covers the day.

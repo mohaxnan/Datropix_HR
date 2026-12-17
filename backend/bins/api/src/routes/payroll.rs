@@ -21,6 +21,7 @@ use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
+use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
@@ -127,6 +128,14 @@ pub struct PayHistoryQuery {
 pub struct CompanyEntryNamePath {
     /// `code` of the name.
     pub code: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EntryNameJoinQuery {
+    /// `code` of the name that stays.
+    pub into: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -733,6 +742,54 @@ pub async fn update_company_entry_name(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::company_names::update(&module(&state), &caller, &meta, &path.code, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/company-entry-names/{code}/join",
+    tag = "payroll",
+    operation_id = "previewCompanyEntryNameJoin",
+    params(CompanyEntryNamePath, EntryNameJoinQuery),
+    responses(
+        (status = 200, description = "What joining the two names would do now. Nothing is written.", body = EntryNameJoinPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_company_entry_name_join(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<CompanyEntryNamePath>,
+    ApiQuery(query): ApiQuery<EntryNameJoinQuery>,
+) -> Result<ApiJson<EntryNameJoinPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::name_join::preview(&module(&state), &caller, &path.code, &query.into).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/company-entry-names/{code}/join",
+    tag = "payroll",
+    operation_id = "joinCompanyEntryNames",
+    params(CompanyEntryNamePath),
+    request_body = EntryNameJoinInput,
+    responses(
+        (status = 200, description = "The names are one.", body = EntryNamesJoined),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn join_company_entry_names(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<CompanyEntryNamePath>,
+    ApiJson(input): ApiJson<EntryNameJoinInput>,
+) -> Result<ApiJson<EntryNamesJoined>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::name_join::join(&module(&state), &caller, &meta, &path.code, &input).await?,
     ))
 }
 

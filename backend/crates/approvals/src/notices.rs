@@ -133,6 +133,34 @@ pub(crate) async fn waiting(
     Ok(())
 }
 
+/// Tells `approver` that his step was taken over (T-0206): `code` = HANDED_OVER, or what was decided in
+/// his place. Who and why stand on the request. Nobody to tell when the step waited for an empty role.
+pub(crate) async fn step_taken(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    approver: Option<Uuid>,
+    code: &'static str,
+) -> Result<(), AppError> {
+    let subject = subject_of(tx, request).await?;
+    let notice = Notice::new(
+        NotificationKind::ApprovalStepTaken,
+        EntityType::ApprovalRequest,
+        request.id,
+    )
+    .about(subject.employee_id)
+    .with(NotificationParams {
+        request_type_code: Some(request.type_code.clone()),
+        decision: Some(code.to_owned()),
+        period: subject.period,
+        legal_entity_id: subject.legal_entity_id,
+        ..NotificationParams::default()
+    })
+    .once_per(request.activation.to_string());
+    let recipients: Vec<Uuid> = approver.into_iter().collect();
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}
+
 /// The round of `request` ended with `status`.
 pub(crate) async fn decided(
     tx: &mut TenantTx,

@@ -53,6 +53,13 @@ WITH record AS (
     SELECT 'attendance_correction', id, approval_request_id, jsonb_build_object('work_date', work_date)
     FROM time_corrections
     UNION ALL
+    SELECT 'short_absence', id, approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object(
+               'work_date', work_date, 'from_time', to_char(starts_at AT TIME ZONE 'Asia/Riyadh', 'HH24:MI'),
+               'to_time', to_char(ends_at AT TIME ZONE 'Asia/Riyadh', 'HH24:MI'), 'minutes', minutes,
+               'month_minutes', month_minutes, 'limit_minutes', limit_minutes))
+    FROM time_short_absences
+    UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
     UNION ALL

@@ -27,6 +27,9 @@
 //!
 //! Card T-0149 (spec ux/15): [`sheet`], the monthly attendance sheet of a legal entity: exceptions,
 //! decisions that keep the facts they were based on, exclusions and the manager's opinion.
+//!
+//! Card T-0207: [`short_absence`], hours away inside a work day through the approvals engine (request
+//! type `short_absence`); approved, the sheet does not count them.
 
 pub mod book;
 pub mod compute;
@@ -42,6 +45,7 @@ pub mod roster;
 pub mod rules;
 pub mod sheet;
 pub mod shifts;
+pub mod short_absence;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -370,7 +374,7 @@ impl Attendance {
 
 /// Seeds the company's attendance setup the first time it is used: a default shift (08:00–17:00,
 /// 15 minutes grace, the company's working days) when the company has no shift at all, and the
-/// approvals type `attendance_correction` with its default chain. Runs in the caller's
+/// approvals types `attendance_correction` and `short_absence` with their default chains. Runs in the caller's
 /// transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -401,7 +405,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         .await
         .map_err(query_failed("seed default shift"))?;
     }
-    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &short_absence::approval_type()).await
 }
 
 /// The employee (404 when unknown) and the access target to scope a check on him.

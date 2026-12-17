@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
 use crate::compute::{
-    AttendanceTotals, Correction, DayFacts, DayStatus, OpenMode, PlanKind, compute_day, day_window,
-    local_instant,
+    AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
+    away_minutes, compute_day, day_window, local_instant,
 };
 use crate::punches::{check_range, punches_between};
 use crate::{
@@ -60,6 +60,9 @@ pub struct AttendanceDay {
     pub over_cap_minutes: Option<i64>,
     /// T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged).
     pub exempt: Option<bool>,
+    /// T-0207: how many of the late, early-leave and short minutes above an approved short absence
+    /// covers; the monthly sheet does not count them. Always sent.
+    pub excused_minutes: Option<i64>,
 }
 
 /// An employee's days and their totals.
@@ -275,7 +278,18 @@ pub struct ComputedDay {
     pub leave_type_code: Option<String>,
     /// The late minutes before the company's rounding; `result` has them rounded.
     pub exact_late_minutes: i64,
-    pub result: crate::compute::DayResult,
+    /// Without any short absence: what payroll reads until it reads the sheet (T-0149 part 3).
+    pub result: DayResult,
+    /// The day with its approved short absences taken out, for the monthly sheet (T-0207).
+    pub with_absence: Option<WithAbsence>,
+}
+
+/// A day judged with the approved short absences of its employee.
+#[derive(Debug, Clone, Copy)]
+pub struct WithAbsence {
+    /// Before the company's rounding.
+    pub exact_late_minutes: i64,
+    pub result: DayResult,
 }
 
 impl ComputedDay {
@@ -300,6 +314,10 @@ impl ComputedDay {
             unapproved_overtime_minutes: Some(self.result.unapproved_overtime_minutes),
             over_cap_minutes: Some(self.result.over_cap_minutes),
             exempt: Some(self.result.exempt),
+            excused_minutes: Some(
+                self.with_absence
+                    .map_or(0, |judged| judged.result.excused_minutes),
+            ),
         }
     }
 }
@@ -311,6 +329,8 @@ struct OpenWeek {
     start: NaiveDate,
     required: i64,
     worked: i64,
+    /// Approved to be away and not at work (T-0207).
+    away: i64,
     /// The last day seen on the pattern (index in the days read).
     last: usize,
     /// A day with one punch: its worked time is unknown.
@@ -358,6 +378,7 @@ pub(crate) async fn compute_days(
     let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(2);
     let punches = punches_between(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
+    let absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
     let no_units = Vec::new();
     for employee in employees {
         let chain = units.get(&employee.id).unwrap_or(&no_units);
@@ -389,10 +410,23 @@ pub(crate) async fn compute_days(
                 plan: plan.as_ref(),
                 punches: &own[first..last.max(first)],
                 correction: corrections.get(&(employee.id, date)).copied(),
+                away: &[],
             };
+            let away: &[Away] = absences
+                .get(&(employee.id, date))
+                .map_or(&[][..], Vec::as_slice);
             let mut result = compute_day(&facts);
             let exact_late_minutes = result.late_minutes;
             result.late_minutes = rounded_down(exact_late_minutes, rounding);
+            let with_absence = (!away.is_empty()).then(|| {
+                let mut judged = compute_day(&DayFacts { away, ..facts });
+                let exact_late_minutes = judged.late_minutes;
+                judged.late_minutes = rounded_down(exact_late_minutes, rounding);
+                WithAbsence {
+                    exact_late_minutes,
+                    result: judged,
+                }
+            });
             let weekly = match plan.as_ref().map(|p| &p.kind) {
                 Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly => Some(open),
                 _ => None,
@@ -405,9 +439,11 @@ pub(crate) async fn compute_days(
                 && !result.exempt
             {
                 let start = week_start(date);
+                let away = away_minutes(away, result.check_in, result.check_out);
                 match weeks.last_mut() {
                     Some(week) if week.start == start => {
                         week.worked += result.worked_minutes;
+                        week.away += away;
                         week.last = days.len();
                         week.incomplete |= result.missing_punch;
                     }
@@ -415,6 +451,7 @@ pub(crate) async fn compute_days(
                         start,
                         required: open.required_minutes,
                         worked: result.worked_minutes,
+                        away,
                         last: days.len(),
                         incomplete: result.missing_punch,
                     }),
@@ -426,6 +463,7 @@ pub(crate) async fn compute_days(
                 leave_type_code: leave.map(|l| l.leave_type_code.clone()),
                 exact_late_minutes,
                 result,
+                with_absence,
             });
             let Some(next) = date.succ_opt() else { break };
             date = next;
@@ -443,7 +481,16 @@ pub(crate) async fn compute_days(
                 before + usize::try_from((ends - from).num_days()).unwrap_or(0)
             };
             if judged && let Some(day) = days.get_mut(index) {
-                day.result.short_minutes = (week.required - week.worked).max(0);
+                let short = (week.required - week.worked).max(0);
+                day.result.short_minutes = short;
+                if week.away > 0 || day.with_absence.is_some() {
+                    let judged = day.with_absence.get_or_insert(WithAbsence {
+                        exact_late_minutes: day.exact_late_minutes,
+                        result: day.result,
+                    });
+                    judged.result.short_minutes = (short - week.away).max(0);
+                    judged.result.excused_minutes = short - judged.result.short_minutes;
+                }
             }
         }
         days.drain(..before.min(days.len()));

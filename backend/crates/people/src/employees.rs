@@ -444,11 +444,24 @@ pub async fn create(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let employee = create_in(&mut tx, ctx, meta, input).await?;
+    tx.commit().await?;
+    Ok(employee)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.employee.write` (also used to
+/// finish a draft, T-0210).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    input: &EmployeeInput,
+) -> Result<Employee, AppError> {
     refuse_moves(input, &at_creation(input))?;
     let input = validate(input)?;
-    let employee = insert(&mut tx, ctx.keyring, &input).await?;
+    let employee = insert(tx, ctx.keyring, &input).await?;
     events::append(
-        &mut tx,
+        tx,
         employee.id,
         EmploymentEventType::Hire,
         input.hire_date,
@@ -456,7 +469,7 @@ pub async fn create(
     )
     .await?;
     record(
-        &mut tx,
+        tx,
         ctx,
         meta,
         EMPLOYEE_CREATE,
@@ -465,7 +478,6 @@ pub async fn create(
         Some(snapshot(&employee, &[])),
     )
     .await?;
-    tx.commit().await?;
     Ok(employee)
 }
 
@@ -799,7 +811,7 @@ fn refuse_moves(input: &EmployeeInput, now: &EmploymentPlacement) -> Result<(), 
     })
 }
 
-fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
+pub(crate) fn validate(input: &EmployeeInput) -> Result<Validated, AppError> {
     let mut check = Check::default();
     let (birth_date, birth_date_hijri) = date_parts(input.birth_date.as_ref());
     let hire_date = input.hire_date.as_naive();
