@@ -4235,7 +4235,11 @@ async fn a_join_does_not_hold_up_an_approved_run() {
     let payslip = payslip_of(&w, run, w.saudi).await;
     assert_eq!(joined(&w, &from, &into).await.moved_entries, 0);
     lock(&w, run).await;
-    assert_eq!(payslip_of(&w, run, w.saudi).await, payslip);
+    let mut locked = payslip_of(&w, run, w.saudi).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    let payment = locked.payment.take().unwrap();
+    assert_eq!(payment.status, payroll::payments::SalaryPaymentStatus::Due);
+    assert_eq!(locked, payslip);
     w.db.drop_database().await;
 }
 
