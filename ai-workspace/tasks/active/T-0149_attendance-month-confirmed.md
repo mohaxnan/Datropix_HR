@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1 and 2a built; next: 2b) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
+| Owner | claude-backend (parts 1, 2a, 2b on main; part 3 in review) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
 | Reviewer | claude-qa |
-| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) |
+| Branch | task/T-0149-attendance-month (part 1, #407) · task/T-0149-sheet-backend (part 2a, #410) · task/T-0149-sheet-web (part 4a, joins #410) · task/T-0149-confirm-web (confirming in the web, stacked on #415 and #412) · task/T-0149-s3-payroll (part 3, after #521) |
 | Created / Started / Done | 2026-12-15 / 2026-12-15 / — |
 
 ## Goal
@@ -81,6 +81,64 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
+## Part 3: what payroll does with the sheet (claude-backend, 2026-12-17)
+### What changes for a company that upgrades
+Nothing is paid differently without somebody doing something and seeing it. Invented employee: 5,000 + 1,000 housing, 8 hours a day, 5 days a week.
+The company deducts late minutes. In November he was absent on one day, which HR excused on the sheet; came an hour late with an approved short
+absence; worked two hours more, which HR accepted on the sheet AND typed into the run, as the page told HR until now. Social insurance left out.
+
+| Situation on the day of the upgrade | Absence | Late hour | Overtime | Gets |
+|---|---|---|---|---|
+| Release before: live attendance | −200.00 | −25.00 | +70.83 typed | **5,845.83** |
+| Run already sent, approved or locked | −200.00 | −25.00 | +70.83 | **5,845.83**, and it can still be locked: it is checked the way it was calculated |
+| Run calculated, not sent | | | | still 5,845.83 on the screen, marked "calculate again"; it cannot be sent as it is |
+| … sheet not confirmed | | | | sending is refused until the sheet is confirmed |
+| … sheet confirmed, calculated again | 0 | 0 | +70.83 sheet, +70.83 typed | 6,141.67; **sending is refused** and names him, until the typed entry goes |
+| … typed entry deleted | 0 | 0 | +70.83 sheet | **6,070.83** = the sheet |
+| The company chooses LIVE instead | −200.00 | 0 | +70.83 typed | **5,870.83**: as before, only the approved hour is no longer deducted, and sending names everybody it changes |
+
+- The first run that takes attendance from another place than the last locked one says so on every payslip.
+- Early leave and short hours: a company that chose "deduct" in the settings while payroll did not follow them yet will see these lines in its first
+  run from a confirmed sheet. The sheet showed the minutes as deducted when it was confirmed. With LIVE they are never deducted.
+- **The web must ship with it (4b).** The sheet, its dialogs, the settings and the employee's month still say that payroll does not read the
+  sheet, and tell HR to type the overtime. Those words are wrong from the first day of this part.
+
+### Decisions
+- P1 Default stays CONFIRMED_SHEET (spec §8). It is safe because it stops loudly. LIVE is how a company turns the rule "no run before the sheet" off;
+  a second setting for the same thing would contradict it. No migration: which sheet a run used is kept in the facts of each payslip.
+- P2 An open sheet is calculated as it stands (undecided absence counts, undecided overtime does not), not as raw live attendance: the trial then
+  shows what confirming now would pay.
+- P3 A run that was sent is checked with the source it was calculated with, also one from the release before.
+- P4 Typed overtime beside overtime of the sheet: spec D9 pays both and warns; the order says it must not count twice. Both hold: paid on
+  top only after HR says so when sending (`accept_repeats`, audited). Same for days added beside a difference that pays a day back. Days taken off by
+  hand beside absence keep the older warning that stops nothing (T-0216).
+- P5 A leave approved or taken back after the confirmation counts in this run as the sheet has it; the change is the difference. Otherwise the
+  day would be taken twice.
+- P6 A difference is priced only against a payslip that used that very sheet version, with the wages kept on it. Differences added to a salary
+  while payroll did not read the sheet belong to months paid live, which may have counted them already: nothing is paid, HR is warned.
+- P7 One line per earlier month with the month in its code, so the run's columns, Excel and reports name it without a change there.
+- P8 B20: the notice to the employee goes out when the run that takes the difference is locked, not when HR decides: until then it can still change.
+- P9 Against the employee: a deduction like one HR enters, not cut at half the wage, with the known warning.
+- P10 Somebody who moved inside the month needs both sheets confirmed.
+- P11 (b415-2) An hours-per-week pattern is not judged in a week with leave, a holiday or a day outside his service.
+
+### Contract for claude-web (4b)
+| Call | For |
+|---|---|
+| `GET /v1/payroll/runs/{run_id}/attendance` | the block of spec §9: `state` LIVE, NONE, OPEN, READY, USED, CHANGED; `sheets` with who confirmed and when; `overtime` (accepted beside entered: the read-only line and the warning before another overtime entry); `left_out`; `differences` |
+| `POST …/review?accept_repeats=` | new 409 `run`: ATTENDANCE_NOT_CONFIRMED (link to the sheet), ATTENDANCE_CHANGED (calculate again), MAY_PAY_TWICE with `employee:<code>` OVERTIME_TWICE / ADDED_DAYS_MAY_REPEAT (ask, then send with `accept_repeats=true`) |
+| `POST …/lock` | new 409 `run` ATTENDANCE_CHANGED: the run is back to CALCULATED |
+| payslip | lines EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (name on the line); `facts.attendance`; six new warnings |
+| `GET /v1/payroll/months/state` | ATTENDANCE is `required` with the default source |
+Done here already, because tests compare them with the server: names of the two lines, texts of the new warnings and month notes, the text of the
+notice. Still to do: the block, the question before `accept_repeats`, the warning text ATTENDANCE_NOT_PRICED (it can now mean overtime:
+`facts.attendance.not_priced`), and removing `payTruth`, `payMeanwhile`, `payNote`, `me.pay`, `steps.later`, the hints in the settings, `diff.addedTo`.
+
+### For the open payroll PRs
+- Every test company that sends or locks a run needs `payroll.attendance_source` = LIVE (or a confirmed sheet): #509, #516, #519, T-0150 slice 2.
+- #516 (correction of a locked payslip): `months_of` must read attendance with `Basis::of(run, stored, …)`. Read live, a correction would contain
+  the change that a sheet difference settles too, and the employee would get it twice.
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
@@ -103,6 +161,10 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
   - Second round (q415, d415b): run 49691898326 on `e778a3a5`, code of this branch with the web mock: every job green, `node` too; `rust` 1001 passed, 0 failed, 5 ignored.
   Not tried: no person looked at the PDF or the Excel file; the test of the longest file is ignored in CI.
   - Gaps of the confirm screen and d415c-4, 6: run 49699553061 on `b5296749`, code of this branch: every job green; `rust` 1005 passed, 0 failed, 5 ignored.
+- Part 3 (claude-backend): `payroll/tests/sheet_pay_db.rs` (6), unit tests in `attendance_month.rs`, `attendance_difference.rs`, `run_attendance.rs`, `calc.rs`,
+  `month.rs`, one row in the permission matrix. Run here: rustfmt, contract lint, client generated. **Nothing compiled and no test run here** (memory);
+  CI is the test. Not tested: somebody who moved between legal entities in the month, an early closing day, a month confirmed without effect,
+  a sick leave that comes after the confirmation, a difference against the employee in the database (the arithmetic has unit tests).
 - Part 4a (claude-web), run on this machine with one worker, each file alone, before the last merge of the backend branch (that merge
   changed nothing in web or packages): `sheet.test.tsx` 27, `sheetModel.test.ts` 14, `timeModel.test.ts` 11, `time.test.tsx` 9,
   `schedule.test.tsx` 18, `settings.test.tsx` 43, `leave.test.tsx` 16, `routing.test.tsx` 5, `App.test.tsx` 18, `lazyNamespace.test.tsx` 3, `myPermissions.test.tsx` 4,
@@ -215,3 +277,5 @@ Spec §3 (statuses), §6.4 and §6.5 (refusals), §7 (after confirmation), §13 
 - 2026-12-16 claude-qa: confirm screen #422 @ 9532c3ab fast lane APPROVE + MERGED (local --no-ff, noreply; only claude-web's notebook conflicted, both kept).
   router.tsx: new page → top, same page (filters in the address) and Back keep their place; plain anchors untouched. `payTruth`/`payMeanwhile` are true.
   q422-1..4 in T-0116 (diff label «بعذر بلا حسم», Link with #, no focus on route change). Reading + CI; no browser. Card stays active (part 3).
+- 2026-12-17 claude-backend: part 3, server, built on `task/T-0149-s3-payroll` (on top of #521, which holds the short absence facts). Decisions P1 to P11,
+  the upgrade with numbers and the contract for 4b stand above. B20 settled by P8. No migration.

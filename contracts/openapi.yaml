@@ -8021,6 +8021,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/table/xlsx:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollRunTable
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunTableInput"
+        required: true
+      responses:
+        "200":
+          description: "The salary table as an Excel workbook (attachment, not cached): the people and columns named, in their order, and the total of those people. Every amount is read from the stored payslips and written as a number, every name as text. Needs payroll.run.read. All or nothing. 404 unknown run; 409 `status` NOT_CALCULATED; else see RunTableInput. Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/wps-file:
     post:
       tags:
@@ -24309,6 +24340,77 @@ components:
           description: |-
             What to check for the lawfulness of deductions (T-0170): at most one per entry. They refuse nothing and
             change no amount. Only in the list of an open run; otherwise empty. Always sent.
+    RunTableColumn:
+      type: object
+      required:
+        - column
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: "Only with ITEM: the line code."
+        column:
+          $ref: "#/components/schemas/RunTableColumnName"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/LineKind"
+              description: "Only with ITEM: EARNING or DEDUCTION."
+            - type: "null"
+      additionalProperties: false
+    RunTableColumnName:
+      type: string
+      description: |-
+        A column of the salary table. The employee (number and name) always comes first and is not named.
+        WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
+        deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
+        net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+      enum:
+        - DEPARTMENT
+        - JOB_TITLE
+        - NATIONALITY
+        - PAYMENT_METHOD
+        - WORK_DAYS
+        - BASIC
+        - ALLOWANCES
+        - OVERTIME
+        - DEDUCTIONS
+        - GOSI
+        - NET
+        - DIFFERENCE
+        - ITEM
+    RunTableInput:
+      type: object
+      description: |-
+        The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
+        (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
+        NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
+        (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+      required:
+        - calculated_at
+        - employee_ids
+        - columns
+      properties:
+        calculated_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "`calculated_at` of the run whose payslips the table shows."
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunTableColumn"
+          description: At most 200, in their order; may be empty.
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: 1–2,000 employees of the run, in the order of the rows.
+        language:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLanguage"
+              description: Default AR.
+            - type: "null"
+      additionalProperties: false
     RunStatus:
       type: string
       enum:

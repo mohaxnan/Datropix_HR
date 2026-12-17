@@ -12,6 +12,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0149 part 3, server (branch task/T-0149-s3-payroll, worktree `.claude/worktrees/be-t0149c`, on top of #521, no migration): the run
+  reads the confirmed sheet, LIVE or NONE. `payroll/src/attendance_month.rs` (source, gate, what a payslip keeps), `attendance_difference.rs` (one line per
+  earlier month), `run_attendance.rs` (block of the run page), `attendance/src/sheet/pay.rs`. A payslip without `facts.attendance` is from the release
+  before: `Reading::Before`. Default CONFIRMED_SHEET: a test company that sends a run needs `payroll.attendance_source` = LIVE. Web 4b must ship with it.
 - 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
   migration 0055 became 0054.
   LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both

@@ -19,6 +19,8 @@ export type AttachmentState =
 
 export interface Attachment {
   readonly key: string;
+  /** The server's id; null before it knows the file. */
+  readonly fileId: string | null;
   readonly name: string;
   readonly size: number;
   readonly state: AttachmentState;
@@ -96,6 +98,9 @@ const isUnsure = (failure: ApiFailure) =>
 const hasDetail = (failure: ApiFailure, ...codes: string[]) =>
   failure.details.some((detail) => codes.includes(detail.code));
 
+/** Why a file was not removed, when trying again does not help. */
+const KEPT_FOR_A_REASON: ReadonlySet<Problem> = new Set(['LEGAL_HOLD', 'RUN_CLOSED', 'RECORD_CLOSED', 'OWN_RECORD', 'CONFLICT'] satisfies Problem[]);
+
 /** Trying the same file again can help. */
 const RETRYABLE: ReadonlySet<Problem> = new Set([
   'NETWORK',
@@ -132,6 +137,8 @@ export class AttachmentQueue {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private pollStep = 0;
   private checkPaused = false;
+  /** How many files fit here: the limit of a record, or fewer. */
+  private max = MAX_FILES;
   private snapshot: AttachmentsSnapshot = { load: 'idle', items: [], checkPaused: false, announcements: [] };
 
   constructor(api: FilesApi, ownerType: string) {
@@ -145,6 +152,10 @@ export class AttachmentQueue {
   };
 
   readonly getSnapshot = (): AttachmentsSnapshot => this.snapshot;
+
+  setMax(max: number): void {
+    this.max = max;
+  }
 
   // --- life of the screen ------------------------------------------------------------------------
 
@@ -235,7 +246,7 @@ export class AttachmentQueue {
     if (open) {
       item.serverId = open.serverId;
       this.items = this.items.filter((other) => other !== open);
-    } else if (this.items.filter((other) => other.counted).length >= MAX_FILES) {
+    } else if (this.items.filter((other) => other.counted).length >= this.max) {
       this.giveUp(item, 'TOO_MANY_FILES');
       return;
     }
@@ -336,6 +347,8 @@ export class AttachmentQueue {
       const list = await this.api.list(this.ownerId);
       gone = list.ok && !list.data.some((record) => record.id === item.serverId);
     }
+    // Who may add but not remove gives up a file that never arrived: there is nothing to keep it for.
+    if (!outcome.ok && outcome.failure.kind === 'denied' && item.file !== null) gone = true;
     this.changes += 1;
     item.busy = null;
     if (gone) {
@@ -344,7 +357,7 @@ export class AttachmentQueue {
     } else {
       item.cancelled = false;
       const reason = outcome.ok ? 'OTHER' : problemOf(outcome.failure);
-      item.problem = reason === 'LEGAL_HOLD' || reason === 'RUN_CLOSED' || reason === 'CONFLICT' ? reason : 'NOT_REMOVED';
+      item.problem = KEPT_FOR_A_REASON.has(reason) ? reason : 'NOT_REMOVED';
       if (moving) {
         item.state = 'not_uploaded';
         item.maybeSent = true;
@@ -695,8 +708,9 @@ export class AttachmentQueue {
   private emit(): void {
     this.snapshot = {
       load: this.load,
-      items: this.items.map(({ key, name, size, state, percent, problem, busy, opened }) => ({
+      items: this.items.map(({ key, serverId, name, size, state, percent, problem, busy, opened }) => ({
         key,
+        fileId: serverId,
         name,
         size,
         state,
