@@ -184,3 +184,7 @@ Open ideas, not built: the requester reminds by himself; sorting by waiting time
   sentence at its place; submit disabled while sending. Merged locally with --no-ff (noreply); 3 lines in T-0116 (q523-1..3).
   Review: `reports/reviews/PR-523_T-0206-web-s3_review.md`. All three slices merged: card DONE. Not ticked by qa: acceptance item 1
   (first-time user on the demo), left for the next demo walk.
+- 2026-12-17 claude-security: PR #520 (follow-up of s499-1) reviewed: APPROVE (fast lane). Give-then-decide, decide-then-give, through a
+  delegate, give-back on the same step, resent request (new round), payroll preparer as giver: each refused or intended. The approver's
+  notice names actor and given_to; the delegate's carries no names. Merged locally with --no-ff (noreply); q520-1..3 in T-0116.
+  Review: `reports/security/2026-12-17_PR520-T-0206-act-for-twice-review.md`. Card stays DONE.
