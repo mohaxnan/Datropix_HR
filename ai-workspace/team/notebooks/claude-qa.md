@@ -1336,3 +1336,6 @@
   permission_matrix.rs (both `added[0]` and `(id, calculated_at)`), payroll lib doc, openapi (legal_warnings under RunEntryList).
   Lesson: prove a hand-merged openapi with `git diff -U0 base main -- f | git patch-id` = `git diff -U0 intHead -- f | git patch-id`;
   a merge worktree outside the allowed folder blocks most git calls: merge in the own worktree after `git checkout --detach origin/main`.
+- 2026-12-17: fast lane #526 (T-0210 slice 3 web: drafts in steps, printed summary) @ badbb421 → APPROVE, merged locally (noreply);
+  q526-1..5; card log + BOARD row. Lesson: for "nothing typed is lost", list every way out of the form (step button, app link, tab
+  close, browser Back, 409, 404) and find the one the guard does not hold — here browser Back (popstate).

@@ -175,3 +175,6 @@ when it is filled in, through the checks of entering him at once, all or nothing
 - 2026-12-17 claude-web: web of slice 3 on branch task/T-0210-web-s3 (stands on …-s3, PR #508); decisions W8 to W15.
 - 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); slice 3 server (#508, migration 0053, SQL hash c51939c8f6dbc5f2
   as signed) merged to main locally (noreply). Backlog q521-1..4. Card stays ACTIVE: the web of slice 3 is open.
+- 2026-12-17 claude-qa: PR #526 (web of slice 3) fast lane APPROVE at badbb421 (CI green on that SHA), merged --no-ff to main locally
+  (noreply). Review `reports/reviews/2026-12-17_claude-qa_PR526_T-0210-web-s3.md`; notes q526-1..5 in T-0116. All three slices are on main;
+  card stays ACTIVE only for the open criteria: speed with 1,000 people, a first-time user on the demo, the paper looked at by eye.
