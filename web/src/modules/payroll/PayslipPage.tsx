@@ -1,6 +1,6 @@
 import { DownloadIcon, PrinterIcon } from 'lucide-react';
-import { Fragment, useState } from 'react';
-import { Link } from '@/app/router';
+import { Fragment, useEffect, useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -14,12 +14,15 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
+import { PaymentBlock } from './payments/PaymentBlock';
 import { payrollApi } from './payrollApi';
+import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection } from './CarriedForward';
-import { carriedOf, formatHours, linesOfKind, notPricedOf } from './payrollModel';
+import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
 import { useLeftPayslip } from './returnToRow';
 import { WorkDaysSection } from './WorkDays';
 
@@ -43,6 +46,13 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const [busy, setBusy] = useState(false);
   const [pdfFailure, setPdfFailure] = useState<ApiFailure | null>(null);
 
+  const search = useLocationSearch();
+  const [justCorrected] = useState(() => new URLSearchParams(search).has('corrected'));
+  // Said once: a reload must not say it again.
+  useEffect(() => {
+    if (justCorrected) navigate(PAYROLL_PATHS.payslip(runId, employeeId), { replace: true });
+  }, [justCorrected, runId, employeeId]);
+
   async function downloadPdf(month: string) {
     setBusy(true);
     setPdfFailure(null);
@@ -62,6 +72,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const earnings = linesOfKind(slip.lines, 'EARNING');
   const deductions = linesOfKind(slip.lines, 'DEDUCTION');
   const employer = linesOfKind(slip.lines, 'EMPLOYER');
+  const fromSheet = slip.facts.attendance?.overtime_minutes ?? 0;
   const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
 
   const quantity = (line: PayLine) =>
@@ -96,6 +107,11 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                 <tr className={line.overtime ? undefined : 'border-b border-border'}>
                   <th scope="row" className="py-1.5 text-start font-normal">
                     {lineLabel(line)}
+                    {line.correction ? (
+                      <span className="mt-1 flex flex-wrap gap-2 print:hidden">
+                        <CorrectionPaperButton id={line.correction.id} month={line.correction.month} />
+                      </span>
+                    ) : null}
                     {line.rate_bp !== null ? (
                       <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
                     ) : null}
@@ -158,6 +174,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           {t('payslip.draft')}
         </InlineMessage>
       ) : null}
+      {current.status === 'LOCKED' ? <PayslipCorrectionsSection run={current} employeeId={employeeId} justSaved={justCorrected} /> : null}
       <article
         aria-labelledby="payslip-title"
         className="mx-auto flex max-w-3xl flex-col gap-6 rounded-card border border-border bg-card p-6 print:max-w-none print:border-0 print:p-0"
@@ -209,6 +226,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </span>
         </div>
 
+        {current.status === 'LOCKED' ? <PaymentBlock run={current} payslipId={slip.id} /> : null}
+
         <section className="break-inside-avoid">
           <h2 className="mb-2 text-sm font-semibold">{t('payslip.facts')}</h2>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
@@ -227,7 +246,12 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <div>
               <dt className="text-muted-foreground">{t('fact.overtime')}</dt>
               <dd className="tabular-nums">
-                <bdi dir="ltr">{formatHours(slip.facts.overtime_minutes)}</bdi>
+                <bdi dir="ltr">{formatHours(slip.facts.overtime_minutes + fromSheet)}</bdi>
+                {fromSheet > 0 ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {t('fact.fromSheet')}: <bdi dir="ltr">{formatHours(fromSheet)}</bdi>
+                  </span>
+                ) : null}
               </dd>
             </div>
           </dl>
@@ -236,6 +260,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
               {t('fact.computedTo', { date: dates.civil(slip.facts.attendance_computed_to) })}
             </p>
           ) : null}
+          <AttendanceFacts payslip={slip} />
         </section>
 
         {slip.work_days ? <WorkDaysSection days={slip.work_days} /> : null}
@@ -249,7 +274,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning, ...notPricedOf(slip) })}</li>
+                <li key={warning}>{warningText(t, slip, warning)}</li>
               ))}
             </ul>
           </section>

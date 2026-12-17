@@ -18,6 +18,7 @@
 //!
 //! Locks: the request first, as the decision job does, then the pay runs (shared, never waiting).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -25,7 +26,7 @@ use access::Caller;
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use attendance::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{DomainEvent, EventType};
 use kernel::{AppError, CivilDate, Timestamp};
@@ -104,6 +105,35 @@ pub trait PayRuns: Send + Sync {
         days: LeaveDays<'a>,
         hold: bool,
     ) -> PayRunsFuture<'a>;
+}
+
+/// [`approvals::TakenBack`]: the leaves among these requests that HR took back (T-0230).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakenBackLeaves;
+
+impl approvals::TakenBack for TakenBackLeaves {
+    fn request_type_code(&self) -> &'static str {
+        crate::APPROVAL_TYPE_CODE
+    }
+
+    fn taken_back<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        request_ids: &'a [Uuid],
+    ) -> approvals::org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT approval_request_id, cancelled_at FROM leave_requests \
+                 WHERE tenant_id = $1 AND approval_request_id = ANY($2) AND cancelled_at IS NOT NULL",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(request_ids)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read leaves taken back"))?;
+            Ok(rows.into_iter().collect())
+        })
+    }
 }
 
 // --- shapes ---------------------------------------------------------------------------------------

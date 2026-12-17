@@ -283,6 +283,10 @@ pub struct ApprovalRequest {
     /// The form version the request was submitted with (T-0147); null when the type has no form.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub form_version: Option<i32>,
+    /// Only on an APPROVED request whose record was taken back afterwards (leave, short absence): since
+    /// when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_back_at: Option<Timestamp>,
 }
 
 /// One history row.
@@ -1261,7 +1265,7 @@ pub(crate) async fn sees_answers(
 }
 
 /// The stored answers of one request. Only [`get`] reads them, after its visibility check.
-async fn answers_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Value>, AppError> {
+pub(crate) async fn answers_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Value>, AppError> {
     sqlx::query_scalar::<_, Option<Value>>(
         "SELECT answers FROM approval_requests WHERE tenant_id = $1 AND id = $2",
     )
@@ -1958,6 +1962,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         subject: None,
         assignee: None,
         form_version: request.form_version,
+        taken_back_at: None,
     }
 }
 

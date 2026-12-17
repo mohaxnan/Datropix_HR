@@ -80,6 +80,7 @@
     "custody_assignment_read": "View employees' custody and clearance",
     "custody_assignment_manage": "Hand over and take back custody items",
     "custody_request_submit": "Request a custody item or its return for oneself",
+    "custody_damage_manage": "Open and decide damage or loss of custody items (never one's own)",
     "discipline_violation_read": "View the violations table and employees' violations",
     "discipline_violation_record": "Record violations and send the penalty for approval",
     "discipline_rule_manage": "Manage the violations and penalties table",

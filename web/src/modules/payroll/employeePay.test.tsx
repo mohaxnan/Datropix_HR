@@ -291,7 +291,9 @@ describe('the employee file', () => {
       expect(within(row).getByText('10,025.00')).toBeInTheDocument();
     }
     expect(within(rows[2]!).getByText('شهر واحد')).toBeInTheDocument();
-    expect(screen.getByText(/القفل يعني أن المبلغ نهائي، ولا يعني أنه صُرف/)).toBeInTheDocument();
+    // This month was locked before payments were recorded (T-0150): it is called neither paid nor unpaid.
+    expect(within(table).queryByText(/صرف/)).toBeNull();
+    expect(screen.getByText(/والشهر الذي لا يذكر الصرف لم يُتابَع صرفه في النظام/)).toBeInTheDocument();
   });
 
   it('read only: the numbers without add, delete or recalculate', async () => {
@@ -378,7 +380,7 @@ describe('the same guard on the run page', () => {
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Additions, deductions and overtime' }));
-    await user.click(await screen.findByRole('button', { name: /^Delete/ }));
+    await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Phone bill” from the ${en(THIS)} salary?` });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Not calculated yet: 1 deleted item')).toBeInTheDocument();

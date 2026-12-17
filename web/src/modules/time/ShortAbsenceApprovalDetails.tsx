@@ -122,10 +122,7 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
       {absence && month ? <OthersOfMonth absence={absence} month={month} /> : null}
       {waits ? <p className="text-sm text-muted-foreground">{t('short.detail.applying')}</p> : null}
       {request.status === 'IN_APPROVAL' ? (
-        <div className="text-xs text-muted-foreground">
-          <p>{t('short.detail.effect')}</p>
-          <p>{t('short.effect.pay')}</p>
-        </div>
+        <p className="text-xs text-muted-foreground">{t('short.detail.effect')}</p>
       ) : null}
       {absence ? (
         <div className="flex flex-wrap items-center gap-4 text-sm">

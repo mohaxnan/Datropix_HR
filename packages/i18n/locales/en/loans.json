@@ -301,7 +301,8 @@
       "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR.",
       "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision.",
       "NOT_PAID": "HR closed the request because the amount was not paid. No payment was recorded, and the schedule did not change.",
-      "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change."
+      "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change.",
+      "CONSENT_REQUIRED": "The schedule did not change: in one month more than before would be deducted, above the limit from which the employee's consent is asked for, and there is none. Attach a signed paper and ask again, or ask for another change."
     },
     "what": {
       "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",

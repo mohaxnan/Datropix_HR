@@ -1,5 +1,6 @@
 // One request with its decisions (T-0206). Part of the code, never tenant text: every value arrives in
-// `sys.inputs` as a string and is typeset as text. Inputs: lang ("ar" | "en"), title, number, status,
+// `sys.inputs` as a string and is typeset as text. Inputs: lang ("ar" | "en"), company (string or none),
+// title, number, status,
 // facts (array of [label, value]), details ([title, rows of [label, value], empty, note or none]),
 // decisions ([title, columns (4), rows of 4]), foot, page ([before, between]).
 #let d = sys.inputs
@@ -38,6 +39,7 @@
 )
 #let part(title) = block(above: 7mm, below: 3mm, sticky: true, text(size: 12pt, title))
 
+#if d.company != none { block(below: 4mm, text(size: 11pt, d.company)) }
 #grid(
   columns: (1fr, auto),
   column-gutter: 8mm,

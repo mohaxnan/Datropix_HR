@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
@@ -76,6 +77,7 @@ function UnderpaidCard({ item }: { item: UnderpaidSickLeave }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const monthLabel = useMonthLabel();
+  const { can } = usePermissions();
   const name = pick(item.employee.full_name_ar, item.employee.full_name_en);
   const month = monthLabel(item.month);
   const amounts = [
@@ -103,11 +105,20 @@ function UnderpaidCard({ item }: { item: UnderpaidSickLeave }) {
         </dl>
         <p className="text-muted-foreground">{t(`sickReview.waits.${item.waits_for}`)}</p>
       </div>
-      <Button asChild variant="outline" className="self-start sm:self-center">
-        <Link href={PAYROLL_PATHS.payslip(item.run_id, item.employee.id)}>
-          {t('sickReview.open')} <span className="sr-only">({name}، {month})</span>
-        </Link>
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {can(PERMISSION.payrollRunManage) ? (
+          <Button asChild>
+            <Link href={PAYROLL_PATHS.correct(item.run_id, item.employee.id)}>
+              {t('sickReview.correct')} <span className="sr-only">({name}، {month})</span>
+            </Link>
+          </Button>
+        ) : null}
+        <Button asChild variant="outline">
+          <Link href={PAYROLL_PATHS.payslip(item.run_id, item.employee.id)}>
+            {t('sickReview.open')} <span className="sr-only">({name}، {month})</span>
+          </Link>
+        </Button>
+      </div>
     </li>
   );
 }

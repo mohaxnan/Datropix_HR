@@ -98,6 +98,47 @@ describe('the employee asks', () => {
   });
 });
 
+describe('a postponement that would take too much in one month', () => {
+  it('approved but not carried out: says why, and what helps', async () => {
+    const { client, db } = mockApi();
+    db.changes.push({
+      id: 'a2000000-0000-4000-8000-000000000001',
+      loan_id: db.loans[0]!.id,
+      kind: 'POSTPONE',
+      status: 'NOT_APPLIED',
+      outcome_code: 'CONSENT_REQUIRED',
+      installment_seqs: [4],
+      installment_count: null,
+      monthly_amount: null,
+      from_month: null,
+      amount: null,
+      effect: null,
+      intended_on: null,
+      reason: null,
+      approval_request_id: 'a3000000-0000-4000-8000-000000000001',
+      created_at: '2026-12-10T07:00:00Z',
+      decided_at: '2026-12-11T07:00:00Z',
+    });
+    renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/^لم يتغير الجدول: كان سيُخصم في أحد الأشهر أكثر من قبل/)).toBeInTheDocument();
+  });
+
+  it('HR reads the same refusal with the way to the paper', async () => {
+    const refuse = http.post('*/v1/loans/:id/postpone', () =>
+      HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'consent', code: 'CONSENT_REQUIRED' }] } }, { status: 409 }),
+    );
+    const { client, db } = mockApi([refuse], HR);
+    const { user } = renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Postpone installments' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getAllByRole('checkbox')[0]!);
+    await user.type(dialog.getByLabelText(/^Reason/), 'Asked for by the employee');
+    await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
+    expect(await dialog.findByText(/consent to this deduction is missing/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'To the signed paper' })).toBeInTheDocument();
+  });
+});
+
 describe('HR', () => {
   it('asks for an employee: reads that he must agree himself, and has nothing to tick', async () => {
     const { client, people } = mockApi([], HR);

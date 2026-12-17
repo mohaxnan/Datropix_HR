@@ -9,7 +9,8 @@
 //! - sick days below full pay (Art. 117) lose the unpaid share of the same daily wage (T-0169);
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
-//!   when the company chose `MINUTE_RATE`, never more than the wage of the day for one day;
+//!   when the company chose `MINUTE_RATE`, never more than the wage of the day for one day; early leave and
+//!   short hours the same way, from the attendance sheet only (T-0149, [`AttendanceMinutes`]);
 //! - days HR adds or takes off by hand are worth the same daily wage (T-0198d);
 //! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage. The
 //!   hourly wage is the monthly wage / 30 / 8, or / the contract's day when that is shorter; the
@@ -56,9 +57,11 @@ pub enum LineUnit {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
-    /// WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED, CORRECTION_DEDUCTED (the difference
-    /// of a corrected earlier payslip, one line per correction, T-0203), or the code of a one-off
+    /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+    /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
+    /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+    /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+    /// code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -165,6 +168,15 @@ pub struct EmployeeMonth {
     pub gosi: Option<GosiTerms>,
     pub late_rule: LateRule,
     pub overtime_day: OvertimeDayRule,
+    /// Minutes of the attendance sheet that the company's policy deducts beside the late ones (T-0149).
+    pub minutes: AttendanceMinutes,
+}
+
+/// Early-leave and short minutes to deduct at the minute wage; 0 unless the company chose it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AttendanceMinutes {
+    pub early_leave: i64,
+    pub short: i64,
 }
 
 /// Sick days of one pay tier and the share of the daily wage they lose (Art. 117, T-0169).
@@ -224,7 +236,18 @@ impl Calculated {
 /// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due. Sick
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
 /// due and is not an Art. 92 deduction from a wage (T-0169).
-const NOT_EARNED: [&str; 4] = ["ABSENCE", "UNPAID_LEAVE", SICK_LEAVE_REDUCED, "LATE"];
+const NOT_EARNED: [&str; 6] = [
+    "ABSENCE",
+    "UNPAID_LEAVE",
+    SICK_LEAVE_REDUCED,
+    "LATE",
+    EARLY_LEAVE,
+    SHORT_HOURS,
+];
+
+/// The line codes of minutes the attendance sheet deducts (T-0149).
+pub const EARLY_LEAVE: &str = "EARLY_LEAVE";
+pub const SHORT_HOURS: &str = "SHORT_HOURS";
 
 /// The line codes of the days HR adds or takes off by hand (T-0198d). Taking days off is a deduction
 /// HR entered, like the other entries: it is not in [`NOT_EARNED`].
@@ -325,6 +348,11 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
     }
 }
 
+/// Minutes of the contract's day: the weekly hours over the work days.
+pub(crate) fn day_minutes(weekly_hours: i64, work_days_per_week: i64) -> i64 {
+    weekly_hours.max(1) * 60 / work_days_per_week.max(1)
+}
+
 /// The late minutes of a month, those of one day counted up to the length of his day (contract
 /// weekly hours / work days): being late never costs more than the wage of the day (T-0218).
 pub fn late_within_the_day(
@@ -332,7 +360,7 @@ pub fn late_within_the_day(
     weekly_hours: i64,
     work_days_per_week: i64,
 ) -> i64 {
-    let day = weekly_hours.max(1) * 60 / work_days_per_week.max(1);
+    let day = day_minutes(weekly_hours, work_days_per_week);
     late_by_day.map(|minutes| minutes.min(day)).sum()
 }
 
@@ -568,6 +596,21 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             LineUnit::Minutes,
         ));
     }
+    for (code, minutes) in [
+        (EARLY_LEAVE, input.minutes.early_leave),
+        (SHORT_HOURS, input.minutes.short),
+    ] {
+        if minutes > 0 {
+            let amount = input.minutes_at(wage, minutes);
+            lines.push(counted(
+                code,
+                LineKind::Deduction,
+                amount,
+                minutes,
+                LineUnit::Minutes,
+            ));
+        }
+    }
     if input.days_deducted > 0 {
         lines.push(counted(
             WORK_DAYS_DEDUCTED,
@@ -653,7 +696,24 @@ mod tests {
             gosi: None,
             late_rule: LateRule::default(),
             overtime_day: OvertimeDayRule::default(),
+            minutes: AttendanceMinutes::default(),
         }
+    }
+
+    /// T-0149: at the minute wage, as late minutes, and not earned: outside the half of Art. 93.
+    #[test]
+    fn early_leave_and_short_hours_are_pay_not_earned() {
+        let mut input = month();
+        input.minutes = AttendanceMinutes {
+            early_leave: 60,
+            short: 480,
+        };
+        let result = calculate(&input);
+        // 1 300 000 / 30 days / 8 hours = 5 416.67 an hour.
+        assert_eq!(amount(&result, EARLY_LEAVE), Some(5_417));
+        assert_eq!(amount(&result, SHORT_HOURS), Some(43_333));
+        assert_eq!(wage_due(&result), 1_300_000 - 5_417 - 43_333);
+        assert_eq!(manual_deductions(&input), 0);
     }
 
     fn amount(result: &Calculated, code: &str) -> Option<i64> {

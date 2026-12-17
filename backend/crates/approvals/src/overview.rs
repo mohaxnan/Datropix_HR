@@ -110,6 +110,9 @@ pub struct RequestOverviewItem {
     /// You may remind him now: it waits for somebody else and no reminder went out today.
     #[serde(default)]
     pub can_remind: bool,
+    /// As on the request: it was approved and taken back afterwards. Left out otherwise (T-0230).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_back_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -419,6 +422,7 @@ async fn finish(
                 status: request.status,
                 submitted_at: request.submitted_at,
                 decided_at: request.decided_at,
+                taken_back_at: request.taken_back_at,
                 current_step: request.current_step,
                 step_count: i32::try_from(row.step_count).unwrap_or(i32::MAX),
                 assignee: request.assignee,

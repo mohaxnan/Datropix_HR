@@ -950,9 +950,32 @@
 - `useIsAboutMe(request)` hides the decision of a request somebody sent about me; it holds for every request type.
 - `useDuration` and the words of hours and minutes moved from `sheet.json` to `time.json` (`unit`).
 - Sheet: a POLICY row may have no minutes at all (settled by an approval): ask `hasMinutes` before offering to waive.
-- After T-0149 part 3: remove `short.effect.pay` (time.json) and the last sentence of the limit's description in `admin.json`.
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
+
+## 62. 2026-12-17 — T-0226 web: delete a run, allowance without a code (IN REVIEW, branch `task/T-0226-web-delete`)
+- `DeleteRun.tsx`: `isDeletable` (open and never sent), `wasSent`, `DeleteRunDialog`. `rememberDeleted` / `useDeletedRun` = the list says it once, kept in memory only.
+- `componentCode` is gone: the server makes the code. Mock: `db.held` = what a run holds of other modules, for the preview.
+- The Excel mock has the hours column last, so that older test rows stay valid.
+- `node_modules` came from `web-t0206` (merged).
+
+## 60. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
+- `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
+  `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
+- `AttendanceSourceHelp` (texts in `payroll`) is shown on the setting (lazy, so the settings do not load the payroll texts), the run and the month check. Its figures are fixed: change them only with the table in the card.
+- `warningText(t, payslip, code)` is the one way to say a warning of a payslip: ATTENDANCE_NOT_PRICED names only what `facts.attendance.not_priced` lists.
+- `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
+- Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
+- Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.
+
+## 63. 2026-12-17 — T-0203 web slice 1: correct a locked payslip (IN REVIEW, branch `task/T-0203-web`, on #529 and #533)
+- `correctionModel.ts` = the rules without React: `unitOf(code, {start, fromSheet})` (what HR types for a line, null = repaired elsewhere), `waysToClose`, `refusalOf`.
+  A new line code that HR may type goes there and nowhere else.
+- `CorrectPayslipPage` keeps the last preview on screen while the next one is calculated; `check` goes back with the save.
+- `PayslipCorrections.tsx`: section, card, paper button, closing dialog. `CorrectionsPage` = the open ones of the company.
+- Mock `mocks/correctionHandlers.ts`: `db.fixes`, `db.sheetDifferences`, `db.myEmployeeId`; `calculate` adds the correction lines by itself.
+- Lint refuses `left` and `right` as property names, also in mocks: name them otherwise.
+- In a test, `/^Delete/` finds every delete button of the run page: name the thing.
 
 ## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
 - `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
@@ -962,7 +985,16 @@
 - `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
 - `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
 
-## 63. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
+## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
+- `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
+  `PaymentBlock` (one person: payslip page and panel), `paymentsUi` (badge, facts, bank file), `paymentsModel` (rules of the form).
+- The dialogs get the rows of the list and look at `allowed_actions`, so after a refusal they follow the list that was read again.
+- `handoverPick.ts`: people chosen on the payments page open the sheet with them. In memory only.
+- Nobody of a month without payment records may be called unpaid: ask `summary.state` first.
+- Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
+- `python - <<'E'` with nothing in it opens a prompt that never ends.
+
+## 64. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
 - `loans/LoanConsent.tsx`: `LoanConsentNote` (the state in words, loan page and approval) and `ConsentQuestion` (request form). The consent is kept as the key of
   the typed values: any change takes it back.
 - `/loans/<id>#papers` opens the loan at its papers (`LOANS_PATHS.loanPapers`); inside the page `goToPapers()`, also after closing a dialog.

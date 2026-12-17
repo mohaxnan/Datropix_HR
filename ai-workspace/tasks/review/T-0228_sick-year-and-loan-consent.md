@@ -30,8 +30,9 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 
 ## What changes for a company on the day of the release
 1. **Sick leave not locked yet** is counted in the sick year: open runs at their next calculation, balances and the pay shown on PENDING and
-   APPROVED requests at once. It is not less than before. One exception: a leave that starts
-   on the last day of a sick year with 29 February in it (that year has 366 days, the old window had 365). A run that was sent before the release
+   APPROVED requests at once. Almost always that is the same or more. It can be
+   less for a later leave when an earlier one lay over the end of a sick year (its last days now count in the new year), and on the last day of a
+   sick year with 29 February in it. A run that was sent before the release
    is calculated again when it is locked: if its pay differs, it must be calculated and sent again.
 2. **Locked payslips do not change.** HR gets a list: employee, month, what was taken, what is right, the difference. He opens the payslip
    and makes a correction (T-0203); the next run pays it. Nothing is paid by itself.
@@ -60,24 +61,35 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
   the insert (0036). He signs a paper. A button for him would need 0060: decision of claude-orch.
 
 ## Waiting for the lawyer (our reading, not the text)
+- A leave over the end of a sick year is split by day between the two years (q534-5).
+- A sick year that starts on 29 February ends on 27 February (q534-7).
 - The next sick year starts with the next sick leave after the old one (Q31).
 - All loans of a person count together against the 10 % (R-DD-01, MEDIUM-HIGH); whether consent allows more than 10 % at all (Q24); whether a
   salary advance is a loan (Q25: counted as one).
 
-## For the merge with #525 (T-0149 part 3)
-`leave::payroll::lost_share_on` builds `TieredLeave { days, .. }` and reads only two years back. The field `days` is gone on purpose, so it no
-longer compiles: drop the field AND read all leaves since the first one (no `since` in the query; holidays from the first start date). With the
-two-year limit the sick year could start on a wrong day without any error.
+## Joined with #525, #527 and #529 (on main)
+- `leave::payroll::lost_share_on` reads every sick leave since the first one; the two-year limit is gone.
+- The list of underpaid payslips looks at the leaves the payslip counted: as at the confirmation of its attendance sheet, else as at the lock or the last
+  correction. A day that changed since is settled by its own difference, so no money is shown twice.
+
+## Review notes closed here (q534)
+- q534-1: postponing is checked in the months the installments fall into, together with the other loans, also when the employee asked for it
+  (his approved request then ends NOT_APPLIED, CONSENT_REQUIRED). Inside the limit he postpones freely.
+- q534-2: approvals, payouts and changes of one employee's loans go one after the other (a lock on the employee), and a loan approved a moment ago counts
+  before the job has made it ACTIVE. Test with two sessions.
+- q534-5: the texts said that a locked payslip can only have paid too little. Almost always: see point 1.
+- The others stay in T-0116. q534-3 is closed by the second part (0060).
 
 ## Web part (claude-web, 2026-12-17, branch task/T-0228-web, stands on the server branch)
 - **The employee's request.** The form asks the server what the request takes (`/v1/loans/preview`). Above the limit he reads his installment, his other
   open loans and the share of his wage, and may tick "I agree". The tick starts empty, belongs to exactly these values, and `consent: true` goes only
   with his own request. He may send without it: the form says what then happens. Sent quickly, the form stops at the question first.
 - **HR.** Nobody can tick for an employee; there was no such tick on the screens. Loan page and request page say `consent_check` in words.
-- **A refusal CONSENT_REQUIRED** (decision, decision in somebody's place, payout, new plan) says what is missing and leads to the signed papers
+- **A refusal CONSENT_REQUIRED** (decision, decision in somebody's place, payout, new plan, postponement) says what is missing and leads to the signed papers
   (`/loans/<id>#papers`). A heavier plan is not offered for saving. A new plan asked for by the employee is his consent, so he ticks that too.
 - **Lists.** `/loans/missing-consent` from the list of loans and `/payroll/underpaid-sick-leave` from the payroll page; both lines stand there only while
-  there is something. The second leads to the payslip, where the correction (T-0203 web) will be.
+  there is something. The second leads to the payslip, and whoever may correct it to the correction (T-0203).
+- **A postponement the employee asked for** that ends NOT_APPLIED with CONSENT_REQUIRED says why and what helps.
 - **Sick year** with first and last day on the balance card of the employee and in HR's drawer.
 - **Words:** what the system does ("is asked for above 10 %", "is counted now"), never what the law says. The sick list says "more than is counted now",
   because the start of the next sick year waits for the lawyer.
@@ -93,6 +105,10 @@ two-year limit the sick year could start on a wrong day without any error.
 ## Evidence
 - Full run on a scratch branch with --no-fail-fast (run 49955886034, branch deleted): 1315 Rust tests passed, 1 failed. The failed one was a new
   test of this card that let the wrong person decide; corrected, its new result is the CI of the PR. Contract, node, e2e and isolation were green.
+- After the join with #525 / #527 / #529 and q534-1 / q534-2: full run 49963845892 on a scratch branch (deleted): 1353 Rust tests passed, 0 failed. The
+  restore drill failed there because the image registry refused the download (rate limit); it passed in the two runs before. New tests:
+  a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share, two_decisions_at_once_never_both_pass_the_limit,
+  postponing_never_stacks_two_loans_above_the_limit.
 - Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
   a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
   what_already_runs_without_a_consent_is_listed_and_goes_on.

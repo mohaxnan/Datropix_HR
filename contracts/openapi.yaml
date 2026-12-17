@@ -5379,8 +5379,8 @@ paths:
       operationId: decideTimeSheetDifference
       description: |-
         Needs `time.sheet.manage` covering the person; nobody decides his own (403 OWN_RECORD; the account owner may). ADD puts
-        the difference on the sheet of `target_month` (payroll does not read it before part 3 of T-0149, and nobody is told until
-        then); IGNORE and SETTLE_OUTSIDE need a reason. It is
+        the difference into the salary of `target_month`: a line of its own that names this month. The employee is told when
+        that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
         by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
@@ -5770,7 +5770,7 @@ paths:
         For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
         Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
         these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-        Payroll reads the sheet later (T-0149 part 3): until then an approval changes no pay. A day without any punch stays
+        Payroll never deducts them (T-0149). A day without any punch stays
         an absence.
         400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
         OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
@@ -7634,6 +7634,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/attendance:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunAttendance
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Where the run takes attendance from, the state of its attendance sheet, and what the sheet pays by itself. Needs payroll.run.read. Reads the last calculation. 404 unknown run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/columns:
     get:
       tags:
@@ -8001,7 +8026,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -8356,7 +8381,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE, `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES."
+          description: "Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES."
           content:
             application/json:
               schema:
@@ -8420,9 +8445,17 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: accept_repeats
+          in: query
+          description: |-
+            HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
+            the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
+          required: false
+          schema:
+            type: string
       responses:
         "200":
-          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -9642,6 +9675,7 @@ paths:
               - OPEN
               - RETURNED
               - CANCELLED
+              - SETTLED
         - name: stage
           in: query
           required: false
@@ -9655,6 +9689,7 @@ paths:
               - RETURN_DUE
               - RETURNED
               - CANCELLED
+              - SETTLED
         - name: type_id
           in: query
           required: false
@@ -10057,7 +10092,7 @@ paths:
               - EN
       responses:
         "200":
-          description: The printed clearance of an employee who holds nothing any more. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him. Audited.
+          description: The printed clearance of an employee who holds nothing any more, with the items charged or waived on his confirmed settlement. 409 `outstanding` CUSTODY_OUTSTANDING while an item is still with him, DAMAGE_CASE_OPEN while a damage case is not closed. Audited.
           content:
             application/pdf:
               schema:
@@ -10320,13 +10355,379 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CustodyRequestCloseInput"
+                - type: "null"
       responses:
         "200":
-          description: "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited."
+          description: "Withdraws a request that waits for the hand-over or the collection: by the employee himself or with `custody.assignment.manage` on him; then the employee is told (CUSTODY_REQUEST_CLOSED) and reads the reason, if one was given, on the request. 409 `status` NOT_WAITING: a PENDING one is cancelled through its approval request. Audited."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustodyRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases:
+    get:
+      tags:
+        - custody
+      operationId: listCustodyDamageCases
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee's cases: one's own, or with `custody.damage.manage` on him; omit for the whole company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - CHARGED
+              - NOT_CHARGED
+              - RECOVERED
+              - WAIVED
+        - name: objection_open
+          in: query
+          description: Only charges whose objection waits for an answer.
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Damage cases, newest first: one's own with `employee_id`, otherwise with `custody.damage.manage`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamagePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - custody
+      operationId: openCustodyDamageCase
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyDamageInput"
+        required: true
+      responses:
+        "201":
+          description: The OPEN case of an item returned damaged, lost or incomplete; one per assignment. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `assignment_id` NO_DAMAGE / CASE_EXISTS. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}:
+    get:
+      tags:
+        - custody
+      operationId: getCustodyDamageCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The case: for the employee himself or with `custody.damage.manage` on him."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - custody
+      operationId: updateCustodyDamageCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyDamageUpdate"
+        required: true
+      responses:
+        "200":
+          description: The corrected case while it is not decided (409 `status` ALREADY_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/decision:
+    post:
+      tags:
+        - custody
+      operationId: decideCustodyDamageCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyDamageDecisionInput"
+        required: true
+      responses:
+        "200":
+          description: "A person decides the case with a reason: no charge, or a charge up to the estimated cost. The employee is told (CUSTODY_CHARGED) and may object until `objection_deadline` (15 working days); payroll deducts from `deduct_from` on, at most five days' wage a month inside the half-wage limit, and carries the rest. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` ALREADY_DECIDED. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/objection:
+    post:
+      tags:
+        - custody
+      operationId: objectToCustodyCharge
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyObjectionInput"
+        required: true
+      responses:
+        "200":
+          description: The employee objects to his own charge (404 for anyone else's), once; nothing is deducted until it is answered. 409 `status` NOT_CHARGED / OBJECTION_EXISTS, `objection_deadline` OBJECTION_DEADLINE_PASSED. Audited without the text.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/objection/withdraw:
+    post:
+      tags:
+        - custody
+      operationId: withdrawCustodyObjection
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee takes his open objection back; the charge stands and there is no second objection. 409 `status` OBJECTION_NOT_OPEN. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/objection/answer:
+    post:
+      tags:
+        - custody
+      operationId: answerCustodyObjection
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyObjectionAnswerInput"
+        required: true
+      responses:
+        "200":
+          description: Accepted (no charge), reduced or rejected, with a reason; the employee is told (CUSTODY_CHARGE_DECIDED). Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). Not by the person who decided the charge (403 `status` DECIDER_CANNOT_ANSWER). 409 `status` OBJECTION_NOT_OPEN. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/waive:
+    post:
+      tags:
+        - custody
+      operationId: waiveCustodyCharge
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyWaiveInput"
+        required: true
+      responses:
+        "200":
+          description: HR gives up what is left of the charge, with a reason; the employee is told. A payroll run that held it must be calculated again. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/damage-cases/{case_id}/payment:
+    post:
+      tags:
+        - custody
+      operationId: recordCustodyPayment
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustodyPaymentInput"
+        required: true
+      responses:
+        "200":
+          description: "Records that the employee paid all that is left, outside payroll (no money moves here): RECOVERED. Needs `custody.damage.manage` on the employee, never for oneself (400 OWN_CUSTODY). 409 `status` NOT_CHARGED / OBJECTION_OPEN, `amount` STALE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyDamageCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/undertakings:
+    get:
+      tags:
+        - custody
+      operationId: listCustodyUndertakings
+      responses:
+        "200":
+          description: Every wording of the undertaking, newest first; the first one is in force. Needs `custody.asset.read`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertakingList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/custody/undertakings/{undertaking_id}:
+    get:
+      tags:
+        - custody
+      operationId: getCustodyUndertakingVersion
+      parameters:
+        - name: undertaking_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One wording: the `undertaking_id` of an assignment is what the employee accepted with his receipt."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustodyUndertaking"
         default:
           description: Any error, in the standard error format.
           content:
@@ -13482,22 +13883,31 @@ components:
           type: string
           description: |-
             The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-            DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, or DISCIPLINARY_REFUND (an addition owed to the
+            DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE, or DISCIPLINARY_REFUND (an addition owed to the
             employee, carried when he has no contract in the run).
         reason:
           $ref: "#/components/schemas/CarryReason"
           description: |-
-            Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+            Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month),
+            ART_91_MONTHLY_DAMAGE_CAP (CUSTODY_DAMAGE ≤ 5 days' wage a month) or
             ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
-            OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+            OBJECTION_PENDING; OBJECTION_WINDOW (T-0154: a charge for a custody item he may still object to until
+            `until`); NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
             this run stays owed and is paid by the next run that covers him).
+        until:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "OBJECTION_WINDOW: the last day to object. A calculation after it takes the charge."
+            - type: "null"
     CarryReason:
       type: string
       description: Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
       enum:
         - ART_70_MONTHLY_PENALTY_CAP
         - ART_93_HALF_WAGE_CAP
+        - ART_91_MONTHLY_DAMAGE_CAP
         - OBJECTION_PENDING
+        - OBJECTION_WINDOW
         - NO_CONTRACT
     CustodyCharge:
       type: object
@@ -17547,6 +17957,13 @@ components:
         - "assignee"
         - "form_version"
       properties:
+        taken_back_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: |-
+            Only on an APPROVED request whose record was taken back afterwards (leave, short absence): since
+            when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
         form_version:
           type:
             - "integer"
@@ -18051,6 +18468,11 @@ components:
         - "step_due_at"
         - "overdue"
       properties:
+        taken_back_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: "As on the request: it was approved and taken back afterwards. Left out otherwise (T-0230)."
         id:
           type: "string"
           format: "uuid"
@@ -19004,6 +19426,13 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/ShowIf"
+        show_in_tasks:
+          type: "boolean"
+          description: |-
+            SHORT_TEXT / LONG_TEXT only, default false: whoever does a task that a rule makes for this request
+            may read the answer, although he may not open the request (T-0230). Free text can hold anything, so
+            HR allows it question by question. A request keeps what its form version said when it was sent.
+            No effect on the built-in request types. Left out when false.
       additionalProperties: false
     FormStatus:
       type: "string"
@@ -19577,7 +20006,7 @@ components:
           description: Every row of group POLICY, waived or not.
     SheetAttendanceSource:
       type: string
-      description: Where payroll takes attendance from (payroll follows it from T-0149 part 3 on).
+      description: Where payroll takes attendance from.
       enum: [CONFIRMED_SHEET, LIVE, NONE]
     SheetDeductionRule:
       type: string
@@ -20666,6 +21095,11 @@ components:
         over_limit:
           type: boolean
           description: With this one the month is above the limit.
+        limit_stops:
+          type: boolean
+          description: >-
+            What happens above the limit, also before it is reached: true = the request is refused, false = the
+            company only warns, or has no limit (T-0230).
         problem:
           oneOf:
             - $ref: "#/components/schemas/ShortAbsenceProblem"
@@ -22182,8 +22616,8 @@ components:
         instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
         APPROVED / NOT_APPLIED / REJECTED). Attendance sheet (T-0149, to the employee, `period` = the attendance
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
-        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his was added to a later salary;
-        not sent before payroll reads the sheet). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
+        ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run
+        that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
         approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
         `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody
@@ -22191,8 +22625,11 @@ components:
         Custody (T-0154): CUSTODY_DISPUTED (to the custody
         officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers:
         a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the
-        employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to HR and the
-        direct manager). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
+        employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the
+        custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason
+        stands on it), CUSTODY_CHARGED (to the employee, `due_date` = the last day to object),
+        CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
+        ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
         approved short absence of his, `due_date` = its day). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
@@ -22242,6 +22679,10 @@ components:
         - CUSTODY_REQUEST_WAITING
         - CUSTODY_RETURN_DUE
         - CUSTODY_RETURN_OVERDUE
+        - CUSTODY_CHARGED
+        - CUSTODY_CHARGE_OBJECTED
+        - CUSTODY_CHARGE_DECIDED
+        - CUSTODY_REQUEST_CLOSED
         - SHORT_ABSENCE_WITHDRAWN
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
@@ -22267,6 +22708,7 @@ components:
         - ATTENDANCE_SHEET
         - LEAVE_REQUEST
         - CUSTODY_REQUEST
+        - CUSTODY_DAMAGE_CASE
     NotificationParams:
       type: object
       description: >-
@@ -22299,7 +22741,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING: the day wanted, CUSTODY_RETURN_*: the expected return."
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return, CUSTODY_CHARGED: the last day to object."
         threshold_days:
           type: [ integer, "null" ]
           format: int32
@@ -23433,9 +23875,11 @@ components:
           type: string
           description: |-
             Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
-            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, WORK_DAYS_ADDED,
-            WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED, CORRECTION_DEDUCTED (the
-            difference of a corrected earlier payslip, one line per correction, T-0203), or the code of a one-off
+            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+            that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
+            GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
+            CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+            code of a one-off
             entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         correction:
           oneOf:
@@ -23828,6 +24272,10 @@ components:
         - corrections
         - later_runs
       properties:
+        custody_charges:
+          type: integer
+          format: int64
+          description: Charges for damaged or lost custody items that are free for the next run.
         corrections:
           type: integer
           format: int64
@@ -24010,13 +24458,22 @@ components:
             DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
             MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
             wage leaves after the GOSI employee share; not cut — HR entered them),
-            ATTENDANCE_NOT_PRICED (early leave, short hours or missing punches were counted but nothing is
-            deducted for them; the counts are in `facts`, T-0169),
+            ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
+            pay; which ones is in `facts.attendance.not_priced`, T-0169),
             NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
             pay, T-0182),
             DEDUCTED_DAYS_MAY_REPEAT (days taken off by hand have no date, and the month also has absence, unpaid
             leave or unpaid sick days: the same day may be deducted twice; the counts are in `work_days`, T-0216),
-            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216).
+            UNPAID_DAYS_OVER_EMPLOYMENT (those days together are more than `employed_days`, T-0216),
+            ATTENDANCE_NOT_CONFIRMED (the attendance sheet is open: these numbers are a trial, T-0149),
+            ATTENDANCE_SOURCE_CHANGED (the last locked run took attendance from another place, so compare),
+            ATTENDANCE_LEFT_OUT (the sheet does not count this employee, so attendance changed nothing),
+            OVERTIME_TWICE (overtime entered by hand beside overtime accepted on the sheet: both are paid),
+            ADDED_DAYS_MAY_REPEAT (days added by hand beside an attendance difference that pays a day back),
+            ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
+            the sheet, so nothing was paid or taken for it: settle it by hand),
+            CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee may still object until the day
+            in `facts.carried_forward`; a calculation after that day takes it, T-0154).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -24164,7 +24621,7 @@ components:
       properties:
         code:
           type: string
-          description: "`days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type."
+          description: "`days`: ABSENCE, UNPAID_LEAVE, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED. `minutes`: OVERTIME. `amount`: LATE, an entry on the payslip, or a listed entry type. ABSENCE, UNPAID_LEAVE, OVERTIME and LATE only when the payslip did not use a confirmed attendance sheet."
         days:
           type: [integer, "null"]
           format: int32
@@ -24256,6 +24713,25 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionCancelReason"
             - type: "null"
           description: "Null while it is not closed by hand."
+    PayslipCorrectionAttendance:
+      type: object
+      description: "Attendance in a correction (T-0149)."
+      required:
+        - from_sheet
+        - differences_waiting
+        - differences_added
+      properties:
+        from_sheet:
+          type: boolean
+          description: "The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days."
+        differences_waiting:
+          type: integer
+          format: int64
+          description: "Changed days of this person and month that wait for HR's decision on the sheet."
+        differences_added:
+          type: integer
+          format: int64
+          description: "Changed days HR added to a salary already."
     PayslipCorrectionCancelInput:
       type: object
       description: "Why a correction is closed without a run."
@@ -24459,6 +24935,7 @@ components:
         - changed
         - consent_required
         - waits_for
+        - attendance
         - late_minutes_changed
         - figures
       properties:
@@ -24476,6 +24953,9 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
             - type: "null"
           description: "Null when no money is owed."
+        attendance:
+          $ref: "#/components/schemas/PayslipCorrectionAttendance"
+          description: "How the payslip took attendance, and what is settled through the sheet instead."
         late_minutes_changed:
           type: boolean
           description: "Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters."
@@ -24586,6 +25066,13 @@ components:
           type: integer
           format: int64
           description: Absent work days of the month (attendance).
+        attendance:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipAttendance"
+              description: |-
+                Where the attendance came from and what of it counted (T-0149). Not sent for payslips calculated
+                before.
+            - type: "null"
         attendance_computed_to:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -24602,8 +25089,8 @@ components:
           type: integer
           format: int64
           description: |-
-            Early-leave minutes of the month (attendance). Counted, NOT deducted (T-0169); 0 for payslips
-            calculated before.
+            Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
+            policy says so (T-0149); 0 for payslips calculated before T-0169.
         employment:
           oneOf:
             - $ref: "#/components/schemas/Employment"
@@ -24624,17 +25111,280 @@ components:
         overtime_minutes:
           type: integer
           format: int64
-          description: Overtime minutes entered on the run.
+          description: Overtime minutes entered on the run. Those of the attendance sheet are in `attendance`.
         short_minutes:
           type: integer
           format: int64
           description: |-
             Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
-            Counted, NOT deducted (T-0169); 0 for payslips calculated before.
+            Deducted only by the line SHORT_HOURS, when the sheet's policy says so (T-0149); 0 for payslips
+            calculated before T-0169.
         unpaid_leave_days:
           type: integer
           format: int64
           description: Approved unpaid leave days in the month (leave).
+    PayslipAttendance:
+      type: object
+      description: Where the attendance of a payslip came from and what of it counted (T-0149).
+      required:
+        - source
+        - sheets
+        - left_out
+        - excused_days
+        - excused_minutes
+        - overtime_minutes
+        - overtime_waiting_minutes
+        - not_priced
+        - differences
+      properties:
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSheet"
+          description: |-
+            The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
+            unless the source is CONFIRMED_SHEET.
+        left_out:
+          type: boolean
+          description: |-
+            The sheet does not count him (HR left him out, or he was recorded after the confirmation):
+            attendance changed nothing here.
+        excused_days:
+          type: integer
+          format: int64
+          description: "Absences HR excused: paid, not in `absent_days`."
+        excused_minutes:
+          type: integer
+          format: int64
+          description: "Minutes an approved short absence covers: not in the late, early-leave and short minutes."
+        overtime_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Overtime accepted on the sheet, paid in the line OVERTIME together with `overtime_minutes` of the facts
+            (entered by hand).
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+          description: |-
+            Overtime attendance found that this payslip does not pay: waiting on an open sheet, or with the source
+            LIVE all of it (there it is entered by hand).
+        not_priced:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnpricedAttendance"
+          description: |-
+            What was counted and changed no pay because the company chose nothing for it: the reasons of the
+            warning ATTENDANCE_NOT_PRICED.
+        rates:
+          oneOf:
+            - $ref: "#/components/schemas/AttendanceRates"
+              description: |-
+                The wages attendance was priced with. A later difference of this month uses them again. Not sent
+                without a contract.
+            - type: "null"
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaidDifference"
+          description: Differences of earlier months this payslip settles.
+    PayslipSheet:
+      type: object
+      description: A sheet a payslip was calculated from.
+      required:
+        - legal_entity_id
+        - version_id
+        - version_no
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        version_id:
+          type: [string, "null"]
+          format: uuid
+          description: The confirmed version; null = the sheet was open.
+        version_no:
+          type: [integer, "null"]
+          format: int32
+    AttendanceRates:
+      type: object
+      description: The wages of a full month and the length of the day, as the calculation used them.
+      required:
+        - monthly_wage
+        - monthly_basic
+        - weekly_hours
+        - work_days_per_week
+        - overtime_day
+      properties:
+        monthly_wage:
+          type: integer
+          format: int64
+          description: Halalas.
+        monthly_basic:
+          type: integer
+          format: int64
+          description: Halalas.
+        weekly_hours:
+          type: integer
+          format: int64
+        work_days_per_week:
+          type: integer
+          format: int64
+        overtime_day:
+          $ref: "#/components/schemas/OvertimeDayRule"
+    UnpricedAttendance:
+      type: string
+      description: Something attendance counted that changed no pay.
+      enum: [EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, OVERTIME]
+    PaidDifference:
+      type: object
+      description: The differences of one attendance month that a payslip settles.
+      required:
+        - month
+        - sheet_id
+        - amount
+        - difference_ids
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        sheet_id:
+          type: string
+          format: uuid
+          description: The attendance sheet of that month.
+        amount:
+          type: integer
+          format: int64
+          description: "Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it."
+        difference_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "`/v1/time/sheet-differences/{id}`."
+    RunAttendance:
+      type: object
+      description: The attendance of a payroll run (T-0149).
+      required:
+        - source
+        - state
+        - sheets
+        - overtime
+        - left_out
+        - differences
+        - repeats_check
+      properties:
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+          description: "What the company chose; for a run that was sent, approved or locked: what it was calculated from."
+        state:
+          $ref: "#/components/schemas/RunAttendanceState"
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceSheet"
+          description: |-
+            The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
+            source is CONFIRMED_SHEET.
+        overtime:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceOvertime"
+          description: |-
+            Overtime from the sheet, by employee code: show it read-only beside the entries, and warn before another
+            overtime entry of the same person. Empty before the first calculation.
+        left_out:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "People the sheet does not count: paid without any effect of attendance."
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceDifference"
+          description: Differences of earlier months, by employee code.
+        repeats_check:
+          type: [string, "null"]
+          description: |-
+            The mark of who may be paid twice in the last calculation, for what and how much: sent back as
+            `accept_repeats` when HR finds this list right. Null when nobody is.
+    RunAttendanceState:
+      type: string
+      description: |-
+        How a run and the attendance of its month stand to each other. LIVE = attendance as it is at the calculation, without a
+        confirmed sheet; NONE = by company setting attendance does not affect pay; OPEN = a sheet is open: calculating is a
+        trial, sending is refused; READY = the sheet is confirmed and the run is not calculated yet; USED = the run uses the
+        confirmed sheet; CHANGED = the sheet or the company's choice changed after the calculation: calculate again.
+      enum: [LIVE, NONE, OPEN, READY, USED, CHANGED]
+    RunAttendanceSheet:
+      type: object
+      description: A sheet of the run's month.
+      required:
+        - legal_entity_id
+        - status
+        - version_no
+        - confirmed_at
+        - confirmed_by
+        - without_effect
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        version_no:
+          type: [integer, "null"]
+          format: int32
+          description: Null while it is open.
+        confirmed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        confirmed_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null while it is open, and for a user without an employee record.
+            - type: "null"
+        without_effect:
+          type: boolean
+          description: "Confirmed for a month without any punch: attendance changes no pay."
+    RunAttendanceOvertime:
+      type: object
+      description: Overtime of one person in the last calculation.
+      required:
+        - employee
+        - accepted_minutes
+        - entered_minutes
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        accepted_minutes:
+          type: integer
+          format: int64
+          description: Accepted on the sheet; paid without an entry.
+        entered_minutes:
+          type: integer
+          format: int64
+          description: Entered by hand in this run; paid on top.
+    RunAttendanceDifference:
+      type: object
+      description: A difference of an earlier month in the last calculation.
+      required:
+        - employee
+        - month
+        - amount
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month of the changed days."
+        amount:
+          type: integer
+          format: int64
+          description: Halalas; below zero = taken from the salary.
     PayslipLanguage:
       type: string
       description: The language of a payslip PDF (same codes as the letters).
@@ -27493,6 +28243,10 @@ components:
             - $ref: "#/components/schemas/AssetTypeRef"
               description: The company's type of the item (absent until the types were first used).
             - type: "null"
+        damage_case:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyDamageRef"
+            - type: "null"
         dispute:
           oneOf:
             - $ref: "#/components/schemas/CustodyDispute"
@@ -27533,6 +28287,15 @@ components:
           type:
             - string
             - "null"
+        settled_as:
+          oneOf:
+            - $ref: "#/components/schemas/CustodySettledAs"
+              description: SETTLED only.
+            - type: "null"
+        settled_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
         stage:
           $ref: "#/components/schemas/CustodyStage"
           description: Derived by the server.
@@ -27617,6 +28380,7 @@ components:
         - OPEN
         - RETURNED
         - CANCELLED
+        - SETTLED
     Clearance:
       type: object
       description: The clearance of one employee.
@@ -27784,6 +28548,356 @@ components:
         returned_on:
           $ref: "#/components/schemas/CivilDate"
           description: On or after the assignment date, not after today.
+      additionalProperties: false
+    CustodyDamageCase:
+      type: object
+      description: A damaged, lost or incomplete item and what it costs the employee.
+      required:
+        - id
+        - assignment_id
+        - employee_id
+        - asset_code
+        - asset_name
+        - cause
+        - description
+        - estimated_cost
+        - status
+        - decided_at
+        - decision_reason
+        - charge_amount
+        - due_amount
+        - recovery
+        - objection_deadline
+        - may_object
+        - objection
+        - deduct_from
+        - deducted_amount
+        - in_payroll
+        - remaining
+        - paid_amount
+        - paid_on
+        - payment_reference
+        - waive_reason
+        - closed_at
+        - created_at
+      properties:
+        asset_code:
+          type: string
+        asset_name:
+          type: string
+        assignment_id:
+          type: string
+          format: uuid
+        cause:
+          $ref: "#/components/schemas/CustodyDamageCause"
+        charge_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: What was charged by the decision.
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        decision_reason:
+          type:
+            - string
+            - "null"
+        deduct_from:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "PAYROLL: the first month (its first day) whose run deducts."
+            - type: "null"
+        deducted_amount:
+          $ref: "#/components/schemas/Money"
+          description: Deducted by locked payroll runs.
+        description:
+          type: string
+        due_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "What he has to pay in all: the charge, or less after an answered objection."
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        estimated_cost:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: Held by a payroll run that is not locked yet.
+        may_object:
+          type: boolean
+          description: The employee may still object today (once per case).
+        objection:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyObjection"
+            - type: "null"
+        objection_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last day to object.
+            - type: "null"
+        paid_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        paid_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        payment_reference:
+          type:
+            - string
+            - "null"
+        recovery:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyRecovery"
+            - type: "null"
+        remaining:
+          $ref: "#/components/schemas/Money"
+          description: "Still to pay: due, less deducted and paid (0 once the case is closed)."
+        status:
+          $ref: "#/components/schemas/CustodyDamageStatus"
+        waive_reason:
+          type:
+            - string
+            - "null"
+    CustodyDamageCause:
+      type: string
+      description: Why the case exists (from the recorded return).
+      enum:
+        - DAMAGED
+        - LOST
+        - ACCESSORIES_MISSING
+    CustodyDamageDecisionInput:
+      type: object
+      description: Decide a case.
+      required:
+        - outcome
+        - reason
+      properties:
+        charge_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "CHARGE only: in halalas, 1 up to the estimated cost."
+            - type: "null"
+        outcome:
+          $ref: "#/components/schemas/CustodyDamageOutcome"
+        reason:
+          type: string
+          description: 1–1000 characters. The employee reads it.
+        recovery:
+          oneOf:
+            - $ref: "#/components/schemas/CustodyRecovery"
+              description: CHARGE only.
+            - type: "null"
+      additionalProperties: false
+    CustodyDamageInput:
+      type: object
+      description: Open a case for a returned item.
+      required:
+        - assignment_id
+        - description
+        - estimated_cost
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+          description: RETURNED as DAMAGED or LOST, or with missing accessories.
+        description:
+          type: string
+          description: What happened, 10–1000 characters. The employee reads it.
+        estimated_cost:
+          $ref: "#/components/schemas/Money"
+          description: In halalas, 1 … 1 000 000 000. The book value is a hint only.
+      additionalProperties: false
+    CustodyDamageOutcome:
+      type: string
+      enum:
+        - CHARGE
+        - NO_CHARGE
+    CustodyDamagePage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyDamageCase"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    CustodyDamageRef:
+      type: object
+      description: The damage case of an assignment; its details are for the employee and who decides it.
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/CustodyDamageStatus"
+    CustodyDamageStatus:
+      type: string
+      enum:
+        - OPEN
+        - CHARGED
+        - NOT_CHARGED
+        - RECOVERED
+        - WAIVED
+    CustodyDamageUpdate:
+      type: object
+      description: Correct a case that is not decided yet.
+      required:
+        - description
+        - estimated_cost
+      properties:
+        description:
+          type: string
+          description: 10–1000 characters.
+        estimated_cost:
+          $ref: "#/components/schemas/Money"
+          description: In halalas, 1 … 1 000 000 000.
+      additionalProperties: false
+    CustodyObjection:
+      type: object
+      description: The employee's objection to a charge, and the answer.
+      required:
+        - status
+        - text
+        - submitted_at
+        - answered_at
+        - answer_reason
+      properties:
+        answer_reason:
+          type:
+            - string
+            - "null"
+          description: The written answer.
+        answered_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/CustodyObjectionStatus"
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+        text:
+          type: string
+    CustodyObjectionAnswerInput:
+      type: object
+      description: Answer an objection.
+      required:
+        - outcome
+        - reason
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "REDUCED only: in halalas, above 0 and below the charge."
+            - type: "null"
+        outcome:
+          $ref: "#/components/schemas/CustodyObjectionOutcome"
+        reason:
+          type: string
+          description: The written answer, 1–1000 characters. The employee reads it.
+      additionalProperties: false
+    CustodyObjectionInput:
+      type: object
+      description: Object to a charge.
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          description: 1–1000 characters.
+      additionalProperties: false
+    CustodyObjectionOutcome:
+      type: string
+      enum:
+        - ACCEPTED
+        - REDUCED
+        - REJECTED
+    CustodyObjectionStatus:
+      type: string
+      enum:
+        - SUBMITTED
+        - WITHDRAWN
+        - ACCEPTED
+        - REDUCED
+        - REJECTED
+    CustodyPaymentInput:
+      type: object
+      description: Record that the employee paid what is left, outside payroll.
+      required:
+        - amount
+        - paid_on
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: All that remains, as the person saw it (409 STALE when it changed).
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: On or after the day of the decision, not after today.
+        reference:
+          type:
+            - string
+            - "null"
+          description: The receipt or transfer number, up to 60 characters.
+      additionalProperties: false
+    CustodyRecovery:
+      type: string
+      description: How a charge is recovered.
+      enum:
+        - PAYROLL
+        - DIRECT
+    CustodyRequestCloseInput:
+      type: object
+      description: Close an approved request.
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: "HR only: up to 300 characters. The employee reads it on his request."
+      additionalProperties: false
+    CustodySettledAs:
+      type: string
+      description: How an item that did not come back was settled at the end of service.
+      enum:
+        - CHARGED
+        - WAIVED
+    CustodyUndertakingList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyUndertaking"
+    CustodyWaiveInput:
+      type: object
+      description: Give up what is left of a charge.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 1–1000 characters. The employee reads it.
       additionalProperties: false
     AcknowledgeInput:
       type: object
@@ -27953,6 +29067,11 @@ components:
             - "null"
           format: uuid
           description: "RETURN: the assignment to give back."
+        close_reason:
+          type:
+            - string
+            - "null"
+          description: Why HR closed the approved request.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         custody_type:
@@ -28057,6 +29176,7 @@ components:
         - RETURN_DUE
         - RETURNED
         - CANCELLED
+        - SETTLED
     CustodySummary:
       type: object
       description: What waits in the company's custody today.
@@ -28072,10 +29192,18 @@ components:
           type: integer
           format: int64
           description: Hand-overs the employee has not confirmed.
+        damage_undecided:
+          type: integer
+          format: int64
+          description: Damage cases that wait for a decision.
         disputed:
           type: integer
           format: int64
           description: Hand-overs the employee disputes.
+        objections_open:
+          type: integer
+          format: int64
+          description: Objections to a charge that wait for an answer.
         open:
           type: integer
           format: int64
@@ -30416,6 +31544,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskRecordFact"
+        brief:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TaskRecordBrief"
+          description: >-
+            Only with `access` false, for whoever does a task that a rule made for this request: what it is about, in
+            words, without pay, medical or personal details (T-0230). Left out otherwise.
+    TaskRecordBrief:
+      type: object
+      description: "What a request is about, for somebody who may not open it: show it as it is."
+      required: [title_ar, title_en, lines]
+      properties:
+        title_ar:
+          type: string
+          description: The kind of request.
+        title_en:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRecordLine"
+    TaskRecordLine:
+      type: object
+      description: One detail of it, label and value in both languages.
+      required: [label_ar, label_en, value_ar, value_en]
+      properties:
+        label_ar:
+          type: string
+        label_en:
+          type: string
+        value_ar:
+          type: string
+        value_en:
+          type: string
     TaskChecklistItem:
       type: object
       required: [id, position, text, done, done_at, done_by]

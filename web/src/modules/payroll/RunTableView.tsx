@@ -123,26 +123,7 @@ export function TableTools({
         <PhoneSort sort={view.sort} offered={offered} labelOf={labelOf} onSort={(sort) => onView({ ...view, sort })} />
       )}
       {open === 'filters' && options ? (
-        <fieldset className="basis-full rounded-card border border-border bg-card p-4">
-          <legend className="sr-only">{t('view.filter')}</legend>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {FILTER_FACTS.map((fact) => (
-              <Field key={fact} label={t(`facts.${fact}`)}>
-                {(control) => (
-                  <Select
-                    {...control}
-                    name={`filter-${fact}`}
-                    value={filters[fact] ?? ''}
-                    onChange={({ target }) => onFilters(target.value ? { ...filters, [fact]: target.value } : without(fact))}
-                  >
-                    <option value="">{t('view.all')}</option>
-                    {options[fact].map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                  </Select>
-                )}
-              </Field>
-            ))}
-          </div>
-        </fieldset>
+        <FilterFields filters={filters} options={options} onFilters={onFilters} />
       ) : null}
       {wide && open === 'columns' ? (
         <ColumnPanel
@@ -181,5 +162,32 @@ export function TableTools({
         </ul>
       ) : null}
     </>
+  );
+}
+
+/** One choice per fact of the employee. Also on the payments of a run (T-0150). */
+export function FilterFields({ filters, options, onFilters }: { filters: Filters; options: Record<FilterFact, readonly FilterOption[]>; onFilters: (next: Filters) => void }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <fieldset className="basis-full rounded-card border border-border bg-card p-4">
+      <legend className="sr-only">{t('view.filter')}</legend>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {FILTER_FACTS.map((fact) => (
+          <Field key={fact} label={t(`facts.${fact}`)}>
+            {(control) => (
+              <Select
+                {...control}
+                name={`filter-${fact}`}
+                value={filters[fact] ?? ''}
+                onChange={({ target }) => onFilters(target.value ? { ...filters, [fact]: target.value } : { ...filters, [fact]: undefined })}
+              >
+                <option value="">{t('view.all')}</option>
+                {options[fact].map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </Select>
+            )}
+          </Field>
+        ))}
+      </div>
+    </fieldset>
   );
 }

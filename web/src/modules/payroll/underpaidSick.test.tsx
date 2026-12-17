@@ -38,10 +38,19 @@ describe('sick leave deductions to check', () => {
     expect(row.getByText('الفرق للموظف')).toBeInTheDocument();
     expect(row.getByText('بعد التصحيح يُصرف الفرق في مسير قادم.')).toBeInTheDocument();
     expect(within(rows[1]!).getByText(/يُسوّى الفرق في مخالصته النهائية/)).toBeInTheDocument();
+    // A reader opens the payslip; only who may correct it is led to the correction.
     expect(row.getByRole('link')).toHaveAttribute('href', PAYROLL_PATHS.payslip(run.id, first.id));
     expect(screen.getByText(/سنة تبدأ من أول يوم مرضي/)).toBeInTheDocument();
     expect(screen.getByText(/ولا يُصرف شيء من نفسه/)).toBeInTheDocument();
     expect(screen.getByText('2,000.00')).toBeInTheDocument();
+  });
+
+  it('leads whoever may correct a payslip straight to the correction', async () => {
+    const { client, run, db } = setup();
+    renderScreen(<UnderpaidSickPage />, { client, permissions: grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]) });
+    const employee = db.payslips.get(run.id)![0]!.employee_id;
+    const links = await screen.findAllByRole('link', { name: /^صحّح القسيمة/ });
+    expect(links[0]).toHaveAttribute('href', PAYROLL_PATHS.correct(run.id, employee));
   });
 
   it('stands on the payroll page only while there is something to check', async () => {

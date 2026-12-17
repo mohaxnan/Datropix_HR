@@ -40,6 +40,8 @@ export interface PayrollRun {
   created_at: string;
   /** Entries changed after the last calculation: recalculate before sending for approval (T-0168). */
   needs_recalculation: boolean;
+  /** Who was paid and who is still due; only of a LOCKED run (T-0150). */
+  payment?: Schemas['RunPaymentSummary'] | null;
 }
 
 export interface PayrollRunPage {
@@ -80,6 +82,8 @@ export interface RunEntry {
 }
 
 /** What to check for the lawfulness of a deduction; a hint that refuses nothing (T-0170). */
+/** What deleting a run takes away and sets free (T-0226). */
+export type PayrollRunDeletion = Schemas['PayrollRunDeletion'];
 export type EntryLegalWarning = Schemas['EntryLegalWarning'];
 
 export interface RunEntryList {
@@ -152,12 +156,26 @@ export interface PayLine {
   rate_bp: number | null;
   /** OVERTIME only: how the hour was priced. Missing from a payslip calculated before T-0218. */
   overtime?: Schemas['OvertimeBasis'] | null;
+  /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
+  correction?: Schemas['CorrectedPayslip'] | null;
 }
+
+/** The correction of a locked payslip (T-0203). */
+export type PayslipCorrection = Schemas['PayslipCorrection'];
+export type PayslipCorrectionLine = Schemas['PayslipCorrectionLine'];
+export type PayslipCorrectionDraft = Schemas['PayslipCorrectionDraft'];
+export type PayslipCorrectionInput = Schemas['PayslipCorrectionInput'];
+export type PayslipCorrectionPreview = Schemas['PayslipCorrectionPreview'];
+export type PayslipCorrectionStart = Schemas['PayslipCorrectionStart'];
+export type PayslipCorrectionCancelReason = Schemas['PayslipCorrectionCancelReason'];
 
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
 /** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
 export type PayslipFacts = Schemas['PayslipFacts'];
+/** Where the attendance of a run or of one payslip came from, and what of it counted (T-0149 part 3). */
+export type RunAttendance = Schemas['RunAttendance'];
+export type PayslipAttendance = Schemas['PayslipAttendance'];
 /** An amount due this month that Art. 70 / Art. 93 moved to a later month. */
 export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
@@ -205,6 +223,8 @@ export interface Payslip {
   /** Missing from a server before T-0198d (PR #447). */
   work_days?: WorkDays;
   warnings: string[];
+  /** Only when one payslip of a followed LOCKED run is read (T-0150). */
+  payment?: Schemas['PayslipPayment'] | null;
   /** The company's names of this employee's own pay components; empty in the list of a run (T-0168). */
   component_names: Schemas['PayComponentName'][];
 }
@@ -276,16 +296,9 @@ export interface EmployeePay {
   monthly_total: number;
 }
 
-export interface PayComponentInput {
-  code: string;
-  name_ar: string;
-  name_en: string;
-  amount: number;
-  effective_from: string;
-  effective_to?: string | null;
-}
+export type PayComponentInput = Schemas['PayComponentInput'];
 
-export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER';
+export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID';
 
 export interface WpsSkipped {
   employee_id: string;

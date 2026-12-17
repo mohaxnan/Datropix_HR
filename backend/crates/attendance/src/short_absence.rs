@@ -3,8 +3,8 @@
 //! transaction; the decision comes back through [`crate::decision`].
 //!
 //! - Approved: the monthly sheet does not count those hours as late, early leave or short hours
-//!   ([`crate::compute::Away`]). On a confirmed day that becomes a difference. Payroll reads the sheet
-//!   in T-0149 part 3; until then nothing here changes pay ([`crate::report::ComputedDay::result`]).
+//!   ([`crate::compute::Away`]). On a confirmed day that becomes a difference. Payroll reads both
+//!   the same way (T-0149 part 3, [`crate::report::ComputedDay::settled`]).
 //! - A whole day is a leave, not a short absence. A day without a single punch stays an absence,
 //!   whatever was approved.
 //! - The company sets a limit of minutes per month, which warns or stops. Requests that wait count.
@@ -223,6 +223,10 @@ pub struct ShortAbsencePreview {
     pub limit_minutes: Option<i64>,
     /// With this one the month is above the limit.
     pub over_limit: bool,
+    /// What happens above the limit, also before it is reached: true = the request is refused, false =
+    /// the company only warns, or has no limit (T-0230).
+    #[serde(default)]
+    pub limit_stops: bool,
     /// Why sending it would be refused; null = it would be accepted.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub problem: Option<ShortAbsenceProblem>,
@@ -368,6 +372,7 @@ struct Checked {
     /// Of the month, without this one.
     month_minutes: i64,
     limit_minutes: Option<i64>,
+    limit_stops: bool,
     problem: Option<ShortAbsenceProblem>,
 }
 
@@ -415,6 +420,7 @@ async fn check(
         minutes: None,
         month_minutes,
         limit_minutes: policy.month_minutes,
+        limit_stops: policy.stop && policy.month_minutes.is_some(),
         problem: None,
     };
     let Some(day) = schedule_of(module, tx, employee, date).await? else {
@@ -483,6 +489,35 @@ fn hours_of(
     }
 }
 
+/// [`approvals::TakenBack`]: the absences among these requests that were taken back (T-0230).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakenBackAbsences;
+
+impl approvals::TakenBack for TakenBackAbsences {
+    fn request_type_code(&self) -> &'static str {
+        APPROVAL_TYPE_CODE
+    }
+
+    fn taken_back<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        request_ids: &'a [Uuid],
+    ) -> approvals::org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT approval_request_id, withdrawn_at FROM time_short_absences \
+                 WHERE tenant_id = $1 AND approval_request_id = ANY($2) AND withdrawn_at IS NOT NULL",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(request_ids)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read short absences taken back"))?;
+            Ok(rows.into_iter().collect())
+        })
+    }
+}
+
 // --- services -------------------------------------------------------------------------------------
 
 /// What would happen, without sending anything. The rights of [`submit`].
@@ -515,6 +550,7 @@ pub async fn preview(
         minutes: checked.minutes,
         month_minutes: checked.month_minutes,
         limit_minutes: checked.limit_minutes,
+        limit_stops: checked.limit_stops,
         problem: checked.problem,
         effect: if confirmed {
             ShortAbsenceEffect::LaterDifference

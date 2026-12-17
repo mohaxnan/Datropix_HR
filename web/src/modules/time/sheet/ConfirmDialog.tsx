@@ -290,7 +290,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
               </Field>
             ) : null}
             <p className="text-sm">{t('confirm.after')}</p>
-            <p className="text-sm font-medium">{t('payNote')}</p>
+            <p className="text-sm font-medium">{t(`pay.note.${step.sheet.policy.attendance_source}`)}</p>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                 {t('confirm.back')}

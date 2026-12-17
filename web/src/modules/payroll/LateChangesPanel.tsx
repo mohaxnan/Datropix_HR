@@ -52,7 +52,7 @@ export function LateChangesPanel({
         ) : (
           <>
             <p className="font-semibold">{t(late.at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')}</p>
-            <p>{people.length > 0 ? t('late.refused', { count: people.length }) : t('late.refusedUnnamed')}</p>
+            <p>{people.length > 0 ? t('late.refused', { count: people.length }) : t(late.sheet ? 'late.refusedSheet' : 'late.refusedUnnamed')}</p>
           </>
         )}
         {people.length > 0 ? <People people={people} /> : null}

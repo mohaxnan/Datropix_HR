@@ -9,12 +9,14 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { FormDialog, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
+import { FormDialog, LoadMore, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
+import { RunPaymentState } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
@@ -32,6 +34,7 @@ export function PayrollRunsPage() {
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const entities = useLegalEntities();
   const monthLabel = useMonthLabel();
+  const deleted = useDeletedRun();
   const [month, setMonth] = useState('');
   const [creating, setCreating] = useState(mayManage && newMonth !== null);
   const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
@@ -54,6 +57,7 @@ export function PayrollRunsPage() {
         }
       />
       {permissions.can(PERMISSION.payrollRunRead) ? <UnderpaidSickLine /> : null}
+      <Notice text={deleted ? t('drop.done', { month: monthLabel(deleted.month), entity: entities.name(deleted.legal_entity_id) }) : null} />
       {permissions.can(PERMISSION.payrollRunRead) ? (
         <MonthCard
           month={monthOf(today)}
@@ -118,6 +122,7 @@ export function PayrollRunsPage() {
                   <th scope="col" className={moneyClasses}>{t('col.employees')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.grossSar')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.netSar')}</th>
+                  <th scope="col" className={thClasses}>{t('payments.one')}</th>
                   <th scope="col" className={moneyClasses}>{t('col.warnings')}</th>
                 </tr>
               </thead>
@@ -133,6 +138,7 @@ export function PayrollRunsPage() {
                       </Link>
                       {/* On a phone the net column is off the screen: it is said under the month. */}
                       {run.calculated_at ? <PhoneNet halalas={run.net_total} /> : null}
+                      <span className="block text-xs font-normal md:hidden"><Payment run={run} /></span>
                     </th>
                     <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
                     <td className={tdClasses}>
@@ -141,6 +147,7 @@ export function PayrollRunsPage() {
                     <td className={moneyClasses}>{run.employee_count}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.gross_total} /> : '—'}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.net_total} /> : '—'}</td>
+                    <td className={tdClasses}><Payment run={run} /></td>
                     <td className={`${moneyClasses} ${run.warning_count > 0 ? 'font-semibold text-warning-fg' : ''}`}>
                       {run.warning_count}
                     </td>
@@ -156,7 +163,7 @@ export function PayrollRunsPage() {
       {creating ? (
         <NewRunDialog
           entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
-          // With several entities HR chooses: a run of the wrong one cannot be deleted (walk 8).
+          // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).
           defaultEntity={entity ?? (entities.list.length === 1 ? entities.list[0]!.id : '')}
           defaultMonth={newMonth}
           onClose={() => {
@@ -168,6 +175,18 @@ export function PayrollRunsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** Who is still due in a locked month, with the way there: an old month that is not finished stands out (T-0150). */
+function Payment({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  if (!run.payment) return <span className="max-md:hidden">—</span>;
+  if (run.payment.state === 'NOT_TRACKED') return <RunPaymentState payment={run.payment} />;
+  return (
+    <Link href={PAYROLL_PATHS.payments(run.id)} className="underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
+      <span className="sr-only">{t('payments.open')}</span> <RunPaymentState payment={run.payment} />
+    </Link>
   );
 }
 

@@ -13,14 +13,15 @@
 //!
 //! A consent also covers his loans from before it: it was asked for with them counted in.
 //!
-//! Without it the last approval, the payout, and a new schedule by HR that takes more than before are
-//! refused (409 `consent` [`CONSENT_REQUIRED`]). A loan that already runs goes on as it is: HR sees it in
+//! Without it the last approval, the payout, a new schedule by HR and a postponement that take more than
+//! before are refused (409 `consent` [`CONSENT_REQUIRED`]). A loan that already runs goes on as it is: HR sees it in
 //! [`missing`], and payroll changes nothing by itself.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use access::Caller;
+use approvals::requests::RequestStatus;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, Clock, EmployeeRef, Money};
@@ -29,7 +30,8 @@ use tenancy::settings::LoanPolicy;
 use uuid::Uuid;
 
 use crate::loans::{
-    InstallmentStatus, Loan, LoanKind, LoanStage, LoanStatus, format_month, parse_month, stage_sql,
+    InstallmentStatus, Loan, LoanKind, LoanStage, LoanStatus, format_month, lock_employee,
+    parse_month, stage_sql,
 };
 use crate::policy::{share_bp, stage_from};
 use crate::schedule::Planned;
@@ -123,7 +125,7 @@ pub(crate) struct OpenLoans {
     limit_bp: i64,
 }
 
-/// (loan, employee, kind, stage, active, created at, consent ticked, requested by)
+/// (loan, employee, kind, stage, active, created at, consent ticked, requested by, approval request)
 type Row = (
     Uuid,
     Uuid,
@@ -132,6 +134,7 @@ type Row = (
     bool,
     DateTime<Utc>,
     bool,
+    Option<Uuid>,
     Option<Uuid>,
 );
 
@@ -145,7 +148,8 @@ pub(crate) async fn read(
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT l.id, l.employee_id, l.kind, ",
         stage_sql!("l."),
-        ", l.status = 'ACTIVE', l.created_at, l.consent_at IS NOT NULL, l.requested_by_membership_id \
+        ", l.status = 'ACTIVE', l.created_at, l.consent_at IS NOT NULL, l.requested_by_membership_id, \
+         l.approval_request_id \
          FROM loans l WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
          ORDER BY l.created_at, l.id"
     ))
@@ -155,6 +159,15 @@ pub(crate) async fn read(
     .await
     .map_err(query_failed("read loans for the consent"))?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    // Approved a moment ago, and the job that makes it ACTIVE has not run yet: it counts as running.
+    let mut approved = HashSet::new();
+    for row in rows.iter().filter(|row| !row.4) {
+        if let Some(request) = row.8
+            && approvals::requests::status_of(tx, request).await? == Some(RequestStatus::Approved)
+        {
+            approved.insert(row.0);
+        }
+    }
     let installments: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
         "SELECT loan_id, due_month, SUM(amount)::bigint FROM loan_installments \
          WHERE tenant_id = $1 AND loan_id = ANY($2) AND status = 'SCHEDULED' GROUP BY loan_id, due_month",
@@ -183,7 +196,7 @@ pub(crate) async fn read(
         files::lifecycle::count_of_records(tx, crate::paper::PAPER_OWNER_TYPE, &ids).await?;
     let users = people::directory::memberships_of(tx, employees).await?;
     let mut loans: HashMap<Uuid, Vec<OpenLoan>> = HashMap::new();
-    for (id, employee, kind, stage, active, created_at, ticked, requester) in rows {
+    for (id, employee, kind, stage, active, created_at, ticked, requester, _) in rows {
         let himself = requester.is_some() && requester.as_ref() == users.get(&employee);
         let paper = papers
             .get(&id)
@@ -197,7 +210,7 @@ pub(crate) async fn read(
             id,
             kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
             stage: stage_from(&stage).ok_or_else(AppError::internal)?,
-            active,
+            active: active || approved.contains(&id),
             created_at,
             due: due.remove(&id).unwrap_or_default(),
             consent,
@@ -323,18 +336,53 @@ pub(crate) fn required() -> AppError {
     )
 }
 
-/// 409 [`CONSENT_REQUIRED`] when the loan needs a consent that is not there.
+/// 409 [`CONSENT_REQUIRED`] when the loan needs a consent that is not there. One at a time for an employee: of
+/// two approvals or payouts at the same moment, the second one sees the first (q534-2).
 pub(crate) async fn require(
     tx: &mut TenantTx,
     employee: Uuid,
     loan: Uuid,
     today: NaiveDate,
 ) -> Result<(), AppError> {
+    lock_employee(tx, employee).await?;
     let check = read(tx, &[employee], today).await?.check(employee, loan);
     if check.is_some_and(|check| check.state == LoanConsentState::Missing) {
         return Err(required());
     }
     Ok(())
+}
+
+/// What the loans of the employee take now, before a change of the schedule of `loan`: for
+/// [`refuse_heavier`]. Holds the employee's loans until the transaction ends.
+pub(crate) async fn before_change(
+    tx: &mut TenantTx,
+    loan: &Loan,
+    today: NaiveDate,
+) -> Result<i64, AppError> {
+    lock_employee(tx, loan.employee_id).await?;
+    let open = read(tx, &[loan.employee_id], today).await?;
+    let check = open.check(loan.employee_id, loan.id);
+    Ok(check.map_or(0, |check| check.together.halalas()))
+}
+
+/// 409 [`CONSENT_REQUIRED`] when the changed schedule, with his other loans, takes more in a month than `before`
+/// and needs a consent that is missing (q534-1). Also for a postponement he asked for himself: he asked for
+/// later months, not for a higher deduction.
+pub(crate) async fn refuse_heavier(
+    tx: &mut TenantTx,
+    loan: &Loan,
+    before: i64,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let open = read(tx, &[loan.employee_id], today).await?;
+    match open.check(loan.employee_id, loan.id) {
+        Some(check)
+            if check.state == LoanConsentState::Missing && check.together.halalas() > before =>
+        {
+            Err(required())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Fills [`Loan::consent_check`] of the open loans.

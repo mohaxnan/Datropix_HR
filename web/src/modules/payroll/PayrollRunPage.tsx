@@ -1,4 +1,5 @@
 import {
+  BanknoteIcon,
   CalculatorIcon,
   ChevronDownIcon,
   ClipboardListIcon,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { AmountButton, AmountPanel, TotalPanel } from './AmountPanel';
+import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from './DeleteRun';
 import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
@@ -37,6 +39,7 @@ import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
+import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
@@ -50,13 +53,13 @@ import {
   comparedItems,
   comparisonByEmployee,
   distinctLabels,
-  downloadText,
   type ItemGroup,
   isChanged,
   itemAmounts,
   itemColumns,
   itemKey,
   notPricedInRun,
+  notPricedText,
   payslipColumns,
   formatHours,
 } from './payrollModel';
@@ -67,10 +70,10 @@ import {
   type PayrollRun,
   type Payslip,
   type PayslipEmployee,
+  type RunAttendance,
   type RunComparison,
   type RunEntry,
   type RunEntryList,
-  type WpsFile,
 } from './payrollTypes';
 import {
   PhoneNet,
@@ -87,6 +90,9 @@ import {
 } from './payrollUi';
 import { useReturnToRow } from './returnToRow';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
+import { PaidTwiceDialog } from './PaidTwiceDialog';
+import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
+import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
 import { ROW_FACTS, type RowFact, factText } from './runSelectionModel';
@@ -125,6 +131,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const late = lateNow(lateChanges, run);
   const refused = late?.step === 'refused' ? late : null;
   const returned = useRunReturn(run);
+  const attendance = useRunAttendance(run);
+  const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const open = isOpenRun(run);
@@ -258,12 +266,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
+      <RunAttendanceBlock run={run} attendance={attendance} />
       <RunActions
         run={run}
         returned={returned}
         entityName={entities.name(run.legal_entity_id)}
         late={late}
-        onRefused={(at, people) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1 })}
+        onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
+        attendance={attendance}
+        onReviewEntries={() => {
+          setTab('entries');
+          requestAnimationFrame(() => {
+            sectionsRef.current?.focus();
+            sectionsRef.current?.scrollIntoView?.({ block: 'start' });
+          });
+        }}
         calculating={calculating}
         calculateHere={!bar && !refused}
         calculateFailure={bar ? null : calculateFailure}
@@ -290,17 +307,28 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         }}
       />
       <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
-      <FilterTabs<Tab>
-        label={t('run.sections')}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'employees', label: t('run.tab.employees') },
-          { key: 'entries', label: t('run.tab.entries') },
-        ]}
-      />
+      <div ref={sectionsRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+        <FilterTabs<Tab>
+          label={t('run.sections')}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: 'employees', label: t('run.tab.employees') },
+            { key: 'entries', label: t('run.tab.entries') },
+          ]}
+        />
+      </div>
       {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
-      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : <EntriesPanel month={month} />}
+      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
+        <>
+          {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
+            <div className="mb-4">
+              <SheetOvertime attendance={attendance.state.data} open />
+            </div>
+          ) : null}
+          <EntriesPanel month={month} />
+        </>
+      )}
       {bar ? (
         <UncalculatedBar
           run={run}
@@ -347,6 +375,8 @@ function RunActions({
   entityName,
   late,
   onRefused,
+  attendance,
+  onReviewEntries,
   calculating,
   calculateHere,
   calculateFailure,
@@ -358,7 +388,10 @@ function RunActions({
   entityName: string;
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
-  onRefused: (at: 'send' | 'lock', people: LatePerson[]) => void;
+  onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
+  attendance: LoadedRunAttendance;
+  /** Leads to the entries of the month. */
+  onReviewEntries: () => void;
   calculating: boolean;
   /** False while the bar under the table or the refusal has the button. */
   calculateHere: boolean;
@@ -374,15 +407,20 @@ function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const bank = useBankFile(run);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
-  const [wps, setWps] = useState<WpsFile | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
+  const [deleting, setDeleting] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  /** The same for a sheet that is not confirmed (T-0149). */
+  const [sheetRefused, setSheetRefused] = useState(0);
+  /** Something may be paid twice; the number = how often the accepted list was another one by then. */
+  const [twice, setTwice] = useState<number | null>(null);
   const monthLabel = useMonthLabel();
   useEffect(() => {
     if (sendRefused > 0) refusedRef.current?.focus();
@@ -391,32 +429,71 @@ function RunActions({
   // Calculated again: the refusal is about the old numbers.
   useEffect(() => setSendRefused(0), [run.calculated_at]);
 
-  function askSend() {
+  const known = attendance.state.status === 'ready' ? attendance.state.data : null;
+  const refusedLate = late?.step === 'refused' ? late : null;
+  /** Refused, and the sheet is open: calculating again comes after confirming it. */
+  const waitsForSheet = known ? known.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true) : sheetRefused > 0;
+
+  /** The numbers were calculated from another sheet, or from another place. */
+  function sheetChanged(at: 'send' | 'lock') {
+    onChanged({ ...run, needs_recalculation: true }, null);
+    onRefused(at, [], true);
+  }
+
+  async function askSend() {
     setSendFailure(null);
+    setSheetRefused(0);
+    if (known?.state === 'OPEN') {
+      // It may have been confirmed in another tab or by somebody else since the page was opened.
+      const now = await attendance.refresh();
+      if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
+      if (now?.state === 'CHANGED') return sheetChanged('send');
+    }
     // Known to be refused: say so here instead of asking first.
-    if (late?.step === 'refused') return onRefused(late.at, late.people);
+    if (refusedLate) return onRefused(refusedLate.at, refusedLate.people, refusedLate.sheet);
     if (run.needs_recalculation) return setSendRefused((n) => n + 1);
     setConfirmSend(true);
   }
 
-  async function send() {
+  /** Somebody else calculated the run meanwhile: the page behind the dialog shows it as it is now. */
+  async function rereadRun() {
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
+  }
+
+  /** `acceptRepeats` = the mark of the list that was shown and found right. */
+  async function send(acceptRepeats?: string) {
     setBusy('review');
     setSendFailure(null);
-    const outcome = await callApi(() => payrollApi.review(client, run.id));
+    const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
+      const sheet = sheetRefusalOf(outcome.failure);
+      const repeats = twiceRefusalOf(outcome.failure);
+      if (sheet || repeats) {
+        setConfirmSend(false);
+        // Never sent again by itself: another list is shown and asked about.
+        setTwice((before) => (!repeats ? null : repeats === 'CHANGED' ? (before ?? 0) + 1 : 0));
+        if (repeats === 'CHANGED') void rereadRun();
+        if (sheet === 'CHANGED') sheetChanged('send');
+        if (sheet) void attendance.refresh();
+        if (sheet === 'NOT_CONFIRMED') setSheetRefused((n) => n + 1);
+        return false;
+      }
       const people = latePeopleOf(outcome.failure);
       if (!people && !outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
         setSendFailure(outcome.failure);
         return false;
       }
       setConfirmSend(false);
+      setTwice(null);
       onChanged({ ...run, needs_recalculation: true }, null);
       if (people) onRefused('send', people);
       else setSendRefused((n) => n + 1);
       return false;
     }
     setConfirmSend(false);
+    setTwice(null);
     setSendRefused(0);
     onChanged(outcome.data, t('run.done.reviewed'));
     return false;
@@ -433,7 +510,7 @@ function RunActions({
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
         // show the run as it is now (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        onRefused('lock', refused);
+        onRefused('lock', refused, sheetRefusalOf(outcome.failure) === 'CHANGED');
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
         onChanged(fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true }, null);
         return false;
@@ -446,14 +523,11 @@ function RunActions({
     return false;
   }
 
-  async function downloadWps() {
-    setBusy('wps');
-    setFailure(null);
-    const outcome = await callApi(() => payrollApi.wpsFile(client, run.id));
-    setBusy(null);
-    if (!outcome.ok) return setFailure(outcome.failure);
-    downloadText(outcome.data.file_name, outcome.data.content, `${outcome.data.content_type || 'text/csv'};charset=utf-8`);
-    setWps(outcome.data);
+  /** It was sent, or calculated, elsewhere: show the run as it is now. */
+  async function deletionRefused() {
+    setDeleting(false);
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
   }
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -465,7 +539,7 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('review') && mayManage ? (
-      <Button key="review" type="button" disabled={!!busy} onClick={askSend}>
+      <Button key="review" ref={sendRef} type="button" disabled={!!busy} onClick={() => void askSend()}>
         <SendIcon aria-hidden="true" />
         {t('run.review')}
       </Button>
@@ -474,6 +548,14 @@ function RunActions({
       <Button key="lock" type="button" disabled={!!busy} onClick={() => setConfirmLock(true)}>
         <LockIcon aria-hidden="true" />
         {t('run.lock')}
+      </Button>
+    ) : null,
+    actions.includes('payments') && run.payment && run.payment.state !== 'NOT_TRACKED' && permissions.can(PERMISSION.payrollRunRead) ? (
+      <Button key="payments" asChild>
+        <Link href={PAYROLL_PATHS.payments(run.id)}>
+          <BanknoteIcon aria-hidden="true" />
+          {t('payments.open')}
+        </Link>
       </Button>
     ) : null,
     actions.includes('handover') && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
@@ -485,9 +567,15 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
-      <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => void downloadWps()}>
+      <Button key="wps" type="button" variant="outline" disabled={!!busy || bank.busy} onClick={() => void bank.download()}>
         <DownloadIcon aria-hidden="true" />
-        {busy === 'wps' ? t('run.preparing') : t('run.wps')}
+        {bank.busy ? t('run.preparing') : t('run.wps')}
+      </Button>
+    ) : null,
+    mayManage && isDeletable(run) ? (
+      <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
+        <Trash2Icon aria-hidden="true" />
+        {t('drop.button')}
       </Button>
     ) : null,
   ].filter(Boolean);
@@ -507,7 +595,14 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
-      {late ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
+      {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
+      {run.status === 'LOCKED' && run.payment ? (
+        <p className="text-sm text-muted-foreground">
+          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : 'payments.runInfo')}
+        </p>
+      ) : null}
+      {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}
+      {late && !waitsForSheet ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
       {run.needs_recalculation && sendRefused > 0 && !late ? (
         <div
           key={sendRefused}
@@ -523,8 +618,20 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
-      {wps ? <WpsResult file={wps} /> : null}
+      {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
+      {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {deleting ? (
+        <DeleteRunDialog
+          run={run}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            rememberDeleted(run);
+            // Back must not lead to a run that is gone.
+            navigate(PAYROLL_PATHS.runs, { replace: true });
+          }}
+          onRefused={() => void deletionRefused()}
+        />
+      ) : null}
       {confirmSend ? (
         <FormDialog
           title={t('send.title')}
@@ -533,7 +640,7 @@ function RunActions({
           failure={isRunBusy(sendFailure) ? null : sendFailure}
           hasErrors={false}
           onClose={() => setConfirmSend(false)}
-          onSubmit={send}
+          onSubmit={() => send()}
           submitLabel={t('send.confirm')}
         >
           {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
@@ -558,6 +665,28 @@ function RunActions({
           ) : null}
         </FormDialog>
       ) : null}
+      {twice !== null ? (
+        <PaidTwiceDialog
+          changed={twice}
+          read={() => readRepeats(client, run.id, () => readPayslips(client, run.id))}
+          sending={busy === 'review'}
+          failure={sendFailure}
+          onSend={(mark) => void send(mark)}
+          onNobody={() => {
+            setTwice(null);
+            setConfirmSend(true);
+            void rereadRun();
+          }}
+          onReview={() => {
+            setTwice(null);
+            onReviewEntries();
+          }}
+          onClose={() => {
+            setTwice(null);
+            requestAnimationFrame(() => sendRef.current?.focus());
+          }}
+        />
+      ) : null}
       {confirmLock ? (
         <FormDialog
           title={t('lock.title')}
@@ -578,6 +707,33 @@ function RunActions({
         </FormDialog>
       ) : null}
     </section>
+  );
+}
+
+/** Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order, and the way there (T-0149). */
+function SheetNotConfirmed({ run, at, attendance }: { run: PayrollRun; at: 'send' | 'lock'; attendance: RunAttendance | null }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <div
+      ref={box}
+      role="alert"
+      tabIndex={-1}
+      className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      <InlineMessage tone="danger">
+        <p className="font-semibold">{t(at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')}</p>
+        <p>{t('send.sheetOpen', { month: monthLabel(run.month) })}</p>
+        <ol className="my-1 list-decimal ps-5">
+          {(['confirm', 'calculate', 'send'] as const).map((step) => (
+            <li key={step}>{t(`send.sheetStep.${step}`)}</li>
+          ))}
+        </ol>
+        <SheetLinks run={run} attendance={attendance} openOnly />
+      </InlineMessage>
+    </div>
   );
 }
 
@@ -606,32 +762,6 @@ function InDoubt({ run }: { run: PayrollRun }) {
         })}
       </ul>
     </InlineMessage>
-  );
-}
-
-/** What went into the downloaded bank file, and who was left out and why (by employee number only). */
-function WpsResult({ file }: { file: WpsFile }) {
-  const { t } = usePayrollTranslation();
-  return (
-    <div role="status" className="flex flex-col gap-2">
-      <InlineMessage tone={file.skipped.length > 0 ? 'warning' : 'success'}>
-        <p>
-          {t('wps.done', { n: file.record_count })} <Sar halalas={file.total_amount} unit />
-        </p>
-        {file.skipped.length > 0 ? (
-          <>
-            <p className="mt-1">{t('wps.skipped', { n: file.skipped.length })}</p>
-            <ul className="mt-1 list-disc ps-5">
-              {file.skipped.map((item) => (
-                <li key={item.employee_id}>
-                  <bdi dir="ltr" className="font-mono">{item.employee_code}</bdi> — {t(`wps.reason.${item.reason}`)}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </InlineMessage>
-    </div>
   );
 }
 
@@ -1156,7 +1286,8 @@ function EmployeesTable({
   const carriedCount = carriedLists.length;
   const carriedSum = carriedLists.reduce((total, lines) => total + carriedTotal(lines), 0);
   const notPriced = notPricedInRun(all);
-  const noAttendance = all.some((payslip) => payslip.warnings.includes('NO_ATTENDANCE_RECORDED'));
+  /** Notes of the calculation about the whole run, each said once. */
+  const runNotes = (['NO_ATTENDANCE_RECORDED', 'ATTENDANCE_SOURCE_CHANGED'] as const).filter((code) => all.some((payslip) => payslip.warnings.includes(code)));
   /** The item columns shown beside a total: none while it is closed, and never on a phone. */
   const shownItems = (group: ItemGroup) => {
     if (!wide || !opened[group]) return [];
@@ -1274,14 +1405,14 @@ function EmployeesTable({
       ) : null}
       {notPriced ? (
         <InlineMessage tone="warning" className="mb-2">
-          {t('run.notPriced', { ...notPriced })}
+          {t('run.notPriced', { employees: notPriced.employees, items: notPricedText(t, notPriced) })}
         </InlineMessage>
       ) : null}
-      {noAttendance ? (
-        <InlineMessage tone="warning" role="status" className="mb-2">
-          {t('warning.NO_ATTENDANCE_RECORDED')}
+      {runNotes.map((code) => (
+        <InlineMessage key={code} tone="warning" role="status" className="mb-2">
+          {t(`warning.${code}`)}
         </InlineMessage>
-      ) : null}
+      ))}
       {wide && rows.length > 0 ? (
         <p className="mb-2 text-sm text-muted-foreground">{t('table.openHint')}</p>
       ) : null}
@@ -1462,9 +1593,11 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
   const { t } = usePayrollTranslation();
   const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
   if (!line?.quantity || line.unit !== 'MINUTES') return null;
+  const fromSheet = payslip.facts.attendance?.overtime_minutes ?? 0;
   return (
     <span className="flex flex-col items-end text-xs text-muted-foreground">
       <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
+      {fromSheet > 0 ? <span>{t('runAttendance.accepted', { h: formatHours(fromSheet) })}</span> : null}{' '}
       <span>
         × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
       </span>

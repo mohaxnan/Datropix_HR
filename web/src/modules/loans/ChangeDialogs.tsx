@@ -97,7 +97,13 @@ export function PostponeDialog({
     >
       <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
-      <Refused text={refused} />
+      <Refused
+        text={refused}
+        onPapers={() => {
+          onClose();
+          goToPapers();
+        }}
+      />
     </FormDialog>
   );
 }

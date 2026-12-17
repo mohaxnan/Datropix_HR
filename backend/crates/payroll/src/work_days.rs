@@ -232,6 +232,7 @@ mod tests {
             gosi: None,
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
+            minutes: Default::default(),
         }
     }
 

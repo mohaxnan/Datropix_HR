@@ -119,7 +119,7 @@ function ReopenDialog({ onClose }: { onClose: () => void }) {
           {t(`reopen.refused.${code}`)}
         </InlineMessage>
       ) : null}
-      {sheet.pay_run_state === 'CALCULATED' ? <InlineMessage tone="warning">{t('reopen.CALCULATED')}</InlineMessage> : null}
+      {sheet.pay_run_state === 'CALCULATED' ? <InlineMessage tone="warning">{t(sheet.policy.attendance_source === 'CONFIRMED_SHEET' ? 'reopen.CALCULATED' : 'reopen.apart')}</InlineMessage> : null}
       {waiting > 0 ? <InlineMessage tone="info">{t('reopen.waiting', { count: waiting })}</InlineMessage> : null}
       <Field label={t('reopen.reason')} required hint={t('reopen.reasonHint')} error={error ? t(error as 'reopen.reasonLength') : undefined}>
         {(control) => (
@@ -134,7 +134,7 @@ function ReopenDialog({ onClose }: { onClose: () => void }) {
           />
         )}
       </Field>
-      <p className="text-xs text-muted-foreground">{t('payNote')}</p>
+      <p className="text-xs text-muted-foreground">{t(`pay.note.${sheet.policy.attendance_source}`)}</p>
     </FormDialog>
   );
 }

@@ -90,7 +90,8 @@ pub fn is_remembered(code: &str) -> bool {
 /// A line code the contract or the calculation (with loans and discipline) writes itself. TRANSPORT
 /// has a printed name of ours but is an ordinary company component.
 pub fn is_reserved_code(code: &str) -> bool {
-    code != "TRANSPORT" && SYSTEM_LABELS.iter().any(|(c, _, _)| *c == code)
+    crate::attendance_difference::is_line_code(code)
+        || (code != "TRANSPORT" && SYSTEM_LABELS.iter().any(|(c, _, _)| *c == code))
 }
 
 /// `name` is, in Arabic or English, the name of a line the calculation writes itself.
@@ -654,6 +655,10 @@ mod tests {
             "DISCIPLINARY_DEDUCTION",
             "SUSPENSION_UNPAID",
             discipline::payroll::REFUND_LINE,
+            custody::payroll::LINE_CODE,
+            "EARLY_LEAVE",
+            "SHORT_HOURS",
+            "ATTENDANCE_DIFFERENCE_2026_11",
         ] {
             assert!(is_reserved_code(code), "{code}");
         }

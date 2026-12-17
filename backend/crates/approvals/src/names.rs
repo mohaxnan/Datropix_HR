@@ -6,14 +6,15 @@
 use std::collections::{BTreeSet, HashMap};
 
 use db::TenantTx;
-use kernel::{AppError, EmployeeRef};
+use kernel::{AppError, EmployeeRef, Timestamp};
 use uuid::Uuid;
 
 use crate::Approvals;
 use crate::delegations::Delegation;
-use crate::requests::{ApprovalRequest, HistoryEntry};
+use crate::requests::{ApprovalRequest, HistoryEntry, RequestStatus};
 
-/// Fills the names of `requests` and `history` in the caller's transaction.
+/// Fills the names of `requests` and `history` in the caller's transaction, and what became of the
+/// approved ones.
 pub(crate) async fn fill(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -42,6 +43,32 @@ pub(crate) async fn fill(
         entry.actor = name(entry.actor_membership_id);
         entry.on_behalf_of = name(entry.on_behalf_of_membership_id);
         entry.to = name(entry.to_membership_id);
+    }
+    fill_taken_back(engine, tx, requests).await
+}
+
+/// Asks each module that can take back what was approved (T-0230).
+async fn fill_taken_back(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    requests: &mut [ApprovalRequest],
+) -> Result<(), AppError> {
+    for module in &engine.taken_back {
+        let code = module.request_type_code();
+        let approved: Vec<Uuid> = requests
+            .iter()
+            .filter(|r| r.status == RequestStatus::Approved && r.request_type_code == code)
+            .map(|request| request.id)
+            .collect();
+        if approved.is_empty() {
+            continue;
+        }
+        let found = module.taken_back(tx, &approved).await?;
+        for request in requests.iter_mut() {
+            if let Some(at) = found.get(&request.id) {
+                request.taken_back_at = Some(Timestamp::from(*at));
+            }
+        }
     }
     Ok(())
 }
