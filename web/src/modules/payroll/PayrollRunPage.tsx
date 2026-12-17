@@ -1,4 +1,5 @@
 import {
+  BanknoteIcon,
   CalculatorIcon,
   ChevronDownIcon,
   ClipboardListIcon,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { CarriedForwardNote } from './CarriedForward';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { AmountButton, AmountPanel, TotalPanel } from './AmountPanel';
+import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from './DeleteRun';
 import { EmployeePayPanel } from './EmployeePayPanel';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
@@ -37,6 +39,7 @@ import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
+import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
@@ -50,7 +53,6 @@ import {
   comparedItems,
   comparisonByEmployee,
   distinctLabels,
-  downloadText,
   type ItemGroup,
   isChanged,
   itemAmounts,
@@ -72,7 +74,6 @@ import {
   type RunComparison,
   type RunEntry,
   type RunEntryList,
-  type WpsFile,
 } from './payrollTypes';
 import {
   PhoneNet,
@@ -406,12 +407,12 @@ function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const bank = useBankFile(run);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
-  const [wps, setWps] = useState<WpsFile | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
+  const [deleting, setDeleting] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
@@ -522,14 +523,11 @@ function RunActions({
     return false;
   }
 
-  async function downloadWps() {
-    setBusy('wps');
-    setFailure(null);
-    const outcome = await callApi(() => payrollApi.wpsFile(client, run.id));
-    setBusy(null);
-    if (!outcome.ok) return setFailure(outcome.failure);
-    downloadText(outcome.data.file_name, outcome.data.content, `${outcome.data.content_type || 'text/csv'};charset=utf-8`);
-    setWps(outcome.data);
+  /** It was sent, or calculated, elsewhere: show the run as it is now. */
+  async function deletionRefused() {
+    setDeleting(false);
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
   }
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -552,6 +550,14 @@ function RunActions({
         {t('run.lock')}
       </Button>
     ) : null,
+    actions.includes('payments') && run.payment && run.payment.state !== 'NOT_TRACKED' && permissions.can(PERMISSION.payrollRunRead) ? (
+      <Button key="payments" asChild>
+        <Link href={PAYROLL_PATHS.payments(run.id)}>
+          <BanknoteIcon aria-hidden="true" />
+          {t('payments.open')}
+        </Link>
+      </Button>
+    ) : null,
     actions.includes('handover') && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
       <Button key="handover" asChild variant="outline">
         <Link href={PAYROLL_PATHS.handover(run.id)}>
@@ -561,9 +567,15 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
-      <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => void downloadWps()}>
+      <Button key="wps" type="button" variant="outline" disabled={!!busy || bank.busy} onClick={() => void bank.download()}>
         <DownloadIcon aria-hidden="true" />
-        {busy === 'wps' ? t('run.preparing') : t('run.wps')}
+        {bank.busy ? t('run.preparing') : t('run.wps')}
+      </Button>
+    ) : null,
+    mayManage && isDeletable(run) ? (
+      <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
+        <Trash2Icon aria-hidden="true" />
+        {t('drop.button')}
       </Button>
     ) : null,
   ].filter(Boolean);
@@ -583,6 +595,12 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
+      {run.status === 'LOCKED' && run.payment ? (
+        <p className="text-sm text-muted-foreground">
+          {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : 'payments.runInfo')}
+        </p>
+      ) : null}
       {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}
       {late && !waitsForSheet ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
       {run.needs_recalculation && sendRefused > 0 && !late ? (
@@ -600,8 +618,20 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
-      {wps ? <WpsResult file={wps} /> : null}
+      {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
+      {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {deleting ? (
+        <DeleteRunDialog
+          run={run}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            rememberDeleted(run);
+            // Back must not lead to a run that is gone.
+            navigate(PAYROLL_PATHS.runs, { replace: true });
+          }}
+          onRefused={() => void deletionRefused()}
+        />
+      ) : null}
       {confirmSend ? (
         <FormDialog
           title={t('send.title')}
@@ -732,32 +762,6 @@ function InDoubt({ run }: { run: PayrollRun }) {
         })}
       </ul>
     </InlineMessage>
-  );
-}
-
-/** What went into the downloaded bank file, and who was left out and why (by employee number only). */
-function WpsResult({ file }: { file: WpsFile }) {
-  const { t } = usePayrollTranslation();
-  return (
-    <div role="status" className="flex flex-col gap-2">
-      <InlineMessage tone={file.skipped.length > 0 ? 'warning' : 'success'}>
-        <p>
-          {t('wps.done', { n: file.record_count })} <Sar halalas={file.total_amount} unit />
-        </p>
-        {file.skipped.length > 0 ? (
-          <>
-            <p className="mt-1">{t('wps.skipped', { n: file.skipped.length })}</p>
-            <ul className="mt-1 list-disc ps-5">
-              {file.skipped.map((item) => (
-                <li key={item.employee_id}>
-                  <bdi dir="ltr" className="font-mono">{item.employee_code}</bdi> — {t(`wps.reason.${item.reason}`)}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </InlineMessage>
-    </div>
   );
 }
 

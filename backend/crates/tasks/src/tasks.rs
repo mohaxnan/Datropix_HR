@@ -509,7 +509,21 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
     .await?;
     tx.commit().await?;
     let record_summary = match row.record {
-        Some(link) if full => Some(module.records.summary(*caller, link).await),
+        Some(link) if full => {
+            let mut summary = module.records.summary(*caller, link).await;
+            // Who does the work must know what it is about (T-0230). Only for a task a rule made: a
+            // person who links a request to a task of his own opens nothing with it.
+            let does_it = relation.assignee || relation.pool_member;
+            if !summary.access
+                && does_it
+                && row.rule_id.is_some()
+                && let Some(request) = row.source_ref
+            {
+                let tenant = caller.principal.tenant;
+                summary.brief = module.records.request_brief(tenant, request).await;
+            }
+            Some(summary)
+        }
         _ => None,
     };
     let checklist: Vec<TaskChecklistItem> = items

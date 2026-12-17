@@ -26,12 +26,13 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::assets::{AssetCategory, AssetState, AssetTypeRef};
+use crate::damage::CustodyDamageStatus;
 use crate::requests::CustodyRequestStatus;
 use crate::types::clean_accessories;
 use crate::{
     ASSIGNMENT_ACKNOWLEDGED_EVENT, ASSIGNMENT_MANAGE, ASSIGNMENT_READ, ASSIGNMENT_RETURNED_EVENT,
     Custody, assets, clean_text, conflict, field_error, invalid, notices, own_employee,
-    query_failed, requests, require_on_employee, require_on_record, types,
+    query_failed, refuse_own, requests, require_on_employee, require_on_record, types,
 };
 
 pub const ASSIGNMENT_CREATED: Action = Action::new("custody.assignment.create");
@@ -40,6 +41,7 @@ pub const ASSIGNMENT_RETURNED: Action = Action::new("custody.assignment.return")
 pub const ASSIGNMENT_DISPUTED: Action = Action::new("custody.assignment.dispute");
 pub const ASSIGNMENT_CORRECTED: Action = Action::new("custody.assignment.correct");
 pub const ASSIGNMENT_CANCELLED: Action = Action::new("custody.assignment.cancel");
+pub const ASSIGNMENT_SETTLED: Action = Action::new("custody.assignment.settle");
 pub const ASSIGNMENT_EXPECTED_RETURN: Action = Action::new("custody.assignment.expected_return");
 const MAX_NOTE: usize = 500;
 const MAX_DISPUTE_NOTE: usize = 300;
@@ -67,7 +69,8 @@ macro_rules! assignment_columns {
             "s.id, s.asset_id, s.employee_id, s.assigned_on, s.condition_out, s.acknowledged_at, s.acknowledged_via, \
              s.status, s.returned_on, s.condition_in, s.note, s.return_note, s.created_at, \
              s.expected_return_on, s.accessories, s.accessories_missing, s.undertaking_id, s.request_id, \
-             s.disputed_at, s.dispute_reason, s.dispute_note, s.dispute_resolved_at, \
+             s.disputed_at, s.dispute_reason, s.dispute_note, s.dispute_resolved_at, s.settled_as, s.settled_on, \
+             dc.id AS damage_case_id, dc.status AS damage_case_status, \
              (s.status = 'OPEN' AND coalesce(s.expected_return_on < $2::date, false)) AS overdue, \
              a.asset_code, a.category, a.name AS asset_name, a.serial_number, a.value, \
              t.id AS type_ref, t.name_ar AS type_name_ar, t.name_en AS type_name_en, \
@@ -78,12 +81,13 @@ macro_rules! assignment_columns {
     };
 }
 
-/// The asset and its type (no `type_id` = the built-in type of the category).
+/// The asset, its type (no `type_id` = the built-in type of the category) and its damage case.
 macro_rules! asset_join {
     () => {
         " JOIN custody_assets a ON a.tenant_id = s.tenant_id AND a.id = s.asset_id \
           LEFT JOIN custody_types t ON t.tenant_id = a.tenant_id \
-            AND (t.id = a.type_id OR (a.type_id IS NULL AND t.seed_code = a.category))"
+            AND (t.id = a.type_id OR (a.type_id IS NULL AND t.seed_code = a.category)) \
+          LEFT JOIN custody_damage_cases dc ON dc.tenant_id = s.tenant_id AND dc.assignment_id = s.id"
     };
 }
 
@@ -145,6 +149,8 @@ pub enum AssignmentStatus {
     Returned,
     /// The hand-over did not take place: cancelled by HR after the employee disputed it (T-0154).
     Cancelled,
+    /// Not given back at the end of service: charged or waived on the confirmed settlement (T-0154).
+    Settled,
 }
 
 impl AssignmentStatus {
@@ -153,6 +159,7 @@ impl AssignmentStatus {
             AssignmentStatus::Open => "OPEN",
             AssignmentStatus::Returned => "RETURNED",
             AssignmentStatus::Cancelled => "CANCELLED",
+            AssignmentStatus::Settled => "SETTLED",
         }
     }
 }
@@ -172,16 +179,19 @@ pub enum CustodyStage {
     ReturnDue,
     Returned,
     Cancelled,
+    /// Charged or waived at the end of service.
+    Settled,
 }
 
 impl CustodyStage {
-    pub const ALL: [CustodyStage; 6] = [
+    pub const ALL: [CustodyStage; 7] = [
         CustodyStage::AwaitingReceipt,
         CustodyStage::Disputed,
         CustodyStage::Held,
         CustodyStage::ReturnDue,
         CustodyStage::Returned,
         CustodyStage::Cancelled,
+        CustodyStage::Settled,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -192,6 +202,7 @@ impl CustodyStage {
             CustodyStage::ReturnDue => "RETURN_DUE",
             CustodyStage::Returned => "RETURNED",
             CustodyStage::Cancelled => "CANCELLED",
+            CustodyStage::Settled => "SETTLED",
         }
     }
 
@@ -244,6 +255,25 @@ pub struct CustodyDispute {
     /// null = HR has not answered yet.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub resolved_at: Option<Timestamp>,
+}
+
+/// How an item that did not come back was settled at the end of service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CustodySettledAs {
+    /// Deducted from the settlement.
+    Charged,
+    /// Nothing was charged, with a reason on the settlement.
+    Waived,
+}
+
+/// The damage case of an assignment; its details are for the employee and who decides it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CustodyDamageRef {
+    pub id: Uuid,
+    pub status: CustodyDamageStatus,
 }
 
 /// How the receipt was acknowledged.
@@ -326,6 +356,13 @@ pub struct Assignment {
     pub request_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dispute: Option<CustodyDispute>,
+    /// SETTLED only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settled_as: Option<CustodySettledAs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settled_on: Option<CivilDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage_case: Option<CustodyDamageRef>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub returned_on: Option<CivilDate>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -1080,22 +1117,9 @@ async fn lock_managed(
     lock(tx, id, today).await
 }
 
-/// 400 `field` OWN_CUSTODY when `employee` is the caller himself.
-async fn refuse_own(
-    tx: &mut TenantTx,
-    caller: &Caller<'_>,
-    employee: Uuid,
-    field: &str,
-) -> Result<(), AppError> {
-    if own_employee(tx, caller).await? == Some(employee) {
-        return Err(invalid(field, "OWN_CUSTODY"));
-    }
-    Ok(())
-}
-
 /// The employee of an assignment (he never changes), without a lock: the reach is checked before the
 /// row is held. 404 unknown.
-async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Uuid, AppError> {
+pub(crate) async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Uuid, AppError> {
     sqlx::query_scalar(
         "SELECT employee_id FROM custody_assignments WHERE tenant_id = $1 AND id = $2",
     )
@@ -1533,6 +1557,12 @@ pub struct CustodySummary {
     pub requests_to_hand_over: i64,
     /// Requests to give an item back that wait for the collection.
     pub requests_to_collect: i64,
+    /// Damage cases that wait for a decision.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub damage_undecided: i64,
+    /// Objections to a charge that wait for an answer.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub objections_open: i64,
 }
 
 /// Needs `custody.assignment.read` company-wide.
@@ -1563,6 +1593,14 @@ pub async fn summary(module: &Custody, caller: &Caller<'_>) -> Result<CustodySum
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("summarise custody requests"))?;
+    let (damage_undecided, objections_open): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE status = 'OPEN'), count(*) FILTER (WHERE objection_status = 'SUBMITTED') \
+         FROM custody_damage_cases WHERE tenant_id = $1 AND status IN ('OPEN', 'CHARGED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("summarise damage cases"))?;
     tx.commit().await?;
     Ok(CustodySummary {
         open,
@@ -1571,15 +1609,17 @@ pub async fn summary(module: &Custody, caller: &Caller<'_>) -> Result<CustodySum
         overdue,
         requests_to_hand_over,
         requests_to_collect,
+        damage_undecided,
+        objections_open,
     })
 }
 
-/// The assignments of `employee_id` in `status`, oldest first: OPEN = his outstanding custody,
-/// RETURNED = what the printed clearance lists.
+/// The assignments of `employee_id` in `statuses`, oldest first: OPEN = his outstanding custody,
+/// RETURNED and SETTLED = what the printed clearance lists.
 pub(crate) async fn all_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
-    status: AssignmentStatus,
+    statuses: &[AssignmentStatus],
     today: NaiveDate,
 ) -> Result<Vec<Assignment>, AppError> {
     let rows = sqlx::query(concat!(
@@ -1588,12 +1628,17 @@ pub(crate) async fn all_of(
         " FROM custody_assignments s",
         asset_join!(),
         " WHERE s.tenant_id = $1 AND s.employee_id = $3 \
-           AND s.status = $4 ORDER BY s.assigned_on, a.asset_code, s.created_at"
+           AND s.status = ANY($4::text[]) ORDER BY s.assigned_on, a.asset_code, s.created_at"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(today)
     .bind(employee_id)
-    .bind(status.db_value())
+    .bind(
+        statuses
+            .iter()
+            .map(|status| status.db_value())
+            .collect::<Vec<&str>>(),
+    )
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list assignments of an employee"))?;
@@ -1666,6 +1711,16 @@ fn to_assignment(row: &sqlx::postgres::PgRow) -> Result<Assignment, sqlx::Error>
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let value: Option<i64> = row.try_get("value")?;
     let dispute_reason: Option<String> = row.try_get("dispute_reason")?;
+    let settled_as: Option<String> = row.try_get("settled_as")?;
+    let damage_status: Option<String> = row.try_get("damage_case_status")?;
+    let damage_case = match (row.try_get("damage_case_id")?, damage_status) {
+        (Some(id), Some(status)) => Some(CustodyDamageRef {
+            id,
+            status: CustodyDamageStatus::from_db(&status)
+                .ok_or_else(|| unknown("unknown damage status"))?,
+        }),
+        _ => None,
+    };
     let dispute = match (dispute_reason, at("disputed_at")?) {
         (Some(reason), Some(disputed_at)) => Some(CustodyDispute {
             reason: CustodyDisputeReason::from_db(&reason)
@@ -1696,6 +1751,7 @@ fn to_assignment(row: &sqlx::postgres::PgRow) -> Result<Assignment, sqlx::Error>
             "OPEN" => AssignmentStatus::Open,
             "RETURNED" => AssignmentStatus::Returned,
             "CANCELLED" => AssignmentStatus::Cancelled,
+            "SETTLED" => AssignmentStatus::Settled,
             _ => return Err(unknown("unknown status")),
         },
         stage: CustodyStage::from_db(&stage).ok_or_else(|| unknown("unknown stage"))?,
@@ -1707,6 +1763,14 @@ fn to_assignment(row: &sqlx::postgres::PgRow) -> Result<Assignment, sqlx::Error>
         undertaking_id: row.try_get("undertaking_id")?,
         request_id: row.try_get("request_id")?,
         dispute,
+        settled_as: match settled_as.as_deref() {
+            None => None,
+            Some("CHARGED") => Some(CustodySettledAs::Charged),
+            Some("WAIVED") => Some(CustodySettledAs::Waived),
+            Some(_) => return Err(unknown("unknown settlement")),
+        },
+        settled_on: day("settled_on")?,
+        damage_case,
         returned_on: day("returned_on")?,
         condition_in: condition_in.as_deref().and_then(Condition::from_db),
         note: row.try_get("note")?,

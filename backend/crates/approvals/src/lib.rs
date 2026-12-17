@@ -13,6 +13,7 @@
 //! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
 //! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
 //!   server-validated answers, who may submit, publish, the picker and the dry-run;
+//! - [`task_brief`] — what somebody who does a task for a request may read of it (T-0230);
 //! - [`request_files`] — who opens the files of a request's file fields (T-0208).
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
@@ -41,9 +42,11 @@ pub mod request_files;
 pub mod request_names;
 pub mod requests;
 pub mod stand_in;
+pub mod task_brief;
 mod templates;
 pub mod timeout;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -55,7 +58,7 @@ use jobs::{EventType, JobKind};
 use kernel::{AppError, Clock, FieldError};
 use uuid::Uuid;
 
-pub use notices::NoticeSubject;
+pub use notices::{NoticeSubject, settle_decided as settle_decided_notices};
 pub use org::{MembershipDirectory, OrgDirectory};
 
 /// Use approvals: request types, own requests, inbox and delegations.
@@ -210,6 +213,19 @@ pub trait StandInGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: StandInAttempt<'a>) -> GuardFuture<'a>;
 }
 
+/// What a module did with its record after the request about it was approved: taken back (T-0230). The
+/// approval itself stays APPROVED, it was; the module alone knows the rest.
+pub trait TakenBack: Send + Sync {
+    /// The one type it speaks for.
+    fn request_type_code(&self) -> &'static str;
+    /// Those of these approved requests whose record was taken back, and when.
+    fn taken_back<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        request_ids: &'a [Uuid],
+    ) -> org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>>;
+}
+
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
 const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run"];
 
@@ -223,6 +239,8 @@ pub struct Approvals {
     pub cancel_guards: Vec<Arc<dyn CancelGuard>>,
     pub decide_guards: Vec<Arc<dyn DecideGuard>>,
     pub stand_in_guards: Vec<Arc<dyn StandInGuard>>,
+    /// Asked whenever requests are shown; without one a request never says that it was taken back.
+    pub taken_back: Vec<Arc<dyn TakenBack>>,
 }
 
 impl Approvals {
@@ -234,6 +252,7 @@ impl Approvals {
             cancel_guards: Vec::new(),
             decide_guards: Vec::new(),
             stand_in_guards: Vec::new(),
+            taken_back: Vec::new(),
         }
     }
 
@@ -253,6 +272,12 @@ impl Approvals {
     /// Adds a module's stand-in guard (wired by the composition root, like the others).
     pub fn with_stand_in_guard(mut self, guard: Arc<dyn StandInGuard>) -> Self {
         self.stand_in_guards.push(guard);
+        self
+    }
+
+    /// Adds a module that can take back what was approved (wired by the composition root).
+    pub fn with_taken_back(mut self, module: Arc<dyn TakenBack>) -> Self {
+        self.taken_back.push(module);
         self
     }
 

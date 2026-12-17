@@ -175,12 +175,28 @@ describe('My payslips', () => {
         HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'x', request_id: 'req-2', details: [] } }, { status: 404 }),
       ),
     ]);
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
     const { user } = renderScreen(<MyPayslipsPage />, { client });
     const table = await screen.findByRole('table', { name: 'قسائم راتبي، الأحدث أولاً' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(1 + db.payslips.length);
     await user.click(within(rows[1]!).getByRole('button', { name: /^تنزيل PDF/ }));
     expect(await within(rows[1]!).findByText(/req-2/)).toBeInTheDocument();
+  });
+
+  it('on a phone each month is a card that says whether it was paid, and when (T-0150)', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    const { client } = mockApi();
+    renderScreen(<MyPayslipsPage />, { client });
+    const cards = within(await screen.findByRole('list', { name: 'قسائم راتبي، الأحدث أولاً' })).getAllByRole('listitem');
+    expect(cards[0]).toHaveTextContent('لم يُسجَّل صرف هذا الراتب بعد');
+    expect(cards[1]).toHaveTextContent(/سُجّل صرف راتبك في .*، تحويل بنكي\./);
+    // A month that nobody followed says nothing: it is not called unpaid.
+    expect(cards[2]).not.toHaveTextContent(/صرف/);
   });
 
   it('shows the empty state', async () => {

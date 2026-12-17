@@ -572,6 +572,7 @@ impl Allocated {
                 code: code.to_owned(),
                 amount,
                 reason,
+                until: None,
             }),
         }
     }
@@ -646,6 +647,7 @@ const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
 fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
     loans::payroll::is_line_code(code)
         || crate::inputs::is_penalty(code)
+        || crate::custody_damage::is_line_code(code)
         || crate::attendance_difference::is_line_code(code)
         || [CORRECTION_ADDED, CORRECTION_DEDUCTED].contains(&code)
         || (code == LATE && !from_sheet)

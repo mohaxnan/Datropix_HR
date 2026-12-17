@@ -91,6 +91,10 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 ## Evidence
 - Full run on a scratch branch with --no-fail-fast (run 49955886034, branch deleted): 1315 Rust tests passed, 1 failed. The failed one was a new
   test of this card that let the wrong person decide; corrected, its new result is the CI of the PR. Contract, node, e2e and isolation were green.
+- After the join with #525 / #527 / #529 and q534-1 / q534-2: full run 49963845892 on a scratch branch (deleted): 1353 Rust tests passed, 0 failed. The
+  restore drill failed there because the image registry refused the download (rate limit); it passed in the two runs before. New tests:
+  a_sick_leave_over_the_turn_of_the_sick_year_gives_back_the_right_share, two_decisions_at_once_never_both_pass_the_limit,
+  postponing_never_stacks_two_loans_above_the_limit.
 - Tests by name: law::the_sick_year_starts_with_the_first_sick_leave (TC-SL-05), sick_days_count_in_the_year_of_the_first_sick_leave,
   a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_corrected, a_loan_above_a_tenth_of_the_wage_waits_for_his_own_yes,
   what_already_runs_without_a_consent_is_listed_and_goes_on.

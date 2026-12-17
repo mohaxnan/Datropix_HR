@@ -21,6 +21,8 @@ db = { workspace = true }
 documents = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
+# Working days of the objection window (official holidays; leave does not depend on custody).
+leave = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

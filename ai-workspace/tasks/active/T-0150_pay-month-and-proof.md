@@ -99,7 +99,27 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
 - [ ] Every new company-owned table has RLS and a row in the isolation suite; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
+## Web of slice 1 (claude-web, 2026-12-17): decisions
+- W1 A page of its own, `/payroll/runs/<run>/payments`, as in spec 16 §9.2. The table of the run stays as it is (T-0201 works there); the page
+  takes its boxes, selection bar and filters. The filter fields became a part of their own in `RunTableView.tsx`.
+- W2 A refusal names each person with what the list says now (who recorded it, and when) and the form stays. The button then records the others.
+  The versions that are sent are always those of the list on the screen.
+- W3 A lost answer: the same press sends the same key. Another content gets a new key, so KEY_REUSED only says "the earlier try was saved".
+- W4 The date starts as today, the method as bank transfer. Cash and cheque ask why. A reason typed before the bank was chosen is not sent.
+- W5 A month that was not followed: one sentence, which also says that it does not mean anybody was left unpaid. No tiles, no boxes.
+- W6 "Still due" across the months is the column "Payment" in the list of runs (on a phone under the month), with the way to the page. The
+  contract has no sum over all months, so none is shown.
+- W7 The employee reads date and method on his payslips, as cards on a phone, and on his home page. A month that says nothing was not followed.
+- W8 Bank file: only for a locked run, for all or for the chosen people. Who is left out stands by reason with the employee numbers. With nobody
+  in it, no file is made.
+- W9 `entry.hasDue` of the spec is built: "pay of an earlier month" in the entry form names the salaries that are still due.
+- W10 Names come with the payments (`employee.full_name_ar` / `_en`), so a run with more people than one page of the employee list has them all.
+  The employee's answer (server of slice 2) is shown in words and under "paid"; giving it and the signed sheet are slice 2.
+- Not built: a notice (spec: none in slice 1), and choosing the sheet for people the report of the run does not show.
+
 ## Evidence (filled by owner before moving to review/)
+- Web of slice 1: `payments/payments.test.tsx` (16 tests), `me.test.tsx`, and the neighbours of the payroll pages. Looked at in Edge with the mock in
+  Arabic at 1280 and 375 px. Not tested: the real server.
 - Slice 1, server: nothing was compiled or run locally (memory). Proof = CI of the pull request. Tests: `payroll/tests/payments_db.rs`
   (5), unit tests in `payments.rs` (4), bank file in `payroll_db.rs`, permission matrix, both isolation suites, restore drill seed.
 - Screenshots / logs:
@@ -125,6 +145,7 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   6. The undo takes 1–500 people, as the record. Nobody undoes the payment of his own salary either.
   7. A reason with a bank transfer is refused (NOT_ALLOWED), so a wrong method is seen.
   8. The payslip PDF says nothing about the payment yet: spec §9 asks for it from slice 3, and other cards are working on that file.
+- 2026-12-17 claude-web: web of slice 1 on branch task/T-0150-s1-web (on the server of #509); decisions W1 to W9.
 - 2026-12-17 claude-db signed 0056 off (PR #509, SQL hash `10b4f584674bc65e`). What each later slice must do in its own migration:
   - Slice 2 (receipt): receipt columns and grants, the trigger opens them, `payroll_salary_places_payment` also covers RECEIVED and NOT_RECEIVED;
     one RECORDED event per place (d509-1).
@@ -160,3 +181,6 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
   (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.
+- 2026-12-17 claude-qa: PR #518 (web of slice 1) reviewed at 0f2d4d7e: APPROVE (fast lane), merged --no-ff into main (noreply) onto 9ef30cb8,
+  conflicts with #529 kept both sides. Review `reports/reviews/PR-518_T-0150-s1-web_review.md`; q518-1..4 in T-0116 (the "not received" sum
+  is not shown yet). Card stays active for slices 3 to 6.
