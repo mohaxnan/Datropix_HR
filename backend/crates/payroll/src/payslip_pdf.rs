@@ -516,21 +516,20 @@ pub fn layout_inputs(
     })
 }
 
-/// The same words as on the screen (T-0222): days added by hand stand apart, "31 + 1 of 31", because
-/// "32 of 31" reads like a mistake. The sum is a left-to-right isolate: inside Arabic text its two
-/// numbers would change places.
+/// The same words as on the screen (T-0226): days added by hand are said in words after the days of the
+/// month. "32 of 31" reads like a mistake, and "31 + 1" reads as "1 + 31" from the right.
 fn days_paid(days: &WorkDays, ar: bool) -> String {
-    let paid = if days.days_added > 0 {
-        format!(
-            "\u{2066}{} + {}\u{2069}",
-            days.days_paid - days.days_added,
-            days.days_added
-        )
-    } else {
-        days.days_paid.to_string()
-    };
-    let of = if ar { "من" } else { "of" };
-    format!("{paid} {of} {}", days.days_in_month)
+    let (paid, month, added) = (
+        days.days_paid - days.days_added,
+        days.days_in_month,
+        days.days_added,
+    );
+    match (ar, added > 0) {
+        (true, false) => format!("{paid} من {month}"),
+        (true, true) => format!("{paid} من {month}، وأيام مضافة: {added}"),
+        (false, false) => format!("{paid} of {month}"),
+        (false, true) => format!("{paid} of {month}, plus days added: {added}"),
+    }
 }
 
 /// Payslips one file holds. A dense payslip takes about 8 KB without accessibility tags and the file
@@ -1052,7 +1051,7 @@ mod tests {
         slip.work_days.days_paid = 32;
         let added = inputs(&slip, PayslipLanguage::Ar);
         assert_eq!(added["facts"][5], plain["facts"][5]);
-        assert_eq!(added["facts"][6][1], "\u{2066}31 + 1\u{2069} من 31");
+        assert_eq!(added["facts"][6][1], "31 من 31، وأيام مضافة: 1");
         assert_eq!(
             (&added["net"], &added["sections"]),
             (&plain["net"], &plain["sections"])
@@ -1064,7 +1063,7 @@ mod tests {
         );
         assert_eq!(
             english["facts"][6],
-            json!(["Days paid", "\u{2066}31 + 1\u{2069} of 31"])
+            json!(["Days paid", "31 of 31, plus days added: 1"])
         );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let pdf = render_file(&file(1, &slip, RunStatus::Locked, language, day), true);

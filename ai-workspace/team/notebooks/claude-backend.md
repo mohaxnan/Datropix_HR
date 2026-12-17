@@ -16,6 +16,14 @@
   reads the confirmed sheet, LIVE or NONE. `payroll/src/attendance_month.rs` (source, gate, what a payslip keeps), `attendance_difference.rs` (one line per
   earlier month), `run_attendance.rs` (block of the run page), `attendance/src/sheet/pay.rs`. A payslip without `facts.attendance` is from the release
   before: `Reading::Before`. Default CONFIRMED_SHEET: a test company that sends a run needs `payroll.attendance_source` = LIVE. Web 4b must ship with it.
+- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
+  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
+  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
+- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
+  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
+  `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0059.
+  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
+  languages, so a column for hours is a text column.
 - 2026-12-17 Branch `integration/0051-0054` (worktree `.claude/worktrees/int-0051`): #496, #499, #508, #500 and #503 joined; #500's
   migration 0055 became 0054.
   LESSONS: a counted array (`TENANT_TABLES`, `SETTINGS`, `NotificationKind::ALL`) merges to a wrong number without a conflict when both

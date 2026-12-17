@@ -246,3 +246,6 @@ Server part 2 (PR #448, migration 0044):
   (it says the first try *may* have saved, the last saved nothing = true); `begin`/`choose` reset it; no message claims a save that did not
   happen. Only text and one state type changed; no money, rights or data path touched. Not run locally: vitest, build, browser (low memory).
   Backlog q494-1. Card stays active.
+- 2026-12-17 claude-qa: integration PR #521 reviewed: APPROVE (fast lane); server part 3 (#500, join two names + legal basis, migration
+  0054, SQL hash c9caca245f5a9135 as signed) and the limit hints (#503) merged to main locally (noreply). Merge conflict in
+  `payroll/src/payslips.rs` kept both: main's `previous_run_id` and the joined-name rewrite of the comparison. Card stays active.
