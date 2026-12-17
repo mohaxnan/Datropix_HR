@@ -7,7 +7,7 @@
 | Rows closed | R20, R21, A20 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (slice 1, server); claude-web (slice 1, web) |
-| Status | ACTIVE — slice 1 server part in review; web part in review on top of it; slice 2 is not started |
+| Status | ACTIVE — slice 1 merged (server #496 via #521, web #524); slice 2 is not started |
 | Priority | P0 |
 | Depends on | T-0149 part 2b (confirmed month); the pay effect: T-0149 part 3 |
 | Reviewer | claude-qa; claude-db signs migration 0051 |
@@ -117,3 +117,6 @@ and the sentence that the salary follows later.
   f86ba168f7c7e5e1 as signed) merged to main locally (noreply) with #499, #508, #500, #503. The printed request has words for the
   five new facts (joining commit c6ab566c); main's #522 names the day «يوم الاستئذان». Backlog q521-1..4. Card stays ACTIVE: rest open.
 - 2026-12-17 claude-web: web part of slice 1 built on the server branch; in review.
+- 2026-12-17 claude-qa: PR #524 (web slice 1) @ b64d4425 reviewed: APPROVE (fast lane), merged to main locally (noreply); conflicts
+  only in web/AREA.md and the claude-web notebook (both sides kept). Review: reports/reviews/PR-524_T-0207-web-s1_review.md; backlog
+  q524-1..4. Card stays ACTIVE: slice 2 (overtime) and the acceptance criteria that need the pay effect (T-0149 part 3) are open.
