@@ -953,6 +953,13 @@
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
 
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
 ## 60. 2026-12-17 — T-0149 part 4b: payroll uses the confirmed sheet (IN REVIEW, branch `task/T-0149-4b-web`, joins #525)
 - `payroll/runAttendance.ts` = the read of `…/attendance`, the refusals of sending and locking, what is paid beside each other. `RunAttendanceBlock` = the block;
   `PaidTwiceDialog` = the second step before `accept_repeats`; `AttendanceFacts` = where one payslip took attendance from.
@@ -961,10 +968,11 @@
 - `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
 - Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
 - Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.
-## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
-- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
-- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
-- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
-- A settings link with `needs` is offered only to the holder of that permission.
-- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
-- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
+- `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
+  `PaymentBlock` (one person: payslip page and panel), `paymentsUi` (badge, facts, bank file), `paymentsModel` (rules of the form).
+- The dialogs get the rows of the list and look at `allowed_actions`, so after a refusal they follow the list that was read again.
+- `handoverPick.ts`: people chosen on the payments page open the sheet with them. In memory only.
+- Nobody of a month without payment records may be called unpaid: ask `summary.state` first.
+- Mock: `paymentsMock.ts`; `trackRun` = followed, `paidByColleague` = somebody else was faster. The mock user is the first employee.
+- `python - <<'E'` with nothing in it opens a prompt that never ends.
