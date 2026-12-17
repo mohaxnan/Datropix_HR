@@ -5,7 +5,7 @@
 //! always rolled back and reads the payslips, so it warns exactly as the calculation does. The bank
 //! file's rule is [`crate::wps::skip_reasons`]. Nothing stays: no run, no payslip, no held
 //! installment, no notification. While it runs it holds the rows a calculation holds. A run that was
-//! sent is not calculated: its own payslips are read.
+//! sent is not calculated: its own payslips are read. What stops the sending is [`crate::sending`]'s word.
 //!
 //! [`state`] reads the steps of the month and whom each waits for; it calculates nothing.
 //!
@@ -26,14 +26,19 @@ use crate::attendance_difference;
 use crate::attendance_month::{
     ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, chosen,
 };
+use crate::deduction_limit::NEEDS_CONSENT;
 use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, run_of_month};
+use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
 use crate::wps::{SkipReason, skip_reasons};
 use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, invalid};
 
 /// The calculation's warning for deductions above the pay; here it is also why nothing is paid.
 const NET_NEGATIVE: &str = "NET_NEGATIVE";
+/// The calculation's warning for typed deductions above half of the wage due.
+const OVER_HALF: &str = "MANUAL_DEDUCTIONS_OVER_HALF_WAGE";
+const CONTRACT_ENDED: &str = "CONTRACT_ENDED";
 /// The most people named per step of [`state`].
 const MAX_NAMED: usize = 10;
 
@@ -79,7 +84,8 @@ pub struct PayrollCheckReason {
     /// NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
     /// employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING,
     /// LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is
-    /// deducted), LOAN_CHANGE_WAITING; and every other code of `Payslip.warnings` that is about one person.
+    /// deducted), LOAN_CHANGE_WAITING, CONSENT_MISSING (an amount typed as overpaid before has no date of written
+    /// consent; `record_id` is null, the entries are in `/v1/payroll/runs/{run_id}/sending-stops`); and every other code of `Payslip.warnings` that is about one person.
     pub code: String,
     pub effect: PayrollCheckEffect,
     pub place: PayrollCheckPlace,
@@ -95,6 +101,13 @@ pub struct PayrollCheckReason {
     /// Last day of a waiting leave; the day of a waiting correction; the last day of a contract.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub until: Option<CivilDate>,
+    /// The run of the month cannot be sent for approval before this is repaired (T-0229): CONTRACT_ENDED,
+    /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE without a court decision, CONSENT_MISSING.
+    #[serde(default)]
+    pub blocks_sending: bool,
+    /// CONTRACT_ENDED of somebody who is not a Saudi: Art. 37 applies to the renewal, and HR decides.
+    #[serde(default)]
+    pub article_37: bool,
 }
 
 /// One person with everything found about him.
@@ -102,7 +115,7 @@ pub struct PayrollCheckReason {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollCheckPerson {
     pub employee: EmployeeRef,
-    /// What stops the salary first. Never empty.
+    /// What stops the run first, then what stops the salary. Never empty.
     pub reasons: Vec<PayrollCheckReason>,
 }
 
@@ -126,7 +139,8 @@ pub struct PayrollMonthCheck {
     /// About the whole month, not a person: ATTENDANCE_PARTIAL (days of the month are not over),
     /// NO_ATTENDANCE_RECORDED (nobody has a punch, so attendance changes no pay).
     pub month_notes: Vec<String>,
-    /// By employee code; empty = nothing found, the month can start.
+    /// Those who stop the run from being sent first, then by employee code; empty = nothing found, the month can
+    /// start.
     pub items: Vec<PayrollCheckPerson>,
     /// Attendance differences of earlier months that no locked salary has paid or taken, whatever month they wait
     /// for, also of people this run does not cover; the oldest day first. Left out: those that HR added to exactly
@@ -151,6 +165,11 @@ pub async fn check(
         payslips_now(module, &mut tx, caller, legal_entity_id, (from, to)).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let mut found = salary_reasons(&mut tx, legal_entity_id, (from, to), &payslips).await?;
+    if run.as_ref().is_none_or(|run| run.status.is_open()) {
+        for stop in stops_of(&mut tx, from, &payslips).await? {
+            block(found.entry(stop.employee).or_default(), &stop);
+        }
+    }
     for request in waiting_requests(module, &mut tx, &ids, from, to).await? {
         found
             .entry(request.employee_id)
@@ -186,12 +205,13 @@ pub async fn check(
         let Some(mut reasons) = found.remove(id) else {
             continue;
         };
-        reasons.sort_by_key(|reason| reason.effect);
+        reasons.sort_by_key(|reason| (!reason.blocks_sending, reason.effect));
         items.push(PayrollCheckPerson {
             employee: names.remove(id).ok_or_else(AppError::internal)?,
             reasons,
         });
     }
+    items.sort_by_key(|person: &PayrollCheckPerson| !person.reasons[0].blocks_sending);
     let stops = |p: &&PayrollCheckPerson| p.reasons[0].effect == PayrollCheckEffect::Stops;
     let month_notes: BTreeSet<&String> = payslips
         .iter()
@@ -298,8 +318,10 @@ async fn salary_reasons(
             let last = ended
                 .iter()
                 .rfind(|c| c.employee_id == payslip.employee_id && c.end_date < from);
-            let code = last.map_or("NO_CONTRACT", |_| "CONTRACT_ENDED");
+            let code = last.map_or("NO_CONTRACT", |_| CONTRACT_ENDED);
             let mut reason = stops(code, PayrollCheckPlace::Contract);
+            let person = people.get(&payslip.employee_id);
+            reason.article_37 = last.is_some() && person.is_some_and(|p| p.nationality != SAUDI);
             reason.until = last.map(|c| CivilDate::from_naive(c.end_date));
             reasons.push(reason);
         }
@@ -330,15 +352,36 @@ async fn salary_reasons(
     Ok(found)
 }
 
+/// Marks the reason that stops the run, or adds it (T-0229).
+fn block(reasons: &mut Vec<PayrollCheckReason>, stop: &Stop) {
+    let (code, place) = match stop.code {
+        PayrollSendingStopCode::ContractEnded => (CONTRACT_ENDED, PayrollCheckPlace::Contract),
+        PayrollSendingStopCode::DeductionsOverHalf => (OVER_HALF, PayrollCheckPlace::Run),
+        PayrollSendingStopCode::ConsentMissing => (stop.code.code(), PayrollCheckPlace::Run),
+    };
+    match reasons.iter_mut().find(|reason| reason.code == code) {
+        Some(reason) => {
+            reason.effect = PayrollCheckEffect::Stops;
+            reason.blocks_sending = true;
+        }
+        None => reasons.push(PayrollCheckReason {
+            blocks_sending: true,
+            article_37: stop.article_37,
+            ..stops(code, place)
+        }),
+    }
+}
+
 /// A warning of the calculation as a reason. None: it is about the month, or it has its own reason above.
 fn of_warning(code: &str) -> Option<PayrollCheckReason> {
     if matches!(code, "NO_CONTRACT" | NET_NEGATIVE) || is_about_the_month(code) {
         return None;
     }
     Some(match code {
-        "ATTENDANCE_NOT_PRICED" | ATTENDANCE_LEFT_OUT | attendance_difference::NOT_PAID => {
-            changes(code, PayrollCheckPlace::Attendance)
-        }
+        "ATTENDANCE_NOT_PRICED"
+        | ATTENDANCE_LEFT_OUT
+        | attendance_difference::NOT_PAID
+        | NEEDS_CONSENT => changes(code, PayrollCheckPlace::Attendance),
         // A code this list does not know is shown, never dropped.
         _ => changes(code, PayrollCheckPlace::Run),
     })
@@ -370,6 +413,8 @@ fn changes(code: &str, place: PayrollCheckPlace) -> PayrollCheckReason {
         approval_request_id: None,
         from: None,
         until: None,
+        blocks_sending: false,
+        article_37: false,
     }
 }
 

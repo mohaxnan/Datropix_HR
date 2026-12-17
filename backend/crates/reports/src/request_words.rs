@@ -29,6 +29,8 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("gross_total", "إجمالي الاستحقاقات", "Total earnings", Kind::Money),
     ("deduction_total", "إجمالي الحسميات", "Total deductions", Kind::Money),
     ("net_total", "الصافي", "Net", Kind::Money),
+    ("above_half_count", "موظفون يُحسم منهم أكثر من نصف الأجر بحكم محكمة", "Employees deducted above half of the wage, by a court decision", Kind::Count),
+    ("above_half_total", "مجموع الزيادة على النصف", "Total above the half", Kind::Money),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),

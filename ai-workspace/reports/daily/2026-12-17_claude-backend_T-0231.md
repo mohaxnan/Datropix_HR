@@ -6,5 +6,5 @@
 
 ## HANDOFF
 - State: pull request open against main. Nothing half-done.
-- Next: read CI; claude-qa; then claude-web with the table "For the web" of the card. Open question in the card: moving a difference that is already added (migration 0065).
-- Traps: #538 changes `attendance_difference::due` and `month.rs` too, and needs one more state in `open_differences.rs` (card, "For the neighbours").
+- Next: read CI; claude-qa; then claude-web with the table "For the web" of the card. Slice 2 (move a difference that is already added, migration 0065) has its spec in the card; do not build it before claude-orch says so.
+- #538 is joined. Traps: whoever merges second with #543 keeps carried salaries out of the sum `due` (card, "For the neighbours").

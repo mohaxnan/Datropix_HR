@@ -21,6 +21,8 @@ use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, PageRequest, Tim
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::corrections::{self, PayslipCorrectionWaitsFor};
+use crate::payslips::CarryReason;
 use crate::runs::RunStatus;
 use crate::{Payroll, RUN_READ, attendance_difference, invalid, query_failed};
 
@@ -38,6 +40,14 @@ pub enum OpenDifferenceState {
     /// The run of the salary month was sent or locked without it. Once that run is locked, the next run that
     /// is calculated takes it.
     Passed,
+    /// It is against the employee and the run of `run_month` did not take it, because the date of his written
+    /// consent is not recorded. Record it in that run; when that run is closed, in the next one.
+    ConsentMissing,
+    /// It is against the employee and did not fit into what may be deducted in `run_month` (half of the wage). It is
+    /// never split: the next run tries again.
+    OverLimit,
+    /// He left before the salary that would take it. No run covers him: settle it in his final settlement.
+    FinalSettlement,
     /// A calculated run has it. It is settled when that run is locked.
     InRun,
     /// The month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
@@ -65,12 +75,16 @@ pub struct OpenAttendanceDifference {
     /// The month whose salary HR added it to (`YYYY-MM`); null with UNDECIDED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub salary_month: Option<String>,
-    /// IN_RUN: the month of the run that has it (`YYYY-MM`). NOT_IN_RUN, PASSED: as `salary_month`. Else null.
+    /// IN_RUN: the month of the run that has it (`YYYY-MM`). CONSENT_MISSING, OVER_LIMIT: of the latest run that did not
+    /// take it. NOT_IN_RUN, PASSED: as `salary_month`. Else null.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_month: Option<String>,
     /// The run of `run_month`; null when nobody created it yet (only in the month check).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
+    /// His last working day, when one is recorded.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub left_on: Option<CivilDate>,
     /// When the change became known.
     pub since: Timestamp,
     /// Whole days from `since` to today in Saudi Arabia.
@@ -129,6 +143,7 @@ pub struct OpenDifferenceFilter {
     /// `YYYY-MM`, the month HR added it to.
     pub salary_month: Option<String>,
     pub state: Option<OpenDifferenceState>,
+    pub employee_id: Option<Uuid>,
     /// A part of the name or of the employee number.
     pub q: Option<String>,
 }
@@ -152,6 +167,7 @@ pub async fn list(
     let mut days = attendance::sheet::open_days(&mut tx, filter.legal_entity_id).await?;
     days.retain(|day| {
         month.is_none_or(|month| day.month == month)
+            && filter.employee_id.is_none_or(|id| day.employee == id)
             && salary_month.is_none_or(|month| day.salary_month == Some(month))
     });
     let mut items = read(module, &mut tx, days, None).await?;
@@ -181,6 +197,18 @@ pub async fn list(
         _ => PageInfo::last(),
     };
     Ok(OpenAttendanceDifferencePage { sum, items, page })
+}
+
+/// Something of `employee` is open and no run has it. For his final settlement: he may never be in a run again.
+/// No permission check: the caller checks its own.
+pub async fn waits_for_somebody(tx: &mut TenantTx, employee: Uuid) -> Result<bool, AppError> {
+    let mut days = attendance::sheet::open_days(tx, None).await?;
+    days.retain(|day| day.employee == employee);
+    if days.is_empty() {
+        return Ok(false);
+    }
+    let holders = attendance_difference::holders(tx, &[employee]).await?;
+    Ok(days.iter().any(|day| !holders.contains_key(&day.id)))
 }
 
 /// What the check of `(legal entity, month)` names before its run. Read it in the transaction in which the run
@@ -234,16 +262,31 @@ async fn runs(tx: &mut TenantTx) -> Result<HashMap<(Uuid, NaiveDate), Run>, AppE
         .collect()
 }
 
+/// What else decides the state of a difference.
+#[derive(Debug, Clone, Copy, Default)]
+struct Facts {
+    /// It has an amount.
+    priced: bool,
+    /// The run of the month of the day is locked.
+    paid: bool,
+    /// He left, and no later run covers him.
+    left: bool,
+    held_back: Option<(CarryReason, Run)>,
+}
+
 /// What `day` waits for, and the run it is about; None when it is settled. `holder` = the run with a payslip
-/// that has it, `target` = the run of its salary month, `priced` = it has an amount, `paid` = the run of the
-/// month of the day is locked.
+/// that has it, `target` = the run of its salary month, `held_back` = the run that named it without taking it,
+/// `left` = he is in no later run.
 fn state_of(
     day: &OpenDay,
     holder: Option<Run>,
     target: Option<Run>,
-    (priced, paid): (bool, bool),
+    facts: Facts,
 ) -> Option<(OpenDifferenceState, Option<Run>)> {
-    use OpenDifferenceState::{InRun, NoRun, NotInRun, NotPriced, Passed, Undecided};
+    use OpenDifferenceState::{
+        ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced, OverLimit, Passed,
+        Undecided,
+    };
 
     if let Some(run) = holder {
         return (run.status != RunStatus::Locked).then_some((InRun, Some(run)));
@@ -251,8 +294,18 @@ fn state_of(
     if day.salary_month.is_none() {
         return Some((Undecided, None));
     }
-    if !priced && paid {
+    if !facts.priced && facts.paid {
         return Some((NotPriced, None));
+    }
+    if facts.left {
+        return Some((FinalSettlement, None));
+    }
+    if let Some((reason, run)) = facts.held_back {
+        let state = match reason {
+            CarryReason::ConsentMissing => ConsentMissing,
+            _ => OverLimit,
+        };
+        return Some((state, Some(run)));
     }
     Some(match target {
         None => (NoRun, None),
@@ -275,6 +328,13 @@ async fn read(
     let employees: HashSet<Uuid> = days.iter().map(|day| day.employee).collect();
     let employees: Vec<Uuid> = employees.into_iter().collect();
     let holders = attendance_difference::holders(tx, &employees).await?;
+    let held_back = attendance_difference::held_back(tx, &employees).await?;
+    let waits = corrections::waits_for(tx, &employees).await?;
+    let ends: HashMap<Uuid, NaiveDate> = people::directory::employee_facts_of(tx, &employees)
+        .await?
+        .into_iter()
+        .filter_map(|person| Some((person.id, person.end_date?)))
+        .collect();
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     // The run of the check, also when the check made it for itself.
     let own_run = check.and_then(|run| runs.get(&(run.entity, run.month)).copied());
@@ -297,7 +357,15 @@ async fn read(
             .salary_month
             .and_then(|month| runs.get(&(day.entity, month)))
             .copied();
-        let Some((state, run)) = state_of(&day, holder, target, (amount.is_some(), paid)) else {
+        let facts = Facts {
+            priced: amount.is_some(),
+            paid,
+            left: waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement),
+            held_back: held_back
+                .get(&day.id)
+                .and_then(|(reason, run)| Some((*reason, *by_id.get(run)?))),
+        };
+        let Some((state, run)) = state_of(&day, holder, target, facts) else {
             continue;
         };
         // Told in the month HR added it to (the payslip warns too); a later check does not repeat it.
@@ -331,6 +399,7 @@ async fn read(
                 salary_month: day.salary_month.map(month_text),
                 run_month: run.map(|run| month_text(run.month)),
                 run_id: run.filter(|run| !gone(*run)).map(|run| run.id),
+                left_on: ends.get(&day.employee).copied().map(CivilDate::from_naive),
                 since: Timestamp::from_datetime(day.created_at),
                 days_waiting: (today - local_date(day.created_at)).num_days().max(0),
             })
@@ -393,14 +462,25 @@ mod tests {
 
     #[test]
     fn every_open_difference_says_what_it_waits_for() {
-        use OpenDifferenceState::{InRun, NoRun, NotInRun, NotPriced, Passed, Undecided};
+        use OpenDifferenceState::{
+            ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced, OverLimit, Passed,
+            Undecided,
+        };
         use RunStatus::{Approved, Calculated, Draft, Locked, Reviewed};
         let state = |salary, holder, target, facts| {
             state_of(&day(salary), holder, target, facts).map(|(state, _)| state)
         };
-        let known = (true, true);
+        let known = Facts {
+            priced: true,
+            paid: true,
+            ..Facts::default()
+        };
+        let unpriced = Facts {
+            paid: true,
+            ..Facts::default()
+        };
         assert_eq!(state(None, None, None, known), Some(Undecided));
-        assert_eq!(state(None, None, None, (false, true)), Some(Undecided));
+        assert_eq!(state(None, None, None, unpriced), Some(Undecided));
         assert_eq!(state(Some(10), None, None, known), Some(NoRun));
         for open in [Draft, Calculated] {
             let target = run(10, open);
@@ -416,8 +496,24 @@ mod tests {
         assert_eq!(state(Some(10), december, october, known), Some(InRun));
         // Paid: it is not open any more.
         assert_eq!(state(Some(10), run(12, Locked), october, known), None);
-        assert_eq!(state(Some(10), None, None, (false, true)), Some(NotPriced));
+        assert_eq!(state(Some(10), None, None, unpriced), Some(NotPriced));
         // September is not paid yet: its payslip will give the amount.
-        assert_eq!(state(Some(10), None, None, (false, false)), Some(NoRun));
+        assert_eq!(state(Some(10), None, None, Facts::default()), Some(NoRun));
+        // The run named it and left it out; that says more than "calculate again".
+        for (reason, expected) in [
+            (CarryReason::ConsentMissing, ConsentMissing),
+            (CarryReason::Art93HalfWageCap, OverLimit),
+        ] {
+            let back = Facts {
+                held_back: run(10, Calculated).map(|run| (reason, run)),
+                ..known
+            };
+            let target = run(10, Calculated);
+            assert_eq!(state(Some(10), None, target, back), Some(expected));
+            assert_eq!(state(Some(10), target, target, back), Some(InRun));
+            let gone = Facts { left: true, ..back };
+            assert_eq!(state(Some(10), None, target, gone), Some(FinalSettlement));
+            assert_eq!(state(None, None, None, gone), Some(Undecided));
+        }
     }
 }

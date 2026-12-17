@@ -32,6 +32,7 @@ pub struct OpenDifferenceQuery {
     /// What it waits for.
     #[param(inline)]
     pub state: Option<OpenDifferenceState>,
+    pub employee_id: Option<Uuid>,
     /// Part of the name or the employee code (at most 100 characters).
     pub q: Option<String>,
     /// Page size, 1–200 (default 50).
@@ -85,6 +86,7 @@ pub async fn list_open_attendance_differences(
         month: query.month,
         salary_month: query.salary_month,
         state: query.state,
+        employee_id: query.employee_id,
         q: query.q,
     };
     let caller = access::Caller {

@@ -21,6 +21,7 @@ Whoever prepares pay always learns which money still waits: who, how much, from 
 |---|---|
 | 1 | The month check names every attendance difference of earlier months that no locked salary has paid or taken, whatever month it waits for (`open_differences`). `GET /v1/payroll/open-differences` is the same as one list over all months, with filters and pages |
 | 1, at the source | HR chooses the month when he adds a difference (`open_months`, `salary_month`); before, it was always the earliest month, also one that never gets a run. The question before deleting a run says how many differences will wait again |
+| 1, somebody who left | He is named with his last day. While a run covers him it pays him; after that the state is FINAL_SETTLEMENT, and his end-of-service settlement warns ATTENDANCE_DIFFERENCES_OPEN. The warning changes no amount |
 | 3 | `GET /v1/payroll/open-payments`: one list over the months with names, amounts, days waited, filters and pages, under the right of the payments list |
 
 ## Decisions
@@ -37,11 +38,32 @@ Whoever prepares pay always learns which money still waits: who, how much, from 
 7. Salaries "not received" are in the list of fault 3 beside those not paid yet, with their own sum: the employee has the money in neither case.
 8. Not in the list of fault 3: months locked before payments were recorded (nobody knows), and corrections of payslips (own list since T-0203).
 
-## Open, for claude-orch
-**Moving a difference that is already added.** The database refuses any change of a settled difference (0042). So when HR added one to a month whose
-run was then deleted and will never be made, or the person left after the decision, it is named for ever but cannot be settled. Choosing the month beforehand makes this rare.
-A cure needs a migration (0065, replaces one trigger function): ADDED may go to another open month, or to "settled outside" with a reason, while no payslip
-holds it. Recommended as a small second slice once the numbers before 0065 are on main. Until then nobody should pay such an amount by hand AND make that run later.
+## Slice 2: move a difference that is already added (decided by claude-orch 2026-12-17, not built; migration 0065)
+**Why.** A settled difference cannot change (0042). When HR added one to a month whose run was deleted and will never be made, or the person left after the
+decision, it is named for ever but nobody can settle it. Until this slice is there: never pay such an amount by hand AND make that run later.
+
+**What a person can do** with a difference in the status ADDED, on the list of open differences:
+1. **Move it to another salary**: one of its open months (the list of slice 1), not the month it has now.
+2. **Mark it "settled outside"**: paid or taken outside payroll, for example in the final settlement. A reason of 3 to 300 characters is required.
+
+**Rules**
+- Right: `time.sheet.manage` covering the person, as for the decision. Nobody his own (the account owner may). Out of reach = 404.
+- Never after a LOCKED payslip holds it (409 ALREADY_PAID). Not while a payslip of a run that is not locked holds it or the run is being processed (409 IN_RUN, PAYROLL_BUSY):
+  delete or calculate that run first. The check and the change are one transaction under the lock of the legal entity, with the old and the new run held.
+- The decision itself stays: who, when, the day as it was and is, the accepted overtime. `decided_at` does not change, because the order of the decisions prices the days.
+- An amount against the employee keeps its rules: company setting, consent for exactly this amount, half of the wage. A recorded consent stays valid, because month, amount
+  and days are the same.
+- Audited (`time.sheet_difference.move`): from, to, who, when; the reason is not in the log.
+- The employee is told as today, when the run that takes it is locked. "Settled outside" tells him nothing by itself.
+
+**Database (0065, sign-off of claude-db).** Only the trigger function `time_sheet_differences_check` is replaced: ADDED may become ADDED with another open sheet of a later month
+of the same legal entity, or SETTLED_OUTSIDE with a reason; every other column unchanged. All other changes of a settled row stay refused.
+
+**Interface.** `POST /v1/time/sheet-differences/{id}/move` with `{ salary_month }` or `{ settled_outside: true, reason }`, and the `decided_at` the person saw (409 CHANGED). Answer: the
+difference. A port of attendance (beside `PayrollLocks`) asks payroll whether a payslip holds it.
+
+**Tests.** Both ways; for and against; held by an open, a sent and a locked run; two at once; own record, out of reach, other company; the run of the old month made later does not
+pay it; the amounts of other differences of that month do not change; the trigger refuses everything else.
 
 ## For the web (claude-web)
 | # | Wanted | Where the server helps |
@@ -50,6 +72,7 @@ holds it. Recommended as a small second slice once the numbers before 0065 are o
 | 1b | The same as a list over all months, reachable from the payroll home page, with the number on it | `GET /v1/payroll/open-differences` |
 | 1c | In the window "add to a salary": choose the month when `open_months` has more than one; the earliest is chosen beforehand. 409 `salary_month` MONTH_NOT_OPEN: read again | `SheetDifference.open_months`, `SheetDifferenceInput.salary_month` |
 | 1d | Deleting a run: say how many differences wait again when it is above 0 | `PayrollRunDeletion.attendance_differences` |
+| 1e | Settlement page: beside the new warning a link to the open differences of this person | `GET /v1/payroll/open-differences?employee_id=` |
 | 3 | One list "لم يُصرف بعد" over the months; a row opens the payments page of its run. Filters: company, month, status, waited at least n days, name. `is_own`: somebody else records it | `GET /v1/payroll/open-payments` |
 | 4 | Nothing: **solved by #541** (merged). With old totals the top button is "calculate again" and "send" is gone until then. Only try it once on an old run | — |
 | 5 | The overtime window has the warning since T-0149 part 4b (`EntryDialog.tsx`, `runAttendance.warnOne`), also in the build of the walk, but claude-qa did not see it. Find out why (another window, the answer came late, or it stands below the fold) and put it beside the hours field before saving | `GET /v1/payroll/runs/{id}/attendance` → `overtime` |
@@ -61,21 +84,23 @@ holds it. Recommended as a small second slice once the numbers before 0065 are o
 | s5 | The comparison with last month answered 500 once on a machine short of memory and worked at once again: "try again" in the block, not an empty one. No fault found in the server code | — |
 
 States and their words (proposal): UNDECIDED "لم يُقرَّر بعد: قرّره في كشف الحضور" · NO_RUN "ينتظر راتب {month}، ولا يوجد مسير لهذا الشهر: أنشئه" · NOT_IN_RUN
-"ينتظر راتب {month}: أعد حساب مسيره" · PASSED "أُرسل أو أُقفل راتب {month} بدونه: يدخل المسير التالي بعد إقفاله" · IN_RUN "محسوب في مسير {run_month}، ويُصرف بعد إقفاله" ·
+"ينتظر راتب {month}: أعد حساب مسيره" · PASSED "أُرسل أو أُقفل راتب {month} بدونه: يدخل المسير التالي بعد إقفاله" ·
+CONSENT_MISSING "عليه، وينتظر موافقته المكتوبة: سجّل تاريخها في مسير {run_month}" · OVER_LIMIT "عليه، ولم يتسع له حد الخصم في {run_month}: يُعاد في المسير التالي" ·
+FINAL_SETTLEMENT "غادر ولا يشمله مسير: سوّه في مخالصته" · IN_RUN "محسوب في مسير {run_month}، ويُصرف بعد إقفاله" ·
 NOT_PRICED "لا يمكن حسابه آليًا: سوّه يدويًا".
 
 ## For the neighbours
-- **#538**: an amount against the employee without consent is in no payslip, so its state here is NOT_IN_RUN ("calculate again"), which does not help. Whoever merges second
-  adds the state for "waits for consent or for the limit", and keeps `Priced` in `attendance_difference::due` (one line beside `consent_on`).
-- **T-0150 slice 3**: a salary that goes with the next one has a place in the state CARRIED, so it leaves `open-payments` by itself. Decide there whether it should stay with its own status.
+- **#538** is joined: CONSENT_MISSING and OVER_LIMIT come from what its payslips hold back (`facts.attendance.waiting`).
+- **T-0150 slice 3 (#543)** names carried salaries itself. `open-payments` keeps them **out of the sum `due`**: a place in the state CARRIED is in no row here. **Whoever merges second**
+  checks that this is still so, with a carried salary in the test `who_is_still_due_is_one_list_over_the_months`.
 
 ## Files / areas locked
 `backend/crates/payroll/src/{open_differences,open_payments,attendance_difference,month,run_delete,lib}.rs`, `backend/crates/attendance/src/sheet/{pay,differences,closed_shapes,mod}.rs`,
-`backend/bins/api/src/routes/payroll_open.rs`, their tests, `contracts/openapi.yaml`, the generated client.
+`backend/bins/api/src/routes/payroll_open.rs`, `backend/crates/eos/{Cargo.toml,src/settlements.rs}`, one line in each `eos.json`, their tests, `contracts/openapi.yaml`, the generated client.
 
 ## Evidence
-- Tests: `sheet_pay_db` (a month without a run, a deleted run, the choice of the month, for and against), `payments_db` (one list over the months), unit tests
+- Tests: `sheet_pay_db` (a month without a run, a deleted run, the choice of the month, for and against, consent and limit, somebody who left), `eos_custody_db` (the warning on the settlement), `payments_db` (one list over the months), unit tests
   of both new files, two rows in the permission matrix.
 - Run here: rustfmt, contract lint, client generated. **Nothing compiled and no test run here** (memory); CI is the test.
-- Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), a person who left after the decision, NOT_PRICED in the database,
+- Not tested: the state PASSED and IN_RUN of a run after it in the database (only as a unit test), NOT_PRICED in the database,
   many hundreds of open differences (each is priced on its own), the real screens.

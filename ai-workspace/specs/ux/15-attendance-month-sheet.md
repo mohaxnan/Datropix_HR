@@ -207,7 +207,8 @@ what changed, ask again) · already confirmed (`ALREADY_CONFIRMED`: name and tim
    Social insurance is not touched.
 6. Each difference is settled once. A later change of the same day makes a new one against the last settled value.
 7. Against the employee (money to take back): never selected in bulk, the dialog says `diff.against`, and it obeys the
-   half-wage limit like every deduction «verify» **[D7]**.
+   half-wage limit like every deduction. It is taken only when the date of his written consent to exactly this amount is recorded in
+   the run, and only whole; until then it waits and stays on every payslip (T-0229) **[D7]**.
    HR may choose another open month than the earliest (T-0231). Until a locked salary has it, every month check and the list of
    open differences name it: a month that never gets a run hides nothing.
 8. The employee left meanwhile: no next salary. The row offers only «سُوّي خارج الرواتب» with a reason.
@@ -382,7 +383,7 @@ Durations use `unit.*` (README §4). New term for the table of README §5: **ك�
 | Wage of an absence day, and whether it sits outside the half-wage limit | R-DD-05, R-DD-06 | as today |
 | Deducting the wage of late, early-leave and short minutes | R-DD-05 covers absence only | nothing unless the company chooses; `policy.legal` shown |
 | Any deduction for a missed punch | none found | not offered |
-| Taking back money paid in an earlier month, consent, limits | R-DD-01, R-DD-02 | HR decides each one |
+| Taking back money paid in an earlier month, consent, limits | R-DD-01, R-DD-02, R-DD-09 | HR decides each one, with his written consent (T-0229) |
 | Overtime: assignment, worked hours that HR refuses, daily and yearly limits, rest days and holidays | R-OT-01 … R-OT-06, R-WH-09 | warnings only |
 
 ## 17. Decisions
