@@ -986,7 +986,9 @@ async fn consent(
         amount: Money::from_halalas(amount),
         consent_on: Some(CivilDate::from_ymd(2026, 12, 1).unwrap()),
     };
-    payroll::deduction_limit::record_consent(&w.module, &caller(&w.hr), &meta(), run, &input).await
+    // The owner: HR is one of the employees.
+    payroll::deduction_limit::record_consent(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
 }
 
 /// The confirmed absence turns out to be a sick day at 75 %: this run keeps the absence and takes nothing for

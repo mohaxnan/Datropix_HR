@@ -4617,6 +4617,16 @@ async fn a_deduction_above_a_special_limit_is_a_hint() {
         after.deduction_amount.halalas() - before.deduction_amount.halalas(),
         130_001 + 25_001 + 1
     );
+    // Together they are above half of the wage, so only a court lets them be sent (T-0229).
+    let decision = payroll::deduction_limit::CourtDecisionInput {
+        reference: "SYN-1".into(),
+        decided_on: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+        month_amount: None,
+        share_bp: Some(7_500),
+    };
+    payroll::deduction_limit::create_court_decision(&w.module, &hr, &meta(), w.saudi, &decision)
+        .await
+        .unwrap();
     payroll::runs::review(&w.module, &hr, &meta(), run)
         .await
         .unwrap();

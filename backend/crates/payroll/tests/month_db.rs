@@ -556,6 +556,8 @@ async fn the_month_names_its_next_step_and_whom_it_waits_for() {
     let step = next(&w, &w.hr).await;
     assert_eq!(step.step, PayrollMonthStepCode::Calculate);
     assert_eq!((named(&step), step.waits_for_count), (vec!["HR01"], 2));
+    // T-0229: HR recorded that the contract of E3 goes on; without it the run is not sent.
+    contract(&w, "E3", None).await;
     let run = new_run(&w).await;
     calculate(&w, run).await;
     assert_eq!(next(&w, &w.hr).await.step, PayrollMonthStepCode::Send);

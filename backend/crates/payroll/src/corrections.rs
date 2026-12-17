@@ -1133,7 +1133,7 @@ pub(crate) async fn refuse_own(
     if own == Some(employee_id) {
         return Err(AppError {
             code: ErrorCode::Forbidden,
-            message: "Somebody else corrects your own payslip.".to_owned(),
+            message: "Somebody else has to do this for your own salary.".to_owned(),
             details: vec![field_error("employee_id", "OWN_PAYSLIP")],
         });
     }

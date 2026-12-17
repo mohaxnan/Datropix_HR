@@ -458,7 +458,7 @@ async fn his_last_day_lets_the_run_go_too() {
     let run = run(&w).await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
-        "UPDATE employees SET end_date = DATE '2026-08-31' WHERE tenant_id = $1 AND id = $2",
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-08-31' WHERE tenant_id = $1 AND id = $2",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.people["X1"])
