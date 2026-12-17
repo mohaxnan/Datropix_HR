@@ -3351,3 +3351,70 @@ async fn a_question_is_sent_once_a_day_and_only_when_it_can_be_answered() {
     assert_eq!(code(&error), "OWN_LOAN");
     w.db.drop_database().await;
 }
+
+/// T-0228 with T-0229: the installment HR postponed falls into a month of unpaid sick days. Half of the small
+/// wage due leaves no room for it, so it waits, nothing stops the run, and the next month takes it.
+#[tokio::test]
+async fn a_postponed_installment_waits_behind_unpaid_sick_days() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let loan = approved(&w, &w.staff, &input(None, 100_000, 1, "2027-05")).await;
+    let loan = pay(&w, loan.id).await.unwrap();
+    let postpone = PostponeInput {
+        installment_seqs: vec![1],
+        reason: "Synthetic postpone reason".to_owned(),
+        schedule_version: loan.schedule_version,
+    };
+    let moved = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone)
+        .await
+        .unwrap();
+    assert_eq!(moved.next_installment.unwrap().due_month, "2027-06");
+    // 120 days from 1 March 2027: the days 93 to 120 are 1 to 28 June, without pay.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    let stored = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2027-03-01', DATE '2027-06-28', 120, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick' LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.senior)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    let june = calculated_run(&w, "2027-06").await;
+    // 13,000.00 / 30 × 28.
+    assert_eq!(
+        payslip_line(&w, june, w.senior, "SICK_LEAVE_REDUCED").await,
+        Some(1_213_333)
+    );
+    assert_eq!(
+        payslip_line(&w, june, w.senior, "LOAN_INSTALLMENT").await,
+        None
+    );
+    let slip = payroll::payslips::get(&w.payroll, &hr, june, w.senior)
+        .await
+        .unwrap();
+    let carried: Vec<_> = slip
+        .facts
+        .carried_forward
+        .iter()
+        .map(|line| (line.code.as_str(), line.amount))
+        .collect();
+    assert_eq!(carried, [("LOAN_INSTALLMENT", 100_000)]);
+    let stops = payroll::sending::of_run(&w.payroll, &hr, june)
+        .await
+        .unwrap();
+    assert!(stops.items.iter().all(|stop| stop.employee.id != w.senior));
+    // No day of the loan is lost: July takes it.
+    let july = calculated_run(&w, "2027-07").await;
+    assert_eq!(
+        payslip_line(&w, july, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
+}

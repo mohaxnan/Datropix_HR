@@ -20,6 +20,13 @@
   engine carries the guard (`loans::decide_guard`); `DecideAttempt` has `last_step`. #525 must drop `days` and `since` in `lost_share_on` (card).
   LESSONS: a rule that depends on the whole history breaks silently behind a date limit in the query; take a field away so that the other branch does
   not compile instead of merging wrong; a shell command above about 30 KB is refused on Windows: write files with the Write tool.
+- 2026-12-17 IN REVIEW T-0229 payroll law, server (branch task/T-0229-law-payroll from the head of #525, worktree `.claude/worktrees/be-t0229`, migration
+  0060): `payroll/src/deduction_limit.rs` (half of the wage, court decisions, consents) and `sending.rs` (`stops_of` = the one list of what stops a run).
+  Payslips without `facts.deduction_limit` are from the release before: open runs ask for a new calculation, sent ones are locked as approved.
+  Not compiled locally; proof = a scratch branch with a full run.
+  LESSONS: before a rule stops a run, ask what HR can do about it: a settled attendance difference cannot be changed, so it waits instead of stopping
+  everybody's pay; a new rule needs a mark in the stored payslip that tells which release calculated it; a scratch CI step that uploads the dumped
+  `openapi.json` lets `node contracts/tools/src/cli.mjs check --server-json` prove the contract here without a build.
 - 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
   says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
   `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.

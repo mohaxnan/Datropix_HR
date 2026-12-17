@@ -224,6 +224,7 @@ async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) 
         days: None,
         note: Some(note.to_owned()),
         idempotency_key: None,
+        consent_on: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), w.run, &input)
         .await

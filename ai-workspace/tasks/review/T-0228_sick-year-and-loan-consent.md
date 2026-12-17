@@ -84,6 +84,14 @@ consent. HR sees what is already wrong; the system repairs nothing by itself.
 - The list of underpaid payslips looks at the leaves the payslip counted: as at the confirmation of its attendance sheet, else as at the lock or the last
   correction. A day that changed since is settled by its own difference, so no money is shown twice.
 
+## Together with T-0229 (#538, on main)
+- The sick year decides the wage due, and the half of Art. 93 is taken of it. Order of the deductions: social insurance, typed entries, differences with a
+  consent, loans, penalties, custody charges, corrections. An installment that was postponed into such a month waits like any other.
+- A moved sick year can change the amount of a difference: the consent to the old amount no longer covers it, and it waits again.
+- A run sent before the release is locked unchanged by the rules of #538, but not when a sick day in it costs something else now: the check at the lock
+  then sends it back to be calculated.
+- A sick leave needs its paper in a company that starts now; nothing of that changes the count.
+
 ## Review notes closed here (q534)
 - q534-1: postponing is checked in the months the installments fall into, together with the other loans, also when the employee asked for it
   (his approved request then ends NOT_APPLIED, CONSENT_REQUIRED). Inside the limit he postpones freely.
