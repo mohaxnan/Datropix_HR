@@ -92,7 +92,7 @@ describe('asking for a short absence', () => {
     await waitFor(() => expect(within(dialog).getByText('Covers of the work time').nextElementSibling).toHaveTextContent('2 hours'));
     expect(within(dialog).getByText('Left after this request').nextElementSibling).toHaveTextContent('2 hours');
     expect(within(dialog).getByText(/^Once approved, the attendance sheet does not count these hours/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/does not change the salary now/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/they are not deducted from the salary/)).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Bank appointment');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(await screen.findByText('The short absence request was sent for approval.')).toBeInTheDocument();
@@ -153,7 +153,7 @@ describe('asking for a short absence', () => {
   });
 
   it.each([
-    ['LATER_DIFFERENCE', /sheet is confirmed\. An approval may show as a difference/],
+    ['LATER_DIFFERENCE', /sheet is confirmed, so an approval does not change its numbers/],
     ['PAY_RUN_CLOSED', /an approval changes nothing by itself/],
   ] as const)('a closed month is said before sending: %s', async (effect, words) => {
     const api = setup();

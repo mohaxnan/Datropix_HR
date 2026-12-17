@@ -26,8 +26,8 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - A request of hours on ONE work day (type `short_absence`, default path: the direct manager). Rights: the two of corrections; taking an
   approved one back: `time.sheet.manage`, or the employee himself before it begins.
 - `compute::Away` takes approved hours out before lateness, early leave and missing hours are judged, with the grace of the pattern for the
-  rest. `ComputedDay::result` stays WITHOUT them (payroll and the attendance pages read it); `ComputedDay::with_absence` has them and only the
-  sheet reads it. Part 3 of T-0149 brings them to the salary by reading the sheet: do not move them into `result`.
+  rest. `ComputedDay::result` stays WITHOUT them (the attendance pages read it); `ComputedDay::with_absence` has them: the sheet reads it, and
+  payroll through `ComputedDay::settled`. Only the check of a pay run sent before T-0149 part 3 still reads `result`: do not move them into it.
 - A day without any punch stays an absence. A day settled this way keeps its POLICY row, with `excused_minutes` and `short_absences`.
 - Limit: `time.short_absence_month_minutes` (0 = none) and `time.short_absence_over_limit` (WARN / STOP), counted over waiting and approved
   ones of the month under one advisory lock per employee.
@@ -42,7 +42,10 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - Reach: reading needs `time.attendance.read` beyond oneself; deciding `time.sheet.manage`; the manager's answer `time.sheet.review`.
   Nobody decides his own record (403 `OWN_RECORD`), except the account owner. Another company's ids give 404.
 - Reasons and notes are under RLS and never in logs or in the audit log.
-- Not here yet: payroll reading the sheet (part 3). Nothing here changes pay.
+- Payroll reads the month through `sheet/pay.rs`: `pay_month` (days with the answers applied, by the sheet of each day's legal entity),
+  `versions_in_force`, and for differences `added_differences` + `corrected_month`. No money here.
+- An hours-per-week pattern is not judged in a week with a leave, a holiday, an exempt day or a day outside his service (b415-2): its hours
+  are those of a whole week, and short hours can cost money now.
 
 ### Confirm and reopen (`sheet/confirm.rs`)
 - One transaction: legal entity lock → sheet row → compute → checks → version → all days → pointer → event → notices → audit.
@@ -68,8 +71,8 @@ monthly attendance sheet. Migrations 0019, 0033, 0039 and 0042 (the sheet).
 - `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
 - People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
   them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
-- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity. The employee is not told until
-  payroll reads the sheet (part 3). Right and reach are checked before the lock of the legal entity and again under it.
+- Nobody settles his own difference. `ADDED` goes to the first open later sheet of the same legal entity. The employee is told by
+  payroll when that pay run is locked. Right and reach are checked before the lock of the legal entity and again under it.
 - `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
 - Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.

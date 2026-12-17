@@ -112,9 +112,16 @@ export const payrollApi = {
   deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
-  /** Marks the run reviewed AND sends it to the approvals engine (one step on the server). */
-  review: (client: ApiClient, runId: string) =>
-    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', { params: run(runId) }),
+  /**
+   * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
+   * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
+   */
+  review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
+    client.POST('/v1/payroll/runs/{run_id}/review', {
+      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
+    }),
+  /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
+  attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
   lock: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/lock', { params: run(runId) }),
   listEntries: (client: ApiClient, runId: string) =>

@@ -26,7 +26,7 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
-use tenancy::settings;
+use tenancy::settings::{self, SheetAttendanceSource, SheetDeductionRule};
 use uuid::Uuid;
 
 use sheet_world::*;
@@ -81,6 +81,18 @@ fn split<T: std::fmt::Debug>(one: Result<T, AppError>, two: Result<T, AppError>)
 }
 
 // --- confirm --------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_confirmed_sheet_says_where_payroll_takes_attendance_from_now() {
+    let w = confirmed().await;
+    set(&w, settings::ATTENDANCE_SOURCE, "LIVE".into()).await;
+    set(&w, settings::EARLY_LEAVE_DEDUCTION, "MINUTE_RATE".into()).await;
+    let policy = header(&w, &w.hr).await.policy;
+    assert_eq!(policy.attendance_source, SheetAttendanceSource::Live);
+    // What the minutes cost stays as it was confirmed.
+    assert_eq!(policy.early_leave_deduction, SheetDeductionRule::Unset);
+    w.db.drop_database().await;
+}
 
 #[tokio::test]
 async fn a_sheet_is_confirmed_once_everything_is_decided() {
@@ -1509,7 +1521,7 @@ async fn everybody_reads_his_own_month() {
         "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
     )
     .await;
-    assert_eq!(told, 0, "not before payroll reads the sheet");
+    assert_eq!(told, 0, "payroll tells him when the salary is locked");
 
     let unlinked = member_with_role(
         w.db.migrator(),
