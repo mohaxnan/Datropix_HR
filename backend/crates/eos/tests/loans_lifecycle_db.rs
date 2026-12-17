@@ -3046,8 +3046,10 @@ async fn postponing_never_stacks_two_loans_above_the_limit() {
         reason: "Synthetic postpone reason".to_owned(),
         schedule_version: loan.schedule_version,
     };
-    let refused = loans::lifecycle::postpone(&w.loans, &hr, &meta(), first.id, &postpone(&first));
-    needs_consent(&refused.await.unwrap_err());
+    let m = meta();
+    let wanted = postpone(&first);
+    let refused = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted).await;
+    needs_consent(&refused.unwrap_err());
     let same = loan_of(&w, first.id).await;
     assert_eq!(same.installments, first.installments);
     assert_eq!(same.schedule_version, first.schedule_version);
@@ -3091,8 +3093,10 @@ async fn postponing_never_stacks_two_loans_above_the_limit() {
     }
     // June is free now.
     let first = loan_of(&w, first.id).await;
-    let moved = loans::lifecycle::postpone(&w.loans, &hr, &meta(), first.id, &postpone(&first));
-    let moved = moved.await.unwrap();
+    let wanted = postpone(&first);
+    let moved = loans::lifecycle::postpone(&w.loans, &hr, &m, first.id, &wanted)
+        .await
+        .unwrap();
     assert!(
         moved
             .installments
