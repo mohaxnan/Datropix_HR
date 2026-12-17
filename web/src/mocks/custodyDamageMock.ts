@@ -98,7 +98,7 @@ export function seedDamage(db: Custody, colleagueId: string): void {
     const item: Assignment = {
       ...db.assignments[1]!,
       id: `c1000000-0000-4000-8000-0000000001${n}`,
-      asset_code: `IT-010${n}`,
+      asset_code: `IT-01${n}`,
       asset_name: name,
       employee_id: employeeId,
       status: 'RETURNED',
