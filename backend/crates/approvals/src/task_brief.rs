@@ -26,6 +26,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("leave", &["days"]),
     ("attendance_correction", &["work_date"]),
     ("short_absence", &["work_date", "from_time", "to_time"]),
+    ("overtime_request", &["work_date", "minutes"]),
     ("custody_request", &["kind", "category"]),
     ("letter", &["letter_type", "language"]),
     (

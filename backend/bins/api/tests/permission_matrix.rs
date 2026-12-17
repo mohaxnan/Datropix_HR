@@ -557,6 +557,7 @@ struct TimeIds {
     correction: Uuid,
     /// T-0207: an approved short absence of the fixture employee.
     short_absence: Uuid,
+    overtime_request: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
     spare_pattern: Uuid,
@@ -857,6 +858,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         assignment,
         correction,
         short_absence,
+        overtime_request,
         ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1020,6 +1022,44 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/time/short-absences/{short_absence_id}/withdrawal",
             format!("/v1/time/short-absences/{short_absence}/withdrawal"),
+            Some(json!({"reason": "Synthetic reason"})),
+            HR,
+        ),
+        // T-0207 slice 2: his overtime. The same rights.
+        case(
+            "GET",
+            "/v1/time/overtime-requests",
+            "/v1/time/overtime-requests".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/overtime-requests",
+            "/v1/time/overtime-requests".into(),
+            Some(json!({
+                "employee_id": employee, "work_date": "2026-11-11", "minutes": 120, "reason": "Synthetic order"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/overtime-requests/preview",
+            format!("/v1/time/overtime-requests/preview?employee_id={employee}&work_date=2026-11-11"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/overtime-requests/{overtime_request_id}",
+            format!("/v1/time/overtime-requests/{overtime_request}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/overtime-requests/{overtime_request_id}/withdrawal",
+            format!("/v1/time/overtime-requests/{overtime_request}/withdrawal"),
             Some(json!({"reason": "Synthetic reason"})),
             HR,
         ),
@@ -4116,6 +4156,28 @@ async fn time_ids(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    let overtime_request = attendance::overtime_request::submit(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::overtime_request::OvertimeRequestInput {
+            employee_id: Some(employee_id),
+            work_date: kernel::CivilDate::from_ymd(2026, 11, 10).unwrap(),
+            minutes: 60,
+            reason: "Matrix overtime".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE time_overtime_requests SET status = 'APPROVED', decided_at = now() WHERE id = $1",
+    )
+    .bind(overtime_request.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
     let spare = attendance::shifts::create(
         &module,
@@ -4228,6 +4290,7 @@ async fn time_ids(
         assignment: assignment.id,
         correction: correction.id,
         short_absence: short_absence.id,
+        overtime_request: overtime_request.id,
         spare_pattern: spare.id,
         draft: draft.items[0].id,
         future: future.id,
@@ -4453,6 +4516,7 @@ fn the_matrix_lists_every_documented_operation() {
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
             short_absence: Uuid::nil(),
+            overtime_request: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
@@ -4923,6 +4987,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ),
         ("payroll_run", json!({"net_total": -1})),
         ("short_absence", json!({"to_time": "16:00"})),
+        ("overtime_request", json!({"minutes": 600})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)

@@ -186,10 +186,12 @@ struct Checked<'a> {
     accepted_minutes: Option<i64>,
 }
 
-/// The fields of a decision on a row with `computed` overtime minutes.
+/// The fields of a decision on a row with `computed` overtime minutes, of which HR was offered `offered`. Any
+/// other number than the offer is explained.
 fn check_fields(
     input: &SheetDecisionInput,
     computed: i64,
+    offered: i64,
 ) -> Result<Checked<'_>, SheetRefusalCode> {
     let reason = check_text(input.reason.as_deref(), 3, 300)
         .map_err(|()| SheetRefusalCode::InvalidReason)?;
@@ -199,8 +201,8 @@ fn check_fields(
         None if !accepts => None,
         _ => return Err(SheetRefusalCode::InvalidMinutes),
     };
-    let partly = accepted_minutes.is_some_and(|minutes| minutes < computed);
-    if reason.is_none() && (partly || input.decision.needs_reason()) {
+    let other = accepted_minutes.is_some_and(|minutes| minutes != offered);
+    if reason.is_none() && (other || input.decision.needs_reason()) {
         return Err(SheetRefusalCode::ReasonRequired);
     }
     Ok(Checked {
@@ -324,7 +326,7 @@ fn check_decision<'a>(
     if records.decision(input.employee_id, day, item).is_some() {
         return Err(SheetRefusalCode::AlreadyDecided);
     }
-    check_fields(input, day.overtime_minutes)
+    check_fields(input, day.overtime_minutes, day.offered_minutes())
 }
 
 async fn store(
@@ -753,7 +755,8 @@ mod tests {
         use SheetDecisionCode::{Accepted, Confirmed, Excused, Kept, NotAWorkDay, Refused, Waived};
         use SheetRefusalCode::{InvalidMinutes, InvalidReason, ReasonRequired};
         let check = |code, minutes, reason| {
-            check_fields(&input(code, minutes, reason), 120).map(|checked| checked.accepted_minutes)
+            check_fields(&input(code, minutes, reason), 120, 120)
+                .map(|checked| checked.accepted_minutes)
         };
         assert_eq!(check(Confirmed, None, None), Ok(None));
         assert_eq!(check(Kept, None, Some("  ")), Ok(None));
@@ -770,6 +773,17 @@ mod tests {
             assert_eq!(check(Accepted, minutes, None), Err(InvalidMinutes));
         }
         assert_eq!(check(Refused, Some(10), Some("why")), Err(InvalidMinutes));
+        // T-0207: an hour was approved, two were worked. The hour needs no words, more or less of it does.
+        let asked = |minutes, reason| {
+            check_fields(&input(Accepted, Some(minutes), reason), 120, 60)
+                .map(|checked| checked.accepted_minutes)
+        };
+        assert_eq!(asked(60, None), Ok(Some(60)));
+        for minutes in [30, 120] {
+            assert_eq!(asked(minutes, None), Err(ReasonRequired));
+            assert_eq!(asked(minutes, Some("why")), Ok(Some(minutes)));
+        }
+        assert_eq!(asked(121, Some("why")), Err(InvalidMinutes));
     }
 
     #[test]

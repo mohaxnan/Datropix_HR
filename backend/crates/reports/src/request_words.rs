@@ -37,6 +37,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("from_time", "من الساعة", "From", Kind::Time),
     ("to_time", "إلى الساعة", "To", Kind::Time),
     ("minutes", "المدة بالدقائق", "Minutes away", Kind::Count),
+    ("worked_minutes", "الإضافي المحسوب من البصمات بالدقائق", "Overtime counted from the punches, in minutes", Kind::Count),
     ("month_minutes", "مجموع دقائق الشهر مع هذا الطلب", "Minutes this month, this request included", Kind::Count),
     ("limit_minutes", "حد الشركة الشهري بالدقائق", "Company limit per month, in minutes", Kind::Count),
     ("kind", "النوع", "Kind", Kind::Code),
@@ -70,6 +71,18 @@ const OF_TYPE: &[(&str, &str, &str, &str)] = &[
         "work_date",
         "يوم الاستئذان",
         "Day of the absence",
+    ),
+    (
+        "overtime_request",
+        "work_date",
+        "يوم العمل الإضافي",
+        "Day of the overtime",
+    ),
+    (
+        "overtime_request",
+        "minutes",
+        "المطلوب بالدقائق",
+        "Minutes asked for",
     ),
 ];
 
@@ -160,6 +173,10 @@ mod tests {
             ("اليوم المطلوب تصحيحه", "Day to correct")
         );
         assert_eq!(day("short_absence"), ("يوم الاستئذان", "Day of the absence"));
+        assert_eq!(
+            day("overtime_request"),
+            ("يوم العمل الإضافي", "Day of the overtime")
+        );
         // Each exception is about a fact the paper prints.
         for (_, fact, _, _) in OF_TYPE {
             assert!(FACTS.iter().any(|(key, ..)| key == fact), "{fact}");

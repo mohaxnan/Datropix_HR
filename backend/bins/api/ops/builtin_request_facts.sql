@@ -60,6 +60,11 @@ WITH record AS (
                'month_minutes', month_minutes, 'limit_minutes', limit_minutes))
     FROM time_short_absences
     UNION ALL
+    SELECT 'overtime_request', id, approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object('work_date', work_date, 'minutes', minutes,
+                                                'worked_minutes', worked_minutes))
+    FROM time_overtime_requests
+    UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
     UNION ALL

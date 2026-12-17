@@ -234,6 +234,8 @@ struct Records {
     corrections: HashMap<(Uuid, NaiveDate), SheetPendingCorrection>,
     /// The short absences that wait or were approved.
     short_absences: HashMap<(Uuid, NaiveDate), Vec<SheetShortAbsence>>,
+    /// The overtime requests that wait, were approved or were refused.
+    overtime_requests: HashMap<(Uuid, NaiveDate), Vec<SheetOvertimeRequest>>,
     leaves: HashMap<Uuid, Vec<PendingLeave>>,
     accepted_this_year: HashMap<Uuid, i64>,
 }
@@ -609,6 +611,8 @@ async fn records_with(
         accepted_this_year: accepted_in_year(tx, &ids, scope).await?,
         corrections: pending_corrections(tx, &ids, scope).await?,
         short_absences: crate::short_absence::on_sheet(tx, &ids, scope.from, scope.last).await?,
+        overtime_requests: crate::overtime_request::on_sheet(tx, &ids, scope.from, scope.last)
+            .await?,
         ..Records::default()
     };
     let pending = calendar
@@ -645,6 +649,8 @@ async fn confirmed_records(
         opinions: opinions_of(tx, stored.id, ids).await?,
         exclusions: exclusions_of(tx, stored.id, ids).await?,
         short_absences: crate::short_absence::on_sheet(tx, ids, scope.from, scope.last).await?,
+        overtime_requests: crate::overtime_request::on_sheet(tx, ids, scope.from, scope.last)
+            .await?,
         ..Records::default()
     };
     let rows = sqlx::query(concat!(
@@ -687,6 +693,7 @@ async fn confirmed_records(
             overtime_accepted_by_pattern: overtime > 0 && !decided,
             over_cap_minutes: 0,
             excused_minutes: value.excused_minutes,
+            overtime_requested_minutes: value.overtime_requested_minutes,
         });
     }
     records.count_this_month();

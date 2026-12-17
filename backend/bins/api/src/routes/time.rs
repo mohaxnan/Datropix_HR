@@ -54,7 +54,7 @@ use crate::routes::AppState;
 use crate::routes::letters::PdfDocument;
 use crate::routes::reports::{XlsxWorkbook, attachment};
 
-fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+pub(super) fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
         principal,
         access: state.access.as_ref(),
@@ -62,7 +62,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 }
 
 /// The module with the leave calendar (approved leave + public holidays of the leave module).
-fn module(state: &AppState) -> Attendance {
+pub(super) fn module(state: &AppState) -> Attendance {
     Attendance::new(
         state.database.clone(),
         Arc::new(SystemClock),
@@ -771,7 +771,7 @@ pub struct EmployeeRuleQuery {
 }
 
 /// The module with the payroll module's locked months (T-0144 D4).
-fn time_module(state: &AppState) -> Attendance {
+pub(super) fn time_module(state: &AppState) -> Attendance {
     module(state).with_payroll_locks(Arc::new(payroll::time_locks::LockedMonths))
 }
 

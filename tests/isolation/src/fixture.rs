@@ -384,6 +384,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("approved short absence");
+    // T-0207 slice 2: an approved overtime request that can be taken back (withdrawn_by FK probe).
+    sqlx::query(
+        "INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason, status, decided_at) \
+         VALUES ($1, $2, DATE '2026-04-05', 60, $3, 'APPROVED', now())",
+    )
+    .bind(id)
+    .bind(employee)
+    .bind(&marker)
+    .execute(&mut *tx)
+    .await
+    .expect("approved overtime request");
     let shift: Uuid = sqlx::query_scalar(
         "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
          VALUES ($1, $2, 'وردية', $3, TIME '08:00', TIME '17:00', '{1,2,3,4,7}') RETURNING id",

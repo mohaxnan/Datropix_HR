@@ -458,11 +458,12 @@ fn conflict(field: &str, detail: &str, message: &str) -> AppError {
     refusal(ErrorCode::Conflict, field, detail, message)
 }
 
-/// The fields of a decision on a difference with `waiting` overtime minutes; the accepted minutes
-/// when there is something to accept.
+/// The fields of a decision on a difference with `waiting` overtime minutes, of which HR was offered `offered`;
+/// the accepted minutes when there is something to accept.
 fn check_fields(
     input: &SheetDifferenceInput,
     waiting: i64,
+    offered: i64,
 ) -> Result<(Option<i64>, Option<&str>), AppError> {
     let reason = check_text(input.reason.as_deref(), 3, 300)
         .map_err(|()| invalid("reason", "INVALID_LENGTH"))?;
@@ -473,8 +474,8 @@ fn check_fields(
         None => None,
         Some(_) => return Err(invalid("accepted_minutes", "INVALID_VALUE")),
     };
-    let partly = accepted.is_some_and(|minutes| minutes < waiting);
-    if reason.is_none() && (partly || input.action != SheetDifferenceAction::Add) {
+    let other = accepted.is_some_and(|minutes| minutes != offered);
+    if reason.is_none() && (other || input.action != SheetDifferenceAction::Add) {
         return Err(invalid("reason", "REQUIRED"));
     }
     Ok((accepted, reason))
@@ -526,7 +527,11 @@ pub async fn decide_difference(
             "This day changed. Read it again before you decide.",
         ));
     }
-    let (accepted, reason) = check_fields(input, row.after.overtime_waiting_minutes)?;
+    let (waiting, offered) = (
+        row.after.overtime_waiting_minutes,
+        row.after.offered_minutes(),
+    );
+    let (accepted, reason) = check_fields(input, waiting, offered)?;
     row.status = match input.action {
         SheetDifferenceAction::Add => SheetDifferenceStatus::Added,
         SheetDifferenceAction::Ignore => SheetDifferenceStatus::Ignored,
@@ -665,7 +670,7 @@ mod tests {
     fn minutes_and_reasons_follow_the_action() {
         use SheetDifferenceAction::{Add, Ignore, SettleOutside};
         let check = |action, minutes, reason, waiting| {
-            check_fields(&input(action, minutes, reason), waiting)
+            check_fields(&input(action, minutes, reason), waiting, waiting)
                 .map(|(accepted, _)| accepted)
                 .map_err(|error| {
                     let detail = &error.details[0];

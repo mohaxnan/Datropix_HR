@@ -976,6 +976,7 @@ pub(crate) mod tests {
             overtime_refused_minutes: 0,
             overtime_waiting_minutes: 0,
             excused_minutes: 0,
+            overtime_requested_minutes: None,
         }
     }
 

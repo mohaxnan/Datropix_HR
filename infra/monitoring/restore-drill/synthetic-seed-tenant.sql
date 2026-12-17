@@ -263,6 +263,10 @@ SELECT tenant_id, id, DATE '2026-03-05', TIMESTAMPTZ '2026-03-05 05:00Z', TIMEST
        'Synthetic absence'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
+-- T-0207 slice 2 (migration 0064): overtime asked for, approved.
+INSERT INTO time_overtime_requests (tenant_id, employee_id, work_date, minutes, reason)
+SELECT tenant_id, id, DATE '2026-03-05', 60, 'Synthetic overtime' FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE time_overtime_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);

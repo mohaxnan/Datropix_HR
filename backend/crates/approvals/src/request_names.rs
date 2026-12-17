@@ -59,6 +59,11 @@ const BUILTIN: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "overtime_request",
+        "time",
+        &["work_date", "minutes", "worked_minutes"],
+    ),
+    (
         "discipline_penalty",
         "discipline",
         &[

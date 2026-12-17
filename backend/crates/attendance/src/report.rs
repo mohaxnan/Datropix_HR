@@ -282,6 +282,9 @@ pub struct ComputedDay {
     pub result: DayResult,
     /// The day with its approved short absences taken out, for the monthly sheet and for payroll (T-0207).
     pub with_absence: Option<WithAbsence>,
+    /// The overtime minutes an approved request asks for (T-0207). It changes no number of the day: the monthly
+    /// sheet offers them to HR.
+    pub overtime_requested_minutes: Option<i64>,
 }
 
 impl ComputedDay {
@@ -388,6 +391,7 @@ pub(crate) async fn compute_days(
     let punches = punches_between(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
     let absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
+    let overtime = crate::overtime_request::approved(tx, &ids, read_from, to).await?;
     let no_units = Vec::new();
     for employee in employees {
         let chain = units.get(&employee.id).unwrap_or(&no_units);
@@ -484,6 +488,7 @@ pub(crate) async fn compute_days(
                 exact_late_minutes,
                 result,
                 with_absence,
+                overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
             });
             let Some(next) = date.succ_opt() else { break };
             date = next;

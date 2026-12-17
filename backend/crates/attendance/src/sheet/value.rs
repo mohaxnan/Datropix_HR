@@ -7,6 +7,7 @@ use tenancy::settings::{SheetDeductionRule, SheetPolicy};
 use super::SheetDayValue;
 use super::days::SheetDay;
 use crate::compute::DayStatus;
+use crate::overtime_request::{answer_holds, offered};
 
 /// A whole day's wage in basis points.
 const WHOLE_DAY: i32 = 10_000;
@@ -74,7 +75,7 @@ impl SheetDayValue {
     pub fn key(&self) -> String {
         let side =
             |at: Option<Timestamp>| at.map_or(0, |at| at.as_datetime().timestamp()).to_string();
-        format!(
+        let mut key = format!(
             "{:?}.{}.{}.{}.{}{}{}.{}.{}.{}.{}.{}.{}",
             self.status,
             self.leave_type_code.as_deref().unwrap_or(""),
@@ -89,6 +90,18 @@ impl SheetDayValue {
             self.overtime_accepted_minutes,
             self.overtime_refused_minutes,
             self.overtime_waiting_minutes
+        );
+        if let Some(requested) = self.overtime_requested_minutes {
+            key.push_str(&format!(".r{requested}"));
+        }
+        key
+    }
+
+    /// The waiting overtime HR is offered to accept: the smaller of the approved and the worked minutes (T-0207).
+    pub fn offered_minutes(&self) -> i64 {
+        offered(
+            self.overtime_requested_minutes,
+            self.overtime_waiting_minutes,
         )
     }
 }
@@ -112,6 +125,7 @@ impl SheetDay {
             overtime_refused_minutes: 0,
             overtime_waiting_minutes: if by_pattern { 0 } else { self.overtime_minutes },
             excused_minutes: self.excused_minutes,
+            overtime_requested_minutes: self.overtime_requested_minutes,
         }
     }
 
@@ -135,7 +149,16 @@ impl SheetDay {
         value.absence_excused = value.status == DayStatus::Absent && before.absence_excused;
         value.minutes_waived = before.minutes_waived && before.minutes() == value.minutes();
         let decided = before.overtime_accepted_minutes + before.overtime_refused_minutes;
-        if self.overtime_minutes > 0 && decided == self.overtime_minutes {
+        let requested = (
+            before.overtime_requested_minutes,
+            self.overtime_requested_minutes,
+        );
+        let holds = answer_holds(
+            requested,
+            before.overtime_accepted_minutes,
+            self.overtime_minutes,
+        );
+        if self.overtime_minutes > 0 && decided == self.overtime_minutes && holds {
             value.overtime_accepted_minutes = before.overtime_accepted_minutes;
             value.overtime_refused_minutes = before.overtime_refused_minutes;
             value.overtime_waiting_minutes = 0;
@@ -202,6 +225,7 @@ mod tests {
             overtime_accepted_by_pattern: false,
             over_cap_minutes: 0,
             excused_minutes: 0,
+            overtime_requested_minutes: None,
         }
     }
 
@@ -301,6 +325,51 @@ mod tests {
         );
         assert!(!after.minutes_waived);
         assert_eq!(after.effect(&rate).deducted, [30, 0, 0]);
+    }
+
+    /// T-0207: an answer on overtime is asked again when its request came or went, and only then.
+    #[test]
+    fn an_answer_on_overtime_follows_its_request() {
+        let rule = policy(SheetDeductionRule::None, 0);
+        let mut worked = day(DayStatus::Present);
+        worked.overtime_minutes = 120;
+        worked.overtime_requested_minutes = Some(60);
+        let mut before = worked.value();
+        assert_eq!(before.offered_minutes(), 60);
+        before.overtime_waiting_minutes = 0;
+        before.overtime_accepted_minutes = 60;
+        before.overtime_refused_minutes = 60;
+        assert_eq!(worked.value_after(&rule, Some(&before)), before);
+        // Taken back: the hour waits for HR again.
+        worked.overtime_requested_minutes = None;
+        let after = worked.value_after(&rule, Some(&before));
+        assert_eq!(
+            (
+                after.overtime_accepted_minutes,
+                after.overtime_waiting_minutes
+            ),
+            (0, 120)
+        );
+        assert_ne!(after.effect(&rule), before.effect(&rule));
+        // A pattern that accepts by itself pays the same either way.
+        let mut paid = day(DayStatus::Present);
+        paid.overtime_minutes = 120;
+        paid.overtime_accepted_by_pattern = true;
+        paid.overtime_requested_minutes = Some(60);
+        let before = paid.value();
+        paid.overtime_requested_minutes = None;
+        let after = paid.value_after(&rule, Some(&before));
+        assert_eq!(after.effect(&rule), before.effect(&rule));
+        // A day stored before there were requests reads without one.
+        let mut stored = serde_json::to_value(&after).unwrap();
+        stored
+            .as_object_mut()
+            .unwrap()
+            .remove("overtime_requested_minutes");
+        assert_eq!(
+            serde_json::from_value::<SheetDayValue>(stored).unwrap(),
+            after
+        );
     }
 
     #[test]
