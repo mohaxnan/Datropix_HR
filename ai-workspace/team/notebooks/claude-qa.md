@@ -1362,3 +1362,6 @@
 - 2026-12-17: fast lane #532 (T-0227 web leftovers) @ b4407c72 → APPROVE, merged locally (noreply); q532-1..4; card done, BOARD row.
   Lesson: when the server reuses one check for two people (`may_take_step(.., MEMBER|CALLER)`), list EVERY code that check can give under
   each field (including module errors that get their field rewritten) and match it against the web's map; here caller NOT_ALLOWED was missed.
+- 2026-12-17: demo walk 9 @7e8da0d7 → no wrong amount, no leak; files of one's own refused (test scanner accepts only `backend/crates/files/samples/*`), printed leave without dates,
+  cancelled leave still "معتمد". Lessons: start the browser driver as a background task of the tool (`nohup … &` dies); helpers that close over `p` break after a user change, use `me()`;
+  a leave for `employee.demo` (EMP-0027) is in Jeddah, so use `employee2.demo` (EMP-0040, Riyadh) for anything near pay; tenant-wide settings touch the Owner's run.
