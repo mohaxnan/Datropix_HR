@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-17 PR #528 integration 0055-0058 @ 7f150761: APPROVED + merged** (local --no-ff, noreply, in my own worktree
+  sec-528 checked out at origin/main: a second worktree outside the allowed folder is blocked for git). Joining code
+  (held_by_run, wage_due_of, makers_of_run) checked with numbers; 0055/0056 identical to signed heads, 0057/0058 comment-only.
+  Merge with #520: client NotificationKind description kept both. q528-1..5 in T-0116. Review
+  `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`.
+  LESSON: when the signed "SQL hash" recipe is unknown, diff the migration against the signed head instead of guessing a hash.
 - **2026-12-17 PR #520 T-0206 act-for-twice @ 3c5623fb: APPROVED + merged** (local, --no-ff, noreply; follow-up of my
   s499-1). Giving a step away now counts like deciding it (caller through `may_take_step`, ordinary approval checks
   own and `on_behalf_of` hand-overs). Delegate's notice has no names. Backlog q520-1..3 (delegate-acted approval not

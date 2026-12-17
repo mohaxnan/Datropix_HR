@@ -287,3 +287,5 @@ notice. Still to do: the block, the question before `accept_repeats`, the warnin
   stop it. Now a leave counts with what its type pays less (port `AbsenceCalendar::lost_share`, answered by the leave module).
 - 2026-12-17 claude-backend: q529-3. Accepting pay that may be given twice now names the list that was seen: `accept_repeats` is its mark, not `true`.
   A colleague's new calculation with other people, reasons or amounts is refused with the new list; the same list keeps its mark.
+- 2026-12-17 claude-backend: #527 (T-0203 with part 3) and main with #528 (0055 to 0058) merged into #525, so "one changed day is settled once" lands with
+  part 3. Fixtures of payments and corrections read attendance live (their version from #527). What stands under "For the open payroll PRs" is done.

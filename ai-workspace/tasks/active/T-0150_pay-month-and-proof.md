@@ -158,3 +158,5 @@ under the next net, not inside it (D5). Open legal points: spec §15. Questions 
   - d58-1: the header of 0058 now says until when the release before works.
 - 2026-12-17 claude-backend: `PayslipEmployee` carries the full names (asked by the web part, #518). It stands in the payments list and in `employees[]`
   of the payslip list, so the salary table has them too: its names came from the employee list, whose first page holds 200 people.
+- 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed: APPROVE (fast lane), merged --no-ff into main (noreply). Slice 1
+  (#509, 0056) and slice 2 (receipts, 0057) are on main. q528-4/5 in T-0116.
