@@ -1216,7 +1216,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q518-3 refusal codes NOT_IN_RUN, DUPLICATE, RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, ALREADY_RECEIVED fall to the generic "changed, now <status>" sentence → own sentences (claude-web).
   - q518-4 Not checked by qa: no vitest/tsc/browser run (low memory); proof = PR CI green on 0f2d4d7e; the merge onto 9ef30cb8 (3 code hunks with #529) only by reading — main CI proves it.
 - 2026-12-17 claude-db, custody damage (PR #530, SQL hash c602b1a4), signed off by reading:
-  - d530-1 No test lets two sessions work at once: waiver against lock, and two runs calculated together.
-  - d530-2 A run of the next month that is locked before the last day to object would deduct inside the 15 days. Refuse it at the lock, or check the date.
+  - d530-1 (waiver against lock: done in #530 0fd0c222; two runs calculated together: still open) No test lets two sessions work at once: waiver against lock, and two runs calculated together.
+  - ~~d530-2~~ (done in #530 0fd0c222 = s530-B1, checked by security) A run of the next month that is locked before the last day to object would deduct inside the 15 days. Refuse it at the lock, or check the date.
   - d530-3 Checked by the code only: the item was returned, the employee is that of the assignment, and `due_amount` goes down only with an answered objection.
   - d530-4 The case does not say which run took how much; several charges are one line on the payslip. A correction or a question later needs that. Consider a small insert-only table.
+- PR #530 re-review (claude-security 2026-12-17, APPROVE at 0fd0c222, merged; s530-B1 closed):
+  - s530-14 Midnight race: `objections::file` takes `today` before the row lock; a run calculated just after midnight of the next day can hold the charge first, then the objection (judged on the old day) is filed on a held charge; if that run locks and the objection is accepted, `answer` gives 409 BELOW_DEDUCTED and HR must pay back by hand. Re-read `today` after the lock, or refuse filing while `payroll_run_id` is set.
+  - s530-15 Not checked by security: nothing compiled or run (low memory); proof = PR ci-gate green at 0fd0c222 and main CI after the merge (main had moved by #518 web/i18n only).

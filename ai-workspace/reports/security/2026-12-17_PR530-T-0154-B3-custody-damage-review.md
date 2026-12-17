@@ -52,3 +52,24 @@ corrections must not refund CUSTODY_DAMAGE) and #525 (runs.rs/inputs.rs order lo
 ## Not checked
 Nothing compiled or run; `rust` CI was pending at review (red expected only on the gapless migration number; the scratch-branch full run
 was not seen by me). Web, OpenAPI/schema.d.ts, i18n and the isolation registry rows only sampled. No live third-party system touched.
+
+## Re-review at 0fd0c222 (2026-12-17, only what changed since 03865ec3) — **APPROVE**, merged
+
+Read: `87da49a2` (s530-B1 fix: `custody/src/{payroll,objections}.rs`, `payroll/src/{custody_damage,inputs,runs,corrections}.rs`, payslip/PDF
+lines, i18n), the merges of main (#528 0055–0058, #525/#527/#529 attendance), tests `payroll/tests/custody_damage_db.rs` (J1–J3, B1, two sessions).
+ci-gate green at the head. Main had moved by #518 (web + i18n only): auto-merged, both `payroll.json` parse.
+
+Own numbers (basic 4 500 → day 150 → cap 750; half wage 2 250; Saudi day = `approvals::saudi_date`, same clock for objection and run):
+- B1 / d530-2: charged 20 Nov, last day 20 Dec. Run calculated 17 Dec: `20 Dec >= 17 Dec` → not taken, OBJECTION_WINDOW «until 20 Dec»,
+  warning CUSTODY_CHARGE_WAITS. On 20 Dec he may still object (`today <= last`) and the run still waits (`last >= today`): same boundary. 21 Dec on: taken, objection refused.
+- Early lock, then accepted objection: January run locked 11 Dec takes 0; objection accepted → due 0, deducted 0, NOT_CHARGED. No CHECK failure;
+  if it ever were below, `answer` gives 409 BELOW_DEDUCTED instead of a failed constraint.
+- Window ends between calculation (31 Dec) and lock (1 Jan): freshness compares on `min(today, earliest waiting day)` = 31 Dec → same payslip,
+  lock goes through taking 0; a charge taken at calculation had `last < calc day <= min` → still taken in the comparison. February takes 750 (+450 ART_91), objected one 1 200 pending. ✓
+- J1: CUSTODY_DAMAGE is in `never_calculated_again` → a correction never refunds it. J2: charge 1 200 + correction −3 000 → Jan 750 + 1 500 = 2 250 = half wage, 1 500 carried. ✓
+- J3: `run_delete` calls `custody::payroll::release_run` (employee ids join `freed` → later runs marked). ✓
+- Order in the budget: loans → penalties → custody (`limits` = penalty budget − penalties) → corrections (`room` minus all three). ✓
+- Preparer rule: `deciders_of_run` = decider + answerer of held charges, refused as stand-in approvers (test `whoever_settled…`). ✓
+- Two sessions (d530-1): waiver vs lock, both orders, case and payslip agree (750 or 0, held 0). ✓
+
+Non-blocking: s530-14, s530-15 in T-0116. Not checked: nothing compiled or run (low memory); merge result not built — main CI is the proof.
