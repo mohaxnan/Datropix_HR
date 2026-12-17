@@ -562,8 +562,8 @@
   "pay": {
     "truth": {
       "CONFIRMED_SHEET": "The pay run takes its attendance numbers from this sheet once it is confirmed: an excused absence is not deducted, and accepted overtime is paid by itself.",
-      "LIVE": "The company chose that a pay run uses attendance as it is at calculation time, so it does not take its numbers from this sheet.",
-      "NONE": "The company chose that attendance does not affect pay, so your decisions here change no pay.",
+      "LIVE": "The company chose that a pay run uses attendance as it is at calculation time, so it does not take its numbers from this sheet. A difference of an earlier month that you record for a salary still enters it.",
+      "NONE": "The company chose that attendance does not affect pay, so your decisions on the days of this sheet change no pay. A difference of an earlier month that you record for a salary still enters it.",
       "SENT": "The pay run of this month was already sent, so nothing on this sheet changes its numbers. The page of the run says where it took attendance from."
     },
     "do": {

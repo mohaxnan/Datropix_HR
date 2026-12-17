@@ -1946,7 +1946,7 @@ pub async fn review(
     meta: &RequestMeta,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
-    review_with(module, caller, meta, run_id, false).await
+    review_with(module, caller, meta, run_id, None).await
 }
 
 /// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED; 409 `run:
@@ -1956,7 +1956,7 @@ pub async fn review(
 /// `run: INPUTS_CHANGED` with one `employee:<code>` detail per reason when anything else the
 /// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
 /// `needs_recalculation`, and that is committed and audited. 409 `run: MAY_PAY_TWICE` while entries by hand
-/// may pay what the attendance sheet pays too, unless HR says that both are right (`accept_repeats`, audited). Moves
+/// may pay what the attendance sheet pays too, unless HR accepts exactly that list (`accept_repeats` = its mark, audited). Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited. A change saved while this works starts it again; 409 `run: PAYROLL_BUSY` when
 /// that happens [`CHECK_ATTEMPTS`] times (T-0223): nothing was done.
@@ -1965,7 +1965,7 @@ pub async fn review_with(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
-    accept_repeats: bool,
+    accept_repeats: Option<&str>,
 ) -> Result<PayrollRun, AppError> {
     for _ in 0..CHECK_ATTEMPTS {
         // Boxed: it holds a whole calculation.
@@ -1984,7 +1984,7 @@ async fn review_once(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
-    accept_repeats: bool,
+    accept_repeats: Option<&str>,
 ) -> Result<Option<PayrollRun>, AppError> {
     let mut tx = module
         .database()
@@ -2004,9 +2004,8 @@ async fn review_once(
     if run.needs_recalculation {
         return Err(entries_changed());
     }
-    if !accept_repeats {
-        attendance_month::refuse_paying_twice(&mut tx, &run).await?;
-    }
+    let repeats_accepted =
+        attendance_month::refuse_paying_twice(&mut tx, &run, accept_repeats).await?;
     let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
@@ -2082,7 +2081,7 @@ async fn review_once(
             before: Some(json!({ "status": run.status })),
             after: Some(json!({
                 "status": RunStatus::Reviewed, "approval_request_id": approval.id,
-                "net_total": run.net_total, "accept_repeats": accept_repeats,
+                "net_total": run.net_total, "accept_repeats": repeats_accepted,
             })),
         },
     )

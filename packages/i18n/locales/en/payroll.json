@@ -402,7 +402,7 @@
       "CONFIRMED_SHEET": "Attendance comes from the confirmed sheet.",
       "OPEN": "Attendance comes from a sheet that is not confirmed yet, so the numbers are a trial.",
       "LIVE": "Attendance as it was when the run was calculated.",
-      "NONE": "By company setting, attendance does not affect pay."
+      "NONE": "By company setting, the attendance of the month does not affect pay, except differences of earlier months."
     },
     "leftOut": "The attendance sheet does not count this employee's days, so attendance has no effect on the pay.",
     "excusedDays": "Excused absence, not deducted (days)",
@@ -447,9 +447,81 @@
     "SAUDI_NEW": "Saudi (new scheme)",
     "NON_SAUDI": "Non-Saudi (occupational hazards)"
   },
+  "join": {
+    "title": "Join “{{name}}” into another name",
+    "about": "For two names that were written for the same thing. Choose the name that stays, then look at what will happen before you confirm.",
+    "into": "The name that stays",
+    "intoHint": "Of the same kind, and in use now.",
+    "choose": "Choose a name",
+    "preview": "What joining will do",
+    "moves": "Items of open runs that take the name “{{name}}”: {{n}}.",
+    "offered": "“{{from}}” is no longer suggested. Whoever writes it finds “{{into}}”.",
+    "again": "Calculated runs to recalculate before you send them: {{n}}.",
+    "stays": "Items that keep the name “{{name}}” in runs sent for approval, approved or locked, with their payslips: {{n}}.",
+    "amounts": "No amount changes, and two items are never added up into one.",
+    "runs": "Runs with this name",
+    "runMoves": "Items that move: {{n}}",
+    "runStays": "Items that stay as they are: {{n}}",
+    "both": "Employees who have both names: {{n}}",
+    "bothHelp": "Somebody with both names in one month may have had the item entered twice. Check the items in the run; joining deletes neither.",
+    "basis": "The legal basis that stays: {{basis}}.",
+    "basisLeft": "The basis of “{{name}}” ({{basis}}) isn't taken over.",
+    "forever": "Joining can't be undone.",
+    "foreverWhy": "Afterwards nothing tells which item had which name.",
+    "confirm": "Join the names for good",
+    "cancel": "No, keep both",
+    "changed": "Something changed after this was shown, so nothing was joined. This is what will happen now: review it, then confirm.",
+    "unsure": "The connection was lost before the answer came, and we don't know whether the names were joined. Press the join button again: nothing happens twice.",
+    "outdated": "One of the names changed meanwhile: it was joined or stopped. Close this window to see the list now.",
+    "done": "“{{from}}” and “{{into}}” are one name now: “{{into}}”.",
+    "doneAgain": "Recalculate the calculated runs with this name before you send them ({{n}}).",
+    "wentInto": "Joined into “{{name}}”",
+    "another": "another name"
+  },
+  "basis": {
+    "label": "Legal basis of the deduction (optional)",
+    "hint": "What allows this deduction? A record for HR: it changes no amount and no run, and it stops nothing.",
+    "none": "Not recorded",
+    "note": "Note on the basis (optional)",
+    "noteHint": "Such as the number of a judgment or where the consents are kept. For HR only; never on a payslip.",
+    "noteLong": "The note is too long. Use at most 500 characters.",
+    "is": "Basis: {{basis}}",
+    "missing": "No basis recorded",
+    "name": {
+      "WRITTEN_CONSENT": "The employee's written consent",
+      "EMPLOYER_LOAN": "Repayment of a company loan",
+      "STATUTORY": "A contribution the law asks for",
+      "SAVINGS_FUND": "Savings fund",
+      "HOUSING_SCHEME": "Housing scheme for employees",
+      "VIOLATION_OR_DAMAGE": "Violation or damage",
+      "COURT_ORDER": "Court judgment"
+    },
+    "means": {
+      "WRITTEN_CONSENT": "Each employee agreed to this deduction in writing. Attach the consent to the item in the run.",
+      "EMPLOYER_LOAN": "The employee pays back a loan from the company in parts.",
+      "STATUTORY": "A contribution that the law requires, such as social insurance.",
+      "SAVINGS_FUND": "The employee's share in a savings fund the company runs.",
+      "HOUSING_SCHEME": "The employee's instalment in a housing scheme the company offers.",
+      "VIOLATION_OR_DAMAGE": "A fine for a violation, or the price of company property the employee damaged or lost.",
+      "COURT_ORDER": "A debt of the employee that a court decided."
+    }
+  },
+  "legal": {
+    "record": "Record the basis",
+    "show": "Show the items",
+    "gap": {
+      "BASIS_MISSING": "Please check: no legal basis is recorded for this name.",
+      "CONSENT_FILE_MISSING": "Please check: the basis of this name is the employee's written consent, and this item has no file that can be opened.",
+      "LOAN_ABOVE_TENTH": "Please check: this deduction is SAR {{amount}}, and a tenth of the wage due is SAR {{limit}} by the last calculation. That is the limit for repaying a loan in one deduction (Labor Law, Article 92).",
+      "COURT_DEBT_ABOVE_QUARTER": "Please check: this employee's court debts of the month are SAR {{amount}}, and a quarter of the wage due is SAR {{limit}} by the last calculation. That is the limit, unless the judgment says otherwise (Labor Law, Article 92).",
+      "DAMAGE_ABOVE_FIVE_DAYS": "Please check: this employee's deductions for violations and damage in the month are SAR {{amount}}, and five days' wage is SAR {{limit}} by the last calculation. That is the limit for a month (Labor Law, Article 91)."
+    },
+    "summary_one": "1 deduction deserves a check of its legal basis or limit. This is only a reminder; it doesn't stop the run.",
+    "summary_other": "{{count}} deductions deserve a check of their legal basis or limit. This is only a reminder; it doesn't stop the run."
+  },
   "names": {
     "title": "Addition and deduction names",
-    "subtitle": "Every name your company wrote for an addition or a deduction. Change a name, or stop it so that new items can't use it.",
+    "subtitle": "Every name your company wrote for an addition or a deduction. Change it, join two that mean the same, or stop it so that new items can't use it.",
     "caption": "Your company's names",
     "filter": "Names to show",
     "current": "In use ({{n}})",
@@ -466,6 +538,7 @@
     "usedPhone": "Items: {{n}}, last month: {{month}}",
     "noEnglish": "No English name",
     "edit": "Change name",
+    "join": "Join into another name",
     "stop": "Stop name",
     "resume": "Use again",
     "emptyTitle": "Your company hasn't written a name yet",
@@ -493,11 +566,12 @@
     "resumeKeeps": "No saved item and no payslip changes.",
     "cancelStop": "No, keep it",
     "taken": "Your company already has this name; it may be stopped. Write another name.",
-    "takenHelp": "Do both names mean the same? Changing the name doesn't join them. Stop this name and use the other one for new items. Earlier items keep the name “{{name}}”.",
-    "takenStop": "Stop “{{name}}”",
+    "takenHelp": "Do both names mean the same? Changing the name doesn't join them, but you can join them into one.",
+    "takenJoin": "Join into “{{name}}”",
+    "takenStopped": "The other name is stopped. If both mean the same, use it again first, then join this one into it.",
     "listedName": "This is one of the ready names every company has. Write another name.",
     "done": {
-      "edited": "The name “{{name}}” is saved.",
+      "edited": "“{{name}}” is saved.",
       "recalc": "The name “{{name}}” is saved. If it is in a calculated run you haven't sent yet, recalculate that run before you send it.",
       "stopped": "The name “{{name}}” is stopped. You will find it in the stopped list.",
       "resumed": "The name “{{name}}” is in use again."
@@ -1195,8 +1269,8 @@
     "loading": "Reading where this run takes attendance from…",
     "failed": "Where this run takes attendance from can't be shown. The rest of the page works.",
     "state": {
-      "LIVE": "This run uses attendance as it is at calculation time, without a confirmed sheet. The company chose this in the settings.",
-      "NONE": "By company setting, attendance does not affect pay: no absence, no lateness and no overtime from attendance.",
+      "LIVE": "This run uses attendance as it is at calculation time, without a confirmed sheet. The company chose this in the settings. Differences of earlier months recorded for this salary are still included.",
+      "NONE": "By company setting, attendance does not affect pay: no absence, no lateness and no overtime from this month. Differences of earlier months recorded for this salary are still included.",
       "OPEN": "The {{month}} attendance sheet is not confirmed. You can calculate as a trial, but the run cannot be sent for approval until the sheet is confirmed.",
       "READY": "The {{month}} attendance sheet is confirmed. Calculate the run to take its attendance numbers.",
       "USED": "Attendance numbers come from the confirmed {{month}} sheet.",
@@ -1244,7 +1318,8 @@
     "back": "Back",
     "send": "Yes, pay both and send for approval",
     "reading": "Reading the amounts…",
-    "unread": "The names and amounts can't be shown, so the run can't be sent now. Try again, or review the entries by hand."
+    "unread": "The names and amounts can't be shown, so the run can't be sent now. Try again, or review the entries by hand.",
+    "changed": "Who may be paid twice changed since you looked, so the run was not sent. Look at the new list."
   },
   "notPriced": {
     "EARLY_LEAVE": "Early leave: {{n}} min",
@@ -1276,8 +1351,8 @@
     },
     "meaning": {
       "CONFIRMED_SHEET": "You review the month on the attendance sheet and confirm it, and the run takes its numbers from there. The run cannot be sent for approval before the sheet is confirmed.",
-      "LIVE": "The run takes attendance as it is at the moment of calculation. What you decide on the sheet does not enter the pay, and you enter overtime in the run yourself.",
-      "NONE": "No absence, lateness or overtime from attendance. What you want to pay or deduct, you enter in the run yourself."
+      "LIVE": "The run takes attendance as it is at the moment of calculation. What you decide on the sheet of the month does not enter its pay, and you enter overtime in the run yourself. Differences you record for earlier months are still paid or deducted.",
+      "NONE": "No absence, lateness or overtime from the month's attendance. What you want to pay or deduct, you enter in the run yourself. Differences you record for earlier months are still paid or deducted."
     },
     "upgrade": {
       "title": "What changed for a company that already runs payroll here?",

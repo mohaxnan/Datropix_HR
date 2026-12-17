@@ -1,4 +1,4 @@
-import type { ApiClient, paths } from '@datropix/api-client';
+import type { ApiClient, Schemas, paths } from '@datropix/api-client';
 import type {
   AfterApproval,
   Audience,
@@ -101,6 +101,11 @@ export const approvalsApi = {
     client.GET('/v1/approvals/all-requests', { params: { query: { ...query, ...paging({ limit: APPROVALS_PAGE_SIZE, cursor }) } } }),
   exportAllRequests: (client: ApiClient, query: AllRequestsQuery) =>
     client.GET('/v1/approvals/all-requests/xlsx', { params: { query }, parseAs: 'blob' }),
+  /** The approver is away (T-0206): his step goes to somebody else, or is decided in his place. */
+  handOver: (client: ApiClient, id: string, body: Schemas['HandOverInput']) =>
+    client.POST('/v1/approvals/requests/{request_id}/hand-over', { params: { path: { request_id: id } }, body }),
+  decideFor: (client: ApiClient, id: string, body: Schemas['DecideForInput']) =>
+    client.POST('/v1/approvals/requests/{request_id}/decide-for', { params: { path: { request_id: id } }, body }),
   remind: (client: ApiClient, id: string) =>
     client.POST('/v1/approvals/requests/{request_id}/remind', { params: { path: { request_id: id } } }),
   requestPdf: (client: ApiClient, id: string, language: 'AR' | 'EN') =>
@@ -121,6 +126,6 @@ export const approvalsApi = {
     client.POST('/v1/approvals/delegations/{delegation_id}/revoke', { params: { path: { delegation_id: id } } }),
 
   /** Pickers (access module): users and roles. Both may be refused (403) — the pickers fall back to typing. */
-  listUsers: (client: ApiClient) => client.GET('/v1/access/users', { params: { query: { limit: 200 } } }),
+  listUsers: (client: ApiClient, cursor?: string) => client.GET('/v1/access/users', { params: { query: paging({ limit: 200, cursor }) } }),
   listRoles: (client: ApiClient) => client.GET('/v1/access/roles'),
 };

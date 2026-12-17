@@ -62,7 +62,7 @@ describe('the page', () => {
 
   it.each([
     ['LIVE', /attendance as it is at calculation time, so it does not take its numbers from this sheet/, /An absence you excuse is still deducted there/],
-    ['NONE', /attendance does not affect pay, so your decisions here change no pay/, /^Add overtime you want to pay to the pay run yourself/],
+    ['NONE', /attendance does not affect pay, so your decisions on the days of this sheet change no pay/, /^Add overtime you want to pay to the pay run yourself/],
   ] as const)('a company that chose %s reads that the sheet changes no pay, and what to enter itself (T-0149)', async (source, truth, todo) => {
     const setup = setUp();
     setup.sheet.policy.attendance_source = source;

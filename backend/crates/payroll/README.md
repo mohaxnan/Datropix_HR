@@ -96,7 +96,8 @@ company takes attendance from elsewhere (T-0149).
 - **Somebody who moved** has the sheets of both legal entities; both must be confirmed.
 - **Twice?** Overtime entered beside overtime of the sheet: both are paid, warning `OVERTIME_TWICE`; days added beside a difference that pays a
   day back: `ADDED_DAYS_MAY_REPEAT`. Sending then answers 409 `run: MAY_PAY_TWICE` with the people, until the entry is gone or HR sends
-  `accept_repeats=true` (audited). Days taken off by hand beside absence: the older warning `DEDUCTED_DAYS_MAY_REPEAT`, which stops nothing.
+  `accept_repeats` = the mark of the list HR saw (`repeats_check`: persons, reasons, amounts; audited). Another list by then: 409
+  `accept_repeats: CHANGED` with the new one (q529-3). Days taken off by hand beside absence: the older warning `DEDUCTED_DAYS_MAY_REPEAT`, which stops nothing.
 - **Another source than the last locked run**: `ATTENDANCE_SOURCE_CHANGED` on every payslip, once, so nobody overlooks the switch.
 
 **Differences.** What HR added to a salary is one line per earlier month, `ATTENDANCE_DIFFERENCE_yyyy_mm`, named after it: the earlier month

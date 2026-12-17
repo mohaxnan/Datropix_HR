@@ -4,6 +4,7 @@ import type {
   CompanyEntryNamePatch,
   EmployeePay,
   EntryKind,
+  EntryNameJoinInput,
   PayComponent,
   PayComponentInput,
   PayrollRun,
@@ -107,12 +108,12 @@ export const payrollApi = {
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
   /**
-   * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats`: the
-   * people of 409 MAY_PAY_TWICE were looked at and both payments are right (T-0149).
+   * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
+   * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
    */
-  review: (client: ApiClient, runId: string, acceptRepeats = false) =>
+  review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
     client.POST('/v1/payroll/runs/{run_id}/review', {
-      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: true } : {} },
+      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
   attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
@@ -141,6 +142,11 @@ export const payrollApi = {
   companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
     client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
+  /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
+  previewNameJoin: (client: ApiClient, code: string, into: string) =>
+    client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),
+  joinNames: (client: ApiClient, code: string, body: EntryNameJoinInput) =>
+    client.POST('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code } }, body }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
   updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>

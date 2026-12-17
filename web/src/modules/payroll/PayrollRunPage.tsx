@@ -35,6 +35,7 @@ import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
+import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
 import { ReturnNotice, type RunReturn, useRunReturn } from './ReturnedRun';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -88,7 +89,7 @@ import {
 import { useReturnToRow } from './returnToRow';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
-import { type LoadedRunAttendance, sheetRefusalOf, twiceOf, useRunAttendance } from './runAttendance';
+import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf, useRunAttendance } from './runAttendance';
 import { RunAttendanceBlock, SheetLinks, SheetOvertime } from './RunAttendanceBlock';
 import { hasDayChanges, paidDaysText } from './WorkDays';
 import { type Chosen, PickBox, PrintResult, SelectionBar, usePayslipPrint } from './RunSelection';
@@ -119,6 +120,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [tab, setTab] = useState<Tab>('employees');
   const [notice, setNotice] = useState<string | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
+  const entriesTurn = useRef(0);
   const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
   const [chosen, setChosen] = useState<Chosen>(new Map());
   const [calculating, setCalculating] = useState(false);
@@ -140,8 +142,17 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
+    const turn = ++entriesTurn.current;
     const fresh = await callApi(() => payrollApi.listEntries(client, run.id));
-    if (fresh.ok) entries.setData(fresh.data);
+    // A change made meanwhile is newer than this answer.
+    if (fresh.ok && turn === entriesTurn.current) entries.setData(fresh.data);
+  }
+
+  /** Shows a change at once; what it means for the hints beside the entries only the server knows. */
+  function showEntries(next: RunEntry[]) {
+    if (entries.state.status !== 'ready') return entries.reload();
+    entries.setData({ ...entries.state.data, items: next });
+    void refreshEntries();
   }
 
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
@@ -180,14 +191,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function saved(entry: RunEntry, now: PayrollRun) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, entry] });
-    else entries.reload();
+    showEntries([...items, entry]);
     void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
-    if (entries.state.status === 'ready') entries.setData({ items: [...items, ...added] });
-    else entries.reload();
+    showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
     setChosen(new Map());
     void reread(t('saved.many', { count: added.length }));
@@ -201,13 +210,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   function removed(entry: RunEntry) {
-    entries.setData({ items: items.filter((item) => item.id !== entry.id) });
+    showEntries(items.filter((item) => item.id !== entry.id));
     setChangedEntries((prev) => withDeleted(prev, entry, run.calculated_at));
     void reread(t('saved.deleted'));
   }
 
   function edited(before: RunEntry, after: RunEntry) {
-    entries.setData({ items: items.map((item) => (item.id === after.id ? after : item)) });
+    showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
     void reread(t('saved.edited'));
   }
@@ -229,7 +238,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   };
 
   return (
-    <>
+    <LegalHintsProvider warnings={entries.state.status === 'ready' ? entries.state.data.legal_warnings : undefined}>
       <PageHeader
         title={t('run.title', { month: monthLabel(run.month) })}
         subtitle={
@@ -295,6 +304,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           void calculate();
         }}
       />
+      <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
       <div ref={sectionsRef} tabIndex={-1} className="scroll-mt-24 outline-none">
         <FilterTabs<Tab>
           label={t('run.sections')}
@@ -329,7 +339,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onCalculate={() => void calculate()}
         />
       ) : null}
-    </>
+    </LegalHintsProvider>
   );
 }
 
@@ -407,8 +417,8 @@ function RunActions({
   const sendRef = useRef<HTMLButtonElement>(null);
   /** The same for a sheet that is not confirmed (T-0149). */
   const [sheetRefused, setSheetRefused] = useState(0);
-  /** Who may be paid twice, by employee code. */
-  const [twice, setTwice] = useState<string[] | null>(null);
+  /** Something may be paid twice; the number = how often the accepted list was another one by then. */
+  const [twice, setTwice] = useState<number | null>(null);
   const monthLabel = useMonthLabel();
   useEffect(() => {
     if (sendRefused > 0) refusedRef.current?.focus();
@@ -420,7 +430,7 @@ function RunActions({
   const known = attendance.state.status === 'ready' ? attendance.state.data : null;
   const refusedLate = late?.step === 'refused' ? late : null;
   /** Refused, and the sheet is open: calculating again comes after confirming it. */
-  const waitsForSheet = known?.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true);
+  const waitsForSheet = known ? known.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true) : sheetRefused > 0;
 
   /** The numbers were calculated from another sheet, or from another place. */
   function sheetChanged(at: 'send' | 'lock') {
@@ -443,17 +453,26 @@ function RunActions({
     setConfirmSend(true);
   }
 
-  async function send(acceptRepeats = false) {
+  /** Somebody else calculated the run meanwhile: the page behind the dialog shows it as it is now. */
+  async function rereadRun() {
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    if (fresh.ok) onChanged(fresh.data, null);
+  }
+
+  /** `acceptRepeats` = the mark of the list that was shown and found right. */
+  async function send(acceptRepeats?: string) {
     setBusy('review');
     setSendFailure(null);
     const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
     setBusy(null);
     if (!outcome.ok) {
       const sheet = sheetRefusalOf(outcome.failure);
-      const repeats = twiceOf(outcome.failure);
+      const repeats = twiceRefusalOf(outcome.failure);
       if (sheet || repeats) {
         setConfirmSend(false);
-        setTwice(repeats);
+        // Never sent again by itself: another list is shown and asked about.
+        setTwice((before) => (!repeats ? null : repeats === 'CHANGED' ? (before ?? 0) + 1 : 0));
+        if (repeats === 'CHANGED') void rereadRun();
         if (sheet === 'CHANGED') sheetChanged('send');
         if (sheet) void attendance.refresh();
         if (sheet === 'NOT_CONFIRMED') setSheetRefused((n) => n + 1);
@@ -615,13 +634,18 @@ function RunActions({
           ) : null}
         </FormDialog>
       ) : null}
-      {twice ? (
+      {twice !== null ? (
         <PaidTwiceDialog
-          codes={twice}
-          read={() => readPayslips(client, run.id)}
+          changed={twice}
+          read={() => readRepeats(client, run.id, () => readPayslips(client, run.id))}
           sending={busy === 'review'}
           failure={sendFailure}
-          onSend={() => void send(true)}
+          onSend={(mark) => void send(mark)}
+          onNobody={() => {
+            setTwice(null);
+            setConfirmSend(true);
+            void rereadRun();
+          }}
           onReview={() => {
             setTwice(null);
             onReviewEntries();
@@ -656,7 +680,7 @@ function RunActions({
 }
 
 /** Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order, and the way there (T-0149). */
-function SheetNotConfirmed({ run, at, attendance }: { run: PayrollRun; at: 'send' | 'lock'; attendance: RunAttendance }) {
+function SheetNotConfirmed({ run, at, attendance }: { run: PayrollRun; at: 'send' | 'lock'; attendance: RunAttendance | null }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const box = useRef<HTMLDivElement>(null);
@@ -1656,6 +1680,7 @@ function EntriesPanel({ month }: { month: RunMonth }) {
                   <td className={tdClasses}>
                     {lineLabel(entry)}
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+                    <LegalHint entry={entry} />
                   </td>
                   <td className={moneyClasses}>
                     {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}

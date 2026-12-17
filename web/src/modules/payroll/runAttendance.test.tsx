@@ -15,6 +15,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { payrollApi } from './payrollApi';
 import { notPricedOf } from './payrollModel';
+import { readRepeats } from './runAttendance';
 import type { PayLine, Payslip } from './payrollTypes';
 
 // Payroll takes attendance from the confirmed sheet (T-0149 part 4b).
@@ -192,6 +193,16 @@ describe('sending', () => {
     expect(api.run.status).toBe('CALCULATED');
   });
 
+  it('refused for an open sheet that the page cannot read: the steps are shown all the same (q529-2)', async () => {
+    const api = await setup({ extra: [http.get('*/v1/payroll/runs/:runId/attendance', () => HttpResponse.json({}, { status: 500 }))] });
+    const { user } = api.show();
+    await within(await block()).findByText(/can't be shown/);
+    await send(user);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Confirm the attendance sheet.');
+    expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
+  });
+
   it('overtime on the sheet and by hand: the first button leads to the entries', async () => {
     const api = await setup({ calculated: false });
     api.confirm();
@@ -229,8 +240,83 @@ describe('sending', () => {
     await user.click(await screen.findByRole('button', { name: 'Both are right' }));
     await user.click(await screen.findByRole('button', { name: 'Yes, pay both and send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
-    expect(api.sent).toEqual(['', '?accept_repeats=true']);
+    const { data } = await payrollApi.attendance(api.client, api.run.id);
+    expect(data!.repeats_check).toBeTruthy();
+    expect(api.sent).toEqual(['', `?accept_repeats=${data!.repeats_check}`]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('another list by then: nothing is sent, the new names are shown and asked about from the start (q529-3)', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    const { user } = api.show();
+    await send(user);
+    await user.click(await screen.findByRole('button', { name: 'Both are right' }));
+    // A colleague adds a second person and calculates while the question is open.
+    api.db.attendance.overtime.set(api.second.id, 60);
+    await payrollApi.addEntry(api.client, api.run.id, { employee_id: api.second.id, kind: 'OVERTIME', overtime_minutes: 30 });
+    await api.calculate();
+    await user.click(await screen.findByRole('button', { name: 'Yes, pay both and send for approval' }));
+    const again = await screen.findByRole('dialog', { name: 'The run was not sent: something may be paid twice' });
+    expect(await within(again).findByText(new RegExp(api.second.full_name_en))).toBeInTheDocument();
+    expect(within(again).getByRole('alert')).toHaveTextContent('Who may be paid twice changed since you looked');
+    expect(within(again).queryByRole('button', { name: 'Yes, pay both and send for approval' })).toBeNull();
+    expect(api.run.status).toBe('CALCULATED');
+    expect(api.sent).toHaveLength(2);
+    await user.click(within(again).getByRole('button', { name: 'Both are right' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, pay both and send for approval' }));
+    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
+    expect(new Set(api.sent).size).toBe(3);
+  });
+
+  it('calculated between reading the amounts and their mark: both are read again, never mixed', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    let reads = 0;
+    const found = (await readRepeats(api.client, api.run.id, async () => {
+      const payslips = api.db.payslips.get(api.run.id)!;
+      reads += 1;
+      if (reads === 1) {
+        await api.overtime(60);
+        await api.calculate();
+      }
+      return { ok: true, data: { payslips } };
+    }))!;
+    expect(reads).toBe(2);
+    expect(found.people[0]!.overtime).toMatchObject({ sheet: 120, entered: 180 });
+    expect(found.mark).toBe((await payrollApi.attendance(api.client, api.run.id)).data!.repeats_check);
+  });
+
+  it('nobody is paid twice any more: back to the normal question', async () => {
+    let meddle: (() => Promise<unknown>) | null = null;
+    const api = await setup({
+      calculated: false,
+      extra: [
+        http.get('*/v1/payroll/runs/:runId/attendance', async () => {
+          const now = meddle;
+          meddle = null;
+          await now?.();
+        }),
+      ],
+    });
+    api.confirm();
+    await api.overtime();
+    await api.calculate();
+    const { user } = api.show();
+    await within(await block()).findByText(/both are paid/);
+    // The colleague deletes the entry after the refusal, before the list is read.
+    meddle = async () => {
+      api.db.entries.length = 0;
+      await api.calculate();
+    };
+    await send(user);
+    await waitFor(() => expect(api.slip().warnings).not.toContain('OVERTIME_TWICE'));
+    await user.click(within(await screen.findByRole('dialog', { name: /^Send/ })).getByRole('button', { name: 'Yes, send for approval' }));
+    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
   });
 
   it('days added by hand beside a difference that pays a day back: both with their amounts', async () => {

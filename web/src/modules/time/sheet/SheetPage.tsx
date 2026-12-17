@@ -96,7 +96,7 @@ async function findSheets(client: ApiClient, month: string): Promise<ClientResul
 /**
  * `/time/sheet?entity=&month=` — the monthly attendance sheet of one legal entity (spec ux/15, T-0149):
  * the exceptions of the month with one action for each, what company policy settled, everybody's totals,
- * the confirmation, and what changed after it. Payroll does not read the sheet yet: the page says so.
+ * the confirmation, what changed after it, and whether payroll takes its numbers from here (the company chooses).
  */
 export function SheetPage() {
   const { t } = useSheetTranslation();

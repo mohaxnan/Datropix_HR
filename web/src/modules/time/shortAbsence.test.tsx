@@ -153,7 +153,7 @@ describe('asking for a short absence', () => {
   });
 
   it.each([
-    ['LATER_DIFFERENCE', /sheet is confirmed, so an approval does not change the salary of the month/],
+    ['LATER_DIFFERENCE', /sheet is confirmed, so an approval does not change its numbers/],
     ['PAY_RUN_CLOSED', /an approval changes nothing by itself/],
   ] as const)('a closed month is said before sending: %s', async (effect, words) => {
     const api = setup();

@@ -11,7 +11,9 @@ use serde::Serialize;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
-use crate::attendance_month::{PayslipAttendance, SheetKey, Used, chosen, used_by_run};
+use crate::attendance_month::{
+    PayslipAttendance, SheetKey, Used, chosen, repeats_check, used_by_run,
+};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::load;
 use crate::{Payroll, RUN_READ};
@@ -92,6 +94,10 @@ pub struct RunAttendance {
     pub left_out: Vec<EmployeeRef>,
     /// Differences of earlier months, by employee code.
     pub differences: Vec<RunAttendanceDifference>,
+    /// The mark of who may be paid twice in the last calculation, for what and how much: sent back as
+    /// `accept_repeats` when HR finds this list right. Null when nobody is.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub repeats_check: Option<String>,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run.
@@ -170,6 +176,7 @@ pub async fn of_run(
         overtime: Vec::new(),
         left_out: Vec::new(),
         differences: Vec::new(),
+        repeats_check: repeats_check(&payslips)?,
     };
     for (payslip, kept) in kept {
         let employee = names

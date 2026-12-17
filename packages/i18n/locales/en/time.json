@@ -385,7 +385,7 @@
     },
     "effect": {
       "SHEET": "Once approved, the attendance sheet does not count these hours as late, early leave or short hours, and they are not deducted from the salary. A day without any punch stays an absence.",
-      "LATER_DIFFERENCE": "This month's attendance sheet is confirmed, so an approval does not change the salary of the month. If it shows as a difference, HR decides whether to add it to a later salary.",
+      "LATER_DIFFERENCE": "This month's attendance sheet is confirmed, so an approval does not change its numbers. If it shows as a difference, HR decides whether to add it to a later salary.",
       "PAY_RUN_CLOSED": "This month's payroll was sent before its attendance sheet was confirmed. The request is recorded, but an approval changes nothing by itself. Contact HR."
     },
     "refused": {
@@ -433,7 +433,7 @@
       "over": "{{over}} above the monthly limit. The company warns and does not stop; the decision is yours.",
       "unavailable": "The reason and the attendance record couldn't be shown. The other details come from the request itself.",
       "applying": "The request is approved. It reaches the attendance record in a moment.",
-      "effect": "Once approved, the attendance sheet does not count these hours, and they are not deducted from the salary. If the month's sheet is confirmed, its salary does not change: a difference may show, and HR decides whether to add it to a later salary.",
+      "effect": "Once approved, the attendance sheet does not count these hours, and they are not deducted from the salary. If the month's sheet is confirmed, its numbers do not change: a difference may show, and HR decides whether to add it to a later salary.",
       "noOthers": "He has no other short absence in this month.",
       "others_one": "{{count}} other request of his in this month",
       "others_other": "{{count}} other requests of his in this month",

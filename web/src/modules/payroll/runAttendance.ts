@@ -1,3 +1,4 @@
+import type { ApiClient } from '@datropix/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type LoadState, callApi } from '@/lib/apiResult';
@@ -13,11 +14,11 @@ export function sheetRefusalOf(failure: ApiFailure): 'NOT_CONFIRMED' | 'CHANGED'
   return has('ATTENDANCE_CHANGED') ? 'CHANGED' : null;
 }
 
-/** Employee codes of 409 `run: MAY_PAY_TWICE`, each once in the order of the server; null for any other refusal. */
-export function twiceOf(failure: ApiFailure): string[] | null {
-  if (!failure.details.some((detail) => detail.field === 'run' && detail.code === 'MAY_PAY_TWICE')) return null;
-  const people = failure.details.flatMap(({ field }) => (field.startsWith('employee:') ? [field.slice('employee:'.length)] : []));
-  return [...new Set(people)];
+/** 409 of sending because something may be paid twice; `CHANGED` = the accepted list is not the one of now. */
+export function twiceRefusalOf(failure: ApiFailure): 'FIRST' | 'CHANGED' | null {
+  const has = (field: string, code: string) => failure.details.some((detail) => detail.field === field && detail.code === code);
+  if (has('accept_repeats', 'CHANGED')) return 'CHANGED';
+  return has('run', 'MAY_PAY_TWICE') ? 'FIRST' : null;
 }
 
 /** What is paid beside each other in one salary. Every amount is a line of the payslip; nothing is calculated here. */
@@ -29,9 +30,9 @@ export interface PaidBeside {
   differences: readonly { month: string; amount: number }[];
 }
 
-export function paidBeside(payslips: readonly Payslip[], codes: readonly string[]): PaidBeside[] {
+export function paidBeside(payslips: readonly Payslip[]): PaidBeside[] {
   return payslips
-    .filter(({ employee_code: code }) => codes.includes(code))
+    .filter(({ warnings }) => warnings.includes('OVERTIME_TWICE') || warnings.includes('ADDED_DAYS_MAY_REPEAT'))
     .map(({ employee_code: code, employee_id: employeeId, lines, facts, warnings }) => {
       const sum = (lineCode: string) => lines.filter((line) => line.kind === 'EARNING' && line.code === lineCode);
       const added = sum('WORK_DAYS_ADDED');
@@ -46,6 +47,37 @@ export function paidBeside(payslips: readonly Payslip[], codes: readonly string[
         differences: (facts.attendance?.differences ?? []).filter(({ amount }) => amount !== 0),
       };
     });
+}
+
+/** Who may be paid twice, and the mark of exactly this list. No mark = nobody any more. */
+export interface Repeats {
+  people: PaidBeside[];
+  mark: string | null;
+}
+
+/**
+ * The names and amounts with the mark that belongs to them. They are two reads, and somebody may calculate the
+ * run between them: the mark must be the same before and after, else both are read again. Null = not readable.
+ */
+export async function readRepeats(
+  client: ApiClient,
+  runId: string,
+  readPayslips: () => Promise<{ ok: true; data: { payslips: Payslip[] } } | { ok: false; failure: ApiFailure }>,
+): Promise<Repeats | null> {
+  const markNow = () => callApi(() => payrollApi.attendance(client, runId));
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const before = await markNow();
+    if (!before.ok) return null;
+    const mark = before.data.repeats_check;
+    if (mark === null) return { people: [], mark };
+    const payslips = await readPayslips();
+    if (!payslips.ok) return null;
+    const after = await markNow();
+    if (!after.ok) return null;
+    const people = paidBeside(payslips.data.payslips);
+    if (after.data.repeats_check === mark && people.length > 0) return { people, mark };
+  }
+  return null;
 }
 
 export interface LoadedRunAttendance {

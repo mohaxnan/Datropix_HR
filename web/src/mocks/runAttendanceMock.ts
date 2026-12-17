@@ -124,12 +124,26 @@ export function sheetMoved(db: PayrollDb, run: PayrollRun): boolean {
   return used?.source === 'CONFIRMED_SHEET' && used.version !== (db.attendance.sheet(run)?.version_no ?? null);
 }
 
-/** 409 of sending without `accept_repeats`. */
-export function paidTwice(db: PayrollDb, run: PayrollRun): Detail[] | null {
+/** The mark of who may be paid twice, for what and how much; null = nobody. */
+function repeatsCheck(db: PayrollDb, run: PayrollRun): string | null {
+  const list = (db.payslips.get(run.id) ?? [])
+    .filter(({ warnings }) => warnings.includes('OVERTIME_TWICE') || warnings.includes('ADDED_DAYS_MAY_REPEAT'))
+    .map(({ employee_id, warnings, lines, facts }) => [employee_id, warnings, facts.overtime_minutes, facts.attendance, lines.filter(({ code }) => code === 'OVERTIME' || code === 'WORK_DAYS_ADDED')]);
+  if (list.length === 0) return null;
+  let hash = 5381;
+  for (const char of JSON.stringify(list)) hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0;
+  return `mark${hash.toString(16)}`;
+}
+
+/** 409 of sending unless `accepted` is the mark of the list of now. */
+export function paidTwice(db: PayrollDb, run: PayrollRun, accepted: string | null): Detail[] | null {
+  const mark = repeatsCheck(db, run);
+  if (mark === null || mark === accepted) return null;
   const people = (db.payslips.get(run.id) ?? []).flatMap(({ employee_code, warnings }) =>
     warnings.filter((code) => code === 'OVERTIME_TWICE' || code === 'ADDED_DAYS_MAY_REPEAT').map((code) => ({ field: `employee:${employee_code}`, code })),
   );
-  return people.length > 0 ? [{ field: 'run', code: 'MAY_PAY_TWICE' }, ...people] : null;
+  const first = accepted === null ? { field: 'run', code: 'MAY_PAY_TWICE' } : { field: 'accept_repeats', code: 'CHANGED' };
+  return [first, { field: `repeats_check:${mark}`, code: 'REPEATS_CHECK' }, ...people];
 }
 
 function read(db: PayrollDb, run: PayrollRun): RunAttendance {
@@ -159,6 +173,7 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
         ? [{ employee: person(employee_id), accepted_minutes: facts.attendance.overtime_minutes, entered_minutes: facts.overtime_minutes }]
         : [],
     ),
+    repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>
       (facts.attendance?.differences ?? []).map(({ month, amount }) => ({ employee: person(employee_id), month, amount })),

@@ -76,8 +76,13 @@ export interface RunEntry {
   created_at: string;
 }
 
+/** What to check for the lawfulness of a deduction; a hint that refuses nothing (T-0170). */
+export type EntryLegalWarning = Schemas['EntryLegalWarning'];
+
 export interface RunEntryList {
   items: RunEntry[];
+  /** Only for an open run, at most one per entry. */
+  legal_warnings?: EntryLegalWarning[];
 }
 
 export interface RunEntryInput {
@@ -114,6 +119,10 @@ export type EntryName = Schemas['EntryName'];
 export type EntryNameList = Schemas['EntryNameList'];
 export type CompanyEntryName = Schemas['CompanyEntryName'];
 export type CompanyEntryNamePatch = Schemas['CompanyEntryNamePatch'];
+export type DeductionBasis = Schemas['DeductionBasis'];
+export type EntryNameJoinPreview = Schemas['EntryNameJoinPreview'];
+export type EntryNameJoinInput = Schemas['EntryNameJoinInput'];
+export type EntryNamesJoined = Schemas['EntryNamesJoined'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
