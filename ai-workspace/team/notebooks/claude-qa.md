@@ -1333,3 +1333,7 @@
 - 2026-12-17: fast lane #500 + #503 (T-0170 server: joining names, legal basis, limit hints) @ 1c4f17e5 → APPROVE, NOT merged (goes with
   integration/0051-0054); q503-1..7. Lesson: when PR CI stops at an expected failure (gapless migration number), find the scratch run
   (`gh run list` by branch name), check `git diff head scratchSHA` is ci.yml only, and read every test result in that run's log.
+- 2026-12-17: fast lane #522 (T-0223 follow-up: only pay changes hold a run up; short-absence print words) @ b539b65a → APPROVE, merged
+  locally (noreply); card done, BOARD row; q522-1..5. Lesson: for an "ignore list" of audit actions, trace each name to its writer AND to the
+  status the reader filters on (PENDING rows are harmless only if no pay reader reads PENDING — loans' waiting changes are read, but only by
+  the checklist); and check the time window against how long a WRITER transaction can live, not a statement.

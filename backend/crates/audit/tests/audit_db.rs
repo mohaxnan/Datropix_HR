@@ -327,45 +327,51 @@ async fn an_invalid_event_is_refused_and_nothing_is_written() {
     db.drop_database().await;
 }
 
-/// T-0223: the number moves when somebody else commits a change, and for nothing else.
+/// T-0223: what others committed since the mark, and its own rows; nothing of another company.
 #[tokio::test]
-async fn the_trail_counts_what_others_committed_meanwhile() {
+async fn the_trail_shows_what_was_committed_meanwhile() {
     let db = TestDb::create().await;
     let principal = tenant(&db).await;
     let stranger = tenant(&db).await;
+    let change = || event(UPDATE, "thing", None);
+    record(&db, &principal, Actor::System, change()).await;
+
+    let mut open = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
+    let one = Uuid::now_v7();
+    audit::record_decision(&mut open, UPDATE, ("thing", one), "PENDING", "APPROVED")
+        .await
+        .unwrap();
     let mut mine = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
-    let count = async |tx: &mut TenantTx| {
-        audit::trail::committed_by_others(tx, &["security_alert"])
+    let mark = audit::trail::mark(&mut mine).await.unwrap();
+    let since = async |tx: &mut TenantTx| {
+        audit::trail::since(tx, &mark, &["security_alert"])
             .await
             .unwrap()
     };
-    assert_eq!(count(&mut mine).await, 0);
-    let change = || event(UPDATE, "thing", None);
-
-    // My own row, another company's, a module left out, and a change that is not committed yet.
-    let meta = RequestMeta::default();
-    audit::record(&mut mine, &Actor::System, &meta, change())
-        .await
-        .unwrap();
+    // Another company's, a module left out, and a change that is not committed yet.
     record(&db, &stranger, Actor::System, change()).await;
     record(&db, &principal, Actor::System, event(ALERT, "role", None)).await;
-    let mut open = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
-    audit::record_decision(
-        &mut open,
-        UPDATE,
-        ("thing", Uuid::now_v7()),
-        "PENDING",
-        "APPROVED",
-    )
-    .await
-    .unwrap();
-    assert_eq!(count(&mut mine).await, 0);
+    assert!(since(&mut mine).await.is_empty());
 
-    // Written before this look, committed after it: it counts from its commit on.
+    // Written before the mark, committed after it.
     open.commit().await.unwrap();
-    assert_eq!(count(&mut mine).await, 1);
-    record(&db, &principal, Actor::System, change()).await;
-    assert_eq!(count(&mut mine).await, 2);
+    let found = since(&mut mine).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].action.as_str(), found[0].entity_id),
+        (UPDATE.code(), Some(one))
+    );
+    assert_eq!(found[0].after, Some(json!({"status": "APPROVED"})));
+
+    // Its own rows are among them, also one written inside a savepoint.
+    let meta = RequestMeta::default();
+    for statement in ["SAVEPOINT part", "RELEASE SAVEPOINT part"] {
+        sqlx::query(statement).execute(&mut *mine).await.unwrap();
+        audit::record(&mut mine, &Actor::System, &meta, change())
+            .await
+            .unwrap();
+    }
+    assert_eq!(since(&mut mine).await.len(), 3);
     mine.rollback().await.unwrap();
     db.drop_database().await;
 }

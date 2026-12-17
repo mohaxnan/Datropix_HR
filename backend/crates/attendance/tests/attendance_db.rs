@@ -390,6 +390,18 @@ async fn punches_become_days_and_a_correction_runs_through_approvals() {
         (imported.valid_lines, imported.imported, imported.duplicates),
         (9, 9, 0)
     );
+    // The audit row says which time the file is about (T-0223).
+    let mut tx = w.db.app_user().begin_tenant(&w.hr.tenant).await.unwrap();
+    let times: (bool, bool) = sqlx::query_as(
+        "SELECT after_data ? 'first_punched_at', after_data ->> 'first_punched_at' <= after_data ->> 'last_punched_at' \
+         FROM audit_events WHERE tenant_id = $1 AND action = 'time.punch.import'",
+    )
+    .bind(w.hr.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(times, (true, true));
     let codes: Vec<(u64, &str)> = imported
         .errors
         .iter()

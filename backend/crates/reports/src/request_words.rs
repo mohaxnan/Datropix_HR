@@ -62,6 +62,29 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
 ];
 
+/// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.
+const OF_TYPE: &[(&str, &str, &str, &str)] = &[
+    // Nothing is corrected on that day: he asks to be away for some hours of it (T-0207).
+    (
+        "short_absence",
+        "work_date",
+        "يوم الاستئذان",
+        "Day of the absence",
+    ),
+];
+
+/// The Arabic and English words of `fact` on a request of type `code`; `usual` = those of [`FACTS`].
+pub(crate) fn label(
+    code: &str,
+    fact: &str,
+    usual: (&'static str, &'static str),
+) -> (&'static str, &'static str) {
+    OF_TYPE
+        .iter()
+        .find(|(of, key, _, _)| *of == code && *key == fact)
+        .map_or(usual, |(_, _, ar, en)| (*ar, *en))
+}
+
 /// Facts that only lead to the record, or stand beside another one.
 pub(crate) const NOT_PRINTED: &[&str] = &["loan_id", "violation_code", "legal_entity_name_en"];
 
@@ -121,3 +144,25 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("termination_type", "DEATH", "وفاة", "Death"),
     ("termination_type", "ART_80_DISMISSAL", "فصل وفق المادة 80", "Dismissal under Article 80"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_may_have_its_own_words_for_a_fact() {
+        let day = |code: &str| {
+            let (_, ar, en, _) = FACTS.iter().find(|(key, ..)| *key == "work_date").unwrap();
+            label(code, "work_date", (*ar, *en))
+        };
+        assert_eq!(
+            day("attendance_correction"),
+            ("اليوم المطلوب تصحيحه", "Day to correct")
+        );
+        assert_eq!(day("short_absence"), ("يوم الاستئذان", "Day of the absence"));
+        // Each exception is about a fact the paper prints.
+        for (_, fact, _, _) in OF_TYPE {
+            assert!(FACTS.iter().any(|(key, ..)| key == fact), "{fact}");
+        }
+    }
+}
