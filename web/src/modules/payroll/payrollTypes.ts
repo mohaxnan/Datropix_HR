@@ -151,7 +151,18 @@ export interface PayLine {
   rate_bp: number | null;
   /** OVERTIME only: how the hour was priced. Missing from a payslip calculated before T-0218. */
   overtime?: Schemas['OvertimeBasis'] | null;
+  /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
+  correction?: Schemas['CorrectedPayslip'] | null;
 }
+
+/** The correction of a locked payslip (T-0203). */
+export type PayslipCorrection = Schemas['PayslipCorrection'];
+export type PayslipCorrectionLine = Schemas['PayslipCorrectionLine'];
+export type PayslipCorrectionDraft = Schemas['PayslipCorrectionDraft'];
+export type PayslipCorrectionInput = Schemas['PayslipCorrectionInput'];
+export type PayslipCorrectionPreview = Schemas['PayslipCorrectionPreview'];
+export type PayslipCorrectionStart = Schemas['PayslipCorrectionStart'];
+export type PayslipCorrectionCancelReason = Schemas['PayslipCorrectionCancelReason'];
 
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 

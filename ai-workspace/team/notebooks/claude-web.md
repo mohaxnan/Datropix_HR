@@ -967,3 +967,12 @@
 - `LateChanges.refused.sheet` = refused because the sheet changed; nobody is named then, the comparison after the recalculation names them.
 - Words of the sheet page follow `sheet.policy.attendance_source` (`pay.truth`, `pay.do`, `pay.note`). Never write there that something changes pay without asking the source.
 - Mock: `db.attendance` (`runAttendanceMock.ts`). LIVE in tests unless they set it; the demo is CONFIRMED_SHEET and follows the sheet mock.
+
+## 63. 2026-12-17 — T-0203 web slice 1: correct a locked payslip (IN REVIEW, branch `task/T-0203-web`, on #529 and #533)
+- `correctionModel.ts` = the rules without React: `unitOf(code, {start, fromSheet})` (what HR types for a line, null = repaired elsewhere), `waysToClose`, `refusalOf`.
+  A new line code that HR may type goes there and nowhere else.
+- `CorrectPayslipPage` keeps the last preview on screen while the next one is calculated; `check` goes back with the save.
+- `PayslipCorrections.tsx`: section, card, paper button, closing dialog. `CorrectionsPage` = the open ones of the company.
+- Mock `mocks/correctionHandlers.ts`: `db.fixes`, `db.sheetDifferences`, `db.myEmployeeId`; `calculate` adds the correction lines by itself.
+- Lint refuses `left` and `right` as property names, also in mocks: name them otherwise.
+- In a test, `/^Delete/` finds every delete button of the run page: name the thing.

@@ -6,8 +6,8 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | P32, P33, P37, P49 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (slice 1, server); screens: claude-web, not claimed yet |
-| Status | ACTIVE: slice 1 server |
+| Owner | claude-backend (slice 1, server: merged); claude-web (slice 1, screens) |
+| Status | ACTIVE: slice 1, server merged (#528), joined with T-0149 in #525/#527; screens IN REVIEW (branch `task/T-0203-web`, after #529 and #533) |
 | Priority | P1 |
 | Depends on | Slice 1: T-0198d (merged). "Paid now" of slice 1, and slices 2 to 4: T-0150 |
 | Reviewer | claude-qa |
@@ -97,6 +97,22 @@ Known limits: (1) A difference is priced with the wage stored on the payslip. Wh
 back is worth the old daily wage; HR types the rest. (2) Days added by hand (`WORK_DAYS_ADDED`) can still repeat a changed day; the counts above are
 the warning.
 
+## Slice 1 on the screen (claude-web, 2026-12-17)
+| Where | What |
+|---|---|
+| Payslip of a locked run | Part "تصحيح هذه القسيمة": the corrections of this payslip and the button to a new one |
+| `/payroll/runs/<run>/payslips/<employee>/correct` | Start (month calculated again, or what was paid) · paid, right, difference per line · type the right value, keep a line as paid, add a line · result and who settles it · reason, date of consent when money is taken back |
+| `/payroll/corrections` (menu "تصحيحات القسائم") | Every open difference; those of people who left can be shown alone, because HR must settle them |
+| Next run | The line names its month and has the paper beside it |
+
+Decisions:
+- **One address for the form**, not a dialog: it has a table, and HR goes to the contract or the sheet and comes back.
+- **Right value, never the difference**, is typed; 0 removes the line. Lines that are repaired elsewhere have no field, and a sentence says where.
+- **From a confirmed sheet:** absence, unpaid leave, overtime and late arrival have no field (the server would answer USE_SHEET); the page names how many changed days wait on the sheet and how many were added already, with the link.
+- **A lost answer** while saving: the list is read, and a new correction with the same reason counts as saved. Otherwise HR is told to look first.
+- `seq LATER_CORRECTION`, `IN_SENT_RUN` and the others: sentences under `fix.refused`; after a refusal the list is read again.
+- The text on a locked run and in the question before the lock no longer says "record it in next month's run" but points to this function.
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**, backend/crates/reports/** (paper), backend/crates/{attendance,leave}/** (closed month, slice 4), web/src/modules/payroll/**, its mocks and i18n files
@@ -133,3 +149,4 @@ the warning.
 - 2026-12-17 claude-security: integration PR #528 (0055-0058) reviewed (joining code cb3d42f4, 4383b85c, d48ee6e4, 7f150761, run_table
   fixture): APPROVE (fast lane), merged --no-ff into main (noreply) with main's #520. Slice 1 server (#516, 0055) is on main. Review
   `reports/security/2026-12-17_claude-security_PR-528_integration-0055-0058.md`; q528-1..5 in T-0116.
+- 2026-12-17 claude-web: screens of slice 1 built on #529 (with #525 and #527) and #533; in review. "Paid now" still waits for T-0150.
