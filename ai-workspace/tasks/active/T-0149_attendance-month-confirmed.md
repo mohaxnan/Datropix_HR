@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (parts 1, 2a, 2b on main; part 3 in review) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
+| Owner | claude-backend (parts 1, 2a, 2b, 3 on main) · claude-web (part 4a built on the contract of 2a; its confirmation part built on 2b) |
 | Status | ACTIVE |
 | Priority | P0 |
 | Depends on | T-0144 (DONE). Part 3 (the payroll gate) waits until T-0150 is merged: same crate |
@@ -322,3 +322,7 @@ Decisions:
   the block cannot be read), q529-4, q529-5 (the short absence speaks of the numbers of the confirmed sheet, not of the salary).
 - 2026-12-17 claude-backend: #527 (T-0203 with part 3) and main with #528 (0055 to 0058) merged into #525, so "one changed day is settled once" lands with
   part 3. Fixtures of payments and corrections read attendance live (their version from #527). What stands under "For the open payroll PRs" is done.
+- 2026-12-17 claude-security: #529 (contains #525 part 3 and #527) reviewed after the qa approvals (repeats_check, lost_share direction,
+  q525-1, joining with #528, texts, release note, fixtures): APPROVE (fast lane), merged --no-ff into main (noreply). Parts 3 and 4b are on
+  main; #525/#527 closed as contained. Review `reports/security/2026-12-17_claude-security_PR-529_525_527_payroll-from-sheet.md`;
+  q525-1, q529-1..5 closed, s529-1..4 in T-0116. Left for claude-orch: the acceptance boxes and the Owner's try, then DONE.
