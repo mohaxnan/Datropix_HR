@@ -1109,3 +1109,88 @@ async fn whoever_gives_a_step_away_decides_no_other() {
     w.approve(second, id).await;
     w.db.drop_database().await;
 }
+
+// --- T-0230 -------------------------------------------------------------------------------------
+
+/// Unread notices that ask `who` to decide.
+async fn asked(w: &World, who: Principal) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 \
+           AND kind IN ('APPROVAL_WAITING', 'APPROVAL_REMINDER', 'APPROVAL_PENDING_LONG') AND read_at IS NULL",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(who.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+}
+
+/// "Waits for your decision" goes as soon as it does not; what was left from before goes with the scan.
+#[tokio::test]
+async fn a_notice_asks_only_while_the_request_waits() {
+    let w = World::new().await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let other = w.send(w.basma, "leave", json!({"days": 1})).await;
+    w.remind(w.hr_all, id).await.unwrap();
+    assert_eq!((asked(&w, w.owner).await, asked(&w, w.admin).await), (3, 0));
+    // The second step asks somebody else; the first one has nothing more to do with this request.
+    w.approve(w.owner, id).await;
+    assert_eq!((asked(&w, w.owner).await, asked(&w, w.admin).await), (1, 1));
+    w.approve(w.admin, id).await;
+    assert_eq!((asked(&w, w.owner).await, asked(&w, w.admin).await), (1, 0));
+
+    // As it was before: notices of a decided request that nobody settled.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE notifications SET read_at = NULL WHERE tenant_id = $1 AND entity_id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((asked(&w, w.owner).await, asked(&w, w.admin).await), (3, 1));
+    for settled in [3, 0] {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        assert_eq!(
+            approvals::settle_decided_notices(&mut tx).await.unwrap(),
+            settled
+        );
+        tx.commit().await.unwrap();
+    }
+    // The request that still waits keeps asking.
+    assert_eq!((asked(&w, w.owner).await, asked(&w, w.admin).await), (1, 0));
+    let opened = requests::get(&w.engine(), &caller(w.owner), other)
+        .await
+        .unwrap();
+    assert!(opened.can_decide);
+    w.db.drop_database().await;
+}
+
+/// Whoever does a task for a request reads what it is about: of a leave the days and never its type, of
+/// a loan nothing.
+#[tokio::test]
+async fn the_brief_of_a_task_says_nothing_private() {
+    let w = World::new().await;
+    let engine = w.engine();
+    let facts = json!({"days": 2, "leave_type_code": "sick"});
+    let leave = w.send(w.ali, "leave", facts).await;
+    let brief = reports::request_print::brief(&engine, &w.tenant, leave)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(brief.title_en, "Type leave");
+    assert_eq!(brief.lines.len(), 1);
+    assert_eq!(brief.lines[0].en, ["Days", "2"]);
+    assert_eq!(brief.lines[0].ar, ["عدد الأيام", "2"]);
+
+    let loan = w.send(w.ali, "loan", json!({"principal": 500_000})).await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    for (tenant, id) in [(w.tenant, loan), (w.tenant, Uuid::now_v7()), (other, leave)] {
+        let nothing = reports::request_print::brief(&engine, &tenant, id)
+            .await
+            .unwrap();
+        assert!(nothing.is_none());
+    }
+    w.db.drop_database().await;
+}

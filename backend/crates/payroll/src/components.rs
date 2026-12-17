@@ -314,10 +314,27 @@ async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
     .map_err(query_failed("read pay component codes"))
 }
 
-/// The allowance the company already calls `name_ar`, in any spelling.
+/// [`match_key`] without the Arabic article: «بدل سكن» and «بدل السكن» are one allowance (T-0230). Only
+/// for allowances; the names of entries keep their own key, which the database holds.
+fn allowance_key(name: &str) -> String {
+    let words: Vec<String> = match_key(name)
+        .split(' ')
+        .map(|word| match word.strip_prefix("ال") {
+            Some(rest) if rest.chars().count() >= 3 => rest.to_owned(),
+            _ => word.to_owned(),
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// The allowance the company already calls `name_ar`, in any spelling. Where older data has the name
+/// with and without the article under two codes, the one written the same way wins.
 fn same_name<'a>(name_ar: &str, known: &'a [Known]) -> Option<&'a Known> {
-    let key = match_key(name_ar);
-    known.iter().find(|k| match_key(&k.name_ar) == key)
+    let (spelled, key) = (match_key(name_ar), allowance_key(name_ar));
+    known
+        .iter()
+        .find(|k| match_key(&k.name_ar) == spelled)
+        .or_else(|| known.iter().find(|k| allowance_key(&k.name_ar) == key))
 }
 
 /// The code of an allowance that came without one. Columns, payslips and reports join allowances by
@@ -327,10 +344,9 @@ fn code_for(name_ar: &str, known: &[Known]) -> String {
     if let Some(same) = same_name(name_ar, known) {
         return same.code.clone();
     }
-    let key = match_key(name_ar);
+    let key = allowance_key(name_ar);
     let is_free = |code: &str| known.iter().all(|k| k.code != code);
-    let is_transport =
-        key == "بدل نقل" || label(TRANSPORT).is_some_and(|(ar, _)| match_key(ar) == key);
+    let is_transport = label(TRANSPORT).is_some_and(|(ar, _)| allowance_key(ar) == key);
     if is_transport && is_free(TRANSPORT) {
         return TRANSPORT.to_owned();
     }
@@ -424,6 +440,11 @@ mod tests {
         // The same name in another spelling, and the same again when nothing of it is left.
         assert_eq!(code_for(" بَدل  الهاتف ", &[]), phone);
         assert_ne!(code_for("بدل الجوال", &[]), phone);
+        // T-0230: the article makes no other allowance; a name written the same way wins.
+        assert_eq!(code_for("بدل هاتف", &[]), phone);
+        assert_eq!(code_for("بدل سكن", &[known("HOME", "بدل السكن")]), "HOME");
+        let both = [known("HOME", "بدل السكن"), known("HOME2", "بدل سكن")];
+        assert_eq!(code_for("بدل سكن", &both), "HOME2");
         // What the company already uses for the name wins, also a code typed by hand.
         let company = [known("PHONE", "بدل الهاتف"), known("FOOD", "بدل طعام")];
         assert_eq!(code_for("بدل الهاتف", &company), "PHONE");

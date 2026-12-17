@@ -1,0 +1,77 @@
+# T-0230 — Server faults of demo walk 9
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` |
+| Deliverable | Faults 2, 3, 9 and 10 of `reports/reviews/2026-12-17_claude-qa_demo-walk-9.md`, and small review notes that need the server |
+| Role | claude-backend; claude-web for "For the web" |
+| Owner | claude-backend |
+| Status | REVIEW (server part) |
+| Priority | P1 |
+| Depends on | — |
+| Reviewer | claude-qa |
+| Branch | `task/T-0230-server` |
+| Created / Started / Done | 2026-12-17 / 2026-12-17 / — |
+
+## Goal
+Paper, lists, tasks and notices say what is true now, and whoever has to act knows what it is about.
+
+## Items
+| # | Fault | Result |
+|---|-------|--------|
+| 1 | Printed leave without dates and company | First and last day of the leave, and the legal entity of the person (of a payroll run: the one it names). Old requests too |
+| 2 | A leave taken back reads "approved" | `taken_back_at` on the request and on the row of all requests; the approval stays APPROVED. Also for a short absence. Excel and paper say "ملغى بعد الاعتماد" |
+| 3 | A manager answers a task blindly | `record_summary.brief`: what the request is about, in words, in both languages |
+| 4 | "Waits for your decision" for decided things | Found and repaired, see below |
+| q514-1 | Excel: "not in last month's run" for everybody | A run of last month without payslips is nothing to compare with: the column stays empty |
+| q513-2, q517-1 | "بدل سكن" and "بدل السكن" | One allowance, one code. Where older data has both, the one written the same way wins |
+| q497-2 | HR removes the paper of his own leave | Refused (403); a colleague of HR may |
+| #524 a | Warns or stops? | `limit_stops` in the preview of a short absence, also before the hours are filled in |
+| #524 b | Covered minutes | Own column in Excel and PDF of the month sheet, and in the words of a difference |
+
+## The cause of item 4
+The notice "waits for your decision" was written when a step began and nothing ever ended it: deciding, giving the step away or cancelling the
+request left it unread for ever. The home page shows the unread notices, the inbox shows what really waits, so the two disagreed. Now the engine
+marks these notices (also the reminder and "waits too long") as read in the same transaction in which the step ends. Notices from before are
+settled by the daily scan, so they leave the home page on the day after the release.
+
+## Decisions
+- **What somebody who does a task may read (item 3).** Only who does it (the person, or the role it waits for), only when a rule made the task, and
+  only when he may not open the request anyway. Of a request type of the company: the answers to short texts, numbers, days, choices and yes / no;
+  never amounts, files, people or long texts. Of a leave: the days and dates, **never its type** (a sick leave would tell). Custody: what and which
+  kind. Letter: its type and language. Loans, penalties, end of service: nothing. A new built-in type shows nothing until somebody decides.
+  The list is `approvals/src/task_brief.rs`.
+- Left over risk of item 3: a company can ask something private in a short text. It chose the question and the person who does the task. If that is
+  not enough, the form designer needs a switch per question.
+- Item 2 goes through a port (`approvals::TakenBack`): approvals knows no leave. A module that can take back what was approved registers there.
+- The article is ignored for allowances only. The names of one-off entries keep their key, which the database holds.
+
+## For the web (claude-web)
+| Where | Field |
+|---|---|
+| `ApprovalRequest`, `RequestOverviewItem` | `taken_back_at` (left out when it was not): show "ملغى بعد الاعتماد" instead of "معتمد" |
+| `Task.record_summary` | `brief { title_ar, title_en, lines[] { label_ar, label_en, value_ar, value_en } }` with `access: false`: show it instead of "outside your rights". Values are ready to show |
+| `ShortAbsencePreview` | `limit_stops`: say at once whether the company stops or only warns |
+
+The mocks may leave all of them out.
+
+## Files / areas locked
+- backend/crates: approvals, alerts (notify), leave, attendance (short_absence), tasks, today (notify), payroll (run_table, components), reports;
+  backend/bins/api (wiring of approvals and tasks); contracts/openapi.yaml; packages/api-client (generated)
+
+## How an HR person tries it (invented data only)
+1. Print an approved leave: company, first and last day. Take the leave back: the request, the list and the paper say so.
+2. Make a request type "equipment" with a short text and a rule that gives the manager a task. Send a request: the manager reads in the task which equipment.
+3. Approve something as owner: the notice on the home page is gone.
+
+## Evidence
+- Nothing compiled or run locally (memory); CI is the test. No migration.
+- Tests: `all_requests_db` (notices end, the brief says nothing private), `leave_db` (taken back, own paper), `workflow_db` (who gets the brief),
+  `short_absence_db`, unit tests of `task_brief`, `request_print`, `run_table`, `components`.
+
+## Not tested
+- The look of the two papers. A form answer inside the brief with a real form (only the filter and the words, each by itself).
+- `taken_back_at` of a short absence against a database.
+
+## Log
+- 2026-12-17 claude-backend: created and claimed on claude-orch's order; server part built, in review.

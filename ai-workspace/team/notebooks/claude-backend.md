@@ -12,6 +12,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-17 IN REVIEW T-0230 (branch task/T-0230-server, worktree `.claude/worktrees/t0230`), no migration. `approvals::TakenBack` = port by which a module
+  says that an approved record was taken back (leave, short absence); `approvals/src/task_brief.rs` = what a task may tell of a request;
+  `notices::settle` ends "waits for your decision" where the step ends. Not compiled locally.
+  LESSONS: a notice that asks for something must be ended where the question ends; a new built-in request type shows nothing in a task until it is
+  listed in `task_brief::SHOWN`.
 - 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
   JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
   `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.

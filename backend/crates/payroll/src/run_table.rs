@@ -125,7 +125,8 @@ struct Source<'a> {
     ar: bool,
     names: &'a HashMap<Uuid, EmployeeRef>,
     facts: &'a HashMap<Uuid, PayrollRowFacts>,
-    /// The net of each employee in the previous month's run; `None` = there is no such run.
+    /// The net of each employee in the previous month's run; `None` = there is no such run, or it was
+    /// never calculated (q514-1).
     previous: Option<&'a HashMap<Uuid, i64>>,
 }
 
@@ -203,12 +204,7 @@ pub async fn xlsx(
     let mut previous: Option<HashMap<Uuid, i64>> = None;
     if compares && let Some(id) = previous_run_id(&mut tx, &run).await? {
         let before = payslips_of(&mut tx, id, None).await?;
-        previous = Some(
-            before
-                .iter()
-                .map(|slip| (slip.employee_id, slip.net_amount.halalas()))
-                .collect(),
-        );
+        previous = nets_of(&before);
     }
     let entity = tenancy::legal_entities::names(&mut tx)
         .await?
@@ -407,6 +403,17 @@ fn row(slip: &Payslip, columns: &[RunTableColumn], source: &Source<'_>) -> Vec<C
         });
     }
     cells
+}
+
+/// The net of each person; `None` for a run without payslips: it is nothing to compare with, nobody
+/// "was not in it".
+fn nets_of(before: &[Payslip]) -> Option<HashMap<Uuid, i64>> {
+    (!before.is_empty()).then(|| {
+        before
+            .iter()
+            .map(|slip| (slip.employee_id, slip.net_amount.halalas()))
+            .collect()
+    })
 }
 
 /// As on the screen: nothing to compare with → empty; not in the previous run → a word, no number.
@@ -783,6 +790,14 @@ mod tests {
             second[10],
             Cell::Text("ليس في مسير الشهر السابق".to_owned())
         );
+        // Last month's run was started and never calculated (q514-1): nothing is said about anybody.
+        assert_eq!(nets_of(&slips).map(|nets| nets.len()), Some(2));
+        let source = Source {
+            previous: None,
+            ..source
+        };
+        assert_eq!(nets_of(&[]), None);
+        assert_eq!(row(&slips[1], &columns, &source)[10], Cell::Empty);
         let sums = total(&shown, &columns, true);
         assert_eq!(sums[2], Cell::Money(1_736_003));
         assert_eq!(sums[3], Cell::Money(1_600_001));

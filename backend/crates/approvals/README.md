@@ -55,5 +55,9 @@ who opens its papers.
 People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
 `MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
 
+**After the approval** (T-0230): a module that can take back what was approved answers through the port `TakenBack` (`taken_back_at`; the status stays
+APPROVED). **Notices that ask** for a decision count as read in the transaction that ends the step (`notices::settle`). **A task for a request**
+tells its doer only what `task_brief` lists: a new built-in type shows nothing until it is added there.
+
 Must NOT go here: business effects of a request (the owning module applies them on the event), names or free text in
 `facts` / conditions / outbox payloads, any eval of expressions, any other workflow technology.

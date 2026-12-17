@@ -9,11 +9,14 @@ use access::Caller;
 use access::pools::RoleName;
 use approvals::Approvals;
 use approvals::form::{FieldType, FormField};
-use approvals::requests::{self, HistoryEntry, HistoryEvent, RequestDetail, RequestStatus};
+use approvals::requests::{
+    self, ApprovalRequest, HistoryEntry, HistoryEvent, RequestDetail, RequestStatus,
+};
 use audit::RequestMeta;
 use chrono::NaiveDate;
+use db::TenantTx;
 use documents::{RenderError, format_money};
-use kernel::{AppError, EmployeeRef, Timestamp};
+use kernel::{AppError, EmployeeRef, TenantContext, Timestamp};
 use payroll::payslip_pdf::{PayslipLanguage, month_name};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -34,7 +37,105 @@ struct Printed {
     leave_types: Vec<leave::reporting::BalanceType>,
     /// The people named in the answers of the form.
     people: HashMap<Uuid, EmployeeRef>,
+    /// (Arabic, English) name of the legal entity the request belongs to; `None` when nobody can say.
+    company: Option<(String, String)>,
+    /// First and last day of the leave it asks for.
+    leave_period: Option<(NaiveDate, NaiveDate)>,
     now: Timestamp,
+}
+
+/// One detail in both languages: (label, value) in Arabic, then in English.
+pub struct BriefLine {
+    pub ar: [String; 2],
+    pub en: [String; 2],
+}
+
+/// What a request is about, in words.
+pub struct Brief {
+    pub title_ar: String,
+    pub title_en: String,
+    pub lines: Vec<BriefLine>,
+}
+
+/// Request `id` for somebody who does a task for it, in the words of the printed one. What he may read
+/// is [`approvals::task_brief`]'s decision; `None` when that is nothing. No permission check (see there).
+pub async fn brief(
+    engine: &Approvals,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<Option<Brief>, AppError> {
+    let mut tx = engine.database.begin_tenant(tenant).await?;
+    let Some(found) = approvals::task_brief::of(&mut tx, id).await? else {
+        return Ok(None);
+    };
+    let leave_period = leave_period(&mut tx, &found.detail.request).await?;
+    tx.commit().await?;
+    let data = Printed {
+        detail: found.detail,
+        type_ar: found.type_name_ar,
+        type_en: found.type_name_en,
+        roles: Vec::new(),
+        leave_types: Vec::new(),
+        people: HashMap::new(),
+        company: None,
+        leave_period,
+        now: Timestamp::from(engine.clock.now()),
+    };
+    Ok(Some(brief_of(data)))
+}
+
+fn brief_of(data: Printed) -> Brief {
+    let rows = |language| {
+        Words {
+            data: &data,
+            language,
+        }
+        .details()
+        .0
+    };
+    // The same facts and answers in the same order: only the words differ.
+    let lines = rows(PayslipLanguage::Ar)
+        .into_iter()
+        .zip(rows(PayslipLanguage::En))
+        .map(|(ar, en)| BriefLine { ar, en })
+        .collect();
+    Brief {
+        title_ar: data.type_ar,
+        title_en: data.type_en,
+        lines,
+    }
+}
+
+async fn leave_period(
+    tx: &mut TenantTx,
+    request: &ApprovalRequest,
+) -> Result<Option<(NaiveDate, NaiveDate)>, AppError> {
+    if request.request_type_code != "leave" {
+        return Ok(None);
+    }
+    leave::reporting::period_of(tx, request.id).await
+}
+
+/// The legal entity of the person it is about; of a payroll run, the one it names itself.
+async fn company_of(
+    tx: &mut TenantTx,
+    request: &ApprovalRequest,
+) -> Result<Option<(String, String)>, AppError> {
+    if request.request_type_code == "payroll_run" {
+        let name = |key: &str| request.facts.get(key).and_then(Value::as_str);
+        return Ok(name("legal_entity_name_ar").map(|ar| {
+            let en = name("legal_entity_name_en").unwrap_or(ar);
+            (ar.to_owned(), en.to_owned())
+        }));
+    }
+    let Some(person) = people::directory::employee_facts(tx, request.subject_ref).await? else {
+        return Ok(None);
+    };
+    Ok(tenancy::legal_entities::names(tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == person.legal_entity_id)
+        .map(|(_, ar, en)| (ar, en)))
 }
 
 /// Request `id` as a PDF, for whoever may open it (403 / 404 as [`requests::get`]).
@@ -61,6 +162,8 @@ pub async fn pdf(
     };
     let named = people_in_answers(&detail);
     let people = engine.org.names(&mut tx, &named).await?;
+    let company = company_of(&mut tx, &detail.request).await?;
+    let leave_period = leave_period(&mut tx, &detail.request).await?;
     tx.commit().await?;
     let data = Printed {
         detail,
@@ -69,6 +172,8 @@ pub async fn pdf(
         roles,
         leave_types,
         people,
+        company,
+        leave_period,
         now: Timestamp::from(now),
     };
     let inputs = layout_inputs(&data, language);
@@ -318,6 +423,14 @@ impl Words<'_> {
         let code = detail.request.request_type_code.as_str();
         let builtin = approvals::request_names::builtin_facts(code).is_some();
         let mut rows = Vec::new();
+        if let Some((from, to)) = self.data.leave_period {
+            for (ar, en, day) in [
+                ("أول يوم في الإجازة", "First day of the leave", from),
+                ("آخر يوم في الإجازة", "Last day of the leave", to),
+            ] {
+                rows.push([self.pick(ar, en).to_owned(), isolated(day)]);
+            }
+        }
         let mut unknown = 0;
         for (key, ar, en, kind) in FACTS.iter().filter(|_| builtin) {
             match self.fact(key, *kind, facts) {
@@ -465,6 +578,9 @@ fn header_rows(words: &Words<'_>) -> Vec<[String; 2]> {
     if let Some(decided) = request.decided_at {
         add("تاريخ القرار", "Decided on", moment(decided));
     }
+    if let Some(at) = request.taken_back_at {
+        add("تاريخ الإلغاء", "Cancelled on", moment(at));
+    }
     if request.status == RequestStatus::InApproval {
         let whom = match &request.assignee_role_code {
             Some(code) => words.role(code),
@@ -482,7 +598,11 @@ fn header_rows(words: &Words<'_>) -> Vec<[String; 2]> {
 fn layout_inputs(data: &Printed, language: PayslipLanguage) -> Value {
     let words = Words { data, language };
     let request = &data.detail.request;
-    let (ar, en) = status_words(request.status);
+    let (ar, en) = if request.taken_back_at.is_some() {
+        ("ملغى بعد الاعتماد", "Cancelled after approval")
+    } else {
+        status_words(request.status)
+    };
     let mut status = words.pick(ar, en).to_owned();
     if let Some(step) = request.current_step {
         let steps = data.detail.steps.len();
@@ -512,6 +632,7 @@ fn layout_inputs(data: &Printed, language: PayslipLanguage) -> Value {
     let reference = ltr(&format!("#{}", number(request.id)));
     json!({
         "lang": words.pick("ar", "en"),
+        "company": data.company.as_ref().map(|(ar, en)| words.pick(ar, en)),
         "title": words.pick(&data.type_ar, &data.type_en),
         "number": format!("{} {reference}", words.pick("رقم الطلب", "Request")),
         "status": status,
@@ -605,6 +726,7 @@ mod tests {
                     subject: Some(person()),
                     assignee: None,
                     form_version: None,
+                    taken_back_at: None,
                 },
                 steps: Vec::new(),
                 history,
@@ -631,6 +753,8 @@ mod tests {
                 name_en: "Annual".to_owned(),
             }],
             people: HashMap::new(),
+            company: Some(("منشأة تجريبية".to_owned(), "Synthetic Entity".to_owned())),
+            leave_period: None,
             now: at("2026-12-16T09:00:00Z"),
         }
     }
@@ -658,6 +782,36 @@ mod tests {
         assert!(!inputs.to_string().contains("BARTER"));
         let note = inputs["details"]["note"].as_str().unwrap();
         assert!(note.ends_with("here: 1"), "{note}");
+    }
+
+    /// T-0230: from when to when, for whom, and that it was taken back although it was approved.
+    #[test]
+    fn a_leave_says_its_days_its_company_and_that_it_was_taken_back() {
+        let facts = json!({"leave_type_code": "annual", "days": 3});
+        let mut data = data("leave", facts, vec![]);
+        let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        data.leave_period = Some((day(20), day(22)));
+        data.detail.request.status = RequestStatus::Approved;
+        data.detail.request.current_step = None;
+        let inputs = layout_inputs(&data, PayslipLanguage::En);
+        assert_eq!(inputs["company"], "Synthetic Entity");
+        assert_eq!(inputs["status"], "Approved");
+        assert_eq!(
+            inputs["details"]["rows"][0],
+            json!(["First day of the leave", "\u{2066}2026-12-20\u{2069}"])
+        );
+        assert_eq!(
+            inputs["details"]["rows"][1][1],
+            "\u{2066}2026-12-22\u{2069}"
+        );
+        data.detail.request.taken_back_at = Some(at("2026-12-16T08:00:00Z"));
+        let inputs = layout_inputs(&data, PayslipLanguage::Ar);
+        assert_eq!(inputs["status"], "ملغى بعد الاعتماد");
+        assert!(inputs["facts"].to_string().contains("تاريخ الإلغاء"));
+        for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+            let pdf = documents::render_pdf(LAYOUT, &layout_inputs(&data, language)).unwrap();
+            assert!(pdf.starts_with(b"%PDF"));
+        }
     }
 
     /// Every fact a module sends is printed, or left out on purpose.
