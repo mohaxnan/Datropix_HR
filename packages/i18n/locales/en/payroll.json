@@ -96,7 +96,7 @@
     "title": "Lock this run?",
     "description": "Locking is final and can't be undone.",
     "point1": "No number or payslip in this run can be changed any more.",
-    "point2": "Any later correction goes into next month's run.",
+    "point2": "A mistake found later is corrected from the employee's payslip, and its difference goes into the run of a later month.",
     "confirm": "Yes, lock the run",
     "refusedTitle": "The run was not locked and went back to Calculated."
   },
@@ -982,6 +982,185 @@
     "whyNot": "This run can't be deleted because it was sent for approval before. Correct it, calculate it again, then send it again.",
     "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month."
   },
+  "fix": {
+    "title": "Correct {{name}}'s payslip",
+    "subtitle": "The {{month}} payslip is locked",
+    "back": "Back to the payslip",
+    "about": "A locked payslip doesn't change. The correction is kept beside it: what it says, what is right, the difference and the reason.",
+    "noTransfer": "The system transfers no money. The difference is a line in the run of a later month, and isn't paid before that run is approved and locked.",
+    "previous": "This payslip was corrected before (number {{n}}). This correction starts from the right values of that one, not from the first payslip.",
+    "startTitle": "How do we find the right values?",
+    "start": {
+      "DATA": "Calculate the month again",
+      "PAID": "Start from the payslip and enter what is right"
+    },
+    "startHelp": {
+      "DATA": "With today's data: contract, leave, attendance and social insurance rates. Repair the mistake where it was made, then check here what moved.",
+      "PAID": "Only what you enter changes."
+    },
+    "valuesTitle": "On the payslip and right",
+    "elsewhere": "Salary, allowances, sick leave and social insurance aren't entered here: correct the contract or the leave, then calculate the month again. Loans and penalties are corrected on their own pages.",
+    "employeeFile": "Open the employee file",
+    "lateChanged": "The late minutes counted today differ from the payslip. Their amount isn't calculated again here. If the deduction is wrong, enter the right amount for late arrival.",
+    "sheet": {
+      "title": "This payslip took attendance from the confirmed sheet.",
+      "text": "Absence, unpaid leave, overtime and late arrival come from the sheet. If one of these days is wrong, correct the day itself in attendance: its difference is settled through the sheet, not here.",
+      "waiting_one": "1 day of this month changed after the sheet was confirmed and waits for your decision there.",
+      "waiting_other": "{{count}} days of this month changed after the sheet was confirmed and wait for your decision there.",
+      "added_one": "The difference of 1 day was added to a salary already. Don't enter it here again.",
+      "added_other": "The difference of {{count}} days was added to a salary already. Don't enter it here again.",
+      "open": "Open the attendance sheet of this month",
+      "line": "Corrected on the attendance sheet"
+    },
+    "col": {
+      "line": "Item",
+      "paid": "On the payslip",
+      "right": "Right",
+      "difference": "Difference for the employee",
+      "actions": "Actions"
+    },
+    "kind": {
+      "EARNING": "Earning",
+      "DEDUCTION": "Deduction",
+      "EMPLOYER": "Paid by the company"
+    },
+    "typed": "entered by you",
+    "kept": "kept as on the payslip",
+    "type": "Enter what is right",
+    "retype": "Change what you entered",
+    "untype": "Undo",
+    "keep": "Keep as on the payslip",
+    "unkeep": "Take the calculated value",
+    "changedLines": "Items that changed",
+    "otherLines": "Items that didn't change ({{n}})",
+    "sameLines": "Items that didn't change",
+    "differenceHelp": "+ means in favour of the employee, - is taken back from him. For the company share, + means the company pays more.",
+    "add": "Add an item the payslip doesn't have",
+    "calculating": "Calculating the difference…",
+    "same": "The payslip is right by today's data, so there is nothing to save. Repair the mistake where it was made, or enter the right value of an item.",
+    "result": "Result of the correction",
+    "net": {
+      "paid": "Net on the payslip",
+      "right": "Right net",
+      "difference": "Difference"
+    },
+    "says": {
+      "owed": "The employee is owed SAR {{amount}}.",
+      "takenBack": "SAR {{amount}} is taken back from the employee.",
+      "none": "The net doesn't change."
+    },
+    "waits": {
+      "NEXT_RUN": "The first run of a later month that is calculated with this employee takes the difference by itself.",
+      "FINAL_SETTLEMENT": "This employee has left, so no coming payroll run settles this difference. Enter it in the final settlement, then record here that it is settled. If you do not, it may be paid a second time when the employee is in a later run again."
+    },
+    "takenBackHow": "What fits under half the wage after the other deductions is taken; the rest moves to the run after it.",
+    "employer": "Difference in the company share of social insurance:",
+    "employerHelp": "It enters no run. Report it to the social insurance yourself.",
+    "moved": "Something changed after the figures were shown, so the correction wasn't saved. These are the figures now: check them, then save.",
+    "reason": "Reason for the correction",
+    "reasonHint": "Printed on the paper of the correction.",
+    "reasonLength": "Write the reason in {{min}} to {{max}} characters.",
+    "consent": "Date of the employee's written consent",
+    "consentHint": "The difference is taken back from the employee, so it can't be saved without his written consent. Keep the signed paper.",
+    "consentNeeded": "Enter the date of the written consent.",
+    "consentFuture": "The consent can't be dated after today.",
+    "save": "Save the correction",
+    "saving": "Saving…",
+    "leave": "Leave without saving",
+    "saved": "The correction is saved. The payslip itself has not changed.",
+    "unsure": "We don't know whether the correction was saved. Open the payslip and look at its corrections before you save again.",
+    "typeTitle": "Right value: {{name}}",
+    "typeAbout": "Enter the value as it should be, not the difference.",
+    "addTitle": "An item the payslip should have had",
+    "addAbout": "Choose the item and enter its right value.",
+    "whichLine": "Item",
+    "pickLine": "Choose the item",
+    "useValue": "Calculate with this value",
+    "value": {
+      "DAYS": "Right number of days",
+      "MINUTES": "Right hours",
+      "AMOUNT": "Right amount (SAR)"
+    },
+    "valueHint": {
+      "DAYS": "Whole days, up to 31.",
+      "MINUTES": "Hours and minutes, like 2:30.",
+      "AMOUNT": "For example 250.50."
+    },
+    "zeroHint": "Enter 0 if the payslip should not have it.",
+    "valueError": {
+      "DAYS": "Enter whole days, 31 at most.",
+      "MINUTES": "Enter hours like 2:30, 200 hours at most.",
+      "AMOUNT": "Enter the amount as a number with at most two decimals."
+    },
+    "refused": {
+      "OWN_PAYSLIP": "This is your own payslip. Somebody else who may manage payroll runs corrects it.",
+      "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
+      "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
+      "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
+      "WAGE_UNKNOWN": "This older payslip doesn't say the full wage, so the value of a day is unknown. Calculate the month again.",
+      "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
+      "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
+      "TOO_MANY": "This payslip has been corrected too often and takes no further correction.",
+      "IN_SENT_RUN": "A run that was sent, approved or locked has this correction, so it can't be cancelled. Make a new correction instead.",
+      "LATER_CORRECTION": "A later correction starts from this one. Cancel the later one first.",
+      "NOT_LEFT": "The employee has not left: the next payroll run settles the difference.",
+      "NOTHING_OWED": "Nothing is left to settle.",
+      "CLOSED": "This correction was closed already."
+    },
+    "sectionTitle": "Correct this payslip",
+    "sectionHelp": "Found a mistake after the lock? What is right is kept beside the payslip, and the difference goes into a later run.",
+    "startNew": "Correct this payslip",
+    "startAgain": "Make another correction",
+    "cardName": "Correction {{n}}, {{name}}",
+    "number": "Correction {{n}}",
+    "ofMonth": "Correction of the {{month}} payslip",
+    "status": {
+      "WAITING": "Waiting",
+      "IN_RUN": "In a run not locked yet",
+      "SETTLED": "Settled",
+      "CANCELLED": "Cancelled"
+    },
+    "stillOwed": "Still open: SAR {{amount}}.",
+    "settlements": "Runs that have it",
+    "inRun": "{{month}} run",
+    "closed": {
+      "MISTAKE": "Cancelled because it was made by mistake.",
+      "FINAL_SETTLEMENT": "The rest was settled in the final settlement."
+    },
+    "details": "Items and reason",
+    "consentOn": "Written consent of the employee dated {{date}}",
+    "madeBy": "Made by {{name}}",
+    "paper": "Correction paper (PDF)",
+    "notNow": "No, leave it as it is",
+    "readAgain": "The corrections were read again. This is how they stand now.",
+    "settle": {
+      "button": "Settled in the final settlement",
+      "title": "Record that the difference is in the final settlement",
+      "text": "Did you enter SAR {{amount}} in the final settlement? After this no payroll run pays or deducts it.",
+      "confirm": "Yes, it is in the settlement",
+      "done": "Recorded: the difference was settled in the final settlement."
+    },
+    "mistake": {
+      "button": "Cancel the correction",
+      "title": "Cancel the correction?",
+      "text": "Use this only if the correction was made by mistake. No run takes it, and it stays in the list as cancelled.",
+      "confirm": "Yes, cancel the correction",
+      "done": "The correction was cancelled."
+    },
+    "open": {
+      "title": "Open payslip corrections",
+      "subtitle": "Every difference that isn't settled yet, also of people who left. Make a new correction from the employee's locked payslip.",
+      "emptyTitle": "No open differences",
+      "empty": "No difference is waiting. To make a new correction, open a locked run, then the employee's payslip.",
+      "filter": "Show corrections",
+      "show": {
+        "all": "All ({{n}})",
+        "gone": "Waiting for you: has left ({{n}})",
+        "next": "Goes into a later run ({{n}})"
+      },
+      "none": "There is no correction of this kind."
+    }
+  },
   "hist": {
     "title": "Previous salaries",
     "note": "The list shows locked months. “Paid” means that HR recorded the payment. A month that says nothing about payment was not followed in the system.",
@@ -1126,7 +1305,8 @@
       "entered": "Entered this month",
       "sheet": "From the attendance sheet",
       "sheetAndEntered": "From the attendance sheet, and entered this month",
-      "difference": "Difference from the attendance sheet of an earlier month"
+      "difference": "Difference from the attendance sheet of an earlier month",
+      "correction": "Correction of an earlier payslip"
     }
   },
   "money": {
@@ -1183,7 +1363,7 @@
     "REVIEWED": "The run is with the approver. It opens again if the approver returns or rejects it, or if the person who sent it cancels the approval request.",
     "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
     "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
-    "LOCKED": "This run is locked: its numbers and payslips never change, and nobody can open it. Enter the correction in next month's run.",
+    "LOCKED": "The run is locked: its figures and payslips never change and nobody can open it. If you find a mistake, open the employee's payslip and press “Correct this payslip”.",
     "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
   },
   "pick": {

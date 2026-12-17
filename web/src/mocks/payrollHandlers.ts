@@ -30,6 +30,7 @@ import { createEntryFileHandlers } from './entryFileHandlers';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
+import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -84,6 +85,12 @@ export interface PayrollDb {
   seq: number;
   /** The approvals mock the runs are sent to ({@link linkPayrollApprovals}); unset = a made-up request id. */
   approvals?: ApprovalsDb;
+  /** The corrections of locked payslips (T-0203), the first one first. */
+  fixes: StoredCorrection[];
+  /** Changed days of a confirmed sheet, by employee id: what a correction says about them (T-0149). */
+  sheetDifferences?: Map<string, { waiting: number; added: number }>;
+  /** The caller's own employee: he never corrects his own payslip. */
+  myEmployeeId?: string;
   /** What a run holds of other modules, by run id: free again when it is deleted (T-0226). */
   held?: Map<string, HeldByRun>;
   /** What the check before the month finds beside the payslips (`payrollMonthHandlers`, T-0202). */
@@ -138,7 +145,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -199,11 +206,10 @@ export function paidIn(db: PayrollDb, run: PayrollRun) {
   return db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
 }
 
-/** An entry was added or deleted: a CALCULATED run is out of date until it is calculated again (T-0168 G2). */
 /** As `run_delete.rs`: what goes, what is free again, and the later runs that notice it. */
 function deletionOf(db: PayrollDb, run: PayrollRun): PayrollRunDeletion {
   const entries = db.entries.filter((entry) => entry.run_id === run.id);
-  const held = { loan_installments: 0, penalties: 0, refunds: 0, corrections: 0, ...db.held?.get(run.id) };
+  const held = { loan_installments: 0, penalties: 0, refunds: 0, corrections: correctionsIn(db, run.id), ...db.held?.get(run.id) };
   const touches = Object.values(held).some((n) => n > 0);
   const people = db.payslips.get(run.id) ?? [];
   return {
@@ -222,6 +228,7 @@ function deletionOf(db: PayrollDb, run: PayrollRun): PayrollRunDeletion {
   };
 }
 
+/** An entry was added or deleted: a CALCULATED run is out of date until it is calculated again (T-0168 G2). */
 function entriesChanged(run: PayrollRun) {
   if (run.status === 'CALCULATED') run.needs_recalculation = true;
 }
@@ -333,7 +340,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
         },
       });
     }
-    lines.push(...attended.lines);
+    lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);
     if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: round((gosiWage * 975) / 10_000), quantity: null, unit: null, rate_bp: 975 });
@@ -729,6 +736,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     !editable(run) ? notOpen() : run.reviewed_at || run.approval_request_id ? error(409, 'CONFLICT', [{ field: 'status', code: 'WAS_SENT' }]) : null;
 
   return [
+    ...createCorrectionHandlers(db, calculate),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),
