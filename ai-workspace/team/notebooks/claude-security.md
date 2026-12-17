@@ -763,3 +763,11 @@
 - Lesson: git `-C <dir outside allowed>` works for plain commands, but a bare SHA arg may be taken as a path and blocked: use the
   own allowed worktree for diffs (`HEAD...origin/main`) — and with root pathspecs (`:/backend`): the shell cwd had drifted into a
   subfolder and a relative pathspec silently gave an empty diff ("main changed no code"), which was false.
+
+## 7z18. 2026-12-17 — PR #530 T-0154 B3 custody damage (money path; single reviewer, no merge)
+- BLOCK @ 03865ec3: B1 a run for month M can be locked before the objection deadline (in M-1) and deducts; an accepted objection then
+  fails the CHECK (deducted > due) → money never returned. Fix: refuse the lock while a held case's window is open (or skip in hold).
+- Everything else (cap 5 days basic, half-wage after loans+penalties, exactly once, decider ≠ answerer, own-only reads, exit) checked by
+  own numbers; 13 lines s530-* in T-0116 incl. joins with #528 (run delete must release holds) and #525.
+- Lesson: in a money test, check the CLOCK of each step against the deadlines — the PR's own test locked inside the window and passed.
+- Lesson: Git Bash turns a leading `/path` arg into `C:/Program Files/Git/path` (sparse-checkout); use relative patterns.
