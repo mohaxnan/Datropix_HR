@@ -20,6 +20,7 @@ import { EOS_PATHS } from './paths';
 vi.setConfig({ testTimeout: 20_000 });
 
 const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosManage]);
+const WITH_PAPER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosManage, PERMISSION.custodyAssignmentRead]);
 
 function mockApi(extra: RequestHandler[] = [], { withCustody = false }: { withCustody?: boolean } = {}) {
   const people = createPeopleDb({ count: 8 });
@@ -237,11 +238,22 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     const ids = draft.custody.map((item) => item.assignment_id);
     await eosApi.resolveCustody(client, draft.id, { charges: [{ assignment_id: ids[0]!, amount: 45_000 }], override_reason: 'الجوال مفقود ومُبلّغ عنه رسمياً' });
     await eosApi.submit(client, draft.id);
-    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: WITH_PAPER });
     const section = await screen.findByRole('region', { name: 'العهد غير المسلّمة' });
     expect(within(section).queryByRole('textbox')).toBeNull();
     expect(within(section).getByText('متنازل عنها')).toBeInTheDocument();
     expect(within(section).getByText('الجوال مفقود ومُبلّغ عنه رسمياً')).toBeInTheDocument();
+    // Still with him until the settlement is confirmed: no clearance paper yet (T-0154 B3).
+    expect(within(section).queryByRole('button', { name: /إخلاء طرف/ })).toBeNull();
+  });
+
+  it('a confirmed settlement closed the custody: the clearance paper can be printed (T-0154 B3)', async () => {
+    const { client, db, people } = mockApi([], { withCustody: true });
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.settlements.find((item) => item.id === draft.id)!.status = 'CONFIRMED';
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: WITH_PAPER });
+    const section = await screen.findByRole('region', { name: 'العهد غير المسلّمة' });
+    expect(within(section).getByRole('button', { name: /إخلاء طرف العهد/ })).toBeInTheDocument();
   });
 });
 

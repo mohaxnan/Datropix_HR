@@ -55,3 +55,15 @@ export const NUMBER_KINDS: readonly NumberKind[] = ['SERIAL', 'PLATE', 'IMEI', '
 export const DISPUTE_REASONS: readonly DisputeReason[] = ['NOT_RECEIVED', 'CONDITION_DIFFERS', 'MISSING_ACCESSORIES', 'OTHER'];
 /** A damaged or lost item is returned, never passed on. */
 export const TRANSFER_CONDITIONS: readonly Condition[] = ['NEW', 'GOOD', 'FAIR', 'POOR'];
+
+// Damaged, lost or incomplete items (T-0154 B3).
+export type DamageCase = Schemas['CustodyDamageCase'];
+export type DamageStatus = Schemas['CustodyDamageStatus'];
+export type DamageInput = Schemas['CustodyDamageInput'];
+export type DamageUpdate = Schemas['CustodyDamageUpdate'];
+export type DamageDecisionInput = Schemas['CustodyDamageDecisionInput'];
+export type ObjectionInput = Schemas['CustodyObjectionInput'];
+export type ObjectionAnswerInput = Schemas['CustodyObjectionAnswerInput'];
+export type ObjectionOutcome = Schemas['CustodyObjectionOutcome'];
+export type PaymentInput = Schemas['CustodyPaymentInput'];
+export type WaiveInput = Schemas['CustodyWaiveInput'];

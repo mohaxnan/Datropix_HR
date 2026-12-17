@@ -12,12 +12,14 @@ import { LoadMore, Notice } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { useMyEmployee } from '@/modules/time/timeUi';
+import { DamageCard } from './DamageCasesPage';
 import { ReceiptDialog } from './ReceiptDialog';
 import { AskDialog, WithdrawDialog } from './RequestDialogs';
+import { AcceptedWordingButton } from './UndertakingDialogs';
 import { custodyApi } from './custodyApi';
 import { stageOf } from './custodyModel';
-import type { Assignment, CustodyRequest, CustodyStage } from './custodyTypes';
-import { AssignmentCard, AssignmentPapers, DisputeNote, RequestBadge, useTypeName } from './custodyUi';
+import type { Assignment, CustodyRequest, CustodyStage, DamageCase } from './custodyTypes';
+import { AssignmentCard, AssignmentPapers, CloseReason, DisputeNote, RequestBadge, useTypeName } from './custodyUi';
 import { useCustodyTranslation } from './useCustodyTranslation';
 
 /** `/custody/mine`: what waits for his confirmation, what he holds, what he asked for, what he gave back. */
@@ -45,6 +47,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
   const client = useApiClient();
   const { can } = usePermissions();
   const items = usePaged((cursor) => custodyApi.listAssignments(client, { employee_id: employeeId, cursor }), [client, employeeId]);
+  const damage = usePaged((cursor) => custodyApi.listDamageCases(client, { employee_id: employeeId, cursor }), [client, employeeId]);
   const requests = usePaged((cursor) => custodyApi.listRequests(client, { employee_id: employeeId, cursor }), [client, employeeId]);
   const [dialog, setDialog] = useState<MyDialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,6 +96,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
         <ApiFailureState failure={items.state.failure} onRetry={items.reload} />
       ) : (
         <div className="flex flex-col gap-8">
+          <MyDamage cases={damage} />
           {waiting.length > 0 ? (
             <Section title={t('mine.waitingTitle')} count={waiting.length}>
               {waiting.map((item) => (
@@ -127,6 +131,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
                     </Button>
                   ) : null}
                   <AssignmentPapers assignment={item} />
+                  <AcceptedWordingButton assignment={item} />
                 </AssignmentCard>
               ))}
             </Section>
@@ -139,6 +144,7 @@ function MyCustody({ employeeId }: { employeeId: string }) {
               {past.map((item) => (
                 <AssignmentCard key={item.id} item={item} own>
                   <AssignmentPapers assignment={item} />
+                  <AcceptedWordingButton assignment={item} />
                 </AssignmentCard>
               ))}
             </Section>
@@ -176,6 +182,26 @@ function Section({ title, count, hint, children }: { title: string; count?: numb
   );
 }
 
+/** Items that came back damaged, lost or incomplete: what the company asks for, and until when he may object. */
+function MyDamage({ cases }: { cases: ReturnType<typeof usePaged<DamageCase>> }) {
+  const { t } = useCustodyTranslation();
+  if (cases.state.status === 'loading') return null;
+  if (cases.state.status === 'failed') {
+    return cases.state.failure.kind === 'denied' ? null : <ApiFailureState failure={cases.state.failure} onRetry={cases.reload} headingLevel={3} />;
+  }
+  if (cases.items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <Section title={t('damage.mineTitle')}>
+        {cases.items.map((item) => (
+          <DamageCard key={item.id} item={item} own />
+        ))}
+      </Section>
+      <LoadMore hasMore={cases.hasMore} loading={cases.loadingMore} failure={cases.moreFailure} onClick={() => void cases.loadMore()} />
+    </div>
+  );
+}
+
 function MyRequests({ requests, onWithdraw }: { requests: ReturnType<typeof usePaged<CustodyRequest>>; onWithdraw: (request: CustodyRequest) => void }) {
   const { t } = useCustodyTranslation();
   const dates = useDateFormatters();
@@ -197,6 +223,7 @@ function MyRequests({ requests, onWithdraw }: { requests: ReturnType<typeof useP
             </div>
             <p className="text-muted-foreground">{t(request.kind === 'ISSUE' ? 'request.wanted' : 'request.back', { date: dates.civil(request.wanted_on) })}</p>
             {request.reason ? <p className="whitespace-pre-line wrap-anywhere">{request.reason}</p> : null}
+            <CloseReason request={request} />
             {request.status === 'APPROVED' ? (
               <Button type="button" size="sm" variant="outline" className="self-start max-sm:h-11" onClick={() => onWithdraw(request)}>
                 <CircleMinusIcon aria-hidden="true" />

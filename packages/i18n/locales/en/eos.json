@@ -143,7 +143,8 @@
       "reasonRequired": "Write the reason for waiving the items not deducted.",
       "reasonShort": "The reason is too short: at least {{min}} characters.",
       "reasonLong": "The reason is too long: at most {{max}} characters."
-    }
+    },
+    "closes": "When the settlement is confirmed these items are closed: the charged ones are counted in it, the others are waived."
   },
   "calc": {
     "title": "End-of-service calculator",

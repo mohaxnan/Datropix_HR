@@ -953,6 +953,14 @@
 - Mock: `mocks/shortAbsenceHandlers.ts`, `db.short` = `{ limit, stop, effect, openHours }`. `node_modules` came from `web-t0218` (merged).
 - Never call bare `python -` in this shell: it waits for input and the task hangs.
 
+## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
+- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
+- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
+- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
+- A settings link with `needs` is offered only to the holder of that permission.
+- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
+- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
+
 ## 62. 2026-12-17 — T-0226 web: delete a run, allowance without a code (IN REVIEW, branch `task/T-0226-web-delete`)
 - `DeleteRun.tsx`: `isDeletable` (open and never sent), `wasSent`, `DeleteRunDialog`. `rememberDeleted` / `useDeletedRun` = the list says it once, kept in memory only.
 - `componentCode` is gone: the server makes the code. Mock: `db.held` = what a run holds of other modules, for the preview.
@@ -1001,7 +1009,17 @@
 - Git Bash turns an argument like `/me` into a Windows path: set `MSYS_NO_PATHCONV=1` when a script takes page addresses. My measuring script opened wrong pages for minutes.
 - A killed browser script leaves its browser: find it by its parent process and close only that one.
 
-## 64. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
+## 64. 2026-12-17 — T-0154 W3 web: custody damage (IN REVIEW, branch `task/T-0154-b3-web`, on #530)
+- `custody/damageModel.ts` = where a case stands (`damageStageOf`) and what is sent; `DamageDialogs.tsx` = every step, with `Effects` ("what will happen").
+- `DamageCasePage` is one address for the employee and HR; `own` picks the words (`damage.*.own`) and the steps. It shows the saved answer with `setData`:
+  a `reload()` there unmounts the page and the message is lost.
+- `useOpenCase(isMe)` offers and opens a case; a new place that records a return calls `offer(saved)`.
+- A new `CarryReason` needs its words twice (`carried.reason`, `carried.explain`) and its place in `carryReasons`, or it is not shown at all.
+- Mock: `mocks/custodyDamageMock.ts` (`addCase`, `decideCase`); `db.damage.decidedByMe` refuses the decider's answer.
+- `node_modules` came from `web-t0207` (merged). After moving them the five links in `node_modules/@datropix` must be made again: they point to the old worktree.
+- A full `tsc` took 7 minutes tonight: run it in the background.
+
+## 65. 2026-12-17 — T-0228 web: consent to a loan deduction, sick year, two lists (IN REVIEW, branch `task/T-0228-web`, on #534)
 - `loans/LoanConsent.tsx`: `LoanConsentNote` (the state in words, loan page and approval) and `ConsentQuestion` (request form). The consent is kept as the key of
   the typed values: any change takes it back.
 - `/loans/<id>#papers` opens the loan at its papers (`LOANS_PATHS.loanPapers`); inside the page `goToPapers()`, also after closing a dialog.

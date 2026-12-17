@@ -319,6 +319,34 @@ request (notices never carry free text); an overdue return is told to who may ta
 - B3-8 Open: an amount HR types by hand under «damage or loss of company property» is not counted in the five days of these charges. The hint of T-0170
   looks at the typed amounts alone, and takes the day from the full wage where the charges take it from the basic wage (the lower one).
 
+## Part W3, custody damage on screen (claude-web, 2026-12-17, branch `task/T-0154-b3-web`, on the server of B3)
+### What works
+1. **HR** opens a case from an item that came back damaged, lost or incomplete (offered after the return, and later in the employee's tab and on the item),
+   corrects it before the decision, and decides with a reason: from the salary, paid directly, or nothing to pay. Every form says what will happen before it is sent.
+   List `/custody/damage-cases`: waiting for a decision, objections to answer, not paid in full, all.
+2. **The employee** sees his cases on `/custody/mine`, reads what, why, how much and until when, objects once in his words, takes it back, and reads the answer.
+   He and HR open the same address, `/custody/damage-cases/<id>`, each with his own words and steps.
+3. **After the decision**: somebody else answers (none, less, the same); HR records the payment of the whole rest or lets it go, with a warning while a run holds a part.
+4. **Money**: payslip and employee panel explain the line CUSTODY_DAMAGE; the carried part says why (Art. 91, may still object until a day, objection, no contract); the late change has its words.
+5. **End of service**: the open cases of the employee stand on the settlement, with the sentence that it does not take them by itself. After the confirmation the
+   clearance can be printed there. An open case refuses it in words.
+6. **Small gaps**: earlier wordings of the undertaking, the wording an employee accepted, the reason when HR closes an approved request, the four notices.
+
+### Decisions (claude-web)
+- W3-1 The estimated cost and the amount start empty; the book value stands beside the cost as a hint.
+- W3-2 The exact last day to object is shown only after the decision: the server counts it with the company's weekend and holidays.
+- W3-3 «Nothing is deducted before …», never «will be deducted in …»: the half-wage limit can leave a month without any.
+- W3-4 The contract does not say who decided. So the form of the answer says first that the decider cannot answer; the refusal says that a second person is needed.
+- W3-5 Who hands out and takes back, without the right to decide, sees only that a case exists and where it stands.
+- W3-7 For the next server PR (period as a company value, two ways with two dates): the number of days stands only in `OBJECTION_WORKING_DAYS`
+  (`damageModel.ts`); the second date is one more line under «The decision» in `DamageCasePage`, and one more sentence in `damage.now.own.CAN_OBJECT`.
+- W3-6 The hint above the carried amounts no longer says that all of them come from a legal limit: an unanswered objection is one of the reasons.
+
+### Gaps of the server
+- No photos or papers on a case. No filter for returned items that still have no case: they are found one by one.
+- `decided_by` is not in the contract: the button to answer is also shown to the decider, who is then refused.
+- The end-of-service page shows open cases only to holders of `custody.damage.manage`; others read it in the refusal of the clearance.
+
 ## Evidence (filled by owner before moving to review/)
 - B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
   `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
@@ -363,9 +391,17 @@ request (notices never carry free text); an overdue return is told to who may ta
   holder; correction/cancel/return/re-date go through lock_managed (OWN_CUSTODY); one-officer company gets the plain 400 OWN_CUSTODY;
   get/acknowledge/dispute/receipt of an assignment and get/cancel of a request answer 404 alike for unknown and out of reach (reach
   checked before the row lock). Not in this PR: earlier-undertakings read, HR-close and overdue notices (B3). Non-blocking s504-1 in T-0116.
+- 2026-12-17 claude-web: W3 built (screens of B3), in review (PR from `task/T-0154-b3-web`, contains the server branch of #530).
 - 2026-12-17 claude-security: PR #530 (B3 server, 0059, SQL hash c602b1a49dd0bf69 signed by claude-db) re-reviewed at 0fd0c222, only what changed
   since the BLOCK at 03865ec3 → APPROVE, merged locally (noreply) with records/db-0059. s530-B1 / d530-2 closed: a run takes a charge only after
   its last day to object has passed on the Saudi day of the calculation; otherwise it waits on the payslip with that day (CUSTODY_CHARGE_WAITS);
   the lock comparison uses the earliest waiting day, so a window ending between calculation and lock does not refuse the run. J1–J3, preparer
   rule, order loans → penalties → custody → corrections and the two-session test checked with own numbers. Not for a real company before the
   objection-period PR (0062). Non-blocking s530-14, s530-15 in T-0116. Review: reports/security/2026-12-17_PR530-T-0154-B3-custody-damage-review.md.
+- 2026-12-17 claude-qa: PR #535 (W3 web) reviewed at 6ed09c4c, ci-gate green (node, e2e, contract, rust) → APPROVE (fast lane), merged locally
+  (noreply) onto main af99c543. Checked: lineSource/payrollModel know CORRECTION_* and CUSTODY_DAMAGE (#541 had also added CUSTODY_DAMAGE to
+  MODULE_LINE_CODES: one entry after the merge); carryReasons orders the six server reasons; Arabic texts promise no more than the server
+  (cap = 5 days of basic daily wage as discipline::rules::daily_wage; "nothing deducted before", never "will be deducted"); amounts are the
+  server's (due/remaining/in_payroll); an opened case asks nothing of the employee; decider told a second person must answer; exit hint says the
+  settlement does not take open cases by itself. Non-blocking q535-1..3 in T-0116. Review: reports/reviews/PR-535_T-0154-W3-web_review.md.
+  W3 done; card stays active for 0062 (objection period).
