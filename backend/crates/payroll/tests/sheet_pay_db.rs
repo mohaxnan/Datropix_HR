@@ -836,7 +836,10 @@ async fn a_run_sent_by_the_release_before_keeps_its_pay() {
     source(&w, "CONFIRMED_SHEET").await;
     let locked = approve_and_lock(&w, run).await.unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
-    assert_eq!(payslip(&w, run, w.errand).await, before);
+    let mut after = payslip(&w, run, w.errand).await;
+    // The lock adds one thing beside the payslip: the salary is now due (T-0150).
+    assert!(after.payment.take().is_some());
+    assert_eq!(after, before);
     assert_eq!(block(&w, run).await.state, RunAttendanceState::Live);
     w.db.drop_database().await;
 }
