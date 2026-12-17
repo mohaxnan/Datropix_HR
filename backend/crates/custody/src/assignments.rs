@@ -6,8 +6,9 @@
 //! LOST when it did not come back; or moves the item to another employee in one step. An assignment
 //! is OPEN until returned; the OPEN ones are the employee's outstanding custody.
 //!
-//! Whoever hands custody out does not close or change his own: a return, a transfer, a correction, a
-//! cancellation and a new return date of one's own item are another officer's (400 OWN_CUSTODY).
+//! Whoever hands custody out does not handle his own: a hand-over or a transfer to oneself, a return, a
+//! transfer, a correction, a cancellation and a new return date of one's own item are another officer's
+//! (400 OWN_CUSTODY).
 //!
 //! [`CustodyStage`] is derived in SQL from the stored facts and today; every query here binds `$1` =
 //! tenant and `$2` = today. Reasons and notes never enter the audit, a log or a notification.
@@ -29,8 +30,8 @@ use crate::requests::CustodyRequestStatus;
 use crate::types::clean_accessories;
 use crate::{
     ASSIGNMENT_ACKNOWLEDGED_EVENT, ASSIGNMENT_MANAGE, ASSIGNMENT_READ, ASSIGNMENT_RETURNED_EVENT,
-    Custody, assets, clean_text, conflict, field_error, invalid, notices, query_failed, requests,
-    require_on_employee, types,
+    Custody, assets, clean_text, conflict, field_error, invalid, notices, own_employee,
+    query_failed, requests, require_on_employee, require_on_record, types,
 };
 
 pub const ASSIGNMENT_CREATED: Action = Action::new("custody.assignment.create");
@@ -55,7 +56,7 @@ macro_rules! stage {
               WHEN s.acknowledged_at IS NULL THEN 'AWAITING_RECEIPT' \
               WHEN s.expected_return_on <= $2::date + 7 OR EXISTS ( \
                    SELECT 1 FROM custody_requests r WHERE r.tenant_id = s.tenant_id AND r.assignment_id = s.id \
-                   AND r.status IN ('PENDING', 'APPROVED')) THEN 'RETURN_DUE' \
+                   AND r.kind = 'RETURN' AND r.status IN ('PENDING', 'APPROVED')) THEN 'RETURN_DUE' \
               ELSE 'HELD' END"
     };
 }
@@ -589,7 +590,8 @@ async fn open(
 }
 
 /// Needs `custody.assignment.manage` on the employee. 404 unknown asset; 409 NOT_AVAILABLE (assigned,
-/// in maintenance, lost or retired) / `request_id` NOT_APPROVED; 400 inactive employee / bad dates.
+/// in maintenance, lost or retired) / `request_id` NOT_APPROVED; 400 inactive employee / bad dates /
+/// OWN_CUSTODY.
 /// The asset becomes ASSIGNED in the same transaction. Audited (no note text).
 pub async fn assign(
     module: &Custody,
@@ -603,6 +605,7 @@ pub async fn assign(
         .await?;
     let employee =
         require_on_employee(&mut tx, caller, ASSIGNMENT_MANAGE, input.employee_id).await?;
+    refuse_own(&mut tx, caller, employee.id, "employee_id").await?;
     let mut problems = Vec::new();
     let assigned_on = input.assigned_on.as_naive();
     let expected = input.expected_return_on.map(|d| d.as_naive());
@@ -758,15 +761,14 @@ pub async fn acknowledge(
         .await?;
     caller.grants(&mut tx, ASSIGNMENT_READ).await?;
     let today = module.today();
-    let current = lock(&mut tx, id, today).await?;
-    let own =
-        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
-    let via = if own == Some(current.employee_id) {
+    let holder = holder_of(&mut tx, id).await?;
+    let via = if own_employee(&mut tx, caller).await? == Some(holder) {
         AcknowledgedVia::Employee
     } else {
-        require_on_employee(&mut tx, caller, ASSIGNMENT_MANAGE, current.employee_id).await?;
+        require_on_record(&mut tx, caller, ASSIGNMENT_MANAGE, holder).await?;
         AcknowledgedVia::SignedForm
     };
+    let current = lock(&mut tx, id, today).await?;
     require_receipt_open(&current)?;
     match input.undertaking_id {
         None if via == AcknowledgedVia::Employee && current.undertaking_required => {
@@ -831,14 +833,13 @@ pub async fn dispute(
         .await?;
     caller.grants(&mut tx, ASSIGNMENT_READ).await?;
     let today = module.today();
-    let current = lock(&mut tx, id, today).await?;
-    let own =
-        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
-    if own != Some(current.employee_id) {
-        // A reader learns that only the employee may; anyone else gets the read check's answer.
-        require_on_employee(&mut tx, caller, ASSIGNMENT_READ, current.employee_id).await?;
+    let holder = holder_of(&mut tx, id).await?;
+    if own_employee(&mut tx, caller).await? != Some(holder) {
+        // A reader learns that only the employee may; to anyone else the item does not exist.
+        require_on_record(&mut tx, caller, ASSIGNMENT_READ, holder).await?;
         return Err(access::AccessDenied.into());
     }
+    let current = lock(&mut tx, id, today).await?;
     require_receipt_open(&current)?;
     let mut problems = Vec::new();
     let note = clean_text(
@@ -1073,13 +1074,37 @@ async fn lock_managed(
     today: NaiveDate,
 ) -> Result<Assignment, AppError> {
     caller.grants(tx, ASSIGNMENT_MANAGE).await?;
-    let current = lock(tx, id, today).await?;
-    require_on_employee(tx, caller, ASSIGNMENT_MANAGE, current.employee_id).await?;
-    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
-    if own == Some(current.employee_id) {
-        return Err(invalid("employee_id", "OWN_CUSTODY"));
+    let holder = holder_of(tx, id).await?;
+    require_on_record(tx, caller, ASSIGNMENT_MANAGE, holder).await?;
+    refuse_own(tx, caller, holder, "employee_id").await?;
+    lock(tx, id, today).await
+}
+
+/// 400 `field` OWN_CUSTODY when `employee` is the caller himself.
+async fn refuse_own(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee: Uuid,
+    field: &str,
+) -> Result<(), AppError> {
+    if own_employee(tx, caller).await? == Some(employee) {
+        return Err(invalid(field, "OWN_CUSTODY"));
     }
-    Ok(current)
+    Ok(())
+}
+
+/// The employee of an assignment (he never changes), without a lock: the reach is checked before the
+/// row is held. 404 unknown.
+async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Uuid, AppError> {
+    sqlx::query_scalar(
+        "SELECT employee_id FROM custody_assignments WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find holder"))?
+    .ok_or_else(AppError::not_found)
 }
 
 async fn lock_disputed(
@@ -1274,6 +1299,7 @@ pub async fn transfer(
     let current = lock_managed(&mut tx, caller, id, today).await?;
     let receiver =
         require_on_employee(&mut tx, caller, ASSIGNMENT_MANAGE, input.to_employee_id).await?;
+    refuse_own(&mut tx, caller, receiver.id, "to_employee_id").await?;
     require_open(&current)?;
     let mut problems = Vec::new();
     let on = input.transferred_on.as_naive();
@@ -1377,7 +1403,7 @@ async fn publish(
 
 // --- read ---------------------------------------------------------------------------------------
 
-/// Needs `custody.assignment.read` on the assignment's employee. 404 unknown.
+/// Needs `custody.assignment.read` on the assignment's employee. 404 unknown or out of reach.
 pub async fn get(module: &Custody, caller: &Caller<'_>, id: Uuid) -> Result<Assignment, AppError> {
     let mut tx = module
         .database
@@ -1397,7 +1423,7 @@ pub(crate) async fn read(
 ) -> Result<Assignment, AppError> {
     caller.grants(tx, ASSIGNMENT_READ).await?;
     let found = load(tx, id, today).await?.ok_or_else(AppError::not_found)?;
-    require_on_employee(tx, caller, ASSIGNMENT_READ, found.employee_id).await?;
+    require_on_record(tx, caller, ASSIGNMENT_READ, found.employee_id).await?;
     Ok(found)
 }
 

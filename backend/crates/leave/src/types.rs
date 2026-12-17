@@ -23,7 +23,7 @@ macro_rules! type_columns {
     () => {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
-         min_service_days, gender"
+         min_service_days, gender, paper_after_days"
     };
 }
 
@@ -62,6 +62,9 @@ pub struct LeaveType {
     /// `MALE` / `FEMALE` when only one may take it.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gender: Option<String>,
+    /// A paper must come with a request of more counted days than this (0 = always). Left out = never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_after_days: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -91,6 +94,9 @@ pub struct LeaveTypeVersionInput {
     pub once_per_employment: bool,
     pub min_service_days: i32,
     pub gender: Option<String>,
+    /// 0–366: a paper must come with a request of more counted days than this (0 = always). Omit =
+    /// never, also when the version before had a rule.
+    pub paper_after_days: Option<i32>,
 }
 
 /// Needs `leave.read` (any scope). The version of every type in force today, by code.
@@ -134,8 +140,8 @@ pub async fn create_version(
     let row = sqlx::query(concat!(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, \
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
-         once_per_employment, min_service_days, gender) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
+         once_per_employment, min_service_days, gender, paper_after_days) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -157,6 +163,7 @@ pub async fn create_version(
     .bind(input.once_per_employment)
     .bind(input.min_service_days)
     .bind(&input.gender)
+    .bind(input.paper_after_days)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
@@ -185,7 +192,7 @@ pub async fn create_version(
                 "pay_bp": created.pay_bp, "min_days": created.min_days, "max_days": created.max_days,
                 "once_per_employment": created.once_per_employment,
                 "min_service_days": created.min_service_days, "gender": created.gender,
-                "enabled": created.enabled,
+                "paper_after_days": created.paper_after_days, "enabled": created.enabled,
             })),
         },
     )
@@ -251,6 +258,9 @@ fn validate(input: &LeaveTypeVersionInput) -> Result<(), AppError> {
     }
     if !(0..=36_600).contains(&input.min_service_days) {
         fail("min_service_days", "OUT_OF_RANGE");
+    }
+    if !in_range(input.paper_after_days, 0, 366) {
+        fail("paper_after_days", "OUT_OF_RANGE");
     }
     if input
         .gender
@@ -342,5 +352,6 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
         once_per_employment: row.try_get("once_per_employment")?,
         min_service_days: row.try_get("min_service_days")?,
         gender: row.try_get("gender")?,
+        paper_after_days: row.try_get("paper_after_days")?,
     })
 }

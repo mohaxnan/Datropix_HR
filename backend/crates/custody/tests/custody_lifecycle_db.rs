@@ -384,9 +384,53 @@ async fn an_item_moves_to_another_employee_and_keeps_its_history() {
         .await
         .unwrap_err();
     assert_eq!(problem(&error), ("employee_id", "OWN_CUSTODY"));
+    // Nor does he hand an item to himself, directly or by a transfer.
+    let spare = asset(&w, "LT-2", None).await;
+    let error =
+        custody::assignments::assign(&w.custody, &hr, &meta(), &hand_over(spare.id, w.other))
+            .await
+            .unwrap_err();
+    assert_eq!(problem(&error), ("employee_id", "OWN_CUSTODY"));
+    assert_eq!(state_of(&w, spare.id).await, AssetState::Available);
+    let theirs = assign(&w, &hand_over(spare.id, w.holder)).await;
+    let error = custody::assignments::transfer(&w.custody, &hr, &meta(), theirs.id, &to)
+        .await
+        .unwrap_err();
+    assert_eq!(problem(&error), ("to_employee_id", "OWN_CUSTODY"));
     custody::assignments::return_asset(&w.custody, &caller(&w.owner), &meta(), opened, &today)
         .await
         .unwrap();
+}
+
+/// s486-1: what is out of reach answers exactly like what does not exist.
+#[tokio::test]
+async fn an_item_out_of_reach_does_not_exist() {
+    let w = world().await;
+    let staff = caller(&w.staff);
+    let item = asset(&w, "LT-1", None).await;
+    let theirs = assign(&w, &hand_over(item.id, w.other)).await;
+    let input = CustodyDisputeInput {
+        reason: CustodyDisputeReason::NotReceived,
+        note: None,
+    };
+    let mut answers = Vec::new();
+    for id in [theirs.id, Uuid::now_v7()] {
+        let read = custody::assignments::get(&w.custody, &staff, id)
+            .await
+            .unwrap_err();
+        let confirmed = confirm(&w, id, None).await.unwrap_err();
+        let disputed = custody::assignments::dispute(&w.custody, &staff, &meta(), id, &input)
+            .await
+            .unwrap_err();
+        answers.push([read, confirmed, disputed]);
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert!(answers[0].iter().all(|e| e.code == ErrorCode::NotFound));
+    // Who may read the item but not handle it is told so.
+    let error = custody::assignments::cancel(&w.custody, &caller(&w.manager), &meta(), theirs.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
 }
 
 #[tokio::test]

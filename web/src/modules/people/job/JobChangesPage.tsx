@@ -13,6 +13,7 @@ import { PEOPLE_PAGE_SIZE } from '../peopleApi';
 import { PEOPLE_PATHS } from '../paths';
 import { Ltr, useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
+import { useMyEmployee } from '@/modules/time/timeUi';
 import { ChangeCard } from './ChangeCard';
 import { type EmploymentChange, type EmploymentChangeStatus, jobApi } from './jobApi';
 import { CancelChangeDialog, managersOf } from './JobTab';
@@ -33,6 +34,8 @@ export function JobChangesPage() {
     () => jobApi.listCompanyChanges(client, { status, limit: PEOPLE_PAGE_SIZE }),
     [client, status],
   );
+  const mine = useMyEmployee();
+  const me = mine.state.status === 'ready' ? mine.state.data.employee_id : null;
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailure, setMoreFailure] = useState<ApiFailure | null>(null);
   const [cancelling, setCancelling] = useState<EmploymentChange | null>(null);
@@ -109,6 +112,7 @@ export function JobChangesPage() {
                   </h2>
                 }
                 onCancel={mayWrite ? () => setCancelling(change) : undefined}
+                papers={{ mayChange: mayWrite && change.employee.id !== me, onClosed: reload }}
               />
             ))}
           </ul>

@@ -243,8 +243,8 @@ describe('a run that cannot be changed', () => {
     api.run.status = status;
     api.show();
     expect(await screen.findByText(words)).toBeInTheDocument();
-    // Only the name, which opens the employee's panel.
-    expect(within(await rowOf(api)).getAllByRole('button').map((button) => button.textContent)).toEqual([api.name]);
+    // Only the name and the amounts, which open a panel to read.
+    expect(within(await rowOf(api)).getAllByRole('button').filter((button) => !button.hasAttribute('data-amount')).map((button) => button.textContent)).toEqual([api.name]);
     expect(screen.queryByText(/اضغط الزر «\+»/)).toBeNull();
   });
 
@@ -253,7 +253,7 @@ describe('a run that cannot be changed', () => {
     await api.calculate();
     api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]));
     expect(await screen.findByText(/لا تملك صلاحية تعديله/)).toBeInTheDocument();
-    // Only the name, which opens the employee's panel.
-    expect(within(await rowOf(api)).getAllByRole('button').map((button) => button.textContent)).toEqual([api.name]);
+    // Only the name and the amounts, which open a panel to read.
+    expect(within(await rowOf(api)).getAllByRole('button').filter((button) => !button.hasAttribute('data-amount')).map((button) => button.textContent)).toEqual([api.name]);
   });
 });

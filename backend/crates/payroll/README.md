@@ -127,6 +127,16 @@ number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's t
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
 
+## The salary table as Excel (src/run_table.rs, T-0201)
+`POST /v1/payroll/runs/{id}/table/xlsx` (`payroll.run.read`): the people and the columns on the screen, in their order, with the total of
+those people. The browser names ids and columns only; every name and amount is read here. All or nothing: a person who is not in the run, an
+item the run does not have or a table read before another calculation (`calculated_at`, 409 STALE) refuses the file.
+- Amounts are number cells (halalas ÷ 100), text goes through `write_string` and is never a formula. Above the header: month, entity, whom the
+  file covers, and that the amounts may still change while the run is not approved.
+- `counts_in` is the rule of web `payrollModel.payslipColumns`, the heads are `col.*` / `facts.*` of the web: change both places.
+- Countries: `people::countries`, generated from the list the web uses. One audit row `payroll.run.download_table` with the employees' ids and
+  the columns, no amounts.
+
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at
 most `MAX_PAYSLIPS` (200). All or nothing. The single payslip uses the same layout and code. The page header repeats the draft

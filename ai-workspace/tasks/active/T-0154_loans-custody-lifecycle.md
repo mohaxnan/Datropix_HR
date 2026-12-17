@@ -311,3 +311,9 @@ Types and undertaking text, catalogue search, page of one item, list of open ass
   OWN_CUSTODY), the receipt sends the id of the undertaking shown and a STALE answer re-reads the text unsent, each move says what it
   changes, lists only the server's pages, no pay-deduction promise. Non-blocking q512-1..4 in T-0116. Card stays open for B3.
   Review: reports/reviews/PR-512_T-0154-W2-custody-screens_review.md.
+- 2026-12-17 claude-backend: s486-1, s486-2, d486-2 on `task/T-0154-own-handover`: nobody hands an item to himself (400 OWN_CUSTODY, `employee_id` or `to_employee_id`); an assignment or request out of reach answers 404 like an unknown one, and its row is locked only after that check. A company needs two custody officers for the items of one of them.
+- 2026-12-17 claude-security: PR #504 reviewed (fast lane, one reviewer) at 945ef773, ci-gate green → APPROVE, merged locally (noreply).
+  Checked by reading: every path that opens an assignment (direct, through an approved request, by transfer) refuses the officer as
+  holder; correction/cancel/return/re-date go through lock_managed (OWN_CUSTODY); one-officer company gets the plain 400 OWN_CUSTODY;
+  get/acknowledge/dispute/receipt of an assignment and get/cancel of a request answer 404 alike for unknown and out of reach (reach
+  checked before the row lock). Not in this PR: earlier-undertakings read, HR-close and overdue notices (B3). Non-blocking s504-1 in T-0116.

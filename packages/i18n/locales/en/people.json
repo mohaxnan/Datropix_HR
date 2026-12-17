@@ -814,6 +814,18 @@
       "done": "Work location open again."
     }
   },
+  "decision": {
+    "field": "Paper of the decision",
+    "add": "Add the paper of the decision",
+    "of": "Paper of the decision: {{of}}",
+    "audience": "Whoever reads employee files can open it. The employee does not see it from his account.",
+    "changes": "You can add a paper, or remove one that was attached by mistake; the removal is recorded.",
+    "readOnly": "You can only open it.",
+    "closed": "This change was not made, so its papers no longer change.",
+    "afterContract": "Do you have the paper of this decision? Attach it now, or later under \"History\".",
+    "contract": "Change of contract or salary",
+    "dated": "{{what}}, {{date}}"
+  },
   "first": {
     "open": "Open",
     "closed": "{{part}}: closed to you.",

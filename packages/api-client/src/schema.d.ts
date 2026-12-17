@@ -2943,6 +2943,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/table/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollRunTable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/wps-file": {
         parameters: {
             query?: never;
@@ -6334,6 +6350,11 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
+             */
+            history_event_id?: string | null;
             housing_allowance: components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -6725,6 +6746,8 @@ export interface components {
              */
             days: number;
             leave_type_code: string;
+            /** @description A request for these days is not taken without a paper. */
+            paper_required?: boolean;
             /** Format: int64 */
             working_days: number;
         };
@@ -7405,12 +7428,22 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
             failure_code: null | components["schemas"]["EmploymentChangeFailure"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked (`/v1/files`, owner type `employment_change_paper`): `people.employee.read` opens, `people.employee.write` adds and removes, never on one's own record (409 OWN_RECORD) nor on a CANCELLED or FAILED change (409 `employment_change_id` CHANGE_CLOSED).
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             reason: string;
             /** @description Who entered it; null when that user has no employee record. */
             requested_by: null | components["schemas"]["EmployeeRef"];
             status: components["schemas"]["EmploymentChangeStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /**
          * @description Why a waiting change could not be done on its date.
@@ -7445,11 +7478,26 @@ export interface components {
             effective_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /**
+             * Format: uuid
+             * @description The dated employment change the line comes from. Left out when there is none.
+             */
+            employment_change_id?: string | null;
             event_type: components["schemas"]["EmploymentEventType"];
+            /**
+             * Format: int64
+             * @description Papers of the decision that can be opened or are still being checked: `/v1/files`, owner type `employment_change_paper` with `employment_change_id`, or, for a SALARY_CHANGE or CONTRACT_CHANGE line, `employment_event_paper` with the `id` of the line. Rights as for the papers of an employment change.
+             */
+            file_count?: number;
             /** Format: uuid */
             id: string;
             /** @description Why, when the line comes from a dated employment change; null otherwise. */
             reason?: string | null;
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's history, newest first. */
         EmploymentEventList: {
@@ -8367,6 +8415,11 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /**
+         * @description ATTACHED: there, checked. BEING_CHECKED: there, nobody can open it yet. UNUSABLE: something was sent, but it is harmful or could not be checked.
+         * @enum {string}
+         */
+        LeavePaper: "ATTACHED" | "BEING_CHECKED" | "UNUSABLE";
         /** @description A pay run with a day of the leave. */
         LeavePayRun: {
             /** Format: uuid */
@@ -8419,6 +8472,13 @@ export interface components {
              */
             leave_type_id: string;
             note: string | null;
+            /**
+             * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
+             *     `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
+             *     with him in scope; 403 for others who see the request. More papers can be added there while the request is
+             *     PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
+             */
+            paper?: null | components["schemas"]["LeavePaper"];
             /** @description How the days are paid (sick tiers; one entry for other types). */
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
@@ -8438,6 +8498,12 @@ export interface components {
             leave_type_code: string;
             /** @description Up to 500 characters. */
             note?: string | null;
+            /**
+             * @description The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
+             *     REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
+             *     NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
+             */
+            paper_file_ids?: string[];
             start_date: components["schemas"]["CivilDate"];
         };
         LeaveRequestPage: {
@@ -8511,6 +8577,11 @@ export interface components {
             once_per_employment: boolean;
             /**
              * Format: int32
+             * @description A paper must come with a request of more counted days than this (0 = always). Left out = never.
+             */
+            paper_after_days?: number | null;
+            /**
+             * Format: int32
              * @description Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
              */
             pay_bp: number;
@@ -8554,6 +8625,11 @@ export interface components {
             name_ar: string;
             name_en: string;
             once_per_employment: boolean;
+            /**
+             * Format: int32
+             * @description 0–366: a paper must come with a request of more counted days than this (0 = always). Omit = never, also when the version before had a rule.
+             */
+            paper_after_days?: number | null;
             /** Format: int32 */
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
@@ -8763,6 +8839,11 @@ export interface components {
             employee_id: string;
             /** @description An open installment falls after the employee's end-of-service month. */
             ends_after_exit: boolean;
+            /**
+             * Format: int64
+             * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
+             */
+            file_count?: number;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
             /** Format: uuid */
@@ -8787,6 +8868,11 @@ export interface components {
             schedule_version: number;
             stage: components["schemas"]["LoanStage"];
             status: components["schemas"]["LoanStatus"];
+            /**
+             * Format: int64
+             * @description Papers nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count?: number;
         };
         /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
         LoanChangeInput: {
@@ -11520,6 +11606,35 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        RunTableColumn: {
+            /** @description Only with ITEM: the line code. */
+            code?: string | null;
+            column: components["schemas"]["RunTableColumnName"];
+            kind?: components["schemas"]["LineKind"] | null;
+        };
+        /**
+         * @description A column of the salary table. The employee (number and name) always comes first and is not named.
+         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
+         *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
+         *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`.
+         * @enum {string}
+         */
+        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM";
+        /**
+         * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
+         *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
+         *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
+         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+         */
+        RunTableInput: {
+            /** @description `calculated_at` of the run whose payslips the table shows. */
+            calculated_at: components["schemas"]["Timestamp"];
+            /** @description At most 200, in their order; may be empty. */
+            columns: components["schemas"]["RunTableColumn"][];
+            /** @description 1–2,000 employees of the run, in the order of the rows. */
+            employee_ids: string[];
+            language?: components["schemas"]["PayslipLanguage"] | null;
+        };
         /** @description One person's resolved schedule of one date. */
         ScheduleDay: {
             /**
@@ -16081,7 +16196,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The OPEN assignment; the asset is now ASSIGNED. */
+            /** @description The OPEN assignment; the asset is now ASSIGNED. Never to oneself (400 OWN_CUSTODY). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -16389,7 +16504,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item (400 OWN_CUSTODY). Both audited. */
+            /** @description Moves an item to another employee in one step: the first assignment is RETURNED and a new one waits for the new employee's confirmation. Needs `custody.assignment.manage` on both. 400 `condition` RETURN_INSTEAD for DAMAGED / LOST. Never one's own item, and never to oneself (400 OWN_CUSTODY). Both audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20677,6 +20792,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollRunTable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunTableInput"];
+            };
+        };
+        responses: {
+            /** @description The salary table as an Excel workbook (attachment, not cached): the people and columns named, in their order, and the total of those people. Every amount is read from the stored payslips and written as a number, every name as text. Needs payroll.run.read. All or nothing. 404 unknown run; 409 `status` NOT_CALCULATED; else see RunTableInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

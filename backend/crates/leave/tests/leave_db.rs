@@ -11,6 +11,7 @@ use approvals::requests::{Decision, DecisionInput};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
+use files::{FileAction, FileOwner};
 use jobs::{DomainEvent, Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
 use leave::Leave;
@@ -20,6 +21,7 @@ use leave::cancel::{
     PayRunsFuture,
 };
 use leave::law::PayTier;
+use leave::paper::{LeavePaper, LeavePapers, PAPER_OWNER_TYPE};
 use leave::requests::{LeaveRequest, LeaveRequestInput, LeaveStatus};
 use serde_json::json;
 use uuid::Uuid;
@@ -72,6 +74,7 @@ fn input(
         start_date: start,
         end_date: end,
         note: Some("synthetic note".into()),
+        paper_file_ids: Vec::new(),
     }
 }
 
@@ -1248,6 +1251,268 @@ async fn an_approved_leave_is_not_taken_back_by_the_wrong_person_or_too_late() {
     let history = imported(&w, w.staff_employee, "annual", date(2026, 12, 1), 2).await;
     let error = try_as(&open, &w.hr, history, &why).await;
     assert_eq!(field_codes(&error), [coded("balance", "DAYS_NOT_COUNTED")]);
+    w.db.drop_database().await;
+}
+
+/// A file's name as a phone or a clinic gives it: it tells what nobody but HR may learn.
+const PAPER_NAME: &str = "synthetic-diagnosis-5d1c.pdf";
+
+/// A file `by` sent before his request, as the files module stores it, checked or not.
+async fn unsent_paper(w: &World, by: &Principal, clean: bool) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, 'unsent', gen_random_uuid(), $2, 'application/pdf', 10, \
+         sha256('synthetic'::bytea), $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(PAPER_NAME)
+    .bind(by.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    move_file(w, id, "QUARANTINED").await;
+    if clean {
+        move_file(w, id, "CLEAN").await;
+    }
+    id
+}
+
+async fn move_file(w: &World, id: Uuid, status: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE files SET status = $3, uploaded_at = now(), scanned_at = now(), scanner = 'test' \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(id)
+    .bind(status)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// What the files module is told when `who` wants to do `action` with the paper of a request.
+async fn paper_right(
+    w: &World,
+    who: &Principal,
+    request: Uuid,
+    action: FileAction,
+) -> Result<(), ErrorCode> {
+    let mut tx = w.db.app_user().begin_tenant(&who.tenant).await.unwrap();
+    LeavePapers
+        .authorize(&mut tx, &caller(who), request, action)
+        .await
+        .map_err(|error| error.code)
+}
+
+/// T-0208: sick leave of more than two days needs a paper. The manager who approves it learns that it
+/// is there and nothing else; the employee and HR open it.
+#[tokio::test]
+async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let sick = leave::types::list(&w.leave, &caller(&w.hr))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|one| one.code == "sick")
+        .unwrap();
+    assert_eq!(sick.paper_after_days, None);
+    let version = |paper_after_days| leave::types::LeaveTypeVersionInput {
+        effective_from: date(2026, 12, 1),
+        name_ar: sick.name_ar.clone(),
+        name_en: sick.name_en.clone(),
+        enabled: true,
+        balance_rule: sick.balance_rule,
+        day_count: sick.day_count,
+        annual_days: None,
+        annual_days_after: None,
+        threshold_years: None,
+        pay_tiers: sick.pay_tiers.clone(),
+        pay_bp: sick.pay_bp,
+        min_days: sick.min_days,
+        max_days: sick.max_days,
+        once_per_employment: sick.once_per_employment,
+        min_service_days: sick.min_service_days,
+        gender: None,
+        paper_after_days,
+    };
+    let hr = caller(&w.hr);
+    let error = leave::types::create_version(&w.leave, &hr, &meta, "sick", &version(Some(367)))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("paper_after_days".to_owned(), "OUT_OF_RANGE".to_owned())]
+    );
+    let changed = leave::types::create_version(&w.leave, &hr, &meta, "sick", &version(Some(2)))
+        .await
+        .unwrap();
+    assert_eq!(changed.paper_after_days, Some(2));
+
+    let staff = caller(&w.staff);
+    for (last, required) in [(21, false), (22, true)] {
+        let count = leave::requests::day_count(
+            &w.leave,
+            &staff,
+            "sick",
+            date(2026, 12, 20),
+            date(2026, 12, last),
+        )
+        .await
+        .unwrap();
+        assert_eq!(count.paper_required, required, "until {last}");
+    }
+    // Two days: none needed, and the answer says nothing about a paper.
+    let short = input(None, "sick", date(2026, 12, 14), date(2026, 12, 15));
+    let short = leave::requests::submit(&w.leave, &staff, &meta, &short)
+        .await
+        .unwrap();
+    assert_eq!(short.paper, None);
+
+    let mut long = input(None, "sick", date(2026, 12, 20), date(2026, 12, 22));
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &long)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("paper_file_ids".to_owned(), "REQUIRED".to_owned())]
+    );
+    // Somebody else's file does not count, and nothing is sent.
+    let paper = unsent_paper(&w, &w.staff, false).await;
+    long.paper_file_ids = vec![paper, unsent_paper(&w, &w.manager, true).await];
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &long)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("paper_file_ids[1]".to_owned(), "NOT_FOUND".to_owned())]
+    );
+    long.paper_file_ids = vec![paper];
+    let request = leave::requests::submit(&w.leave, &staff, &meta, &long)
+        .await
+        .unwrap();
+    assert_eq!(request.paper, Some(LeavePaper::BeingChecked));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let owner: (String, Uuid) =
+        sqlx::query_as("SELECT owner_type, owner_id FROM files WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(paper)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    drop(tx);
+    assert_eq!(owner, (PAPER_OWNER_TYPE.to_owned(), request.id));
+
+    // The manager: it is there, in the request and in the list. No name, no file, no change.
+    let seen = leave::requests::get(&w.leave, &caller(&w.manager), request.id)
+        .await
+        .unwrap();
+    assert_eq!(seen.paper, Some(LeavePaper::BeingChecked));
+    move_file(&w, paper, "CLEAN").await;
+    let filter = leave::requests::RequestFilter {
+        employee_id: Some(w.staff_employee),
+        status: None,
+    };
+    let page = kernel::PageRequest {
+        limit: 50,
+        cursor: None,
+    };
+    let listed = leave::requests::list(&w.leave, &caller(&w.manager), &filter, &page)
+        .await
+        .unwrap();
+    let papers: Vec<_> = listed.items.iter().map(|one| (one.id, one.paper)).collect();
+    assert_eq!(
+        papers,
+        [(request.id, Some(LeavePaper::Attached)), (short.id, None)]
+    );
+    assert!(!serde_json::to_string(&listed).unwrap().contains(PAPER_NAME));
+    for action in [
+        FileAction::Open,
+        FileAction::CheckAgain,
+        FileAction::Attach,
+        FileAction::Remove,
+    ] {
+        let manager = paper_right(&w, &w.manager, request.id, action).await;
+        assert_eq!(manager, Err(ErrorCode::Forbidden), "{action:?}");
+        let hr = paper_right(&w, &w.hr, request.id, action).await;
+        assert_eq!(hr, Ok(()), "{action:?}");
+        // Another company finds nothing.
+        let other = paper_right(&w, &stranger(&w).await, request.id, action).await;
+        assert_eq!(other, Err(ErrorCode::NotFound), "{action:?}");
+    }
+    // The employee opens his own and may add one, but does not take one back.
+    for (action, right) in [
+        (FileAction::Open, Ok(())),
+        (FileAction::Attach, Ok(())),
+        (FileAction::Remove, Err(ErrorCode::Forbidden)),
+    ] {
+        assert_eq!(
+            paper_right(&w, &w.staff, request.id, action).await,
+            right,
+            "{action:?}"
+        );
+    }
+    // A colleague who may not see the leave does not learn that it exists.
+    let colleague = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    assert_eq!(
+        paper_right(&w, &colleague, request.id, FileAction::Open).await,
+        Err(ErrorCode::NotFound)
+    );
+
+    // Refused: the paper stays with the request and no longer changes.
+    decide(&w, &w.manager, &request, Decision::Reject).await;
+    drain(&w).await;
+    assert_eq!(reload(&w, &request).await.status, LeaveStatus::Rejected);
+    assert_eq!(reload(&w, &request).await.paper, Some(LeavePaper::Attached));
+    for (who, action, right) in [
+        (&w.hr, FileAction::Open, Ok(())),
+        (&w.staff, FileAction::Attach, Err(ErrorCode::Conflict)),
+        (&w.hr, FileAction::Remove, Err(ErrorCode::Conflict)),
+    ] {
+        assert_eq!(
+            paper_right(&w, who, request.id, action).await,
+            right,
+            "{action:?}"
+        );
+    }
+
+    // The name is in no trail, event, job or notice.
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for table in [
+        "leave_requests",
+        "approval_requests",
+        "audit_events",
+        "outbox_events",
+        "jobs",
+        "notifications",
+    ] {
+        // Audited: `table` is one of the constant names above.
+        let found: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM {table} t WHERE t::text LIKE '%' || $1 || '%'"
+        )))
+        .bind(PAPER_NAME)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(found, 0, "the paper's name is in {table}");
+    }
+    drop(tx);
     w.db.drop_database().await;
 }
 

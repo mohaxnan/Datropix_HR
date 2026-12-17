@@ -241,8 +241,8 @@ async fn without_storage_only_the_file_endpoints_are_unavailable() {
 }
 
 /// T-0111 F3, T-0208: what `main` serves knows the payroll entries, the requests, and the files sent
-/// before a request. The rules themselves are tested in crates/payroll tests/entry_files_db.rs and
-/// crates/approvals tests/designer_db.rs.
+/// before a request. The rules themselves are tested in crates/payroll tests/entry_files_db.rs,
+/// crates/approvals tests/designer_db.rs and crates/leave tests/leave_db.rs.
 #[tokio::test]
 async fn the_modules_are_registered_as_owners_of_files() {
     let db = TestDb::create().await;
@@ -262,6 +262,10 @@ async fn the_modules_are_registered_as_owners_of_files() {
     for (owner_type, status) in [
         ("payroll_run_entry", StatusCode::NOT_FOUND),
         ("approval_request", StatusCode::NOT_FOUND),
+        ("leave_request_paper", StatusCode::NOT_FOUND),
+        ("loan_paper", StatusCode::NOT_FOUND),
+        ("employment_change_paper", StatusCode::NOT_FOUND),
+        ("employment_event_paper", StatusCode::NOT_FOUND),
         ("unsent", StatusCode::OK),
         (RECORD, StatusCode::FORBIDDEN),
     ] {
