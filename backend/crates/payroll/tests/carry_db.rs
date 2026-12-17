@@ -692,7 +692,7 @@ async fn who_is_not_in_the_next_run_is_due_again_and_never_lost() {
         .unwrap();
     run_sql(
         &w,
-        "UPDATE employees SET end_date = DATE '2026-10-31' WHERE id = $1",
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-10-31' WHERE id = $1",
         w.people[E2],
     )
     .await;
