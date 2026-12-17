@@ -2891,6 +2891,9 @@ export interface paths {
          * @description Step 2 of the entry file: what saving it would do, row by row. Writes nothing and keeps no copy of the
          *     file. The bytes of an `.xlsx`, at most 2 MiB and 1000 filled rows; the columns are found by their
          *     header, in any order; formulas are never calculated (the value saved in the file counts).
+         *     Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
+         *     refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
+         *     BOTH_FILLED). Files with the minutes column only stay valid.
          *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
          *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
@@ -2935,7 +2938,8 @@ export interface paths {
         /**
          * @description Step 1 of the entry file: the Excel template of this run, one row per employee with number and name; kind
          *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
-         *     row may be copied for a second entry of the same employee.
+         *     row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
+         *     4 for whole hours) or in the minutes column.
          *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         get: operations["downloadPayrollEntryTemplate"];
@@ -7941,9 +7945,12 @@ export interface components {
             /** @description The company does not know this name yet; saving the file remembers it. */
             new_name: boolean;
             note: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description From the hours column (`2:30` = 150) or the minutes column, whichever is filled.
+             */
             overtime_minutes: number | null;
-            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_minutes, note or row. */
+            /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_hours, overtime_minutes, note or row. */
             problems: components["schemas"]["FieldError"][];
             /**
              * Format: int64
@@ -10466,17 +10473,21 @@ export interface components {
             /** @description Monthly amount in halalas, > 0. */
             amount: components["schemas"]["Money"];
             /**
-             * @description `^[A-Z][A-Z0-9_]{0,30}$`, not a code that the contract or the calculation
-             *     writes itself (BASIC, ABSENCE, LATE, LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code`
-             *     RESERVED_CODE.
+             * @description Leave it out: the server gives the code the company already uses for this `name_ar` (also in
+             *     another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
+             *     code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
+             *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
              */
-            code: string;
+            code?: string | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: components["schemas"]["CivilDate"] | null;
             /** @description 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME). */
             name_ar: string;
-            /** @description As `name_ar`. */
-            name_en: string;
+            /**
+             * @description As `name_ar`. Optional: without it the allowance gets the English name the company already gave
+             *     it, else the Arabic name is shown in English too.
+             */
+            name_en?: string | null;
         };
         /** @description The company's name of a pay component code. */
         PayComponentName: {

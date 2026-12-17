@@ -1789,9 +1789,9 @@ async fn payroll_ids(
         &meta,
         employee_id,
         &payroll::components::PayComponentInput {
-            code: "TRANSPORT".into(),
+            code: Some("TRANSPORT".into()),
             name_ar: "بدل نقل".into(),
-            name_en: "Transport".into(),
+            name_en: Some("Transport".into()),
             amount: kernel::Money::from_halalas(50_000),
             // After the months of the runs: their pay must not change before they are sent (T-0217).
             effective_from: kernel::CivilDate::from_ymd(2026, 12, 1).unwrap(),

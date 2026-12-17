@@ -12,6 +12,8 @@ export const APPROVALS_PATHS = {
   requestForm: (code: string, subject?: string | null) =>
     `/requests/new/${encodeURIComponent(code)}${subject ? `?for=${encodeURIComponent(subject)}` : ''}`,
   inbox: '/approvals',
+  /** Every request in the reader's reach (T-0206); its filters are in the query. */
+  all: '/all-requests',
   types: '/admin/request-types',
   type: (id: string, tab?: DesignerTab) =>
     `/admin/request-types/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ''}`,

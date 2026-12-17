@@ -63,12 +63,16 @@
       "plain": "مسير رواتب"
     },
     "APPROVAL_WAITING": "{{run}} بانتظار قرارك.",
+    "APPROVAL_REMINDER": "تذكير: {{run}} ما زال بانتظار قرارك.",
+    "APPROVAL_REMINDER_DUE": "تذكير: {{run}} ما زال بانتظار قرارك. موعد القرار {{date}}.",
     "REQUEST_APPROVED": "تمت الموافقة على {{run}}.",
     "REQUEST_REJECTED": "تم رفض {{run}}.",
     "APPROVAL_PENDING_LONG": "{{run}} بانتظار القرار {{since}}."
   },
   "kind": {
     "APPROVAL_WAITING": "{{type}} لـ{{name}} بانتظار قرارك.",
+    "APPROVAL_REMINDER": "تذكير: {{type}} لـ{{name}} ما زال بانتظار قرارك.",
+    "APPROVAL_REMINDER_DUE": "تذكير: {{type}} لـ{{name}} ما زال بانتظار قرارك. موعد القرار {{date}}.",
     "REQUEST_APPROVED": "تمت الموافقة على {{type}} لـ{{name}}.",
     "REQUEST_REJECTED": "تم رفض {{type}} لـ{{name}}.",
     "LETTER_READY": "صدر خطاب «{{letter}}» لـ{{name}} وهو جاهز للتنزيل.",
