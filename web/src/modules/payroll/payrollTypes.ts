@@ -155,6 +155,9 @@ export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
 /** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
 export type PayslipFacts = Schemas['PayslipFacts'];
+/** Where the attendance of a run or of one payslip came from, and what of it counted (T-0149 part 3). */
+export type RunAttendance = Schemas['RunAttendance'];
+export type PayslipAttendance = Schemas['PayslipAttendance'];
 /** An amount due this month that Art. 70 / Art. 93 moved to a later month. */
 export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];

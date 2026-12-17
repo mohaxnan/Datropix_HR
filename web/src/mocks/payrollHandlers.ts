@@ -27,6 +27,7 @@ import type {
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
+import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -62,6 +63,8 @@ export interface PayrollDb {
   entryNames: MockEntryName[];
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
+  /** Where the runs take attendance from, and what the sheet pays (T-0149). */
+  attendance: AttendanceMock;
   payslips: Map<string, Payslip[]>;
   /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
   carried: Map<string, CarriedLine[]>;
@@ -123,7 +126,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, payslips: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, attendance: createAttendanceMock(), payslips: new Map(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -270,14 +273,16 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       else if (entry.kind === 'ADDITION') earn(entry.code, entry.amount ?? 0, null, null, name);
       else lines.push({ code: entry.code, kind: 'DEDUCTION', ...name, amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
     }
-    if (overtimeMinutes > 0) {
+    const attended = attendanceOf(db, run, employee.id, { overtime: overtimeMinutes, daysAdded: byHand.ADDITION.days });
+    const paidMinutes = overtimeMinutes + attended.minutes;
+    if (paidMinutes > 0) {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
       const halves = monthly * 2 + contract.basic_salary;
       lines.push({
         code: 'OVERTIME',
         kind: 'EARNING',
-        amount: round((halves * overtimeMinutes) / (2 * 240 * 60)),
-        quantity: overtimeMinutes,
+        amount: round((halves * paidMinutes) / (2 * 240 * 60)),
+        quantity: paidMinutes,
         unit: 'MINUTES',
         rate_bp: null,
         overtime: {
@@ -293,6 +298,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
         },
       });
     }
+    lines.push(...attended.lines);
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);
     if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: round((gosiWage * 975) / 10_000), quantity: null, unit: null, rate_bp: 975 });
@@ -311,7 +317,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const carried = db.carried.get(employee.id) ?? [];
     const unpaid = db.unpaid.get(employee.id) ?? [];
     const notPaid = unpaid.reduce((sum, item) => sum + (item.unpaid_bp === 10_000 ? item.days : 0), 0);
-    const warnings = employee.iban ? [] : ['NO_IBAN'];
+    const warnings: string[] = [...(employee.iban ? [] : ['NO_IBAN']), ...attended.warnings];
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
@@ -331,7 +337,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       net_amount: gross - deductions,
       employer_contribution: employer,
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried, attendance: attended.facts },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -674,13 +680,18 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
 }
 
 export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
-  const findRun = (id: string) => db.runs.find((run) => run.id === id);
+  const findRun = (id: string) => {
+    const run = db.runs.find((candidate) => candidate.id === id);
+    if (run) markOutdated(db, run);
+    return run;
+  };
   const editable = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
   const notOpen = () => error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_OPEN' }]);
 
   return [
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
+    ...runAttendanceHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
@@ -800,11 +811,15 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       calculate(db, run);
       return HttpResponse.json(run);
     }),
-    http.post('*/v1/payroll/runs/:runId/review', ({ params }) => {
+    http.post('*/v1/payroll/runs/:runId/review', ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
+      const sheet = attendanceRefusal(db, run);
+      if (sheet) return error(409, 'CONFLICT', sheet);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+      const twice = paidTwice(db, run, new URL(request.url).searchParams.get('accept_repeats'));
+      if (twice) return error(409, 'CONFLICT', twice);
       const changed = inputsChanged(db, run);
       if (changed.length > 0) {
         run.needs_recalculation = true;
@@ -817,6 +832,10 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'APPROVED') return error(409, 'CONFLICT');
+      if (sheetMoved(db, run)) {
+        Object.assign(run, { status: 'CALCULATED', approved_at: null, needs_recalculation: true });
+        return error(409, 'CONFLICT', [{ field: 'run', code: 'ATTENDANCE_CHANGED' }]);
+      }
       const changed = inputsChanged(db, run);
       if (changed.length > 0) {
         Object.assign(run, { status: 'CALCULATED', approved_at: null, needs_recalculation: true });
