@@ -31,3 +31,14 @@ export const CORRECTION_STATUSES: readonly CorrectionStatus[] = ['PENDING', 'APP
 
 /** The approvals request type every attendance correction runs through (backend `attendance::APPROVAL_TYPE_CODE`). */
 export const CORRECTION_APPROVAL_TYPE_CODE = 'attendance_correction';
+
+// Short absences (T-0207 contract): hours away inside one work day.
+export type ShortAbsence = Schemas['ShortAbsence'];
+export type ShortAbsenceInput = Schemas['ShortAbsenceInput'];
+export type ShortAbsencePeriod = Schemas['ShortAbsencePeriod'];
+export type ShortAbsencePreview = Schemas['ShortAbsencePreview'];
+export type ShortAbsenceProblem = Schemas['ShortAbsenceProblem'];
+export type ShortAbsenceStatus = Schemas['ShortAbsenceStatus'];
+
+/** The approvals request type of short absences (backend `attendance::short_absence::APPROVAL_TYPE_CODE`). */
+export const SHORT_ABSENCE_TYPE_CODE = 'short_absence';
