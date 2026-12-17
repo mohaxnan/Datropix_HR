@@ -1,3 +1,4 @@
+import { todayCivilDate } from '@datropix/date-utils';
 import { payrollResources } from '@datropix/i18n/payroll';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +26,8 @@ const HR = grantedPermissions([
   PERMISSION.payrollRunRead,
   PERMISSION.payrollRunManage,
   PERMISSION.timeAttendanceRead,
+  PERMISSION.loansRead,
+  PERMISSION.approvalsRead,
 ]);
 
 function setup(month: MonthMock = {}) {
@@ -52,6 +55,14 @@ beforeEach(() => window.history.replaceState(null, '', '/payroll/month'));
 afterEach(() => vi.restoreAllMocks());
 
 describe('the list', () => {
+  it('a coming month in the address is this month: there is nothing to check yet', async () => {
+    window.history.replaceState(null, '', '/payroll/month?month=2099-01');
+    const api = setup();
+    api.show();
+    await waitFor(() => expect(api.asked.check).toHaveBeenCalled());
+    for (const [, query] of [...api.asked.check.mock.calls, ...api.asked.state.mock.calls]) expect(query.month).toBe(todayCivilDate().slice(0, 7));
+  });
+
   it('names who is not paid with the way to the exact field; repaired, he is gone at the next visit', async () => {
     const api = setup();
     const first = api.show();
@@ -263,6 +274,13 @@ describe('words and rules', () => {
     expect(href('r', 'DRAFT')).toBe('/payroll/runs/r');
     expect(href('r', 'LOCKED')).toBe('/payroll/runs/r/payslips/a');
     expect(fixOf(items[0]!, leave, { month: '2026-12', run_id: null, run_status: null }, HR)?.href).toBe('/time/attendance?employee=a&month=2026-12');
+    // Without the right to a loan or to a request there is no button to it.
+    const reader = grantedPermissions([PERMISSION.payrollRunRead]);
+    const open = { month: '2026-12', run_id: null, run_status: null };
+    const loan = mockReason('LOAN_NOT_PAID_OUT', 'CHANGES', 'LOAN', { record_id: 'l' });
+    const asked = mockReason('LEAVE_WAITING', 'CHANGES', 'LEAVE_REQUEST', { approval_request_id: 'q' });
+    expect([loan, asked].map((reason) => fixOf(items[0]!, reason, open, HR)?.href)).toEqual(['/loans/l', '/requests/q']);
+    expect([loan, asked].map((reason) => fixOf(items[0]!, reason, open, reader))).toEqual([null, null]);
     expect(readMonthQuery('?entity=x&month=2026-13')).toEqual({ entity: null, month: null });
     expect(readRunsQuery('?new=2026-12').newMonth).toBe('2026-12');
   });

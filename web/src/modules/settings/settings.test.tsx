@@ -9,6 +9,7 @@ import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeA
 import { integerInput } from './SettingControl';
 import { historyRows } from './SettingsHistory';
 import { SettingsHubPage } from './SettingsHubPage';
+import { SectionLinks } from './settingsUi';
 import { SettingsRoutePage } from './SettingsRoutePage';
 import { SettingsSectionPage } from './SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage, percentOf } from './SettingsViewPages';
@@ -816,4 +817,15 @@ describe('settings model', () => {
     expect(weekdaysFrom(6)).toEqual([6, 7, 1, 2, 3, 4, 5]);
     expect(weekdaysFrom(99)[0]).toBe(7);
   });
+});
+
+it('a list inside a section is offered only to whoever may open it', () => {
+  const { client } = api();
+  const link = () => screen.queryByRole('link', { name: 'Addition and deduction names' });
+  const without = renderScreen(<SectionLinks def={def('payroll')} />, { client, locale: 'en', permissions: grantedPermissions(['payroll.component.manage']) });
+  expect(screen.getAllByRole('link').length).toBeGreaterThan(0);
+  expect(link()).toBeNull();
+  without.unmount();
+  renderScreen(<SectionLinks def={def('payroll')} />, { client, locale: 'en', permissions: grantedPermissions(['payroll.run.manage']) });
+  expect(link()).toHaveAttribute('href', '/payroll/names');
 });
