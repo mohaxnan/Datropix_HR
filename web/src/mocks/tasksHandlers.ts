@@ -20,6 +20,8 @@ export interface TasksDb {
   today: string;
   /** What the mock "server" says about record access (D3): ids the caller may NOT read. */
   hiddenRecords: Set<string>;
+  /** What a hidden record is about, for whoever does the task (T-0230), by record id. */
+  briefs: Map<string, NonNullable<NonNullable<Task['record_summary']>['brief']>>;
   seq: number;
   /** Tasks whose result goes to the mock caller (`view=RECEIVED`, once they are done). */
   toldMe: Set<string>;
@@ -67,7 +69,7 @@ function refresh(db: TasksDb, task: Task): Task {
   task.checklist_done = task.checklist.filter((i) => i.done).length;
   task.record_summary = task.record
     ? db.hiddenRecords.has(task.record.id)
-      ? { type: task.record.type, id: task.record.id, access: false, state: null, number: null, facts: [] }
+      ? { type: task.record.type, id: task.record.id, access: false, state: null, number: null, facts: [], brief: db.briefs.get(task.record.id) ?? null }
       : (task.record_summary ?? { type: task.record.type, id: task.record.id, access: true, state: 'APPROVED', number: 'L-118', facts: [] })
     : null;
   task.actions = {
@@ -160,6 +162,7 @@ export function createTasksDb({ people, today }: { people: PeopleDb; today?: str
     toldMe: new Set(),
     readsAll: true,
     hiddenRecords: new Set(),
+    briefs: new Map(),
     seq: 100,
     assignees: { people: [], roles: [] },
   };

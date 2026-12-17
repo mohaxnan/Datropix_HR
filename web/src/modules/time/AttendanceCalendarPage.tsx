@@ -234,8 +234,9 @@ function MonthGrid({
   const byDate = new Map(days.map((day) => [day.date, day]));
   const weeks = monthWeeks(monthDays(month));
   return (
+    // On a phone the days stand under each other, with their weekday: seven columns do not fit (T-0230).
     <TableRegion label={t('calendar.caption', { month: label })}>
-      <table className="w-full min-w-3xl table-fixed border-collapse text-xs">
+      <table className="stack-table w-full table-fixed border-collapse text-xs max-sm:text-sm sm:min-w-3xl">
         <caption className="sr-only">{t('calendar.caption', { month: label })}</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
@@ -253,15 +254,18 @@ function MonthGrid({
                 if (!date) return <td key={cell} className="bg-muted p-2" />;
                 const day = byDate.get(date) ?? null;
                 return (
-                  <td key={date} className="h-28 border-s border-border p-2">
+                  <td key={date} className="border-border p-2 max-sm:not-last:border-b sm:h-28 sm:border-s">
                     <div className="flex items-start justify-between gap-1">
-                      <span className="font-semibold tabular-nums" aria-label={dates.civil(date)}>
+                      <span className="font-semibold tabular-nums max-sm:hidden" aria-label={dates.civil(date)}>
                         {Number(date.slice(8))}
+                      </span>
+                      <span className="font-semibold tabular-nums sm:hidden">
+                        {t(`weekday.${ISO_WEEK_ORDER[cell]!}`)} {Number(date.slice(8))}
                       </span>
                       {day?.corrected ? <span className="text-muted-foreground">{t('day.corrected')}</span> : null}
                     </div>
                     {day ? (
-                      <div className="mt-1 flex flex-col gap-1">
+                      <div className="mt-1 flex flex-col items-start gap-1">
                         <DayStatusBadge day={day} />
                         {day.status === 'ON_LEAVE' && day.leave_type_code ? (
                           <span className="text-muted-foreground">{leaveTypes.name(day.leave_type_code)}</span>
@@ -287,7 +291,7 @@ function MonthGrid({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-auto self-start px-1 py-0.5 text-xs"
+                            className="h-auto self-start px-1 py-0.5 text-xs max-sm:min-h-11 max-sm:text-sm"
                             onClick={() => onCorrect(date, day)}
                             aria-label={t('calendar.correctDay', { date: dates.civil(date) })}
                           >
@@ -297,7 +301,7 @@ function MonthGrid({
                         {canCorrect && day.late_minutes + day.early_leave_minutes > (day.excused_minutes ?? 0) ? (
                           <Link
                             href={askPath(date)}
-                            className="self-start px-1 py-0.5 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                            className="inline-flex items-center self-start px-1 py-0.5 text-xs font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11 max-sm:text-sm"
                             aria-label={t('short.askDay', { date: dates.civil(date) })}
                           >
                             {t('short.ask')}

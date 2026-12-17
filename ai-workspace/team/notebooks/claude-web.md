@@ -999,3 +999,10 @@
 - `usePaymentSave`, `Refusals`, `People`, `useTitle` are exported from `PaymentDialogs`: a new step of slices 3 to 5 is a dialog on top of them.
 - `Objections.tsx` stands above the tiles. `ReceiptFact` = one sentence about the receipt of a row.
 - Mock: `employeeAnswers(db, run, slip, answer, note)`, `db.withoutLogin`; my own payslips are another mock (`meHandlers`), the two are not connected.
+
+## 63. 2026-12-17 — T-0230 web: faults of demo walk 9 (IN REVIEW, branch `task/T-0230-web`, holds #536)
+- A table an employee meets on a phone: `className="stack-table …"` on the table, `data-label` on each cell that needs its column (globals.css). No second list to keep in step.
+- `shownMonth(state)` decides the step now; `nextAction` and `nextKey` take its result. A step that is not `required` and is the attendance becomes `APART`.
+- Run page: `outdated` hides sending and marks the totals. The bar's button is named "أعد الحساب (لم يُحسب بعد)", so the one at the top keeps the plain name.
+- Git Bash turns an argument like `/me` into a Windows path: set `MSYS_NO_PATHCONV=1` when a script takes page addresses. My measuring script opened wrong pages for minutes.
+- A killed browser script leaves its browser: find it by its parent process and close only that one.
