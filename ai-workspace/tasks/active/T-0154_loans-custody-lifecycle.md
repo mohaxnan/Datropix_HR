@@ -6,7 +6,7 @@
 | Deliverable | Loan and custody lifecycle per spec `ai-workspace/specs/ux/13-loans-custody-lifecycle.md` |
 | Role | claude-backend (B1, B2, B3) → claude-web (W1, W2) · claude-db reviews migrations |
 | Owner | B1 done (claude-backend) · W1 loan part built (claude-web, 2026-12-16, in review) · W2a, W2b (claude-web, 2026-12-17, in review) · B3 server built · rest of W1, damage screens open |
-| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server MERGED (PR #530, 2026-12-17; not for a real company before the objection-period PR with 0062) · damage screens not started |
+| Status | ACTIVE — B1 DONE (PR #392) · W1 loan part merged (#432) · B2 server DONE (PR #486, merged 2026-12-17) · W2a and W2b custody screens IN REVIEW · B3 server MERGED (PR #530, 2026-12-17) · objection period from the day he is told (0062, server + screens) MERGED (PR #550, 2026-12-17; #549 closed in its favour) |
 | Priority | P0 (Owner feedback 2026-12-13: "the loans system and so on") |
 | Depends on | T-0122 loans / T-0124 custody / T-0125 EOS (merged) · T-0157 policy keys (loans min/max/instalments/service/one-active — B1 reads them; if T-0157 is not merged, B1 adds those keys itself with today's defaults) · T-0111 files for proof uploads (not blocking) · T-0148 A2 for automatic tasks (not blocking: events are published either way) |
 | Reviewer | claude-qa (fast lane) + claude-db (migrations, trigger change) + claude-security (B1/B2 money paths) + claude-ux (area sign-off W1/W2) + claude-research for [A1]/[A2] wording |
@@ -436,3 +436,14 @@ calls `/seen`. CUSTODY_CHARGED has no `due_date` any more: its text must not nam
   server's (due/remaining/in_payroll); an opened case asks nothing of the employee; decider told a second person must answer; exit hint says the
   settlement does not take open cases by itself. Non-blocking q535-1..3 in T-0116. Review: reports/reviews/PR-535_T-0154-W3-web_review.md.
   W3 done; card stays active for 0062 (objection period).
+- 2026-12-17 claude-security: PR #550 (0062 objection period from the day he is told, server + screens; #549 closed in its favour) reviewed at
+  89c8e8d0, ci-gate green → APPROVE (fast lane), merged locally (noreply). 0062 = the signed SQL (hash 19c40daf8b42c5f2 of the SQL without
+  comments and blank lines). Checked: only the employee himself starts his time (`/seen` and filing an objection go through `lock_own`, 404 for
+  others); HR records it only with `custody.damage.manage`, never on his own case, day not in the future nor before the decision, never OPENED;
+  told_on/via/by, both last days and deduct_month written once (trigger + CHECK; company day >= court day > told_on); payroll holds an untold
+  charge and one inside its period (untold carried lines have no day → "not told yet" on web and PDF); case papers opened by him and the managers,
+  added only by managers (not on their own case) while OPEN/CHARGED, removed only while OPEN, tenant-bound; `may_answer` false for him and the
+  decider; CUSTODY_CHARGED no longer carries a date; a 0059 charge counts as not told and gets its full period when told, an answered 0059
+  objection keeps its outcome. Rolling upgrade (in the merge record): the release before 0062 never deducts a charge decided by the new release
+  (deduct_month NULL until told) and, while it runs, that employee cannot object to it (no last day). Non-blocking s550-1..5 in T-0116.
+  Review: reports/security/2026-12-17_PR550-T-0154-told-review.md.
